@@ -29,7 +29,7 @@ function loadShot(name) {
   return `data:image/png;base64,${fs.readFileSync(full).toString('base64')}`;
 }
 
-const m1 = loadShot('f23_01_control_maestro_v14.png');
+const m1 = loadShot('f23_01_control_maestro_v16.png');
 const m2 = loadShot('f23_02_prompts_handoff.png');
 const m3 = loadShot('f23_03_playbooks_dolor.png');
 const m4 = loadShot('f23_04_enrutamiento_sla.png');
@@ -38,8 +38,7 @@ const m6 = loadShot('f23_06_chat_whatsapp_control.png');
 const mSyncLead = loadShot('sync_01_lead_erroneo.png');
 const mSyncChat = loadShot('sync_02_chat_erroneo.png');
 const mReportsCost = loadShot('f23_07_reportes_consumo_ia.png');
-const m8 = loadShot('f23_08_auto_seguimiento_top.png');
-const m9 = loadShot('f23_09_auto_seguimiento_sim.png');
+const m8 = loadShot('f23_08_seguimiento_auto_v16.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -204,7 +203,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.5 · Calificador IA (Auto-Seguimiento Anti-Silencio, Agenda Google y Control Costos IA)</span>
+    <span>Gestión comercial / Versión 1.6 · Calificador Comercial (UX Ejecutiva Guiada, Auto-Seguimiento y Control OpenAI)</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -222,7 +221,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.5 · Auto-Seguimiento IA Anti-Silencio (Cron 15m), Entrenamiento Dinámico y Desglose de Costos OpenAI</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.6 · Rediseño UX Ejecutivo Guiado (&quot;Por dónde empezar&quot;), Banda Hero Unificada y Seguimiento Dinámico</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
@@ -397,16 +396,16 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <h1 class="sec-h1" style="font-size:19px;">Control Maestro, horario 24/7 y Prompts</h1>
     <p class="lead-p" style="margin-bottom:8px;">Ubicación de interruptores principales y personalización de mensajes desde <code>/leads/calificador-ia</code>.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">01 ·</span> Abrir Calificador IA, revisar Consumo USD, Modo y Reglas Inteligentes de Agenda</div>
-    <p class="body-p" style="margin-bottom:4px;">En <strong>Leads → Calificador IA</strong>, monitoree arriba el <strong>Card de Consumo IA (USD)</strong>, ajuste el modo, las reglas de Google Calendar + Prioridad Demos y presione <strong>Guardar Cambios</strong>.</p>
-    <div class="shot-frame compact">
-      <img src="${m1}" alt="Control Maestro Calificador IA v1.4" />
-      <div class="callout-box" style="left:20.6%;top:10.6%;width:76.2%;height:12.2%;"><span class="callout-tag">1. Card Consumo IA (USD real)</span></div>
-      <div class="callout-box" style="left:65.8%;top:0.0%;width:10.4%;height:4.1%;"><span class="callout-tag bottom">2. Guardar Cambios</span></div>
-      <div class="callout-box" style="left:40.0%;top:41.0%;width:16.4%;height:11.8%;"><span class="callout-tag bottom right">3. Modo Automático 24/7</span></div>
-      <div class="callout-box" style="left:60.5%;top:71.5%;width:34.5%;height:22.8%;"><span class="callout-tag">4. Agenda Google + Prioridad Demos</span></div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">01 ·</span> Abrir Calificador comercial, revisar Banda Hero y seguir la guía &quot;Por dónde empezar&quot;</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Leads → Calificador IA</strong>, la vista <strong>Resumen y operación</strong> muestra arriba la <strong>Banda Hero unificada</strong> (consumo USD, chats en vigilancia, demos/rescates y costo promedio), a la izquierda <strong>Operación y horario</strong> y a la derecha la ruta guiada de 5 pasos <strong>Por dónde empezar</strong>.</p>
+    <div class="shot-frame compact" style="overflow:visible;">
+      <img src="${m1}" alt="Resumen y operación Calificador comercial v1.6" />
+      <div class="callout-box" style="left:20.6%;top:24.0%;width:76.0%;height:12.6%;"><span class="callout-tag">1. Banda Hero (Consumo + Vigilancia + Demos)</span></div>
+      <div class="callout-box" style="left:85.0%;top:10.6%;width:9.8%;height:4.4%;"><span class="callout-tag">2. Guardar cambios</span></div>
+      <div class="callout-box" style="left:20.6%;top:39.2%;width:44.2%;height:59.5%;"><span class="callout-tag right">3. Operación y horario</span></div>
+      <div class="callout-box" style="left:65.8%;top:39.2%;width:31.0%;height:59.5%;"><span class="callout-tag">4. Por dónde empezar (5 pasos)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 1. Panel superior con consumo real en dólares (<code>ai_usage_logs</code>), modo de operación y reglas inteligentes de agenda por asesor.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 1. Vista ejecutiva <code>Resumen y operación</code> con pestañas limpias, Banda Hero unificada y guía paso a paso de configuración.</div>
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">02 ·</span> Editar prompts, plantilla inicial y palabras clave de traspaso humano</div>
     <p class="body-p" style="margin-bottom:4px;">En <strong>Prompts y Traspaso Humano</strong>, adapte el saludo inicial con vista previa real de WhatsApp y configure las frases que transfieren al asesor.</p>
@@ -569,37 +568,36 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
   ${ftr(10, 12)}
 </section>
 
-<!-- PAGE 11: 10 / AUTO-SEGUIMIENTO IA ANTI-SILENCIO & COSTOS -->
+<!-- PAGE 11: 10 / SEGUIMIENTO AUTOMÁTICO Y CONTROL USD -->
 <section class="page">
   <div>
-    <div class="top-rule" style="margin-bottom:12px;">
-      <span class="brand">ARIAS GROUP</span>
-      <span class="doc-code">SOP-COM-2026-03 | Uso interno</span>
-    </div>
-    <div class="kicker">10 / AUTO-SEGUIMIENTO IA ANTI-SILENCIO (v1.5)</div>
-    <h1 class="sec-h1" style="font-size:19px;">Rescate automático, entrenamiento dinámico y contador USD</h1>
-    <p class="lead-p" style="margin-bottom:7px;">Barrido automático cada 15 min (<code>pg_cron</code>) en horario laboral para retomar prospectos en silencio hasta agendar Demo o inicio.</p>
+    ${hdr()}
+    <div class="kicker">10 / SEGUIMIENTO AUTOMÁTICO ANTI-SILENCIO (v1.6)</div>
+    <h1 class="sec-h1" style="font-size:19.5px;">Rescate automático, cadencia editable y simulador USD</h1>
+    <p class="lead-p" style="margin-bottom:8px;">Barrido automático cada 15 min (<code>pg_cron</code>) en horario laboral para retomar chats en silencio hasta agendar demo o detectar inicio inmediato.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">08 ·</span> Monitorear Contador OpenAI desglosado y KPIs de recuperación en Auto-Seguimiento IA</div>
-    <p class="body-p" style="margin-bottom:4px;">El panel superior separa <strong>Chat IA</strong> vs <strong>Seguimientos</strong> (WhatsApp Evolution = <code>$0.00/msg</code>). Al abrir la pestaña <strong>Auto-Seguimiento IA</strong> visualiza chats vigilados, toques enviados, leads rescatados y escalados.</p>
-    <div class="shot-frame compact" style="overflow:visible;">
-      <img src="${m8}" alt="Contador Consumo OpenAI desglosado y KPIs Auto-Seguimiento IA" />
-      <div class="callout-box" style="left:20.6%;top:29.8%;width:76.2%;height:17.8%;"><span class="callout-tag">1. Contador OpenAI (Chat + Seguimientos + Evolution $0/msg)</span></div>
-      <div class="callout-box" style="left:52.8%;top:50.2%;width:13.5%;height:4.2%;"><span class="callout-tag">2. Pestaña Auto-Seguimiento IA</span></div>
-      <div class="callout-box" style="left:20.6%;top:57.8%;width:76.2%;height:10.4%;"><span class="callout-tag right">3. KPIs: Vigilados · Enviados · Rescatados · Escalados</span></div>
-    </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 9a. Contador de consumo real en USD con desglose de Seguimientos IA y métricas de recuperación en vivo.</div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">08 ·</span> Configurar cadencia dinámica, entrenar instrucciones y validar costo en Seguimiento automático</div>
+    <p class="body-p" style="margin-bottom:6px;">En la pestaña <strong>Seguimiento automático</strong>, defina el máximo de toques (1–6) y horas de espera (ej. <code>3h → 24h → 48h</code>), ajuste las instrucciones comerciales y use <strong>Simular mensaje de seguimiento</strong> (0 envíos reales) para comprobar el mensaje generado con horarios reales y su costo en USD.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">09 ·</span> Configurar cadencia dinámica, entrenar prompt y simular antes de enviar</div>
-    <p class="body-p" style="margin-bottom:4px;">Ajuste intentos (1–6), horas de silencio por toque (ej. <code>3h → 24h → 48h</code>), edite el prompt comercial y use <strong>Simular Seguimiento IA con Prompt Actual</strong> (0 WhatsApps reales) para validar tono, horarios y costo exacto.</p>
-    <div class="shot-frame compact" style="overflow:visible;">
-      <img src="${m9}" alt="Cadencia Dinámica, Entrenador Prompt y Simulador Seguimiento IA" />
-      <div class="callout-box" style="left:20.6%;top:6.2%;width:37.5%;height:38.4%;"><span class="callout-tag">1. Interruptor + Horario Laboral + Freno Presupuesto</span></div>
-      <div class="callout-box" style="left:20.6%;top:46.8%;width:37.5%;height:24.4%;"><span class="callout-tag right">2. Cadencia (3h · 24h · 48h)</span></div>
-      <div class="callout-box" style="left:59.3%;top:6.2%;width:37.5%;height:44.2%;"><span class="callout-tag">3. Simulador + Costo ($0.00020 USD)</span></div>
-      <div class="callout-box" style="left:59.3%;top:52.6%;width:37.5%;height:16.5%;"><span class="callout-tag bottom">4. Vista Previa / Barrido manual</span></div>
+    <div class="shot-frame" style="overflow:visible;margin-bottom:6px;">
+      <img src="${m8}" alt="Vista Seguimiento automático y Simulador USD" />
+      <div class="callout-box" style="left:20.8%;top:26.2%;width:43.4%;height:47.2%;"><span class="callout-tag">1. Reglas de seguridad + Cadencia (3h · 24h · 48h)</span></div>
+      <div class="callout-box" style="left:20.8%;top:74.6%;width:43.4%;height:24.4%;"><span class="callout-tag right">2. Instrucciones entrenables</span></div>
+      <div class="callout-box" style="left:65.4%;top:26.2%;width:31.2%;height:42.0%;"><span class="callout-tag">3. Simulador + Costo ($0.00020 USD)</span></div>
+      <div class="callout-box" style="left:65.4%;top:70.0%;width:31.2%;height:17.8%;"><span class="callout-tag bottom">4. Barrido manual</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 9b. Configuración dinámica de toques, frenos de seguridad automáticos y simulador con horarios reales del asesor.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:10px;">Figura 9. Pestaña <code>Seguimiento automático</code> con la Banda Hero superior, cadencia dinámica, editor de instrucciones y simulador de costo exacto.</div>
+
+    <table class="inst" style="margin-bottom:0;">
+      <thead>
+        <tr><th style="width:28%;">Control integrado</th><th style="width:72%;">Comportamiento automático en producción</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Frenos de seguridad</strong></td><td>Se detiene al instante si el prospecto responde (marca <em>Rescatado</em>), si interviene un asesor humano, si agenda Demo, si cambia a etapa terminal o si alcanza el tope mensual USD.</td></tr>
+        <tr><td><strong>Escalamiento agotado</strong></td><td>Tras completar el último toque sin respuesta, notifica por WhatsApp/CRM al asesor para llamada directa sin apagar la escucha si el lead escribe después.</td></tr>
+        <tr><td><strong>Costo WhatsApp vs OpenAI</strong></td><td>El envío vía Evolution API cuesta <code>$0.00/msg</code>; cada seguimiento IA consume ~1,000 tokens de <code>gpt-4o-mini</code> (~<code>$0.00020 USD</code>).</td></tr>
+      </tbody>
+    </table>
   </div>
   ${ftr(11, 12)}
 </section>
@@ -634,7 +632,8 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td>1.5 / 28 Nov. 2026</td><td>Incorpora <strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> cada 15 min en horario laboral, cadencia dinámica editable, prompt entrenable, frenos automáticos por respuesta/asesor/etapa/presupuesto, escalado al asesor y simulador dry-run) + desglose dedicado de costos de Seguimientos IA en <code>AiUsageCostCard</code>.</td><td>Vigente en producción</td></tr>
+        <tr><td>1.6 / 28 Nov. 2026</td><td>Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia, pestañas subrayadas, Banda Hero unificada (consumo + vigilancia + demos), guía vertical <strong>Por dónde empezar</strong> de 5 pasos y subpestañas limpias.</td><td>Vigente en producción</td></tr>
+        <tr><td>1.5 / 28 Nov. 2026</td><td>Incorpora <strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> cada 15 min en horario laboral, cadencia dinámica editable, prompt entrenable, frenos automáticos y simulador dry-run) + desglose dedicado de costos en <code>AiUsageCostCard</code>.</td><td>Versión previa</td></tr>
         <tr><td>1.4 / 27 Nov. 2026</td><td>Agenda Google Calendar inteligente por asesor (<code>primary</code> + exclusión invitaciones &quot;en la lupa&quot; y compartidos), prioridad de Demos sobre llamadas/seguimientos y control real de costos OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td>Versión previa</td></tr>
         <tr><td>1.3 / 27 Nov. 2026</td><td>Continuidad garantizada Turnos 2–6: Watchdog (&lt;15m), notas de voz vía Whisper, autorespuestas WhatsApp Business y traza <code>ai_qualifier_last_diag</code>.</td><td>Versión previa</td></tr>
         <tr><td>1.2 / Nov. 2026</td><td>Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (SSOT trigger PostgreSQL, Erróneo y pausa automática IA).</td><td>Versión previa</td></tr>
