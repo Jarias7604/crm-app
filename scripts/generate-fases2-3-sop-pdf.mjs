@@ -29,7 +29,7 @@ function loadShot(name) {
   return `data:image/png;base64,${fs.readFileSync(full).toString('base64')}`;
 }
 
-const m1 = loadShot('f23_01_control_maestro_v17.png');
+const m1 = loadShot('f23_01_control_maestro_v18.png');
 const m2 = loadShot('f23_02_prompts_handoff.png');
 const m3 = loadShot('f23_03_playbooks_dolor.png');
 const m4 = loadShot('f23_04_enrutamiento_sla.png');
@@ -38,7 +38,7 @@ const m6 = loadShot('f23_06_chat_whatsapp_control.png');
 const mSyncLead = loadShot('sync_01_lead_erroneo.png');
 const mSyncChat = loadShot('sync_02_chat_erroneo.png');
 const mReportsCost = loadShot('f23_07_reportes_consumo_ia.png');
-const m8 = loadShot('f23_08_seguimiento_auto_v17.png');
+const m8 = loadShot('f23_08_seguimiento_auto_v18.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -203,7 +203,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.7 · Calificador Comercial (UX Minimalista, Seguimiento y Control OpenAI)</span>
+    <span>Gestión comercial / Versión 1.8 · Calificador Comercial (Horarios AM/PM, Seguimiento y Control OpenAI)</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -221,7 +221,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.7 · UX Minimalista y Divulgación Progresiva (Switches, Estado del Flujo y Pestañas de 1 Palabra)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.8 · Horarios 12h AM/PM dinámicos, atajo Cambiar y UX Minimalista</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
@@ -572,21 +572,21 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">10 / SEGUIMIENTO AUTOMÁTICO ANTI-SILENCIO (V1.7)</div>
+    <div class="kicker">10 / SEGUIMIENTO AUTOMÁTICO ANTI-SILENCIO (V1.8)</div>
     <h1 class="sec-h1" style="font-size:19.5px;">Rescate automático, cadencia editable y simulador USD</h1>
-    <p class="lead-p" style="margin-bottom:8px;">Barrido automático cada 15 min (<code>pg_cron</code>) en horario laboral para retomar chats en silencio hasta agendar demo o detectar inicio inmediato.</p>
+    <p class="lead-p" style="margin-bottom:8px;">Barrido automático cada 15 min (<code>pg_cron</code>) en horario laboral (<code>8:00 AM–5:30 PM · Sáb 8:00 AM–12:00 PM</code>) con parámetros 100% dinámicos en BD.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">08 ·</span> Configurar cadencia dinámica, entrenar instrucciones y validar costo en Seguimiento</div>
-    <p class="body-p" style="margin-bottom:6px;">En la pestaña <strong>Seguimiento</strong>, ajuste toques (1–6) con <code>-</code>/<code>+</code> y horas de espera (ej. <code>3h → 24h → 48h</code>), edite las instrucciones y use <strong>Simular mensaje</strong> (0 envíos reales) para comprobar el mensaje generado con horarios reales y su costo en USD.</p>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">08 ·</span> Configurar cadencia dinámica, atajo Cambiar y validar costo en Seguimiento</div>
+    <p class="body-p" style="margin-bottom:6px;">En <strong>Seguimiento</strong>, ajuste toques (1–6) con <code>-</code>/<code>+</code>, use <strong>Cambiar</strong> para editar el horario laboral o el tope mensual en 1 clic, edite instrucciones y valide costo USD con <strong>Simular mensaje</strong>.</p>
 
     <div class="shot-frame" style="overflow:visible;margin-bottom:6px;">
-      <img src="${m8}" alt="Vista minimalista Seguimiento y Simulador USD" />
-      <div class="callout-box" style="left:21.8%;top:39.2%;width:42.6%;height:39.5%;"><span class="callout-tag">1. Switches + Cadencia (- 3 toques +)</span></div>
+      <img src="${m8}" alt="Vista minimalista Seguimiento con horarios AM/PM y atajo Cambiar" />
+      <div class="callout-box" style="left:21.8%;top:39.2%;width:42.6%;height:39.5%;"><span class="callout-tag">1. Horario AM/PM + Cambiar + Cadencia</span></div>
       <div class="callout-box" style="left:21.8%;top:79.8%;width:42.6%;height:19.2%;"><span class="callout-tag right">2. Instrucciones entrenables</span></div>
-      <div class="callout-box" style="left:65.8%;top:39.2%;width:29.8%;height:34.4%;"><span class="callout-tag">3. Probar mensaje ($0.00020 USD)</span></div>
-      <div class="callout-box" style="left:65.8%;top:75.2%;width:29.8%;height:12.8%;"><span class="callout-tag bottom">4. Barrido manual</span></div>
+      <div class="callout-box" style="left:65.8%;top:39.2%;width:29.8%;height:30.8%;"><span class="callout-tag">3. Probar mensaje ($0.00020 USD)</span></div>
+      <div class="callout-box" style="left:65.8%;top:71.6%;width:29.8%;height:12.8%;"><span class="callout-tag bottom">4. Barrido manual</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:10px;">Figura 9. Pestaña minimalista <code>Seguimiento</code> con switches de seguridad, selector de toques, instrucciones y simulador de costo exacto.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:10px;">Figura 9. Pestaña minimalista <code>Seguimiento</code> con horario en formato <code>AM/PM</code>, enlaces directos <code>Cambiar</code>, cadencia y simulador de costo.</div>
 
     <table class="inst" style="margin-bottom:0;">
       <thead>
@@ -627,12 +627,13 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <p class="body-p" style="color:#475569;margin-bottom:12px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
 
     <h3 class="sub-h">Historial documental</h3>
-    <table class="inst">
+    <table class="inst" style="margin-bottom:10px;">
       <thead>
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
-      <tbody>
-        <tr><td>1.7 / 28 Nov. 2026</td><td>Refinamiento minimalista e intuitivo: pestañas de 1 palabra (<code>Resumen</code>, <code>Seguimiento</code>, <code>Mensajes</code>, <code>Equipo</code>, <code>Cola</code>), switches limpios tipo iOS, divulgación progresiva de horarios/presupuesto y tarjeta <strong>Estado del flujo</strong> sin ruido.</td><td>Vigente en producción</td></tr>
+      <tbody style="font-size:8.6px;">
+        <tr><td>1.8 / 28 Nov. 2026</td><td>Formato horario estándar 12h AM/PM (ej. <code>8:00 AM–5:30 PM</code>, incluyendo sábados) y enlaces directos <strong>Cambiar</strong> hacia parámetros dinámicos de jornada y presupuesto.</td><td>Vigente en producción</td></tr>
+        <tr><td>1.7 / 28 Nov. 2026</td><td>Refinamiento minimalista e intuitivo: pestañas de 1 palabra (<code>Resumen</code>, <code>Seguimiento</code>, <code>Mensajes</code>, <code>Equipo</code>, <code>Cola</code>), switches limpios tipo iOS y tarjeta <strong>Estado del flujo</strong> sin ruido.</td><td>Versión previa</td></tr>
         <tr><td>1.6 / 28 Nov. 2026</td><td>Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia, pestañas subrayadas, Banda Hero unificada y guía vertical de configuración.</td><td>Versión previa</td></tr>
         <tr><td>1.5 / 28 Nov. 2026</td><td>Incorpora <strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> cada 15 min en horario laboral, cadencia dinámica editable, prompt entrenable, frenos automáticos y simulador dry-run) + desglose dedicado de costos en <code>AiUsageCostCard</code>.</td><td>Versión previa</td></tr>
         <tr><td>1.4 / 27 Nov. 2026</td><td>Agenda Google Calendar inteligente por asesor (<code>primary</code> + exclusión invitaciones &quot;en la lupa&quot; y compartidos), prioridad de Demos sobre llamadas/seguimientos y control real de costos OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td>Versión previa</td></tr>
