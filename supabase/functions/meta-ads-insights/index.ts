@@ -2,8 +2,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   aggregateMetaInsights,
   classifyLeadOrigin,
+  classifyLeadPipelineStage,
   classifyWonCohort,
   computeDateRangePreset,
+  computeLeadQualityBreakdown,
+  computePctDelta,
+  computePreviousDateRange,
   computeRoiMetrics,
   enrichAndRankCampaigns,
   extractCampaignPrimaryResult,
@@ -12,6 +16,7 @@ import {
   normalizeAdAccountId,
   resolveWonDealAmount,
   type CrmAttributionLeadInput,
+  type LeadQualityLeadInput,
 } from './helpers.ts';
 
 const META_API_VERSION = 'v22.0';
@@ -415,11 +420,21 @@ Deno.serve(async (req: Request) => {
 
     const sinceTs = `${since}T00:00:00-06:00`;
     const untilTs = `${until}T23:59:59.999-06:00`;
+    const prevRange = computePreviousDateRange(since, until);
+    const prevSinceTs = `${prevRange.since}T00:00:00-06:00`;
+    const prevUntilTs = `${prevRange.until}T23:59:59.999-06:00`;
 
-    const [{ data: crmLeads }, { data: aiLogs }, { data: adAccounts }, { data: wonLeads }] = await Promise.all([
+    const [
+      { data: crmLeads },
+      { data: aiLogs },
+      { data: adAccounts },
+      { data: wonLeads },
+      { data: prevCrmLeads },
+      { data: prevWonLeads },
+    ] = await Promise.all([
       supabase
         .from('leads')
-        .select('id, name, company_name, source, status, value, closing_amount, created_at, meta_campaign_name, raw_meta_payload')
+        .select('id, name, company_name, phone, source, status, value, closing_amount, created_at, lost_notes, meta_campaign_name, raw_meta_payload')
         .eq('company_id', companyId)
         .gte('created_at', sinceTs)
         .lte('created_at', untilTs)
@@ -448,6 +463,21 @@ Deno.serve(async (req: Request) => {
         .lte('internal_won_date', untilTs)
         .order('internal_won_date', { ascending: false })
         .limit(2000),
+      supabase
+        .from('leads')
+        .select('id, source, status, value, closing_amount, created_at, meta_campaign_name, raw_meta_payload')
+        .eq('company_id', companyId)
+        .gte('created_at', prevSinceTs)
+        .lte('created_at', prevUntilTs)
+        .limit(5000),
+      supabase
+        .from('leads')
+        .select('id, source, status, value, closing_amount, internal_won_date, created_at, meta_campaign_name, raw_meta_payload')
+        .eq('company_id', companyId)
+        .in('status', ['Cerrado', 'Cliente'])
+        .gte('internal_won_date', prevSinceTs)
+        .lte('internal_won_date', prevUntilTs)
+        .limit(2000),
     ]);
 
     const advisorIds = [...new Set((wonLeads || []).map((l: any) => l.assigned_to).filter(Boolean))];
@@ -464,30 +494,62 @@ Deno.serve(async (req: Request) => {
 
     const crmLeadsByDay = new Map<string, number>();
     const crmLeadsForAttribution: CrmAttributionLeadInput[] = [];
+    const metaAdsQualityInputs: LeadQualityLeadInput[] = [];
+    const metaOrSocialQualityInputs: LeadQualityLeadInput[] = [];
+    const allQualityInputs: LeadQualityLeadInput[] = [];
     let totalCrmLeads = 0;
     let metaSheetLeads = 0;
+    let metaAdsLeadsCount = 0;
 
     for (const l of crmLeads || []) {
       totalCrmLeads++;
       const origin = classifyLeadOrigin(l);
-      if (origin.is_meta_or_social || isMetaOrSheetsLead(l)) metaSheetLeads++;
+      const isMetaOrSheet = origin.is_meta_or_social || isMetaOrSheetsLead(l);
+      if (isMetaOrSheet) metaSheetLeads++;
+      if (origin.is_meta_ads) metaAdsLeadsCount++;
       const dayKey = toSvYmd(l.created_at);
       if (dayKey) crmLeadsByDay.set(dayKey, (crmLeadsByDay.get(dayKey) || 0) + 1);
       const rawMeta = l.raw_meta_payload && typeof l.raw_meta_payload === 'object' ? l.raw_meta_payload : null;
+      const resolvedCampaignLabel = origin.campaign_label;
+      const resolvedAdName = rawMeta?.ad_name || rawMeta?.fields?.['ANUNCIO DE CONVERSION'] || l.meta_campaign_name || null;
+      const isWon = l.status === 'Cerrado' || l.status === 'Cliente';
+      const dealAmount = resolveWonDealAmount(l);
+      const potentialVal = Number(l.value) || 0;
+
       crmLeadsForAttribution.push({
         id: l.id,
         name: l.name || 'Lead sin nombre',
         company_name: l.company_name || null,
+        phone: l.phone || null,
         status: l.status || 'Nuevo',
-        amount: resolveWonDealAmount(l),
+        amount: dealAmount,
+        value: potentialVal,
         created_date: dayKey,
-        campaign_label: origin.campaign_label,
-        ad_name: rawMeta?.ad_name || rawMeta?.fields?.['ANUNCIO DE CONVERSION'] || l.meta_campaign_name || null,
+        campaign_label: resolvedCampaignLabel,
+        ad_name: resolvedAdName,
         sheet_name: rawMeta?.sheet_name || null,
-        is_won: l.status === 'Cerrado' || l.status === 'Cliente',
-        is_meta_or_social: origin.is_meta_or_social || isMetaOrSheetsLead(l),
+        lost_notes: l.lost_notes || null,
+        is_won: isWon,
+        is_meta_or_social: isMetaOrSheet,
         is_meta_ads: origin.is_meta_ads,
       });
+
+      const qItem: LeadQualityLeadInput = {
+        id: l.id,
+        name: l.name || 'Lead sin nombre',
+        company_name: l.company_name || null,
+        phone: l.phone || null,
+        status: l.status || 'Nuevo',
+        amount: dealAmount,
+        value: potentialVal,
+        created_date: dayKey,
+        campaign_label: resolvedAdName || resolvedCampaignLabel,
+        lost_notes: l.lost_notes || null,
+        is_won: isWon,
+      };
+      allQualityInputs.push(qItem);
+      if (origin.is_meta_ads) metaAdsQualityInputs.push(qItem);
+      if (isMetaOrSheet) metaOrSocialQualityInputs.push(qItem);
     }
 
     const wonAmountByDay = new Map<string, number>();
@@ -575,16 +637,64 @@ Deno.serve(async (req: Request) => {
           won_date: wonDateKey,
           cohort: cohortInfo.cohort,
           days_to_close: cohortInfo.days_to_close,
+          has_date_anomaly: cohortInfo.has_date_anomaly,
         });
       }
     }
 
+    // Compute previous-period CRM stats for period-over-period comparisons
+    let prevCrmMetaLeads = 0;
+    let prevCrmErroneousLeads = 0;
+    for (const pl of prevCrmLeads || []) {
+      const origin = classifyLeadOrigin(pl);
+      if (origin.is_meta_ads || origin.is_meta_or_social || isMetaOrSheetsLead(pl)) {
+        if (origin.is_meta_ads) {
+          prevCrmMetaLeads++;
+          if (classifyLeadPipelineStage(pl.status) === 'erroneous') {
+            prevCrmErroneousLeads++;
+          }
+        }
+      }
+    }
+    const prevErrRatePct =
+      prevCrmMetaLeads > 0 ? Number(((prevCrmErroneousLeads / prevCrmMetaLeads) * 100).toFixed(1)) : 0;
+
+    let prevWonDealsAll = 0;
+    let prevWonAmountAll = 0;
+    let prevWonDealsMetaAds = 0;
+    let prevWonAmountMetaAds = 0;
+    let prevWonDealsMetaSocial = 0;
+    let prevWonAmountMetaSocial = 0;
+    for (const pw of prevWonLeads || []) {
+      const amt = resolveWonDealAmount(pw);
+      const origin = classifyLeadOrigin(pw);
+      prevWonDealsAll++;
+      prevWonAmountAll += amt;
+      if (origin.is_meta_ads) {
+        prevWonDealsMetaAds++;
+        prevWonAmountMetaAds += amt;
+      }
+      if (origin.is_meta_or_social) {
+        prevWonDealsMetaSocial++;
+        prevWonAmountMetaSocial += amt;
+      }
+    }
+    prevWonAmountAll = Number(prevWonAmountAll.toFixed(2));
+    prevWonAmountMetaAds = Number(prevWonAmountMetaAds.toFixed(2));
+    prevWonAmountMetaSocial = Number(prevWonAmountMetaSocial.toFixed(2));
+
     const aiCostUsd = Number(
       (aiLogs || []).reduce((acc: number, row: any) => acc + (Number(row?.estimated_cost_usd) || 0), 0).toFixed(4),
     );
+    const allLeadQuality = computeLeadQualityBreakdown(allQualityInputs);
+    const effectiveMetaQualityInputs =
+      metaAdsQualityInputs.length > 0 ? metaAdsQualityInputs : metaOrSocialQualityInputs;
+    const baseMetaLeadQuality = computeLeadQualityBreakdown(effectiveMetaQualityInputs);
+
     const crmStats = {
       total_leads: totalCrmLeads,
       meta_sheet_leads: metaSheetLeads,
+      meta_ads_leads: metaAdsLeadsCount,
       won_deals: wonDeals,
       won_closed_count: wonClosedCount,
       won_client_count: wonClientCount,
@@ -605,6 +715,8 @@ Deno.serve(async (req: Request) => {
         other_amount: Number(otherAmount.toFixed(2)),
       },
       won_items: wonItems,
+      meta_lead_quality: baseMetaLeadQuality,
+      all_lead_quality: allLeadQuality,
       ai_cost_usd: aiCostUsd,
       ai_calls: (aiLogs || []).length,
     };
@@ -645,6 +757,39 @@ Deno.serve(async (req: Request) => {
         metaWonDeals: crmStats.won_meta_deals,
       });
 
+      const emptyComparison = {
+        since: prevRange.since,
+        until: prevRange.until,
+        spend: 0,
+        lead_campaigns_spend: 0,
+        meta_leads: 0,
+        lead_campaigns_cpl: 0,
+        cpl: 0,
+        reach: 0,
+        ctr: 0,
+        crm_meta_leads: prevCrmMetaLeads,
+        crm_erroneous_leads: prevCrmErroneousLeads,
+        crm_erroneous_rate_pct: prevErrRatePct,
+        won_deals_all: prevWonDealsAll,
+        won_amount_all: prevWonAmountAll,
+        won_deals_meta_ads: prevWonDealsMetaAds,
+        won_amount_meta_ads: prevWonAmountMetaAds,
+        won_deals_meta_social: prevWonDealsMetaSocial,
+        won_amount_meta_social: prevWonAmountMetaSocial,
+        deltas: {
+          spend_pct: null,
+          meta_leads_pct: null,
+          lead_cpl_pct: null,
+          won_amount_meta_ads_pct: computePctDelta(metaAdsAmount, prevWonAmountMetaAds),
+          won_amount_meta_social_pct: computePctDelta(wonMetaAmount, prevWonAmountMetaSocial),
+          won_amount_all_pct: computePctDelta(wonAmount, prevWonAmountAll),
+          erroneous_rate_diff_pp:
+            metaAdsLeadsCount > 0 && prevCrmMetaLeads > 0
+              ? Number((baseMetaLeadQuality.erroneous_rate_pct - prevErrRatePct).toFixed(1))
+              : null,
+        },
+      };
+
       return json({
         ok: true,
         connected: false,
@@ -656,6 +801,7 @@ Deno.serve(async (req: Request) => {
           spend: 0,
           impressions: 0,
           reach: 0,
+          frequency: 0,
           clicks: 0,
           link_clicks: 0,
           meta_leads: 0,
@@ -663,11 +809,15 @@ Deno.serve(async (req: Request) => {
           cpc: 0,
           cpm: 0,
           cpl: 0,
+          lead_campaigns_spend: 0,
+          lead_campaigns_cpl: 0,
+          other_campaigns_spend: 0,
         },
         daily: crmOnlyDaily,
         campaigns: [],
         crm: crmStats,
         roi,
+        comparison: emptyComparison,
       });
     }
 
@@ -677,7 +827,13 @@ Deno.serve(async (req: Request) => {
       adAccounts[0];
 
     const timeRangeParam = encodeURIComponent(JSON.stringify({ since, until }));
+    const prevTimeRangeParam = encodeURIComponent(JSON.stringify({ since: prevRange.since, until: prevRange.until }));
     const tokenParam = encodeURIComponent(activeAcc.access_token || '');
+
+    const accountSummaryUrl =
+      `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
+      `?fields=spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions` +
+      `&time_range=${timeRangeParam}&limit=1&access_token=${tokenParam}`;
 
     const dailyUrl =
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
@@ -688,6 +844,16 @@ Deno.serve(async (req: Request) => {
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
       `?level=campaign&fields=campaign_id,campaign_name,objective,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions,cost_per_action_type` +
       `&time_range=${timeRangeParam}&limit=60&access_token=${tokenParam}`;
+
+    const prevAccountSummaryUrl =
+      `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
+      `?fields=spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions` +
+      `&time_range=${prevTimeRangeParam}&limit=1&access_token=${tokenParam}`;
+
+    const prevCampUrl =
+      `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
+      `?level=campaign&fields=campaign_id,campaign_name,objective,spend,impressions,reach,clicks,actions` +
+      `&time_range=${prevTimeRangeParam}&limit=60&access_token=${tokenParam}`;
 
     const campMetaFieldsFull =
       'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(100){id,name,creative{thumbnail_url,image_url}},adsets.limit(50){id,name}';
@@ -700,10 +866,13 @@ Deno.serve(async (req: Request) => {
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
       `?fields=${encodeURIComponent(campMetaFieldsFull)}&limit=100&access_token=${tokenParam}`;
 
-    const [dailyRes, campRes, campMetaRes] = await Promise.all([
+    const [dailyRes, campRes, campMetaRes, accountSummaryRes, prevAccountSummaryRes, prevCampRes] = await Promise.all([
       fetchJsonWithTimeout(dailyUrl),
       fetchJsonWithTimeout(campUrl),
       fetchJsonWithTimeout(campMetaUrl),
+      fetchJsonWithTimeout(accountSummaryUrl).catch(() => null),
+      fetchJsonWithTimeout(prevAccountSummaryUrl).catch(() => null),
+      fetchJsonWithTimeout(prevCampUrl).catch(() => null),
     ]);
 
     let metaCampaignRows: any[] = [];
@@ -735,10 +904,75 @@ Deno.serve(async (req: Request) => {
     }
 
     const rawCampRows = Array.isArray(campRes.data?.data) ? campRes.data.data : [];
+    const accountSummaryRow =
+      accountSummaryRes?.ok && !accountSummaryRes?.data?.error && Array.isArray(accountSummaryRes?.data?.data)
+        ? accountSummaryRes.data.data[0] || null
+        : null;
+
     const agg = aggregateMetaInsights(
       Array.isArray(dailyRes.data?.data) ? dailyRes.data.data : [],
       rawCampRows,
+      accountSummaryRow,
     );
+
+    const metaLeadQuality = computeLeadQualityBreakdown(effectiveMetaQualityInputs, {
+      leadSpend: agg.summary.lead_campaigns_spend || agg.summary.spend,
+      baseCpl: agg.summary.lead_campaigns_cpl || agg.summary.cpl,
+    });
+    crmStats.meta_lead_quality = metaLeadQuality;
+
+    // Previous period Meta aggregation (best-effort)
+    const prevAccountRow =
+      prevAccountSummaryRes?.ok &&
+      !prevAccountSummaryRes?.data?.error &&
+      Array.isArray(prevAccountSummaryRes?.data?.data)
+        ? prevAccountSummaryRes.data.data[0] || null
+        : null;
+    const prevRawCampRows =
+      prevCampRes?.ok && !prevCampRes?.data?.error && Array.isArray(prevCampRes?.data?.data)
+        ? prevCampRes.data.data
+        : [];
+    const prevAgg = aggregateMetaInsights(
+      prevAccountRow ? [prevAccountRow] : [],
+      prevRawCampRows,
+      prevAccountRow,
+    );
+
+    const comparison = {
+      since: prevRange.since,
+      until: prevRange.until,
+      spend: prevAgg.summary.spend,
+      lead_campaigns_spend: prevAgg.summary.lead_campaigns_spend,
+      meta_leads: prevAgg.summary.meta_leads,
+      lead_campaigns_cpl: prevAgg.summary.lead_campaigns_cpl,
+      cpl: prevAgg.summary.cpl,
+      reach: prevAgg.summary.reach,
+      ctr: prevAgg.summary.ctr,
+      crm_meta_leads: prevCrmMetaLeads,
+      crm_erroneous_leads: prevCrmErroneousLeads,
+      crm_erroneous_rate_pct: prevErrRatePct,
+      won_deals_all: prevWonDealsAll,
+      won_amount_all: prevWonAmountAll,
+      won_deals_meta_ads: prevWonDealsMetaAds,
+      won_amount_meta_ads: prevWonAmountMetaAds,
+      won_deals_meta_social: prevWonDealsMetaSocial,
+      won_amount_meta_social: prevWonAmountMetaSocial,
+      deltas: {
+        spend_pct: computePctDelta(agg.summary.spend, prevAgg.summary.spend),
+        meta_leads_pct: computePctDelta(agg.summary.meta_leads, prevAgg.summary.meta_leads),
+        lead_cpl_pct: computePctDelta(
+          agg.summary.lead_campaigns_cpl || agg.summary.cpl,
+          prevAgg.summary.lead_campaigns_cpl || prevAgg.summary.cpl,
+        ),
+        won_amount_meta_ads_pct: computePctDelta(metaAdsAmount, prevWonAmountMetaAds),
+        won_amount_meta_social_pct: computePctDelta(wonMetaAmount, prevWonAmountMetaSocial),
+        won_amount_all_pct: computePctDelta(wonAmount, prevWonAmountAll),
+        erroneous_rate_diff_pp:
+          metaAdsLeadsCount > 0 && prevCrmMetaLeads > 0
+            ? Number((metaLeadQuality.erroneous_rate_pct - prevErrRatePct).toFixed(1))
+            : null,
+      },
+    };
     const enrichedCampaignData = enrichAndRankCampaigns(
       agg.campaigns,
       metaCampaignRows,
@@ -808,6 +1042,7 @@ Deno.serve(async (req: Request) => {
       unattributed_crm: enrichedCampaignData.unattributed_crm,
       crm: crmStats,
       roi,
+      comparison,
       ...(metaError ? { meta_error: metaError } : {}),
     });
   } catch (err: any) {

@@ -218,10 +218,13 @@ test('7. classifyLeadOrigin and classifyWonCohort attribute Redes Sociales, Meta
   assert.equal(directLead.source_label, 'Otros');
 
   const sameMonth = mod.classifyWonCohort('2026-11-04', '2026-11-13', '2026-11-01');
-  assert.deepEqual(sameMonth, { cohort: 'same_period', days_to_close: 9 });
+  assert.deepEqual(sameMonth, { cohort: 'same_period', days_to_close: 9, has_date_anomaly: false });
 
   const prevMonth = mod.classifyWonCohort('2026-10-18', '2026-11-06', '2026-11-01');
-  assert.deepEqual(prevMonth, { cohort: 'previous_period', days_to_close: 19 });
+  assert.deepEqual(prevMonth, { cohort: 'previous_period', days_to_close: 19, has_date_anomaly: false });
+
+  const inverted = mod.classifyWonCohort('2026-11-06', '2026-11-05', '2026-11-01');
+  assert.deepEqual(inverted, { cohort: 'same_period', days_to_close: 0, has_date_anomaly: true });
 });
 
 test('8. matchBrandSocialAccounts & pickDistinctPlatformAccounts match brands to pages and deduplicate platforms', () => {
@@ -574,4 +577,126 @@ test('12. enrichAndRankCampaigns matches Google Sheet AD_NAME via Meta ads/adset
   // October deal stayed unattributed cleanly
   assert.equal(out.unattributed_crm.won_deals, 1);
   assert.equal(out.unattributed_crm.won_amount, 525.45);
+});
+
+test('13. aggregateMetaInsights uses deduplicated accountSummaryRow.reach and separates lead_campaigns_cpl from blended cpl', () => {
+  const dailyRows = [
+    { date_start: '2026-11-01', spend: '250.00', impressions: '80000', reach: '68000', clicks: '1500', actions: [{ action_type: 'lead', value: '25' }] },
+    { date_start: '2026-11-02', spend: '265.01', impressions: '77418', reach: '67129', clicks: '1531', actions: [{ action_type: 'lead', value: '26' }] },
+  ];
+  const campRows = [
+    {
+      campaign_id: 'lead-1',
+      campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026',
+      objective: 'OUTCOME_LEADS',
+      spend: '470.32',
+      impressions: '97000',
+      reach: '38400',
+      clicks: '1700',
+      actions: [{ action_type: 'lead', value: '51' }],
+    },
+    {
+      campaign_id: 'growth-1',
+      campaign_name: 'CAMPAÑA CRECIMIENTO - NOVIEMBRE 2026',
+      objective: 'OUTCOME_ENGAGEMENT',
+      spend: '39.68',
+      impressions: '54000',
+      reach: '28800',
+      clicks: '1100',
+      actions: [{ action_type: 'instagram_profile_visit', value: '941' }],
+    },
+    {
+      campaign_id: 'growth-2',
+      campaign_name: 'CAMPAÑA CRECIMIENTO - OCTUBRE 2026',
+      objective: 'OUTCOME_ENGAGEMENT',
+      spend: '5.01',
+      impressions: '6418',
+      reach: '5500',
+      clicks: '231',
+      actions: [{ action_type: 'instagram_profile_visit', value: '684' }],
+    },
+  ];
+  const accountSummaryRow = {
+    spend: '515.01',
+    impressions: '157418',
+    reach: '69850',
+    frequency: '2.25',
+    clicks: '3031',
+  };
+
+  const out = mod.aggregateMetaInsights(dailyRows, campRows, accountSummaryRow);
+  assert.equal(out.summary.reach, 69850); // NOT 135129
+  assert.equal(out.summary.frequency, 2.25);
+  assert.equal(out.summary.spend, 515.01);
+  assert.equal(out.summary.cpl, 10.1);
+  assert.equal(out.summary.lead_campaigns_spend, 470.32);
+  assert.equal(out.summary.lead_campaigns_cpl, 9.22);
+  assert.equal(out.summary.other_campaigns_spend, 44.69);
+
+  // Without accountSummaryRow, falls back to max campaign reach (never summing daily)
+  const fallbackOut = mod.aggregateMetaInsights(dailyRows, campRows);
+  assert.equal(fallbackOut.summary.reach, 38400);
+});
+
+test('14. computePreviousDateRange and computePctDelta handle MTD, full months, Feb clamp, and rolling 7d ranges', () => {
+  assert.deepEqual(mod.computePreviousDateRange('2026-11-01', '2026-11-28'), {
+    since: '2026-10-01',
+    until: '2026-10-28',
+  });
+  assert.deepEqual(mod.computePreviousDateRange('2026-10-01', '2026-10-31'), {
+    since: '2026-09-01',
+    until: '2026-09-30',
+  });
+  assert.deepEqual(mod.computePreviousDateRange('2026-03-01', '2026-03-31'), {
+    since: '2026-02-01',
+    until: '2026-02-28',
+  });
+  assert.deepEqual(mod.computePreviousDateRange('2026-11-21', '2026-11-27'), {
+    since: '2026-11-14',
+    until: '2026-11-20',
+  });
+
+  assert.equal(mod.computePctDelta(120, 100), 20);
+  assert.equal(mod.computePctDelta(75, 100), -25);
+  assert.equal(mod.computePctDelta(100, 0), null);
+});
+
+test('15. classifyLeadPipelineStage, computeLeadQualityBreakdown, and enrichAndRankCampaigns track erroneous leads and open pipeline', () => {
+  assert.equal(mod.classifyLeadPipelineStage('Erróneo'), 'erroneous');
+  assert.equal(mod.classifyLeadPipelineStage('erroneo'), 'erroneous');
+  assert.equal(mod.classifyLeadPipelineStage('Número inválido'), 'erroneous');
+  assert.equal(mod.classifyLeadPipelineStage('Cerrado'), 'won');
+  assert.equal(mod.classifyLeadPipelineStage('Cliente'), 'won');
+  assert.equal(mod.classifyLeadPipelineStage('Cotizado'), 'active_pipeline');
+  assert.equal(mod.classifyLeadPipelineStage('En seguimiento'), 'active_pipeline');
+  assert.equal(mod.classifyLeadPipelineStage('Nuevo'), 'uncontacted');
+  assert.equal(mod.classifyLeadPipelineStage('Prospecto'), 'uncontacted');
+  assert.equal(mod.classifyLeadPipelineStage('Perdido'), 'lost');
+
+  const sampleLeads = [
+    { id: '1', name: 'Marvin', status: 'Cerrado', amount: 423.75, value: 423.75, created_date: '2026-11-26', is_won: true },
+    { id: '2', name: 'Carlos', status: 'Cotizado', amount: 0, value: 1200, created_date: '2026-11-20', is_won: false },
+    { id: '3', name: 'Luis', status: 'En seguimiento', amount: 0, value: 600, created_date: '2026-11-18', is_won: false },
+    { id: '4', name: 'Maria', status: 'Nuevo', amount: 0, value: 0, created_date: '2026-11-27', is_won: false },
+    { id: '5', name: 'Bad Num', phone: '00000000', status: 'Erróneo', amount: 0, value: 0, created_date: '2026-11-22', lost_notes: 'WhatsApp inexistente', is_won: false },
+    { id: '6', name: 'Lost One', status: 'Perdido', amount: 0, value: 300, created_date: '2026-11-12', is_won: false },
+  ];
+
+  const breakdown = mod.computeLeadQualityBreakdown(sampleLeads, { leadSpend: 60, baseCpl: 10 });
+  assert.equal(breakdown.total_leads, 6);
+  assert.equal(breakdown.erroneous_leads, 1);
+  assert.equal(breakdown.valid_leads, 5);
+  assert.equal(breakdown.erroneous_rate_pct, 16.7);
+  assert.equal(breakdown.active_pipeline_leads, 2);
+  assert.equal(breakdown.uncontacted_leads, 1);
+  assert.equal(breakdown.open_leads, 3);
+  assert.equal(breakdown.open_pipeline_amount, 1800);
+  assert.equal(breakdown.lost_leads, 1);
+  assert.equal(breakdown.won_leads, 1);
+  assert.equal(breakdown.close_rate_total_pct, 16.7);
+  assert.equal(breakdown.close_rate_valid_pct, 20);
+  assert.equal(breakdown.effective_valid_cpl, 12);
+  assert.equal(breakdown.estimated_erroneous_spend, 10);
+  assert.equal(breakdown.erroneous_items.length, 1);
+  assert.equal(breakdown.erroneous_items[0].lost_notes, 'WhatsApp inexistente');
 });

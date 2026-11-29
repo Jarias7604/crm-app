@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import type {
     CampaignWinnerSummary,
+    LeadQualityBreakdown,
     MetaAdsCampaignPoint,
+    MetaAdsComparisonSummary,
     MetaAdsInsightsResponse,
     MetaAdsWonDealItem,
 } from '../../services/social/metaAdsService';
@@ -17,6 +19,7 @@ import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import {
     fmtCompactMetric,
     fmtUsd,
+    formatDeltaPill,
     getStatusMeta,
     resolveCampaignsWithFallback,
 } from './campaignDisplayUtils';
@@ -31,6 +34,8 @@ interface MetaCampaignsViewProps {
     winner?: CampaignWinnerSummary | null;
     unattributedCrm?: { leads: number; won_deals: number; won_amount: number };
     wonItems: MetaAdsWonDealItem[];
+    metaQuality?: LeadQualityBreakdown;
+    comparison?: MetaAdsComparisonSummary;
     connected: boolean;
     loading: boolean;
     since: string;
@@ -48,6 +53,8 @@ export function MetaCampaignsView({
     winner: backendWinner,
     unattributedCrm,
     wonItems,
+    metaQuality,
+    comparison,
     connected,
     loading,
     since,
@@ -91,10 +98,18 @@ export function MetaCampaignsView({
         () => campaigns.reduce((acc, c) => acc + (Number(c.crm_won_deals) || 0), 0),
         [campaigns],
     );
+    const totalCrmErroneousAttributed = useMemo(
+        () => campaigns.reduce((acc, c) => acc + (Number(c.crm_erroneous_leads) || 0), 0),
+        [campaigns],
+    );
     const overallRoas =
         summary.spend > 0 && totalWonAttributed > 0
             ? Number((totalWonAttributed / summary.spend).toFixed(2))
             : null;
+    const leadCpl = summary.lead_campaigns_cpl || summary.cpl;
+    const otherSpend = summary.other_campaigns_spend || 0;
+    const hasBlendedDiff = otherSpend > 0 && summary.meta_leads > 0 && Math.abs(leadCpl - summary.cpl) >= 0.05;
+    const cplDeltaPill = formatDeltaPill(comparison?.deltas?.lead_cpl_pct, { invertColor: true });
 
     const filteredCampaigns = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -166,21 +181,39 @@ export function MetaCampaignsView({
                     </div>
 
                     <div className="lg:pl-5">
-                        <div className="text-[11px] font-semibold text-slate-500">Costo promedio / lead</div>
+                        <div className="text-[11px] font-semibold text-slate-500">
+                            {hasBlendedDiff ? 'Costo / lead (Leads)' : 'Costo promedio / lead'}
+                        </div>
                         <div className="flex flex-wrap items-baseline gap-2 mt-1">
                             <span className="text-2xl sm:text-[26px] font-black text-[#1D4ED8] tracking-tight tabular-nums">
-                                {loading ? '…' : summary.meta_leads > 0 ? fmtUsd(summary.cpl) : '—'}
+                                {loading ? '…' : summary.meta_leads > 0 ? fmtUsd(leadCpl) : '—'}
                             </span>
+                            {!loading && cplDeltaPill && (
+                                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${cplDeltaPill.className}`}>
+                                    {cplDeltaPill.text}
+                                </span>
+                            )}
                             {overallRoas !== null && (
                                 <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-100 text-emerald-800">
                                     {overallRoas}x ROAS CRM
                                 </span>
                             )}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                            {totalWonAttributed > 0
-                                ? `${fmtUsd(totalWonAttributed)} atribuidos en CRM`
-                                : `CPC prom. ${fmtUsd(summary.cpc)}`}
+                        <div className="text-[11px] text-slate-500 mt-0.5 space-y-0.5">
+                            <div>
+                                {hasBlendedDiff ? `Global c/Crecimiento: ${fmtUsd(summary.cpl)}` : ''}
+                                {hasBlendedDiff && totalWonAttributed > 0 ? ' · ' : ''}
+                                {totalWonAttributed > 0
+                                    ? `${fmtUsd(totalWonAttributed)} atribuidos en CRM`
+                                    : !hasBlendedDiff
+                                      ? `CPC prom. ${fmtUsd(summary.cpc)}`
+                                      : ''}
+                            </div>
+                            {metaQuality && metaQuality.erroneous_leads > 0 && metaQuality.effective_valid_cpl && (
+                                <div className="text-rose-700 font-medium">
+                                    CPL válido: {fmtUsd(metaQuality.effective_valid_cpl)} ({metaQuality.erroneous_leads} erróneos)
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -363,7 +396,11 @@ export function MetaCampaignsView({
                                     {(c.crm_won_deals || 0) > 0 ? (
                                         <div className="rounded-xl bg-emerald-50/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-emerald-800">
                                             <span>
-                                                {c.crm_leads || 0} leads CRM · {c.crm_won_deals} cierre(s) ({fmtUsd(c.crm_won_amount)})
+                                                {c.crm_leads || 0} CRM
+                                                {(c.crm_erroneous_leads || 0) > 0 ? ` (${c.crm_erroneous_leads} erróneos)` : ''}
+                                                {(c.crm_open_leads || 0) > 0 ? ` · ${c.crm_open_leads} abiertos` : ''}
+                                                {' · '}
+                                                {c.crm_won_deals} cierre(s) ({fmtUsd(c.crm_won_amount)})
                                             </span>
                                             {c.roas !== null && c.roas !== undefined && (
                                                 <span className="font-extrabold shrink-0">ROAS {c.roas}x</span>
@@ -371,7 +408,11 @@ export function MetaCampaignsView({
                                         </div>
                                     ) : (c.crm_leads || 0) > 0 ? (
                                         <div className="rounded-xl bg-[#EFF6FF] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#1D4ED8]">
-                                            <span>{c.crm_leads} lead(s) en CRM · 0 cierres</span>
+                                            <span>
+                                                {c.crm_leads} lead(s) CRM
+                                                {(c.crm_erroneous_leads || 0) > 0 ? ` · ${c.crm_erroneous_leads} erróneos` : ''}
+                                                {' · 0 cierres'}
+                                            </span>
                                             <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                                         </div>
                                     ) : c.insight_note ? (
@@ -496,7 +537,14 @@ export function MetaCampaignsView({
                                                                 {c.crm_won_deals} cierre{c.crm_won_deals === 1 ? '' : 's'} · {fmtUsd(c.crm_won_amount)}
                                                             </span>
                                                             <div className="text-[10.5px] text-slate-500">
-                                                                {c.crm_leads || 0} lead(s) CRM
+                                                                {c.crm_leads || 0} CRM
+                                                                {(c.crm_erroneous_leads || 0) > 0 && (
+                                                                    <span className="text-rose-600 font-semibold">
+                                                                        {' · '}
+                                                                        {c.crm_erroneous_leads} erróneo{c.crm_erroneous_leads === 1 ? '' : 's'}
+                                                                    </span>
+                                                                )}
+                                                                {(c.crm_open_leads || 0) > 0 ? ` · ${c.crm_open_leads} abiertos` : ''}
                                                                 {c.roas ? ` · ROAS ${c.roas}x` : ''}
                                                             </div>
                                                         </div>
@@ -505,7 +553,14 @@ export function MetaCampaignsView({
                                                             <span className="font-semibold text-slate-800 tabular-nums">
                                                                 {c.crm_leads} lead{c.crm_leads === 1 ? '' : 's'} CRM
                                                             </span>
-                                                            <div className="text-[10.5px] text-slate-400">0 cierres</div>
+                                                            <div className="text-[10.5px] text-slate-400">
+                                                                {(c.crm_erroneous_leads || 0) > 0 ? (
+                                                                    <span className="text-rose-600 font-semibold">
+                                                                        {c.crm_erroneous_leads} erróneos ·{' '}
+                                                                    </span>
+                                                                ) : null}
+                                                                0 cierres
+                                                            </div>
                                                         </div>
                                                     ) : (
                                                         <span className="text-slate-400">—</span>
@@ -529,11 +584,23 @@ export function MetaCampaignsView({
                                             {summary.meta_leads.toLocaleString('en-US')} form.
                                         </td>
                                         <td className="py-3 px-4 text-right text-[#1D4ED8]">
-                                            {summary.meta_leads > 0 ? `${fmtUsd(summary.cpl)} / lead` : '—'}
+                                            {summary.meta_leads > 0 ? (
+                                                <div>
+                                                    <div>{fmtUsd(leadCpl)} / lead</div>
+                                                    {hasBlendedDiff && (
+                                                        <div className="text-[10px] font-medium text-slate-500">
+                                                            Global {fmtUsd(summary.cpl)}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                '—'
+                                            )}
                                         </td>
                                         <td className="py-3 px-4 text-right">{fmtUsd(summary.spend)}</td>
                                         <td className="py-3 px-4 text-right text-slate-600">
-                                            {fmtCompactMetric(summary.reach)} · {summary.ctr}%
+                                            <div>{fmtCompactMetric(summary.reach)} · {summary.ctr}%</div>
+                                            <div className="text-[10px] font-medium text-slate-400">Alcance cuenta</div>
                                         </td>
                                         <td className="py-3 px-4 text-right">
                                             {totalCrmLeadsAttributed > 0 || totalCrmWonDealsAttributed > 0 ? (
@@ -543,7 +610,13 @@ export function MetaCampaignsView({
                                                         {totalWonAttributed > 0 ? ` · ${fmtUsd(totalWonAttributed)}` : ''}
                                                     </span>
                                                     <div className="text-[10.5px] font-medium text-slate-500">
-                                                        {totalCrmLeadsAttributed} lead(s) CRM
+                                                        {totalCrmLeadsAttributed} CRM
+                                                        {totalCrmErroneousAttributed > 0 && (
+                                                            <span className="text-rose-600 font-semibold">
+                                                                {' · '}
+                                                                {totalCrmErroneousAttributed} erróneos
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </div>
                                             ) : (

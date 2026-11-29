@@ -60,6 +60,57 @@ export interface CampaignCrmLeadSummary {
   amount: number;
   created_date: string;
   is_won: boolean;
+  stage_bucket?: LeadStageBucket;
+  phone?: string | null;
+  lost_notes?: string | null;
+}
+
+export type LeadStageBucket = 'won' | 'erroneous' | 'lost' | 'uncontacted' | 'active_pipeline';
+
+export interface LeadQualityLeadInput {
+  id: string;
+  name: string;
+  company_name?: string | null;
+  phone?: string | null;
+  status: string;
+  amount: number;
+  value?: number;
+  created_date: string;
+  campaign_label?: string | null;
+  lost_notes?: string | null;
+  is_won: boolean;
+}
+
+export interface ErroneousLeadItem {
+  id: string;
+  name: string;
+  company_name: string | null;
+  phone: string | null;
+  status: string;
+  created_date: string;
+  campaign_label: string | null;
+  lost_notes: string | null;
+}
+
+export interface LeadQualityBreakdown {
+  total_leads: number;
+  valid_leads: number;
+  erroneous_leads: number;
+  erroneous_rate_pct: number;
+  uncontacted_leads: number;
+  active_pipeline_leads: number;
+  open_leads: number;
+  open_pipeline_amount: number;
+  active_pipeline_amount: number;
+  lost_leads: number;
+  won_leads: number;
+  won_amount: number;
+  close_rate_total_pct: number;
+  close_rate_valid_pct: number;
+  effective_valid_cpl: number | null;
+  estimated_erroneous_spend: number;
+  erroneous_items: ErroneousLeadItem[];
+  status_counts: Record<string, number>;
 }
 
 export interface CampaignWinnerSummary {
@@ -122,6 +173,18 @@ export interface MetaAdsCampaignPoint {
   crm_won_amount?: number;
   roas?: number | null;
   crm_leads_sample?: CampaignCrmLeadSummary[];
+  crm_valid_leads?: number;
+  crm_erroneous_leads?: number;
+  crm_erroneous_rate_pct?: number;
+  crm_open_leads?: number;
+  crm_uncontacted_leads?: number;
+  crm_active_pipeline_leads?: number;
+  crm_open_pipeline_amount?: number;
+  crm_lost_leads?: number;
+  crm_close_rate_pct?: number;
+  crm_close_rate_valid_pct?: number;
+  effective_valid_cpl?: number | null;
+  estimated_erroneous_spend?: number;
   performance_badge?: 'top' | 'efficient' | 'attention' | null;
   insight_note?: string | null;
 }
@@ -130,6 +193,7 @@ export interface MetaAdsSummary {
   spend: number;
   impressions: number;
   reach: number;
+  frequency: number;
   clicks: number;
   link_clicks: number;
   meta_leads: number;
@@ -137,6 +201,9 @@ export interface MetaAdsSummary {
   cpc: number;
   cpm: number;
   cpl: number;
+  lead_campaigns_spend: number;
+  lead_campaigns_cpl: number;
+  other_campaigns_spend: number;
 }
 
 export interface MetaAdsRoiSummary {
@@ -276,6 +343,7 @@ export function extractMetaLinkClicks(row: MetaInsightRowLike | null | undefined
 export function aggregateMetaInsights(
   dailyRows: MetaInsightRowLike[],
   campaignRows: MetaInsightRowLike[],
+  accountSummaryRow?: MetaInsightRowLike | null,
 ): {
   summary: MetaAdsSummary;
   daily: MetaAdsDailyPoint[];
@@ -367,16 +435,48 @@ export function aggregateMetaInsights(
     sourceForTotals.reduce((acc, row) => acc + (Number(row.spend) || 0), 0).toFixed(2),
   );
   const totalImpressions = sourceForTotals.reduce((acc, row) => acc + (Number(row.impressions) || 0), 0);
-  const totalReach = sourceForTotals.reduce((acc, row) => acc + (Number(row.reach) || 0), 0);
+  // NEVER sum daily reach across days (inflates unique people reached across the period).
+  const accountReach = Number(accountSummaryRow?.reach);
+  const totalReach =
+    Number.isFinite(accountReach) && accountReach > 0
+      ? Math.round(accountReach)
+      : campaigns.length > 0
+        ? Math.max(0, ...campaigns.map((c) => Number(c.reach) || 0))
+        : daily.length > 0
+          ? Math.max(0, ...daily.map((d) => Number(d.reach) || 0))
+          : 0;
+  const rawAccFreq = Number(accountSummaryRow?.frequency);
+  const frequency =
+    Number.isFinite(rawAccFreq) && rawAccFreq > 0
+      ? Number(rawAccFreq.toFixed(2))
+      : totalReach > 0
+        ? Number((totalImpressions / totalReach).toFixed(2))
+        : 0;
+
   const totalClicks = sourceForTotals.reduce((acc, row) => acc + (Number(row.clicks) || 0), 0);
   const totalLinkClicks = sourceForTotals.reduce((acc, row) => acc + (Number(row.link_clicks) || 0), 0);
   const totalMetaLeads = sourceForTotals.reduce((acc, row) => acc + (Number(row.meta_leads) || 0), 0);
+
+  const leadCampaignsSpend = Number(
+    campaigns
+      .filter((c) => c.meta_leads > 0 || c.result_type === 'leads')
+      .reduce((acc, c) => acc + (Number(c.spend) || 0), 0)
+      .toFixed(2),
+  );
+  const leadCampaignsCpl =
+    totalMetaLeads > 0 && leadCampaignsSpend > 0
+      ? Number((leadCampaignsSpend / totalMetaLeads).toFixed(2))
+      : totalMetaLeads > 0
+        ? Number((totalSpend / totalMetaLeads).toFixed(2))
+        : 0;
+  const otherCampaignsSpend = Number(Math.max(0, totalSpend - leadCampaignsSpend).toFixed(2));
 
   return {
     summary: {
       spend: totalSpend,
       impressions: totalImpressions,
       reach: totalReach,
+      frequency,
       clicks: totalClicks,
       link_clicks: totalLinkClicks,
       meta_leads: totalMetaLeads,
@@ -384,6 +484,9 @@ export function aggregateMetaInsights(
       cpc: totalClicks > 0 ? Number((totalSpend / totalClicks).toFixed(2)) : 0,
       cpm: totalImpressions > 0 ? Number(((totalSpend / totalImpressions) * 1000).toFixed(2)) : 0,
       cpl: totalMetaLeads > 0 ? Number((totalSpend / totalMetaLeads).toFixed(2)) : 0,
+      lead_campaigns_spend: leadCampaignsSpend,
+      lead_campaigns_cpl: leadCampaignsCpl,
+      other_campaigns_spend: otherCampaignsSpend,
     },
     daily,
     campaigns,
@@ -469,20 +572,188 @@ export function classifyWonCohort(
   createdDateYmd: string,
   wonDateYmd: string,
   rangeSinceYmd: string,
-): { cohort: WonDealCohort; days_to_close: number } {
+): { cohort: WonDealCohort; days_to_close: number; has_date_anomaly: boolean } {
   const created = String(createdDateYmd || '').slice(0, 10);
   const won = String(wonDateYmd || '').slice(0, 10);
   const cohort: WonDealCohort = created && rangeSinceYmd && created >= rangeSinceYmd ? 'same_period' : 'previous_period';
 
   let days = 0;
+  let hasDateAnomaly = false;
   if (/^\d{4}-\d{2}-\d{2}$/.test(created) && /^\d{4}-\d{2}-\d{2}$/.test(won)) {
     const cMs = Date.parse(`${created}T12:00:00Z`);
     const wMs = Date.parse(`${won}T12:00:00Z`);
     if (Number.isFinite(cMs) && Number.isFinite(wMs)) {
+      hasDateAnomaly = wMs < cMs;
       days = Math.max(0, Math.round((wMs - cMs) / 86_400_000));
     }
   }
-  return { cohort, days_to_close: days };
+  return { cohort, days_to_close: days, has_date_anomaly: hasDateAnomaly };
+}
+
+function formatUtcYmd(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function computePreviousDateRange(sinceYmd: string, untilYmd: string): { since: string; until: string } {
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(sinceYmd || ''));
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(untilYmd || ''));
+  if (!m1 || !m2) {
+    return { since: sinceYmd, until: untilYmd };
+  }
+  const [y1, mo1, d1] = [Number(m1[1]), Number(m1[2]), Number(m1[3])];
+  const [y2, mo2, d2] = [Number(m2[1]), Number(m2[2]), Number(m2[3])];
+
+  // Full calendar month or month-to-date range within the same month
+  if (d1 === 1 && y1 === y2 && mo1 === mo2) {
+    const lastDayCurrMonth = new Date(Date.UTC(y1, mo1, 0, 12, 0, 0)).getUTCDate();
+    const prevFirst = new Date(Date.UTC(y1, mo1 - 2, 1, 12, 0, 0));
+    const prevLastDate = new Date(Date.UTC(y1, mo1 - 1, 0, 12, 0, 0));
+    const prevYear = prevFirst.getUTCFullYear();
+    const prevMonthZeroIdx = prevFirst.getUTCMonth();
+    const prevLastDay = prevLastDate.getUTCDate();
+
+    if (d2 === lastDayCurrMonth) {
+      return { since: formatUtcYmd(prevFirst), until: formatUtcYmd(prevLastDate) };
+    }
+    const clampedDay = Math.min(d2, prevLastDay);
+    return {
+      since: formatUtcYmd(prevFirst),
+      until: formatUtcYmd(new Date(Date.UTC(prevYear, prevMonthZeroIdx, clampedDay, 12, 0, 0))),
+    };
+  }
+
+  // Rolling N-day window immediately preceding [since, until]
+  const startMs = Date.UTC(y1, mo1 - 1, d1, 12, 0, 0);
+  const endMs = Date.UTC(y2, mo2 - 1, d2, 12, 0, 0);
+  const spanDays = Math.max(0, Math.round((endMs - startMs) / 86_400_000));
+  const prevEndMs = startMs - 86_400_000;
+  const prevStartMs = prevEndMs - spanDays * 86_400_000;
+  return {
+    since: formatUtcYmd(new Date(prevStartMs)),
+    until: formatUtcYmd(new Date(prevEndMs)),
+  };
+}
+
+export function computePctDelta(current: number, previous: number): number | null {
+  const curr = Number(current) || 0;
+  const prev = Number(previous) || 0;
+  if (prev <= 0) return null;
+  return Number((((curr - prev) / prev) * 100).toFixed(1));
+}
+
+export function classifyLeadPipelineStage(status?: string | null): LeadStageBucket {
+  const norm = String(status || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  if (norm === 'cerrado' || norm === 'cliente') return 'won';
+  if (
+    norm.includes('erroneo') ||
+    norm.includes('invalido') ||
+    norm.includes('datos erroneos') ||
+    norm.includes('numero malo')
+  ) {
+    return 'erroneous';
+  }
+  if (norm === 'perdido' || norm === 'descartado' || norm === 'no interesado') return 'lost';
+  if (!norm || norm === 'nuevo' || norm === 'prospecto' || norm === 'llamada fria' || norm === 'en nutricion') {
+    return 'uncontacted';
+  }
+  return 'active_pipeline';
+}
+
+export function computeLeadQualityBreakdown(
+  leads: LeadQualityLeadInput[],
+  spendInput?: { leadSpend?: number; baseCpl?: number },
+): LeadQualityBreakdown {
+  const totalLeads = (leads || []).length;
+  let erroneousLeads = 0;
+  let uncontactedLeads = 0;
+  let activePipelineLeads = 0;
+  let activePipelineAmount = 0;
+  let uncontactedAmount = 0;
+  let lostLeads = 0;
+  let wonLeads = 0;
+  let wonAmount = 0;
+  const statusCounts: Record<string, number> = {};
+  const erroneousItems: ErroneousLeadItem[] = [];
+
+  for (const lead of leads || []) {
+    const statusLabel = String(lead?.status || 'Nuevo').trim() || 'Nuevo';
+    statusCounts[statusLabel] = (statusCounts[statusLabel] || 0) + 1;
+    const bucket = classifyLeadPipelineStage(statusLabel);
+    const potentialVal = Number(lead?.value);
+    const safePotential = Number.isFinite(potentialVal) && potentialVal > 0 ? potentialVal : 0;
+    const closedVal = Number(lead?.amount);
+    const safeClosed = Number.isFinite(closedVal) && closedVal > 0 ? closedVal : 0;
+
+    if (bucket === 'won') {
+      wonLeads++;
+      wonAmount += safeClosed;
+    } else if (bucket === 'erroneous') {
+      erroneousLeads++;
+      erroneousItems.push({
+        id: lead.id,
+        name: lead.name || 'Lead sin nombre',
+        company_name: lead.company_name || null,
+        phone: lead.phone || null,
+        status: statusLabel,
+        created_date: String(lead.created_date || '').slice(0, 10),
+        campaign_label: lead.campaign_label || null,
+        lost_notes: lead.lost_notes || null,
+      });
+    } else if (bucket === 'lost') {
+      lostLeads++;
+    } else if (bucket === 'uncontacted') {
+      uncontactedLeads++;
+      uncontactedAmount += safePotential;
+    } else {
+      activePipelineLeads++;
+      activePipelineAmount += safePotential;
+    }
+  }
+
+  erroneousItems.sort((a, b) => b.created_date.localeCompare(a.created_date));
+
+  const validLeads = Math.max(0, totalLeads - erroneousLeads);
+  const openLeads = uncontactedLeads + activePipelineLeads;
+  const openPipelineAmount = Number((activePipelineAmount + uncontactedAmount).toFixed(2));
+  const erroneousRatePct = totalLeads > 0 ? Number(((erroneousLeads / totalLeads) * 100).toFixed(1)) : 0;
+  const closeRateTotalPct = totalLeads > 0 ? Number(((wonLeads / totalLeads) * 100).toFixed(1)) : 0;
+  const closeRateValidPct = validLeads > 0 ? Number(((wonLeads / validLeads) * 100).toFixed(1)) : 0;
+
+  const leadSpend = Number(spendInput?.leadSpend) || 0;
+  const baseCpl =
+    Number(spendInput?.baseCpl) > 0
+      ? Number(spendInput?.baseCpl)
+      : totalLeads > 0 && leadSpend > 0
+        ? leadSpend / totalLeads
+        : 0;
+  const effectiveValidCpl = validLeads > 0 && leadSpend > 0 ? Number((leadSpend / validLeads).toFixed(2)) : null;
+  const estimatedErroneousSpend = erroneousLeads > 0 && baseCpl > 0 ? Number((erroneousLeads * baseCpl).toFixed(2)) : 0;
+
+  return {
+    total_leads: totalLeads,
+    valid_leads: validLeads,
+    erroneous_leads: erroneousLeads,
+    erroneous_rate_pct: erroneousRatePct,
+    uncontacted_leads: uncontactedLeads,
+    active_pipeline_leads: activePipelineLeads,
+    open_leads: openLeads,
+    open_pipeline_amount: openPipelineAmount,
+    active_pipeline_amount: Number(activePipelineAmount.toFixed(2)),
+    lost_leads: lostLeads,
+    won_leads: wonLeads,
+    won_amount: Number(wonAmount.toFixed(2)),
+    close_rate_total_pct: closeRateTotalPct,
+    close_rate_valid_pct: closeRateValidPct,
+    effective_valid_cpl: effectiveValidCpl,
+    estimated_erroneous_spend: estimatedErroneousSpend,
+    erroneous_items: erroneousItems.slice(0, 40),
+    status_counts: statusCounts,
+  };
 }
 
 export function computeDateRangePreset(
@@ -708,12 +979,15 @@ export interface CrmAttributionLeadInput {
   id: string;
   name: string;
   company_name?: string | null;
+  phone?: string | null;
   status: string;
   amount: number;
+  value?: number;
   created_date: string;
   campaign_label?: string | null;
   ad_name?: string | null;
   sheet_name?: string | null;
+  lost_notes?: string | null;
   is_won: boolean;
   is_meta_or_social?: boolean;
   is_meta_ads?: boolean;
@@ -878,6 +1152,18 @@ export function enrichAndRankCampaigns(
       crm_won_amount: 0,
       roas: null,
       crm_leads_sample: [],
+      crm_valid_leads: 0,
+      crm_erroneous_leads: 0,
+      crm_erroneous_rate_pct: 0,
+      crm_open_leads: 0,
+      crm_uncontacted_leads: 0,
+      crm_active_pipeline_leads: 0,
+      crm_open_pipeline_amount: 0,
+      crm_lost_leads: 0,
+      crm_close_rate_pct: 0,
+      crm_close_rate_valid_pct: 0,
+      effective_valid_cpl: null,
+      estimated_erroneous_spend: 0,
       performance_badge: null,
       insight_note: null,
     };
@@ -939,9 +1225,11 @@ export function enrichAndRankCampaigns(
   };
 
   const sampleMap = new Map<string, CampaignCrmLeadSummary[]>();
+  const matchedQualityInputsMap = new Map<string, LeadQualityLeadInput[]>();
   const matchedWonLeadIds = new Map<string, Set<string>>();
   for (const camp of enriched) {
     sampleMap.set(camp.campaign_id, []);
+    matchedQualityInputsMap.set(camp.campaign_id, []);
     matchedWonLeadIds.set(camp.campaign_id, new Set<string>());
   }
 
@@ -949,6 +1237,7 @@ export function enrichAndRankCampaigns(
     const match = findMatchingCampaign(lead);
     if (match) {
       match.crm_leads = (match.crm_leads || 0) + 1;
+      const stageBucket = classifyLeadPipelineStage(lead.status);
       const list = sampleMap.get(match.campaign_id)!;
       list.push({
         id: lead.id,
@@ -957,6 +1246,22 @@ export function enrichAndRankCampaigns(
         status: lead.status,
         amount: round2(lead.amount),
         created_date: lead.created_date,
+        is_won: Boolean(lead.is_won),
+        stage_bucket: stageBucket,
+        phone: lead.phone || null,
+        lost_notes: lead.lost_notes || null,
+      });
+      matchedQualityInputsMap.get(match.campaign_id)!.push({
+        id: lead.id,
+        name: lead.name || 'Lead sin nombre',
+        company_name: lead.company_name || null,
+        phone: lead.phone || null,
+        status: lead.status,
+        amount: round2(lead.amount),
+        value: Number(lead.value) || 0,
+        created_date: lead.created_date,
+        campaign_label: lead.campaign_label || lead.ad_name || null,
+        lost_notes: lead.lost_notes || null,
         is_won: Boolean(lead.is_won),
       });
       if (lead.is_won) {
@@ -984,6 +1289,7 @@ export function enrichAndRankCampaigns(
         const existingIdx = list.findIndex((item) => item.id === won.id);
         if (existingIdx >= 0) {
           list[existingIdx].is_won = true;
+          list[existingIdx].stage_bucket = 'won';
           list[existingIdx].amount = round2(won.amount);
         } else {
           list.push({
@@ -994,6 +1300,7 @@ export function enrichAndRankCampaigns(
             amount: round2(won.amount),
             created_date: won.won_date || won.created_date || '',
             is_won: true,
+            stage_bucket: 'won',
           });
         }
       }
@@ -1007,12 +1314,39 @@ export function enrichAndRankCampaigns(
     if (camp.spend > 0 && (camp.crm_won_amount || 0) > 0) {
       camp.roas = round2((camp.crm_won_amount || 0) / camp.spend);
     }
+    const qInputs = matchedQualityInputsMap.get(camp.campaign_id) || [];
+    const quality = computeLeadQualityBreakdown(qInputs, {
+      leadSpend: camp.spend,
+      baseCpl: camp.meta_leads > 0 ? camp.cpl : camp.spend / Math.max(1, camp.crm_leads || 1),
+    });
+    camp.crm_valid_leads = quality.valid_leads;
+    camp.crm_erroneous_leads = quality.erroneous_leads;
+    camp.crm_erroneous_rate_pct = quality.erroneous_rate_pct;
+    camp.crm_open_leads = quality.open_leads;
+    camp.crm_uncontacted_leads = quality.uncontacted_leads;
+    camp.crm_active_pipeline_leads = quality.active_pipeline_leads;
+    camp.crm_open_pipeline_amount = quality.open_pipeline_amount;
+    camp.crm_lost_leads = quality.lost_leads;
+    camp.crm_close_rate_pct = quality.close_rate_total_pct;
+    camp.crm_close_rate_valid_pct = quality.close_rate_valid_pct;
+    camp.effective_valid_cpl = quality.effective_valid_cpl;
+    camp.estimated_erroneous_spend = quality.estimated_erroneous_spend;
+
     const list = sampleMap.get(camp.campaign_id) || [];
+    const rankBucket = (item: CampaignCrmLeadSummary): number => {
+      if (item.is_won) return 0;
+      if (item.stage_bucket === 'erroneous') return 1;
+      if (item.stage_bucket === 'active_pipeline') return 2;
+      if (item.stage_bucket === 'uncontacted') return 3;
+      return 4;
+    };
     list.sort((a, b) => {
-      if (a.is_won !== b.is_won) return a.is_won ? -1 : 1;
+      const ra = rankBucket(a);
+      const rb = rankBucket(b);
+      if (ra !== rb) return ra - rb;
       return String(b.created_date).localeCompare(String(a.created_date));
     });
-    camp.crm_leads_sample = list.slice(0, 25);
+    camp.crm_leads_sample = list.slice(0, 60);
   }
 
   // Average CPL across lead campaigns for benchmarking

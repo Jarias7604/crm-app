@@ -87,6 +87,11 @@ export function CampaignDetailSheet({
     const [daily, setDaily] = useState<MetaCampaignDailyPoint[]>([]);
     const [loadingDaily, setLoadingDaily] = useState(false);
     const [detailError, setDetailError] = useState<string | null>(null);
+    const [leadStageFilter, setLeadStageFilter] = useState<'all' | 'won' | 'open' | 'erroneous'>('all');
+
+    useEffect(() => {
+        setLeadStageFilter('all');
+    }, [campaign?.campaign_id]);
 
     useEffect(() => {
         if (!campaign) return;
@@ -141,22 +146,68 @@ export function CampaignDetailSheet({
     const costPerResult = campaign.cost_per_result ?? campaign.cpl;
     const costPerResultLabel = campaign.cost_per_result_label || 'Costo / res.';
     const crmLeadsCount = campaign.crm_leads ?? 0;
+    const crmValidLeads = campaign.crm_valid_leads ?? crmLeadsCount;
+    const crmErroneousLeads = campaign.crm_erroneous_leads ?? 0;
+    const crmOpenLeads = campaign.crm_open_leads ?? 0;
+    const crmOpenAmount = campaign.crm_open_pipeline_amount ?? 0;
+    const crmUncontacted = campaign.crm_uncontacted_leads ?? 0;
+    const crmActivePipeline = campaign.crm_active_pipeline_leads ?? 0;
+    const crmLostLeads = campaign.crm_lost_leads ?? 0;
     const crmWonDeals = campaign.crm_won_deals ?? 0;
     const crmWonAmount = campaign.crm_won_amount ?? 0;
     const crmSample = campaign.crm_leads_sample || [];
     const freq = campaign.frequency ?? 0;
     const cpm = campaign.cpm ?? 0;
 
+    const filteredCrmSample = crmSample.filter((lead) => {
+        if (leadStageFilter === 'all') return true;
+        if (leadStageFilter === 'won') return Boolean(lead.is_won || lead.stage_bucket === 'won');
+        if (leadStageFilter === 'erroneous') return lead.stage_bucket === 'erroneous';
+        return lead.stage_bucket === 'active_pipeline' || lead.stage_bucket === 'uncontacted';
+    });
+
     const funnelSteps = [
-        { label: 'Impresiones', value: campaign.impressions.toLocaleString('en-US'), active: false },
-        { label: 'Alcance único', value: campaign.reach.toLocaleString('en-US'), active: false },
-        { label: 'Clics', value: campaign.clicks.toLocaleString('en-US'), active: false },
-        { label: resultLabel, value: resultsCount.toLocaleString('en-US'), active: false },
-        { label: 'Leads en CRM', value: crmLeadsCount.toLocaleString('en-US'), active: false },
+        { label: 'Impresiones', value: campaign.impressions.toLocaleString('en-US'), active: false, tone: 'default' as const },
+        { label: 'Alcance único', value: campaign.reach.toLocaleString('en-US'), active: false, tone: 'default' as const },
+        { label: 'Clics', value: campaign.clicks.toLocaleString('en-US'), active: false, tone: 'default' as const },
+        { label: resultLabel, value: resultsCount.toLocaleString('en-US'), active: false, tone: 'default' as const },
+        { label: 'Leads en CRM', value: crmLeadsCount.toLocaleString('en-US'), active: false, tone: 'default' as const },
+        ...(crmErroneousLeads > 0
+            ? [
+                  {
+                      label: 'Erróneos (llegaron mal)',
+                      value: `${crmErroneousLeads} (${campaign.crm_erroneous_rate_pct ?? 0}%)`,
+                      active: false,
+                      tone: 'rose' as const,
+                  },
+                  {
+                      label: 'Leads válidos',
+                      value: `${crmValidLeads}${campaign.effective_valid_cpl ? ` · CPL ${fmtUsd(campaign.effective_valid_cpl)}` : ''}`,
+                      active: false,
+                      tone: 'default' as const,
+                  },
+              ]
+            : []),
+        ...(crmOpenLeads > 0
+            ? [
+                  {
+                      label: 'Pipeline abierto',
+                      value: `${crmOpenLeads}${crmOpenAmount > 0 ? ` (${fmtUsd(crmOpenAmount)})` : ''}`,
+                      active: false,
+                      tone: 'default' as const,
+                  },
+              ]
+            : []),
         {
             label: 'Ventas ganadas',
-            value: crmWonDeals > 0 ? `${crmWonDeals} (${fmtUsd(crmWonAmount)})` : '0',
+            value:
+                crmWonDeals > 0
+                    ? `${crmWonDeals} (${fmtUsd(crmWonAmount)})${
+                          campaign.crm_close_rate_valid_pct ? ` · ${campaign.crm_close_rate_valid_pct}%` : ''
+                      }`
+                    : '0',
             active: crmWonDeals > 0,
+            tone: 'default' as const,
         },
     ];
 
@@ -371,15 +422,29 @@ export function CampaignDetailSheet({
                                         className={`absolute -left-5 w-3.5 h-3.5 rounded-full border-2 bg-white ${
                                             step.active
                                                 ? 'border-[#1D4ED8] bg-[#1D4ED8]'
-                                                : 'border-slate-300'
+                                                : step.tone === 'rose'
+                                                  ? 'border-rose-500 bg-rose-500'
+                                                  : 'border-slate-300'
                                         }`}
                                     />
-                                    <span className={step.active ? 'font-bold text-[#1D4ED8]' : 'text-slate-600 font-medium'}>
+                                    <span
+                                        className={
+                                            step.active
+                                                ? 'font-bold text-[#1D4ED8]'
+                                                : step.tone === 'rose'
+                                                  ? 'font-semibold text-rose-700'
+                                                  : 'text-slate-600 font-medium'
+                                        }
+                                    >
                                         {step.label}
                                     </span>
                                     <span
                                         className={`tabular-nums font-bold ${
-                                            step.active ? 'text-[#1D4ED8]' : 'text-slate-900'
+                                            step.active
+                                                ? 'text-[#1D4ED8]'
+                                                : step.tone === 'rose'
+                                                  ? 'text-rose-700'
+                                                  : 'text-slate-900'
                                         }`}
                                     >
                                         {step.value}
@@ -387,6 +452,37 @@ export function CampaignDetailSheet({
                                 </div>
                             ))}
                         </div>
+
+                        {crmLeadsCount > 0 && (
+                            <div className="mt-4 pt-3 border-t border-slate-100 space-y-1.5">
+                                <div className="flex items-center justify-between text-[10.5px] font-semibold text-slate-500">
+                                    <span>Calidad y estado de leads CRM ({crmLeadsCount})</span>
+                                    {crmErroneousLeads > 0 && (
+                                        <span className="text-rose-700">
+                                            ~{fmtUsd(campaign.estimated_erroneous_spend)} en erróneos
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="h-2 w-full rounded-full overflow-hidden bg-slate-100 flex">
+                                    {[
+                                        { count: crmWonDeals, color: 'bg-emerald-500', label: 'Ganados' },
+                                        { count: crmActivePipeline, color: 'bg-[#1D4ED8]', label: 'En gestión' },
+                                        { count: crmUncontacted, color: 'bg-amber-400', label: 'Sin contactar' },
+                                        { count: crmLostLeads, color: 'bg-slate-400', label: 'Perdidos' },
+                                        { count: crmErroneousLeads, color: 'bg-rose-500', label: 'Erróneos' },
+                                    ]
+                                        .filter((seg) => seg.count > 0)
+                                        .map((seg) => (
+                                            <div
+                                                key={seg.label}
+                                                style={{ width: `${(seg.count / Math.max(1, crmLeadsCount)) * 100}%` }}
+                                                className={`${seg.color} h-full`}
+                                                title={`${seg.label}: ${seg.count}`}
+                                            />
+                                        ))}
+                                </div>
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-4 gap-2 mt-4 pt-3.5 border-t border-slate-100">
                             <div>
@@ -422,54 +518,100 @@ export function CampaignDetailSheet({
 
                     {/* Attributed CRM Leads & Sales */}
                     <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
-                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
-                            <div>
-                                <h4 className="text-xs font-bold text-slate-900">Leads y ventas CRM atribuidas</h4>
-                                <p className="text-[11px] text-slate-400">
-                                    Coincidencia por nombre de campaña desde Google Sheet / Meta
-                                </p>
+                        <div className="px-4 py-3 border-b border-slate-100 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <div>
+                                    <h4 className="text-xs font-bold text-slate-900">Leads y ventas CRM atribuidas</h4>
+                                    <p className="text-[11px] text-slate-400">
+                                        Coincidencia por nombre de campaña desde Google Sheet / Meta
+                                    </p>
+                                </div>
+                                <span className="text-[11px] font-bold text-slate-500">
+                                    {crmLeadsCount} lead(s) · {crmWonDeals} venta(s)
+                                </span>
                             </div>
-                            <span className="text-[11px] font-bold text-slate-500">
-                                {crmLeadsCount} lead(s) · {crmWonDeals} venta(s)
-                            </span>
+
+                            {crmSample.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {[
+                                        { id: 'all' as const, label: `Todos (${crmSample.length})` },
+                                        { id: 'won' as const, label: `Ganados (${crmWonDeals})` },
+                                        { id: 'open' as const, label: `Abiertos (${crmOpenLeads})` },
+                                        { id: 'erroneous' as const, label: `Erróneos (${crmErroneousLeads})` },
+                                    ].map((f) => {
+                                        const active = leadStageFilter === f.id;
+                                        return (
+                                            <button
+                                                key={f.id}
+                                                type="button"
+                                                onClick={() => setLeadStageFilter(f.id)}
+                                                className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
+                                                    active
+                                                        ? f.id === 'erroneous'
+                                                            ? 'bg-rose-600 text-white'
+                                                            : 'bg-slate-900 text-white'
+                                                        : f.id === 'erroneous' && crmErroneousLeads > 0
+                                                          ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                                                }`}
+                                            >
+                                                {f.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
 
-                        {crmSample.length === 0 ? (
+                        {filteredCrmSample.length === 0 ? (
                             <div className="px-4 py-6 text-center text-xs text-slate-400">
-                                Ningún lead o cierre del período tiene registrada esta campaña en su origen.
+                                {crmSample.length === 0
+                                    ? 'Ningún lead o cierre del período tiene registrada esta campaña en su origen.'
+                                    : 'No hay leads en esta categoría.'}
                             </div>
                         ) : (
                             <div className="divide-y divide-slate-100">
-                                {crmSample.map((lead) => (
-                                    <button
-                                        key={lead.id}
-                                        type="button"
-                                        onClick={() => onOpenLead(lead.id)}
-                                        className="w-full px-4 py-3 text-left hover:bg-slate-50/80 transition flex items-center justify-between gap-3 cursor-pointer"
-                                    >
-                                        <div className="min-w-0">
-                                            <div className="text-xs font-semibold text-slate-900 truncate">
-                                                {lead.name}
+                                {filteredCrmSample.map((lead) => {
+                                    const badgeCls =
+                                        lead.is_won || lead.stage_bucket === 'won'
+                                            ? 'bg-emerald-50 text-emerald-700'
+                                            : lead.stage_bucket === 'erroneous'
+                                              ? 'bg-rose-50 text-rose-700'
+                                              : lead.stage_bucket === 'active_pipeline'
+                                                ? 'bg-blue-50 text-[#1D4ED8]'
+                                                : lead.stage_bucket === 'uncontacted'
+                                                  ? 'bg-amber-50 text-amber-800'
+                                                  : 'bg-slate-100 text-slate-600';
+                                    return (
+                                        <button
+                                            key={lead.id}
+                                            type="button"
+                                            onClick={() => onOpenLead(lead.id)}
+                                            className="w-full px-4 py-3 text-left hover:bg-slate-50/80 transition flex items-center justify-between gap-3 cursor-pointer"
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                                    {lead.name}
+                                                </div>
+                                                <div className="text-[11px] text-slate-400 truncate">
+                                                    {lead.company_name || lead.phone || 'Sin empresa'} · {lead.created_date || '—'}
+                                                </div>
+                                                {lead.stage_bucket === 'erroneous' && lead.lost_notes && (
+                                                    <div className="text-[10.5px] text-rose-600 truncate mt-0.5">
+                                                        {lead.lost_notes}
+                                                    </div>
+                                                )}
                                             </div>
-                                            <div className="text-[11px] text-slate-400 truncate">
-                                                {lead.company_name || 'Sin empresa'} · {lead.created_date || '—'}
+                                            <div className="flex items-center gap-2.5 shrink-0">
+                                                <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${badgeCls}`}>
+                                                    {lead.status}
+                                                    {lead.amount > 0 ? ` · ${fmtUsd(lead.amount)}` : ''}
+                                                </span>
+                                                <ExternalLink className="w-3.5 h-3.5 text-[#1D4ED8]" />
                                             </div>
-                                        </div>
-                                        <div className="flex items-center gap-2.5 shrink-0">
-                                            <span
-                                                className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
-                                                    lead.is_won
-                                                        ? 'bg-emerald-50 text-emerald-700'
-                                                        : 'bg-slate-100 text-slate-600'
-                                                }`}
-                                            >
-                                                {lead.status}
-                                                {lead.amount > 0 ? ` · ${fmtUsd(lead.amount)}` : ''}
-                                            </span>
-                                            <ExternalLink className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                                        </div>
-                                    </button>
-                                ))}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

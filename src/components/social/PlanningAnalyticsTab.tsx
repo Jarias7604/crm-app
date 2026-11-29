@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     AlertCircle,
+    AlertTriangle,
     Calendar,
     ChevronDown,
+    ChevronUp,
     ExternalLink,
     Loader2,
     Plus,
@@ -29,6 +31,7 @@ import {
 } from '../../services/social/metaAdsService';
 import type { SocialAccount } from '../../services/social/socialPublishService';
 import { MetaCampaignsView } from './MetaCampaignsView';
+import { formatDeltaPill } from './campaignDisplayUtils';
 import { MetaAdsIcon } from './SocialBrandKit';
 
 interface PlanningAnalyticsTabProps {
@@ -154,8 +157,9 @@ export function PlanningAnalyticsTab({
     const [preset, setPreset] = useState<MetaAdsDatePreset>('mtd');
     const [since, setSince] = useState(initialRange.since);
     const [until, setUntil] = useState(initialRange.until);
-    const [sourceScope, setSourceScope] = useState<SourceScope>('all');
+    const [sourceScope, setSourceScope] = useState<SourceScope>('meta_ads');
     const [cohortScope, setCohortScope] = useState<CohortScope>('all');
+    const [showErroneousList, setShowErroneousList] = useState(false);
     const [dateMenuOpen, setDateMenuOpen] = useState(false);
     const dateMenuRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
@@ -214,6 +218,7 @@ export function PlanningAnalyticsTab({
         spend: 0,
         impressions: 0,
         reach: 0,
+        frequency: 0,
         clicks: 0,
         link_clicks: 0,
         meta_leads: 0,
@@ -221,11 +226,15 @@ export function PlanningAnalyticsTab({
         cpc: 0,
         cpm: 0,
         cpl: 0,
+        lead_campaigns_spend: 0,
+        lead_campaigns_cpl: 0,
+        other_campaigns_spend: 0,
     };
 
     const crm = data?.crm || {
         total_leads: 0,
         meta_sheet_leads: 0,
+        meta_ads_leads: 0,
         won_deals: 0,
         won_closed_count: 0,
         won_client_count: 0,
@@ -237,6 +246,31 @@ export function PlanningAnalyticsTab({
         ai_cost_usd: 0,
         ai_calls: 0,
     };
+
+    const metaQuality = useMemo(
+        () =>
+            crm.meta_lead_quality || {
+                total_leads: crm.meta_ads_leads || crm.meta_sheet_leads || 0,
+                valid_leads: crm.meta_ads_leads || crm.meta_sheet_leads || 0,
+                erroneous_leads: 0,
+                erroneous_rate_pct: 0,
+                uncontacted_leads: 0,
+                active_pipeline_leads: 0,
+                open_leads: 0,
+                open_pipeline_amount: 0,
+                active_pipeline_amount: 0,
+                lost_leads: 0,
+                won_leads: 0,
+                won_amount: 0,
+                close_rate_total_pct: 0,
+                close_rate_valid_pct: 0,
+                effective_valid_cpl: null,
+                estimated_erroneous_spend: 0,
+                erroneous_items: [],
+                status_counts: {},
+            },
+        [crm.meta_lead_quality, crm.meta_ads_leads, crm.meta_sheet_leads],
+    );
 
     const rawDaily = data?.daily || [];
     const campaigns = data?.campaigns || [];
@@ -291,6 +325,40 @@ export function PlanningAnalyticsTab({
             other_amount: Number(otherAmt.toFixed(2)),
         };
     }, [crm.cohort_summary, allWonItems, since]);
+
+    const scopedCohortSummary = useMemo(() => {
+        if (sourceScope === 'all') {
+            return {
+                same_period_deals: cohortSummary.same_period_deals,
+                same_period_amount: cohortSummary.same_period_amount,
+                previous_period_deals: cohortSummary.previous_period_deals,
+                previous_period_amount: cohortSummary.previous_period_amount,
+            };
+        }
+        let sameDeals = 0;
+        let sameAmt = 0;
+        let prevDeals = 0;
+        let prevAmt = 0;
+        for (const item of allWonItems) {
+            if (!matchesSourceScope(item, sourceScope)) continue;
+            const isSame = item.cohort
+                ? item.cohort === 'same_period'
+                : Boolean(item.created_date && item.created_date >= since);
+            if (isSame) {
+                sameDeals++;
+                sameAmt += item.amount || 0;
+            } else {
+                prevDeals++;
+                prevAmt += item.amount || 0;
+            }
+        }
+        return {
+            same_period_deals: sameDeals,
+            same_period_amount: Number(sameAmt.toFixed(2)),
+            previous_period_deals: prevDeals,
+            previous_period_amount: Number(prevAmt.toFixed(2)),
+        };
+    }, [sourceScope, cohortSummary, allWonItems, since]);
 
     const filteredWonItems = useMemo(
         () =>
@@ -355,9 +423,9 @@ export function PlanningAnalyticsTab({
     };
 
     const overviewSourcePills: Array<{ id: SourceScope; label: string }> = [
-        { id: 'all', label: 'Todas las ventas CRM' },
-        { id: 'meta_social', label: 'Meta y Redes Sociales' },
         { id: 'meta_ads', label: 'Solo Meta Ads' },
+        { id: 'meta_social', label: 'Meta y Redes Sociales' },
+        { id: 'all', label: 'Todas las ventas CRM' },
     ];
 
     const cohortPills: Array<{ id: CohortScope; label: string }> = [
@@ -366,7 +434,38 @@ export function PlanningAnalyticsTab({
         { id: 'previous_period', label: 'Período anterior' },
     ];
 
-    const crmEnteredCount = crm.meta_sheet_leads || crm.total_leads;
+    const crmMetaEnteredCount = metaQuality.total_leads || crm.meta_ads_leads || crm.meta_sheet_leads;
+    const leadCampaignSpend = summary.lead_campaigns_spend || summary.spend;
+    const otherCampaignSpend = summary.other_campaigns_spend || 0;
+    const leadCpl = summary.lead_campaigns_cpl || summary.cpl;
+
+    // In "De Meta Ads al CRM", never count "Otros" CRM deals inside the ad funnel.
+    const metaFunnelWonDeals =
+        sourceScope === 'meta_social' ? cohortSummary.meta_ads_deals + cohortSummary.social_deals : cohortSummary.meta_ads_deals;
+    const metaFunnelCloseRatePct =
+        metaQuality.valid_leads > 0
+            ? Number(((metaFunnelWonDeals / metaQuality.valid_leads) * 100).toFixed(1))
+            : crmMetaEnteredCount > 0
+              ? Number(((metaFunnelWonDeals / crmMetaEnteredCount) * 100).toFixed(1))
+              : 0;
+    const outsideMetaDeals = Math.max(0, roiMetrics.deals - metaFunnelWonDeals);
+
+    const comp = data?.comparison;
+    const wonDeltaPct =
+        sourceScope === 'meta_ads'
+            ? comp?.deltas?.won_amount_meta_ads_pct
+            : sourceScope === 'meta_social'
+              ? comp?.deltas?.won_amount_meta_social_pct
+              : comp?.deltas?.won_amount_all_pct;
+    const wonDeltaPill = cohortScope === 'all' ? formatDeltaPill(wonDeltaPct) : null;
+    const spendDeltaPill = formatDeltaPill(comp?.deltas?.spend_pct, { invertColor: true });
+    const leadsDeltaPill = formatDeltaPill(comp?.deltas?.meta_leads_pct);
+    const prevRangeShort = comp?.since && comp?.until ? formatRangeLabelEs(comp.since, comp.until) : null;
+    const dateAnomalyCount = filteredWonItems.filter((i) => i.has_date_anomaly).length;
+    const metaCac =
+        cohortSummary.meta_ads_deals > 0
+            ? Number((totalInvestment / cohortSummary.meta_ads_deals).toFixed(2))
+            : null;
 
     return (
         <div className="space-y-5 pb-24 md:pb-4">
@@ -626,32 +725,103 @@ export function PlanningAnalyticsTab({
                                             : `${roiMetrics.roiPct >= 0 ? '+' : ''}${roiMetrics.roiPct}% ROI`}
                                     </span>
                                 </div>
+                                {!loading && (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                                        {roiMetrics.roas !== null && (
+                                            <span className="font-semibold text-slate-700">
+                                                ROAS {roiMetrics.roas}x
+                                            </span>
+                                        )}
+                                        {roiMetrics.cac !== null && <span>· CAC {fmtUsd(roiMetrics.cac)}</span>}
+                                        {sourceScope === 'meta_ads' && crm.won_amount > cohortSummary.meta_ads_amount && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSourceScope('all')}
+                                                className="text-[#1D4ED8] hover:underline font-medium cursor-pointer"
+                                            >
+                                                · CRM total: {fmtUsd(crm.won_amount)} ({crm.won_deals})
+                                            </button>
+                                        )}
+                                        {sourceScope === 'all' && cohortSummary.other_deals + cohortSummary.social_deals > 0 && (
+                                            <span className="text-amber-700 font-medium">
+                                                · Incluye Redes/Otros (Meta Ads puro: {fmtUsd(cohortSummary.meta_ads_amount)})
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="lg:px-6">
                                 <div className="text-xs font-medium text-slate-600">Ventas ganadas</div>
-                                <div className="flex items-baseline gap-2.5 mt-1.5">
+                                <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
                                     <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
                                         {loading ? '…' : fmtUsd(roiMetrics.revenue)}
                                     </span>
                                     <span className="text-xs font-medium text-slate-500">
                                         {roiMetrics.deals} cierre{roiMetrics.deals === 1 ? '' : 's'}
                                     </span>
+                                    {!loading && wonDeltaPill && (
+                                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${wonDeltaPill.className}`}>
+                                            {wonDeltaPill.text}
+                                        </span>
+                                    )}
                                 </div>
+                                {!loading && prevRangeShort && (
+                                    <div className="text-[11px] text-slate-500 mt-1.5">
+                                        vs {prevRangeShort} (
+                                        {fmtUsd(
+                                            sourceScope === 'meta_ads'
+                                                ? comp?.won_amount_meta_ads || 0
+                                                : sourceScope === 'meta_social'
+                                                  ? comp?.won_amount_meta_social || 0
+                                                  : comp?.won_amount_all || 0,
+                                        )}
+                                        )
+                                    </div>
+                                )}
                             </div>
 
                             <div className="lg:px-6">
                                 <div className="text-xs font-medium text-slate-600">Inversión total</div>
-                                <div className="text-3xl font-black text-slate-900 tracking-tight tabular-nums mt-1.5">
-                                    {loading ? '…' : fmtUsd(totalInvestment)}
+                                <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
+                                    <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
+                                        {loading ? '…' : fmtUsd(totalInvestment)}
+                                    </span>
+                                    {!loading && spendDeltaPill && (
+                                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${spendDeltaPill.className}`}>
+                                            {spendDeltaPill.text}
+                                        </span>
+                                    )}
                                 </div>
+                                {!loading && summary.spend > 0 && (
+                                    <div className="text-[11px] text-slate-500 mt-1.5">
+                                        {otherCampaignSpend > 0
+                                            ? `${fmtUsd(leadCampaignSpend)} Leads · ${fmtUsd(otherCampaignSpend)} Crecimiento`
+                                            : `Meta Ads ${fmtUsd(summary.spend)}${crm.ai_cost_usd > 0 ? ` · IA ${fmtUsd(crm.ai_cost_usd)}` : ''}`}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="lg:pl-6">
                                 <div className="text-xs font-medium text-slate-600">Formularios Meta</div>
-                                <div className="text-3xl font-black text-slate-900 tracking-tight tabular-nums mt-1.5">
-                                    {loading ? '…' : summary.meta_leads.toLocaleString('en-US')}
+                                <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
+                                    <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
+                                        {loading ? '…' : summary.meta_leads.toLocaleString('en-US')}
+                                    </span>
+                                    {!loading && leadsDeltaPill && (
+                                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${leadsDeltaPill.className}`}>
+                                            {leadsDeltaPill.text}
+                                        </span>
+                                    )}
                                 </div>
+                                {!loading && summary.meta_leads > 0 && (
+                                    <div className="text-[11px] text-slate-500 mt-1.5">
+                                        CPL Leads <strong className="text-slate-700">{fmtUsd(leadCpl)}</strong>
+                                        {otherCampaignSpend > 0 && Math.abs(leadCpl - summary.cpl) >= 0.05
+                                            ? ` · Global ${fmtUsd(summary.cpl)}`
+                                            : ''}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -743,20 +913,29 @@ export function PlanningAnalyticsTab({
 
                             {/* ORIGEN DE LOS CIERRES */}
                             <div className="pt-4 border-t border-slate-100">
-                                <h4 className="text-sm font-extrabold text-slate-900 mb-2">Origen de los cierres</h4>
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                    <h4 className="text-sm font-extrabold text-slate-900">Origen de los cierres</h4>
+                                    <span className="text-[11px] font-medium text-slate-400">
+                                        {sourceScope === 'meta_ads'
+                                            ? 'Solo Meta Ads'
+                                            : sourceScope === 'meta_social'
+                                              ? 'Meta y Redes'
+                                              : 'Todo el CRM'}
+                                    </span>
+                                </div>
                                 <div className="space-y-1">
                                     {[
                                         {
                                             id: 'same_period' as CohortScope,
                                             label: 'Mismo período',
-                                            amount: cohortSummary.same_period_amount,
-                                            deals: cohortSummary.same_period_deals,
+                                            amount: scopedCohortSummary.same_period_amount,
+                                            deals: scopedCohortSummary.same_period_deals,
                                         },
                                         {
                                             id: 'previous_period' as CohortScope,
                                             label: 'Período anterior',
-                                            amount: cohortSummary.previous_period_amount,
-                                            deals: cohortSummary.previous_period_deals,
+                                            amount: scopedCohortSummary.previous_period_amount,
+                                            deals: scopedCohortSummary.previous_period_deals,
                                         },
                                     ].map((row) => {
                                         const active = cohortScope === row.id;
@@ -800,22 +979,86 @@ export function PlanningAnalyticsTab({
                             <div>
                                 <h3 className="text-base font-extrabold text-slate-900 mb-5">De Meta Ads al CRM</h3>
 
-                                <div className="relative pl-7 space-y-3.5">
+                                <div className="relative pl-7 space-y-3">
                                     <div className="absolute left-[7px] top-2.5 bottom-3 w-px bg-slate-300/90" />
 
                                     {[
-                                        { label: 'Impresiones', value: summary.impressions, highlight: false },
-                                        { label: 'Clics', value: summary.clicks, highlight: false },
-                                        { label: 'Formularios', value: summary.meta_leads, highlight: false },
-                                        { label: 'Leads ingresados al CRM', value: crmEnteredCount, highlight: false },
-                                        { label: 'Ventas ganadas', value: roiMetrics.deals, highlight: true },
+                                        {
+                                            label: 'Impresiones',
+                                            value: summary.impressions,
+                                            highlight: false,
+                                            badge: null as { text: string; cls: string } | null,
+                                            subRight: null as string | null,
+                                            onClick: undefined as (() => void) | undefined,
+                                        },
+                                        {
+                                            label: 'Clics',
+                                            value: summary.clicks,
+                                            highlight: false,
+                                            badge: null,
+                                            subRight: null,
+                                            onClick: undefined,
+                                        },
+                                        {
+                                            label: 'Formularios Meta',
+                                            value: summary.meta_leads,
+                                            highlight: false,
+                                            badge: null,
+                                            subRight: null,
+                                            onClick: undefined,
+                                        },
+                                        {
+                                            label: 'Ingresaron al CRM (Meta)',
+                                            value: crmMetaEnteredCount,
+                                            highlight: false,
+                                            badge:
+                                                metaQuality.erroneous_leads > 0
+                                                    ? {
+                                                          text: `${metaQuality.erroneous_leads} erróneo${metaQuality.erroneous_leads === 1 ? '' : 's'} (${metaQuality.erroneous_rate_pct}%)`,
+                                                          cls: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80',
+                                                      }
+                                                    : null,
+                                            subRight: null,
+                                            onClick:
+                                                metaQuality.erroneous_leads > 0
+                                                    ? () => setShowErroneousList(true)
+                                                    : undefined,
+                                        },
+                                        {
+                                            label: 'Leads válidos (contactables)',
+                                            value: metaQuality.valid_leads,
+                                            highlight: false,
+                                            badge: null,
+                                            subRight:
+                                                metaQuality.erroneous_leads > 0 && metaQuality.effective_valid_cpl
+                                                    ? `CPL válido ${fmtUsd(metaQuality.effective_valid_cpl)}`
+                                                    : null,
+                                            onClick: undefined,
+                                        },
+                                        {
+                                            label:
+                                                sourceScope === 'meta_social'
+                                                    ? 'Ventas ganadas (Meta y Redes)'
+                                                    : 'Ventas ganadas (Meta Ads)',
+                                            value: metaFunnelWonDeals,
+                                            highlight: true,
+                                            badge:
+                                                crmMetaEnteredCount > 0
+                                                    ? {
+                                                          text: `${metaFunnelCloseRatePct}% cierre`,
+                                                          cls: 'bg-[#EFF6FF] text-[#1D4ED8]',
+                                                      }
+                                                    : null,
+                                            subRight: null,
+                                            onClick: () => setSubTab('sales'),
+                                        },
                                     ].map((step, idx, arr) => (
                                         <div
                                             key={step.label}
-                                            onClick={step.highlight ? () => setSubTab('sales') : undefined}
-                                            className={`relative flex items-center justify-between gap-3 ${
-                                                idx < arr.length - 1 ? 'pb-3 border-b border-slate-100' : 'pt-0.5'
-                                            } ${step.highlight ? 'cursor-pointer hover:opacity-85 transition' : ''}`}
+                                            onClick={step.onClick}
+                                            className={`relative flex items-center justify-between gap-2 ${
+                                                idx < arr.length - 1 ? 'pb-2.5 border-b border-slate-100' : 'pt-0.5'
+                                            } ${step.onClick ? 'cursor-pointer hover:opacity-85 transition' : ''}`}
                                         >
                                             <span
                                                 className={`absolute -left-7 w-3.5 h-3.5 rounded-full border-2 ${
@@ -824,45 +1067,317 @@ export function PlanningAnalyticsTab({
                                                         : 'bg-white border-slate-400/80'
                                                 }`}
                                             />
-                                            <span
-                                                className={`text-[13px] ${
-                                                    step.highlight
-                                                        ? 'font-bold text-[#1D4ED8]'
-                                                        : 'font-medium text-slate-700'
-                                                }`}
-                                            >
-                                                {step.label}
-                                            </span>
-                                            <span
-                                                className={`text-sm tabular-nums ${
-                                                    step.highlight
-                                                        ? 'font-black text-[#1D4ED8]'
-                                                        : 'font-extrabold text-slate-900'
-                                                }`}
-                                            >
-                                                {step.value.toLocaleString('en-US')}
-                                            </span>
+                                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                                <span
+                                                    className={`text-[13px] ${
+                                                        step.highlight
+                                                            ? 'font-bold text-[#1D4ED8]'
+                                                            : 'font-medium text-slate-700'
+                                                    }`}
+                                                >
+                                                    {step.label}
+                                                </span>
+                                                {step.badge && (
+                                                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${step.badge.cls}`}>
+                                                        {step.badge.text}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-right shrink-0">
+                                                <span
+                                                    className={`text-sm tabular-nums ${
+                                                        step.highlight
+                                                            ? 'font-black text-[#1D4ED8]'
+                                                            : 'font-extrabold text-slate-900'
+                                                    }`}
+                                                >
+                                                    {step.value.toLocaleString('en-US')}
+                                                </span>
+                                                {step.subRight && (
+                                                    <div className="text-[10px] font-medium text-slate-500">
+                                                        {step.subRight}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
+                                {sourceScope === 'all' && outsideMetaDeals > 0 && (
+                                    <p className="text-[11px] text-slate-500 mt-3 pl-7">
+                                        +{outsideMetaDeals} cierre(s) adicionales de Redes/Otros CRM no atribuidos a Meta Ads.
+                                    </p>
+                                )}
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+                            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100">
                                 <div>
                                     <div className="text-xs font-medium text-slate-500">Alcance único</div>
-                                    <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                                    <div className="text-xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
                                         {summary.reach.toLocaleString('en-US')}
                                     </div>
                                 </div>
-                                <div className="pl-4 border-l border-slate-100">
+                                <div className="pl-3 border-l border-slate-100">
                                     <div className="text-xs font-medium text-slate-500">CTR</div>
-                                    <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                                    <div className="text-xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
                                         {summary.ctr}%
+                                    </div>
+                                </div>
+                                <div className="pl-3 border-l border-slate-100">
+                                    <div className="text-xs font-medium text-slate-500">Frecuencia</div>
+                                    <div className="text-xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                                        {(summary.frequency || 0) > 0 ? `${summary.frequency}x` : '—'}
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
+
+                    {/* OPERATIONAL QUALITY & OPEN PIPELINE CARD ("ERRÓNEOS" + PIPELINE + CLOSE RATE) */}
+                    {!loading && (crmMetaEnteredCount > 0 || metaQuality.erroneous_leads > 0) && (
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                                        Salud operativa de leads Meta Ads (Pipeline y Calidad)
+                                    </h3>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Estado real de los {metaQuality.total_leads} leads Meta ingresados en este período
+                                        {prevRangeShort && comp
+                                            ? ` · Período ant.: ${comp.crm_meta_leads} leads (${comp.crm_erroneous_leads} erróneos, ${comp.crm_erroneous_rate_pct}%)`
+                                            : ''}
+                                    </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EFF6FF] text-[#1D4ED8]">
+                                        Cierre cohorte: {metaQuality.close_rate_total_pct}% ({metaQuality.close_rate_valid_pct}% s/válidos)
+                                    </span>
+                                    {metaCac !== null && (
+                                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
+                                            CAC Meta: {fmtUsd(metaCac)}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Proportional Pipeline & Quality Bar */}
+                            {metaQuality.total_leads > 0 && (
+                                <div className="space-y-1.5">
+                                    <div className="h-2.5 w-full rounded-full overflow-hidden bg-slate-100 flex">
+                                        {[
+                                            { count: metaQuality.won_leads, color: 'bg-emerald-500', label: 'Ganados' },
+                                            { count: metaQuality.active_pipeline_leads, color: 'bg-[#1D4ED8]', label: 'En gestión' },
+                                            { count: metaQuality.uncontacted_leads, color: 'bg-amber-400', label: 'Sin contactar' },
+                                            { count: metaQuality.lost_leads, color: 'bg-slate-400', label: 'Perdidos' },
+                                            { count: metaQuality.erroneous_leads, color: 'bg-rose-500', label: 'Erróneos' },
+                                        ]
+                                            .filter((seg) => seg.count > 0)
+                                            .map((seg) => (
+                                                <div
+                                                    key={seg.label}
+                                                    style={{ width: `${(seg.count / metaQuality.total_leads) * 100}%` }}
+                                                    className={`${seg.color} h-full transition-all`}
+                                                    title={`${seg.label}: ${seg.count}`}
+                                                />
+                                            ))}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                            Ganados ({metaQuality.won_leads})
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-[#1D4ED8]" />
+                                            En gestión ({metaQuality.active_pipeline_leads})
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-amber-400" />
+                                            Sin contactar ({metaQuality.uncontacted_leads})
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-slate-400" />
+                                            Perdidos ({metaQuality.lost_leads})
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5 font-semibold text-rose-700">
+                                            <span className="w-2 h-2 rounded-full bg-rose-500" />
+                                            Erróneos — llegaron mal ({metaQuality.erroneous_leads})
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* 5 Compact Operational KPI Tiles */}
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                <div className="rounded-xl bg-[#F4F7FC] border border-slate-200/70 p-3.5">
+                                    <div className="text-[11px] font-medium text-slate-600">Pipeline abierto</div>
+                                    <div className="text-xl font-black text-slate-900 mt-1 tabular-nums">
+                                        {metaQuality.active_pipeline_leads}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                        {metaQuality.open_pipeline_amount > 0
+                                            ? `${fmtUsd(metaQuality.open_pipeline_amount)} potencial`
+                                            : 'Cotizado / seguimiento'}
+                                    </div>
+                                </div>
+
+                                <div
+                                    className={`rounded-xl border p-3.5 ${
+                                        metaQuality.uncontacted_leads > 0
+                                            ? 'bg-amber-50/70 border-amber-200/80'
+                                            : 'bg-[#F4F7FC] border-slate-200/70'
+                                    }`}
+                                >
+                                    <div className="text-[11px] font-medium text-slate-600">Sin contactar</div>
+                                    <div
+                                        className={`text-xl font-black mt-1 tabular-nums ${
+                                            metaQuality.uncontacted_leads > 0 ? 'text-amber-800' : 'text-slate-900'
+                                        }`}
+                                    >
+                                        {metaQuality.uncontacted_leads}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                        {metaQuality.total_leads > 0
+                                            ? `${Math.round((metaQuality.uncontacted_leads / metaQuality.total_leads) * 100)}% etapa inicial`
+                                            : '0% etapa inicial'}
+                                    </div>
+                                </div>
+
+                                <div
+                                    className={`rounded-xl border p-3.5 ${
+                                        metaQuality.erroneous_leads > 0
+                                            ? 'bg-rose-50/80 border-rose-200/90'
+                                            : 'bg-[#F4F7FC] border-slate-200/70'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[11px] font-semibold text-rose-800">
+                                            Erróneos (llegaron mal)
+                                        </span>
+                                    </div>
+                                    <div className="flex items-baseline gap-2 mt-1">
+                                        <span
+                                            className={`text-xl font-black tabular-nums ${
+                                                metaQuality.erroneous_leads > 0 ? 'text-rose-700' : 'text-slate-900'
+                                            }`}
+                                        >
+                                            {metaQuality.erroneous_leads}
+                                        </span>
+                                        {metaQuality.erroneous_leads > 0 && (
+                                            <span className="text-[11px] font-bold text-rose-700">
+                                                ({metaQuality.erroneous_rate_pct}%)
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-600 mt-0.5">
+                                        {metaQuality.erroneous_leads > 0
+                                            ? `~${fmtUsd(metaQuality.estimated_erroneous_spend)} pauta${
+                                                  metaQuality.effective_valid_cpl
+                                                      ? ` · CPL válido ${fmtUsd(metaQuality.effective_valid_cpl)}`
+                                                      : ''
+                                              }`
+                                            : 'Sin leads erróneos'}
+                                    </div>
+                                    {metaQuality.erroneous_leads > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowErroneousList((v) => !v)}
+                                            className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 hover:text-rose-900 cursor-pointer"
+                                        >
+                                            {showErroneousList ? (
+                                                <>
+                                                    Ocultar listado <ChevronUp className="w-3.5 h-3.5" />
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Ver {metaQuality.erroneous_leads} erróneos <ChevronDown className="w-3.5 h-3.5" />
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="rounded-xl bg-[#F4F7FC] border border-slate-200/70 p-3.5">
+                                    <div className="text-[11px] font-medium text-slate-600">Perdidos</div>
+                                    <div className="text-xl font-black text-slate-900 mt-1 tabular-nums">
+                                        {metaQuality.lost_leads}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                        {metaQuality.total_leads > 0
+                                            ? `${Math.round((metaQuality.lost_leads / metaQuality.total_leads) * 100)}% descartados`
+                                            : '0% descartados'}
+                                    </div>
+                                </div>
+
+                                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 col-span-2 sm:col-span-1">
+                                    <div className="text-[11px] font-medium text-emerald-800">Cerrados (cohorte)</div>
+                                    <div className="text-xl font-black text-emerald-700 mt-1 tabular-nums">
+                                        {metaQuality.won_leads}
+                                    </div>
+                                    <div className="text-[11px] text-emerald-700/90 mt-0.5">
+                                        {metaQuality.close_rate_valid_pct}% sobre válidos
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Expandable Auditable List of Erroneous Leads */}
+                            {showErroneousList && metaQuality.erroneous_items.length > 0 && (
+                                <div className="rounded-xl border border-rose-200/80 bg-rose-50/30 overflow-hidden">
+                                    <div className="px-4 py-2.5 bg-rose-50/90 border-b border-rose-200/70 flex flex-wrap items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-rose-900">
+                                            Detalle de leads que llegaron erróneos ({metaQuality.erroneous_items.length})
+                                        </span>
+                                        <span className="text-[11px] text-rose-700">
+                                            Número inexistente / WhatsApp inválido / datos incorrectos · Clic para abrir ficha
+                                        </span>
+                                    </div>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse text-xs">
+                                            <thead>
+                                                <tr className="border-b border-rose-100 text-[10.5px] font-bold uppercase tracking-wider text-rose-800/80 bg-white/70">
+                                                    <th className="py-2 px-4">Lead / Teléfono</th>
+                                                    <th className="py-2 px-3">Ingreso</th>
+                                                    <th className="py-2 px-3">Anuncio / Campaña</th>
+                                                    <th className="py-2 px-3">Motivo / Nota</th>
+                                                    <th className="py-2 px-4 text-right">Ficha</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-rose-100/80 bg-white">
+                                                {metaQuality.erroneous_items.map((errLead) => (
+                                                    <tr
+                                                        key={errLead.id}
+                                                        onClick={() => openLeadInCrm(errLead.id)}
+                                                        className="hover:bg-rose-50/40 cursor-pointer transition-colors"
+                                                    >
+                                                        <td className="py-2.5 px-4">
+                                                            <div className="font-semibold text-slate-900">{errLead.name}</div>
+                                                            <div className="text-[11px] text-slate-500 font-mono">
+                                                                {errLead.phone || 'Sin teléfono'}
+                                                                {errLead.company_name ? ` · ${errLead.company_name}` : ''}
+                                                            </div>
+                                                        </td>
+                                                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                                                            {errLead.created_date || '—'}
+                                                        </td>
+                                                        <td className="py-2.5 px-3 text-[11px] text-slate-600 max-w-[240px] truncate" title={errLead.campaign_label || ''}>
+                                                            {errLead.campaign_label || 'Meta Ads'}
+                                                        </td>
+                                                        <td className="py-2.5 px-3 text-[11px] text-rose-700 max-w-[220px] truncate" title={errLead.lost_notes || errLead.status}>
+                                                            {errLead.lost_notes || errLead.status}
+                                                        </td>
+                                                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                                                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8]">
+                                                                Abrir <ExternalLink className="w-3 h-3" />
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -875,6 +1390,8 @@ export function PlanningAnalyticsTab({
                     winner={data?.campaign_winner}
                     unattributedCrm={data?.unattributed_crm}
                     wonItems={allWonItems}
+                    metaQuality={metaQuality}
+                    comparison={comp}
                     connected={connected}
                     loading={loading}
                     since={since}
@@ -989,6 +1506,15 @@ export function PlanningAnalyticsTab({
                         </div>
 
                         <div className="overflow-x-auto">
+                            {dateAnomalyCount > 0 && (
+                                <div className="mx-6 mt-3 mb-1 rounded-xl bg-amber-50 border border-amber-200/80 px-3.5 py-2 flex items-center gap-2 text-xs text-amber-900">
+                                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                                    <span>
+                                        Detectamos <strong>{dateAnomalyCount} cierre(s)</strong> con fecha de cierre
+                                        anterior al ingreso al CRM — haz clic en la fila para revisar y corregir.
+                                    </span>
+                                </div>
+                            )}
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1031,7 +1557,16 @@ export function PlanningAnalyticsTab({
                                                         {item.created_date || '—'}
                                                     </td>
                                                     <td className="py-3.5 px-4 font-mono text-[11px] font-semibold text-slate-900 whitespace-nowrap">
-                                                        {item.won_date || '—'}
+                                                        <div>{item.won_date || '—'}</div>
+                                                        {item.has_date_anomaly && (
+                                                            <span
+                                                                title={`Fecha de cierre (${item.won_date}) anterior al ingreso CRM (${item.created_date})`}
+                                                                className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-sans text-[10px] font-semibold"
+                                                            >
+                                                                <AlertTriangle className="w-2.5 h-2.5" />
+                                                                Revisar fechas
+                                                            </span>
+                                                        )}
                                                     </td>
                                                     <td className="py-3.5 px-4 whitespace-nowrap">
                                                         <span

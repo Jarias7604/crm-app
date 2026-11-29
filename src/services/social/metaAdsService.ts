@@ -37,6 +37,71 @@ export interface MetaAdsWonDealItem {
     won_date: string;
     cohort?: WonDealCohort;
     days_to_close?: number;
+    has_date_anomaly?: boolean;
+}
+
+export type LeadStageBucket = 'won' | 'erroneous' | 'lost' | 'uncontacted' | 'active_pipeline';
+
+export interface ErroneousLeadItem {
+    id: string;
+    name: string;
+    company_name: string | null;
+    phone: string | null;
+    status: string;
+    created_date: string;
+    campaign_label: string | null;
+    lost_notes: string | null;
+}
+
+export interface LeadQualityBreakdown {
+    total_leads: number;
+    valid_leads: number;
+    erroneous_leads: number;
+    erroneous_rate_pct: number;
+    uncontacted_leads: number;
+    active_pipeline_leads: number;
+    open_leads: number;
+    open_pipeline_amount: number;
+    active_pipeline_amount: number;
+    lost_leads: number;
+    won_leads: number;
+    won_amount: number;
+    close_rate_total_pct: number;
+    close_rate_valid_pct: number;
+    effective_valid_cpl: number | null;
+    estimated_erroneous_spend: number;
+    erroneous_items: ErroneousLeadItem[];
+    status_counts: Record<string, number>;
+}
+
+export interface MetaAdsComparisonSummary {
+    since: string;
+    until: string;
+    spend: number;
+    lead_campaigns_spend: number;
+    meta_leads: number;
+    lead_campaigns_cpl: number;
+    cpl: number;
+    reach: number;
+    ctr: number;
+    crm_meta_leads: number;
+    crm_erroneous_leads: number;
+    crm_erroneous_rate_pct: number;
+    won_deals_all: number;
+    won_amount_all: number;
+    won_deals_meta_ads: number;
+    won_amount_meta_ads: number;
+    won_deals_meta_social: number;
+    won_amount_meta_social: number;
+    deltas: {
+        spend_pct: number | null;
+        meta_leads_pct: number | null;
+        lead_cpl_pct: number | null;
+        won_amount_meta_ads_pct: number | null;
+        won_amount_meta_social_pct: number | null;
+        won_amount_all_pct: number | null;
+        erroneous_rate_diff_pp: number | null;
+    };
 }
 
 export interface MetaAdsCohortSummary {
@@ -80,6 +145,9 @@ export interface CampaignCrmLeadSummary {
     amount: number;
     created_date: string;
     is_won: boolean;
+    stage_bucket?: LeadStageBucket;
+    phone?: string | null;
+    lost_notes?: string | null;
 }
 
 export interface CampaignWinnerSummary {
@@ -125,6 +193,18 @@ export interface MetaAdsCampaignPoint {
     crm_won_amount?: number;
     roas?: number | null;
     crm_leads_sample?: CampaignCrmLeadSummary[];
+    crm_valid_leads?: number;
+    crm_erroneous_leads?: number;
+    crm_erroneous_rate_pct?: number;
+    crm_open_leads?: number;
+    crm_uncontacted_leads?: number;
+    crm_active_pipeline_leads?: number;
+    crm_open_pipeline_amount?: number;
+    crm_lost_leads?: number;
+    crm_close_rate_pct?: number;
+    crm_close_rate_valid_pct?: number;
+    effective_valid_cpl?: number | null;
+    estimated_erroneous_spend?: number;
     performance_badge?: 'top' | 'efficient' | 'attention' | null;
     insight_note?: string | null;
 }
@@ -171,6 +251,7 @@ export interface MetaAdsInsightsResponse {
         spend: number;
         impressions: number;
         reach: number;
+        frequency?: number;
         clicks: number;
         link_clicks: number;
         meta_leads: number;
@@ -178,6 +259,9 @@ export interface MetaAdsInsightsResponse {
         cpc: number;
         cpm: number;
         cpl: number;
+        lead_campaigns_spend?: number;
+        lead_campaigns_cpl?: number;
+        other_campaigns_spend?: number;
     };
     daily: MetaAdsDailyPoint[];
     campaigns: MetaAdsCampaignPoint[];
@@ -190,6 +274,7 @@ export interface MetaAdsInsightsResponse {
     crm: {
         total_leads: number;
         meta_sheet_leads: number;
+        meta_ads_leads?: number;
         won_deals: number;
         won_closed_count?: number;
         won_client_count?: number;
@@ -199,10 +284,13 @@ export interface MetaAdsInsightsResponse {
         won_meta_amount?: number;
         cohort_summary?: MetaAdsCohortSummary;
         won_items?: MetaAdsWonDealItem[];
+        meta_lead_quality?: LeadQualityBreakdown;
+        all_lead_quality?: LeadQualityBreakdown;
         ai_cost_usd: number;
         ai_calls: number;
     };
     roi?: MetaAdsRoiSummary;
+    comparison?: MetaAdsComparisonSummary;
     meta_error?: string | null;
     error?: string;
 }

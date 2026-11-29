@@ -21,6 +21,25 @@ export function fmtCompactMetric(n: number | null | undefined): string {
     return val.toLocaleString('en-US');
 }
 
+export function formatDeltaPill(
+    deltaPct: number | null | undefined,
+    options?: { invertColor?: boolean; suffix?: string },
+): { text: string; className: string } | null {
+    if (deltaPct === null || deltaPct === undefined || !Number.isFinite(deltaPct)) return null;
+    const val = Number(deltaPct);
+    const suffix = options?.suffix ?? '%';
+    const sign = val > 0 ? '+' : '';
+    const text = `${sign}${val}${suffix}`;
+    if (Math.abs(val) < 0.05) {
+        return { text: `0${suffix}`, className: 'bg-slate-100 text-slate-600' };
+    }
+    const isGood = options?.invertColor ? val < 0 : val > 0;
+    return {
+        text,
+        className: isGood ? 'bg-emerald-100/90 text-emerald-800' : 'bg-rose-100/90 text-rose-800',
+    };
+}
+
 export function formatShortDateEs(iso?: string | null): string {
     if (!iso) return '—';
     const ts = Date.parse(iso);
@@ -187,6 +206,18 @@ export function resolveCampaignsWithFallback(
             crm_won_deals: crmWonDeals,
             crm_won_amount: crmWonAmount,
             crm_leads_sample: crmLeadsSample,
+            crm_valid_leads: c.crm_valid_leads ?? Math.max(0, (c.crm_leads ?? crmLeadsSample.length) - (c.crm_erroneous_leads ?? 0)),
+            crm_erroneous_leads: c.crm_erroneous_leads ?? 0,
+            crm_erroneous_rate_pct: c.crm_erroneous_rate_pct ?? 0,
+            crm_open_leads: c.crm_open_leads ?? 0,
+            crm_uncontacted_leads: c.crm_uncontacted_leads ?? 0,
+            crm_active_pipeline_leads: c.crm_active_pipeline_leads ?? 0,
+            crm_open_pipeline_amount: c.crm_open_pipeline_amount ?? 0,
+            crm_lost_leads: c.crm_lost_leads ?? 0,
+            crm_close_rate_pct: c.crm_close_rate_pct ?? 0,
+            crm_close_rate_valid_pct: c.crm_close_rate_valid_pct ?? 0,
+            effective_valid_cpl: c.effective_valid_cpl ?? null,
+            estimated_erroneous_spend: c.estimated_erroneous_spend ?? 0,
             roas,
             frequency,
             cpm,
