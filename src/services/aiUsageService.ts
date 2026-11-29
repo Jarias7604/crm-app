@@ -7,8 +7,15 @@ export interface AiUsageSummary {
     todayCalls: number;
     uniqueLeadsCount: number;
     avgCostPerLeadUsd: number;
+    avgCostPerMessageUsd: number;
     qualifierCostUsd: number;
     qualifierCalls: number;
+    qualifierChatCostUsd: number;
+    qualifierChatCalls: number;
+    qualifierChatTokens: number;
+    followupCostUsd: number;
+    followupCalls: number;
+    followupTokens: number;
     whisperCostUsd: number;
     whisperCalls: number;
     whisperMinutes: number;
@@ -25,8 +32,15 @@ export function createEmptyAiUsageSummary(): AiUsageSummary {
         todayCalls: 0,
         uniqueLeadsCount: 0,
         avgCostPerLeadUsd: 0,
+        avgCostPerMessageUsd: 0,
         qualifierCostUsd: 0,
         qualifierCalls: 0,
+        qualifierChatCostUsd: 0,
+        qualifierChatCalls: 0,
+        qualifierChatTokens: 0,
+        followupCostUsd: 0,
+        followupCalls: 0,
+        followupTokens: 0,
         whisperCostUsd: 0,
         whisperCalls: 0,
         whisperMinutes: 0,
@@ -106,6 +120,15 @@ export const aiUsageService = {
                 }
 
                 if (feat === 'lead_qualifier' || feat === 'lead_qualifier_sim') {
+                    summary.qualifierChatCostUsd += cost;
+                    summary.qualifierChatCalls += 1;
+                    summary.qualifierChatTokens += tokens;
+                    summary.qualifierCostUsd += cost;
+                    summary.qualifierCalls += 1;
+                } else if (feat === 'lead_qualifier_followup') {
+                    summary.followupCostUsd += cost;
+                    summary.followupCalls += 1;
+                    summary.followupTokens += tokens;
                     summary.qualifierCostUsd += cost;
                     summary.qualifierCalls += 1;
                 } else if (feat === 'whisper_audio') {
@@ -121,6 +144,8 @@ export const aiUsageService = {
             summary.uniqueLeadsCount = uniqueLeadIds.size;
             summary.avgCostPerLeadUsd =
                 summary.uniqueLeadsCount > 0 ? summary.totalCostUsd / summary.uniqueLeadsCount : 0;
+            summary.avgCostPerMessageUsd =
+                summary.totalCalls > 0 ? summary.totalCostUsd / summary.totalCalls : 0;
             summary.whisperMinutes = Number((totalAudioSec / 60).toFixed(1));
 
             return summary;

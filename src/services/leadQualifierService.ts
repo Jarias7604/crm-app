@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 import {
     DEFAULT_BUSINESS_HOURS,
     DEFAULT_FIRST_TOUCH_TEMPLATE,
+    DEFAULT_FOLLOWUP_DELAYS_HOURS,
+    DEFAULT_FOLLOWUP_PROMPT,
     DEFAULT_HANDOFF_AFTER_HOURS_REPLY,
     DEFAULT_HANDOFF_BUSINESS_REPLY,
     DEFAULT_HANDOFF_KEYWORDS,
@@ -9,6 +11,7 @@ import {
     DEFAULT_QUALIFIER_SYSTEM_PROMPT,
     DEFAULT_TZ,
     isGoogleSheetsLead,
+    normalizeFollowupDelays,
     type LeadQualifierConfig,
     type LeadQualifierSession,
     type RoutingRuleLike,
@@ -75,12 +78,20 @@ export function buildDefaultQualifierConfig(companyId: string): LeadQualifierCon
         sync_google_calendar_busy: true,
         ignore_unaccepted_calendar_invites: true,
         ai_monthly_budget_usd: 20,
+        followup_enabled: false,
+        followup_only_business_hours: true,
+        followup_max_attempts: 3,
+        followup_delays_hours: [...DEFAULT_FOLLOWUP_DELAYS_HOURS],
+        followup_prompt: DEFAULT_FOLLOWUP_PROMPT,
+        followup_escalate_on_exhausted: true,
+        followup_enforce_budget: true,
     };
 }
 
 function hydrateConfig(companyId: string, row: any): LeadQualifierConfig {
     const base = buildDefaultQualifierConfig(companyId);
     if (!row) return base;
+    const maxAttempts = Math.max(1, Math.min(6, Number(row.followup_max_attempts) || base.followup_max_attempts));
     return {
         id: row.id,
         company_id: row.company_id || companyId,
@@ -137,6 +148,22 @@ function hydrateConfig(companyId: string, row: any): LeadQualifierConfig {
                 : base.ignore_unaccepted_calendar_invites,
         ai_monthly_budget_usd:
             Number(row.ai_monthly_budget_usd) > 0 ? Number(row.ai_monthly_budget_usd) : base.ai_monthly_budget_usd,
+        followup_enabled: Boolean(row.followup_enabled),
+        followup_only_business_hours:
+            typeof row.followup_only_business_hours === 'boolean'
+                ? row.followup_only_business_hours
+                : base.followup_only_business_hours,
+        followup_max_attempts: maxAttempts,
+        followup_delays_hours: normalizeFollowupDelays(row.followup_delays_hours, maxAttempts),
+        followup_prompt: String(row.followup_prompt || '').trim() || base.followup_prompt,
+        followup_escalate_on_exhausted:
+            typeof row.followup_escalate_on_exhausted === 'boolean'
+                ? row.followup_escalate_on_exhausted
+                : base.followup_escalate_on_exhausted,
+        followup_enforce_budget:
+            typeof row.followup_enforce_budget === 'boolean'
+                ? row.followup_enforce_budget
+                : base.followup_enforce_budget,
     };
 }
 
@@ -191,6 +218,16 @@ export const leadQualifierService = {
             sync_google_calendar_busy: merged.sync_google_calendar_busy,
             ignore_unaccepted_calendar_invites: merged.ignore_unaccepted_calendar_invites,
             ai_monthly_budget_usd: merged.ai_monthly_budget_usd,
+            followup_enabled: merged.followup_enabled,
+            followup_only_business_hours: merged.followup_only_business_hours,
+            followup_max_attempts: Math.max(1, Math.min(6, Number(merged.followup_max_attempts) || 3)),
+            followup_delays_hours: normalizeFollowupDelays(
+                merged.followup_delays_hours,
+                merged.followup_max_attempts,
+            ),
+            followup_prompt: merged.followup_prompt,
+            followup_escalate_on_exhausted: merged.followup_escalate_on_exhausted,
+            followup_enforce_budget: merged.followup_enforce_budget,
             updated_by: userId || null,
             updated_at: new Date().toISOString(),
         };
@@ -386,6 +423,55 @@ export const leadQualifierService = {
             action: 'send_test_advisor_alert',
             company_id: companyId,
             advisor_user_id: advisorUserId,
+        });
+    },
+
+    async runSilentFollowups(companyId: string, dryRun = false) {
+        return this.invokeEngine<{
+            ok: boolean;
+            dry_run: boolean;
+            checked: number;
+            due: number;
+            sent: number;
+            escalated: number;
+            skipped: number;
+            reasons?: Record<string, number>;
+            preview?: Array<{ lead_id: string; lead_name: string; next_attempt: number; hours_silent: number }>;
+        }>({
+            action: 'run_silent_followups',
+            company_id: companyId,
+            dry_run: dryRun,
+        });
+    },
+
+    async simulateFollowup(
+        companyId: string,
+        payload: {
+            attempt_number: number;
+            lead_name?: string;
+            company_name?: string;
+            pain_text?: string;
+            last_ai_action?: string;
+            followup_prompt_override?: string;
+        },
+    ) {
+        return this.invokeEngine<{
+            ok: boolean;
+            simulation: {
+                attempt_number: number;
+                within_business_hours: boolean;
+                will_send_now: boolean;
+                reply: string;
+                offers_slots: boolean;
+                offered_slots: any[];
+                summary: string;
+                tokens: number;
+                estimated_cost_usd: number;
+            };
+        }>({
+            action: 'simulate_followup',
+            company_id: companyId,
+            ...payload,
         });
     },
 };

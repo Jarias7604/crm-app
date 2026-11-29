@@ -78,7 +78,31 @@ export const DEFAULT_HANDOFF_KEYWORDS: string[] = [
   'mándeme contrato',
   'donde firmo',
   'necesito soporte humano',
+  'listo para iniciar',
+  'listo para empezar',
+  'estoy listo',
+  'quiero iniciar',
+  'empecemos ya',
 ];
+
+export const DEFAULT_FOLLOWUP_DELAYS_HOURS: number[] = [3, 24, 48];
+
+export const DEFAULT_FOLLOWUP_PROMPT = `Eres el Asesor Comercial Consultivo de Arias Defense Components en El Salvador (ERP + Facturación Electrónica DTE + Inventarios + SIPLE).
+Estás realizando un SEGUIMIENTO AUTOMÁTICO POR WHATSAPP porque el prospecto dejó la conversación en silencio.
+
+OBJETIVO ÚNICO DEL MENSAJE:
+Lograr que el prospecto dé el siguiente paso YA:
+1) Que elija uno de los horarios disponibles para agendar la Demo de 30 min por Google Meet,
+2) O que nos indique qué día/hora prefiere hacer la demo,
+3) O que nos confirme si ya está listo para iniciar para conectarlo con su asesor.
+
+REGLAS ESTRICTAS DE SEGUIMIENTO:
+- Adapta el tono al número de intento:
+  * Intento #1: Amable, directo y corto. Retoma exactamente donde quedó la charla (si vio horarios, pregunta cuál prefiere o qué otro día le queda mejor).
+  * Intento #2: Agrega valor concreto vinculado a su dolor y propone horarios FRESCOS y reales disponibles (1, 2, 3).
+  * Intento #3+: Cierre elegante sin presión, preguntando si prefiere otro día/hora o si ya está listo para arrancar cuando gusten.
+- Máximo 3–4 líneas en WhatsApp.
+- Usa su nombre real si lo tenemos; NUNCA repitas el mensaje anterior al pie de la letra ni inventes precios o enlaces.`;
 
 export const DEFAULT_PAIN_PLAYBOOKS: PainPlaybook[] = [
   {
@@ -594,7 +618,7 @@ export function selectNextAdvisorFromRules(
 }
 
 export function buildAdvisorWhatsAppAlert(input: {
-  eventType: 'urgent_intake' | 'handoff_human' | 'demo_booked' | 'sla_escalation';
+  eventType: 'urgent_intake' | 'handoff_human' | 'demo_booked' | 'sla_escalation' | 'followup_exhausted';
   lead: {
     id: string;
     name?: string | null;
@@ -619,6 +643,7 @@ export function buildAdvisorWhatsAppAlert(input: {
     handoff_human: '🙋 *LEAD PIDE HABLAR CON ASESOR*',
     demo_booked: '📅 *DEMO AGENDADA AUTOMÁTICAMENTE*',
     sla_escalation: `⏱️ *ALERTA SLA — Sin respuesta aún (${input.advisorName || 'Asesor'})*`,
+    followup_exhausted: '🔔 *SEGUIMIENTO IA COMPLETADO — Requiere llamada directa*',
   };
 
   const leadLine = [input.lead.name, input.lead.company_name].filter(Boolean).join(' · ') || 'Prospecto';
@@ -793,4 +818,211 @@ export function calculateOpenAiCostUsd(input: {
 
 export function estimateAudioDurationSeconds(byteLength: number): number {
   return Math.max(1, Math.round(Math.max(0, Number(byteLength) || 0) / 3000));
+}
+
+export function normalizeFollowupDelays(raw: unknown, maxAttempts = 3): number[] {
+  const count = Math.max(1, Math.min(6, Math.round(Number(maxAttempts) || 3)));
+  const parsed = Array.isArray(raw)
+    ? raw
+        .map((v) => Math.round(Number(v)))
+        .filter((n) => Number.isFinite(n) && n >= 1)
+        .map((n) => Math.min(336, n))
+    : [];
+
+  const source = parsed.length > 0 ? parsed : DEFAULT_FOLLOWUP_DELAYS_HOURS;
+  const result: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (i < source.length) {
+      result.push(source[i]);
+    } else {
+      const prev = result[i - 1] ?? 24;
+      result.push(Math.min(336, prev * 2));
+    }
+  }
+  return result;
+}
+
+export function getRequiredFollowupDelayHours(delays: number[], attemptNumber: number): number {
+  const clean = normalizeFollowupDelays(delays, Math.max(1, delays?.length || 3));
+  const idx = Math.max(0, Math.min(clean.length - 1, Math.round(attemptNumber) - 1));
+  return clean[idx];
+}
+
+export function isTerminalLeadStatus(status?: string | null): boolean {
+  const norm = normalizeQualifierText(status);
+  if (!norm) return false;
+  return /^(cerrado|cliente|ganado|won|perdido|lost|erroneo|descartado|no interesado|duplicado|spam)/.test(
+    norm,
+  );
+}
+
+export interface SilentFollowupEligibilityInput {
+  now?: Date;
+  session: {
+    status?: string | null;
+    followup_count?: number | null;
+    last_ai_sent_at?: string | null;
+    last_followup_at?: string | null;
+    followup_exhausted_at?: string | null;
+    updated_at?: string | null;
+  };
+  config: {
+    is_enabled?: boolean | null;
+    mode?: string | null;
+    followup_enabled?: boolean | null;
+    followup_only_business_hours?: boolean | null;
+    followup_max_attempts?: number | null;
+    followup_delays_hours?: unknown;
+    followup_escalate_on_exhausted?: boolean | null;
+    followup_enforce_budget?: boolean | null;
+    ai_monthly_budget_usd?: number | null;
+    business_hours?: Partial<BusinessHoursConfig> | null;
+    timezone?: string | null;
+  };
+  leadStatus?: string | null;
+  ticketMeta?: Record<string, any> | null;
+  monthSpentUsd?: number | null;
+}
+
+export interface SilentFollowupEligibilityResult {
+  eligible: boolean;
+  action: 'send_followup' | 'escalate_exhausted' | 'skip';
+  reason: string;
+  nextAttempt: number;
+  hoursSilent: number;
+  requiredHours: number;
+}
+
+export function evaluateSilentFollowupEligibility(
+  input: SilentFollowupEligibilityInput,
+): SilentFollowupEligibilityResult {
+  const now = input.now || new Date();
+  const cfg = input.config || {};
+  const sess = input.session || {};
+  const ticketMeta = input.ticketMeta && typeof input.ticketMeta === 'object' ? input.ticketMeta : {};
+  const maxAttempts = Math.max(1, Math.min(6, Math.round(Number(cfg.followup_max_attempts) || 3)));
+  const delays = normalizeFollowupDelays(cfg.followup_delays_hours, maxAttempts);
+  const currentCount = Math.max(0, Math.round(Number(sess.followup_count) || 0));
+  const nextAttempt = currentCount + 1;
+
+  const lastOutIso = sess.last_followup_at || sess.last_ai_sent_at || sess.updated_at || null;
+  const lastOutMs = lastOutIso ? Date.parse(lastOutIso) : NaN;
+  const hoursSilent = Number.isFinite(lastOutMs)
+    ? Math.max(0, Number(((now.getTime() - lastOutMs) / 3_600_000).toFixed(2)))
+    : 0;
+  const requiredHours = getRequiredFollowupDelayHours(delays, Math.min(nextAttempt, maxAttempts));
+
+  const skip = (reason: string): SilentFollowupEligibilityResult => ({
+    eligible: false,
+    action: 'skip',
+    reason,
+    nextAttempt,
+    hoursSilent,
+    requiredHours,
+  });
+
+  if (!cfg.is_enabled || cfg.mode !== 'auto' || !cfg.followup_enabled) {
+    return skip('followup_disabled');
+  }
+  if (sess.status !== 'active') {
+    return skip(`session_${sess.status || 'inactive'}`);
+  }
+  if (sess.followup_exhausted_at) {
+    return skip('already_exhausted');
+  }
+  if (isTerminalLeadStatus(input.leadStatus)) {
+    return skip('terminal_lead_status');
+  }
+  if (ticketMeta.ai_qualifier_active === false) {
+    return skip('ticket_qualifier_inactive');
+  }
+  if (ticketMeta.wa_delivery_error) {
+    return skip('whatsapp_delivery_error');
+  }
+  if (ticketMeta.last_message_from === 'customer') {
+    return skip('awaiting_inbound_reply_handling');
+  }
+  const staffBy = String(ticketMeta.last_staff_reply_by || '').trim();
+  if (staffBy && normalizeQualifierText(staffBy) !== 'calificador ia') {
+    return skip('human_staff_replied');
+  }
+  if (cfg.followup_only_business_hours !== false) {
+    const withinHours = isWithinBusinessHours(now, cfg.business_hours, cfg.timezone || DEFAULT_TZ);
+    if (!withinHours) {
+      return skip('outside_business_hours');
+    }
+  }
+  if (!Number.isFinite(lastOutMs)) {
+    return skip('missing_last_sent_timestamp');
+  }
+
+  if (currentCount >= maxAttempts) {
+    const finalWaitHours = delays[delays.length - 1] || 24;
+    if (hoursSilent >= finalWaitHours && cfg.followup_escalate_on_exhausted !== false) {
+      return {
+        eligible: true,
+        action: 'escalate_exhausted',
+        reason: 'max_followups_exhausted',
+        nextAttempt: currentCount,
+        hoursSilent,
+        requiredHours: finalWaitHours,
+      };
+    }
+    return skip('max_attempts_reached');
+  }
+
+  const budget = Number(cfg.ai_monthly_budget_usd) || 0;
+  const spent = Number(input.monthSpentUsd) || 0;
+  if (cfg.followup_enforce_budget !== false && budget > 0 && spent >= budget) {
+    return skip('monthly_budget_reached');
+  }
+
+  if (hoursSilent < requiredHours) {
+    return skip('waiting_delay_window');
+  }
+
+  return {
+    eligible: true,
+    action: 'send_followup',
+    reason: 'due',
+    nextAttempt,
+    hoursSilent,
+    requiredHours,
+  };
+}
+
+export interface FollowupAiTurnOutput {
+  reply: string;
+  offers_slots: boolean;
+  summary: string;
+}
+
+export function parseFollowupAiJson(rawContent: string): FollowupAiTurnOutput {
+  const fallback: FollowupAiTurnOutput = {
+    reply: '',
+    offers_slots: false,
+    summary: '',
+  };
+  if (!rawContent || typeof rawContent !== 'string') return fallback;
+
+  const cleaned = rawContent
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return {
+      reply: String(parsed?.reply || '').trim(),
+      offers_slots: Boolean(parsed?.offers_slots),
+      summary: String(parsed?.summary || '').trim(),
+    };
+  } catch {
+    return {
+      reply: cleaned.slice(0, 600),
+      offers_slots: /\b1\)\s+/.test(cleaned),
+      summary: 'Seguimiento automático IA',
+    };
+  }
 }

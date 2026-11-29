@@ -1,6 +1,8 @@
 import {
     DEFAULT_BUSINESS_HOURS,
     DEFAULT_FIRST_TOUCH_TEMPLATE,
+    DEFAULT_FOLLOWUP_DELAYS_HOURS,
+    DEFAULT_FOLLOWUP_PROMPT,
     DEFAULT_HANDOFF_AFTER_HOURS_REPLY,
     DEFAULT_HANDOFF_BUSINESS_REPLY,
     DEFAULT_HANDOFF_KEYWORDS,
@@ -8,6 +10,7 @@ import {
     DEFAULT_QUALIFIER_SYSTEM_PROMPT,
     DEFAULT_TZ,
     isGoogleSheetsLead,
+    normalizeFollowupDelays,
     renderFirstTouchMessage,
     type BusinessHoursConfig,
     type DemoSlot,
@@ -20,6 +23,8 @@ export type { PainPlaybook, BusinessHoursConfig, DemoSlot, RoutingRuleLike };
 export {
     DEFAULT_BUSINESS_HOURS,
     DEFAULT_FIRST_TOUCH_TEMPLATE,
+    DEFAULT_FOLLOWUP_DELAYS_HOURS,
+    DEFAULT_FOLLOWUP_PROMPT,
     DEFAULT_HANDOFF_AFTER_HOURS_REPLY,
     DEFAULT_HANDOFF_BUSINESS_REPLY,
     DEFAULT_HANDOFF_KEYWORDS,
@@ -27,6 +32,7 @@ export {
     DEFAULT_QUALIFIER_SYSTEM_PROMPT,
     DEFAULT_TZ,
     isGoogleSheetsLead,
+    normalizeFollowupDelays,
     renderFirstTouchMessage,
 };
 
@@ -59,6 +65,13 @@ export interface LeadQualifierConfig {
     sync_google_calendar_busy: boolean;
     ignore_unaccepted_calendar_invites: boolean;
     ai_monthly_budget_usd: number;
+    followup_enabled: boolean;
+    followup_only_business_hours: boolean;
+    followup_max_attempts: number;
+    followup_delays_hours: number[];
+    followup_prompt: string;
+    followup_escalate_on_exhausted: boolean;
+    followup_enforce_budget: boolean;
 }
 
 export interface LeadQualifierSession {
@@ -74,6 +87,7 @@ export interface LeadQualifierSession {
         | 'demo_booked'
         | 'human_takeover'
         | 'closed'
+        | 'closed_discarded'
         | 'max_turns';
     mode: 'draft' | 'auto';
     turn_count: number;
@@ -92,6 +106,12 @@ export interface LeadQualifierSession {
     sla_deadline_at: string | null;
     sla_escalated_at: string | null;
     advisor_notified_at: string | null;
+    followup_count?: number;
+    last_ai_sent_at?: string | null;
+    last_lead_reply_at?: string | null;
+    last_followup_at?: string | null;
+    followup_exhausted_at?: string | null;
+    recovered_after_followup?: boolean;
     created_at: string;
     updated_at: string;
     leads?: {
@@ -132,5 +152,12 @@ export function buildDefaultQualifierConfig(companyId: string): LeadQualifierCon
         sync_google_calendar_busy: true,
         ignore_unaccepted_calendar_invites: true,
         ai_monthly_budget_usd: 20,
+        followup_enabled: false,
+        followup_only_business_hours: true,
+        followup_max_attempts: 3,
+        followup_delays_hours: [...DEFAULT_FOLLOWUP_DELAYS_HOURS],
+        followup_prompt: DEFAULT_FOLLOWUP_PROMPT,
+        followup_escalate_on_exhausted: true,
+        followup_enforce_budget: true,
     };
 }

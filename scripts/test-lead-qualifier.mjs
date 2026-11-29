@@ -348,3 +348,116 @@ test('12. Edge Function google-calendar-sync/index.ts bundles cleanly without sy
   assert.ok(fs.existsSync(calOutFile));
   assert.ok(fs.statSync(calOutFile).size > 2000);
 });
+
+test('13. Normalizes dynamic follow-up cadence delays & terminal lead statuses cleanly', () => {
+  assert.deepEqual(mod.normalizeFollowupDelays(null, 3), [3, 24, 48]);
+  assert.deepEqual(mod.normalizeFollowupDelays([2, 12], 4), [2, 12, 24, 48]);
+  assert.equal(mod.getRequiredFollowupDelayHours([3, 24, 48], 1), 3);
+  assert.equal(mod.getRequiredFollowupDelayHours([3, 24, 48], 2), 24);
+  assert.equal(mod.getRequiredFollowupDelayHours([3, 24, 48], 3), 48);
+
+  assert.equal(mod.isTerminalLeadStatus('Cerrado'), true);
+  assert.equal(mod.isTerminalLeadStatus('Cliente'), true);
+  assert.equal(mod.isTerminalLeadStatus('Perdido'), true);
+  assert.equal(mod.isTerminalLeadStatus('Erróneo'), true);
+  assert.equal(mod.isTerminalLeadStatus('Prospecto'), false);
+  assert.equal(mod.isTerminalLeadStatus('En seguimiento'), false);
+
+  assert.equal(mod.detectExplicitHandoffIntent('Ya estoy listo para iniciar').isHandoff, true);
+});
+
+test('14. Evaluates silent follow-up eligibility respecting hours, human takeover, budget, & escalation', () => {
+  const baseCfg = {
+    is_enabled: true,
+    mode: 'auto',
+    followup_enabled: true,
+    followup_only_business_hours: true,
+    followup_max_attempts: 3,
+    followup_delays_hours: [3, 24, 48],
+    followup_escalate_on_exhausted: true,
+    followup_enforce_budget: true,
+    ai_monthly_budget_usd: 20,
+    business_hours: mod.DEFAULT_BUSINESS_HOURS,
+    timezone: 'America/El_Salvador',
+  };
+  // Monday 16:00 SV -> 22:00Z (business hours)
+  const monAfternoon = new Date('2026-11-30T22:00:00Z');
+  const fourHoursEarlier = '2026-11-30T18:00:00Z';
+
+  // Happy path -> Attempt 1 due
+  const dueRes = mod.evaluateSilentFollowupEligibility({
+    now: monAfternoon,
+    session: { status: 'active', followup_count: 0, last_ai_sent_at: fourHoursEarlier },
+    config: baseCfg,
+    leadStatus: 'Prospecto',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'staff', last_staff_reply_by: 'Calificador IA' },
+    monthSpentUsd: 1.5,
+  });
+  assert.equal(dueRes.eligible, true);
+  assert.equal(dueRes.action, 'send_followup');
+  assert.equal(dueRes.nextAttempt, 1);
+
+  // Blocked outside business hours (Monday 10:00 PM SV => Tue 04:00Z)
+  const nightRes = mod.evaluateSilentFollowupEligibility({
+    now: new Date('2026-12-01T04:00:00Z'),
+    session: { status: 'active', followup_count: 0, last_ai_sent_at: fourHoursEarlier },
+    config: baseCfg,
+    leadStatus: 'Prospecto',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'staff', last_staff_reply_by: 'Calificador IA' },
+    monthSpentUsd: 1.5,
+  });
+  assert.equal(nightRes.eligible, false);
+  assert.equal(nightRes.reason, 'outside_business_hours');
+
+  // Blocked when human advisor replied
+  const humanRes = mod.evaluateSilentFollowupEligibility({
+    now: monAfternoon,
+    session: { status: 'active', followup_count: 0, last_ai_sent_at: fourHoursEarlier },
+    config: baseCfg,
+    leadStatus: 'Prospecto',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'staff', last_staff_reply_by: 'Patricia' },
+    monthSpentUsd: 1.5,
+  });
+  assert.equal(humanRes.eligible, false);
+  assert.equal(humanRes.reason, 'human_staff_replied');
+
+  // Blocked on terminal status
+  const errRes = mod.evaluateSilentFollowupEligibility({
+    now: monAfternoon,
+    session: { status: 'active', followup_count: 0, last_ai_sent_at: fourHoursEarlier },
+    config: baseCfg,
+    leadStatus: 'Erróneo',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'staff', last_staff_reply_by: 'Calificador IA' },
+    monthSpentUsd: 1.5,
+  });
+  assert.equal(errRes.eligible, false);
+  assert.equal(errRes.reason, 'terminal_lead_status');
+
+  // Blocked on monthly OpenAI budget limit
+  const budgetRes = mod.evaluateSilentFollowupEligibility({
+    now: monAfternoon,
+    session: { status: 'active', followup_count: 0, last_ai_sent_at: fourHoursEarlier },
+    config: baseCfg,
+    leadStatus: 'Prospecto',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'staff', last_staff_reply_by: 'Calificador IA' },
+    monthSpentUsd: 20.05,
+  });
+  assert.equal(budgetRes.eligible, false);
+  assert.equal(budgetRes.reason, 'monthly_budget_reached');
+
+  // Escalates when max attempts reached + final wait window elapsed
+  const exhaustedRes = mod.evaluateSilentFollowupEligibility({
+    now: monAfternoon,
+    session: {
+      status: 'active',
+      followup_count: 3,
+      last_followup_at: '2026-11-28T16:00:00Z',
+    },
+    config: baseCfg,
+    leadStatus: 'En seguimiento',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'staff', last_staff_reply_by: 'Calificador IA' },
+    monthSpentUsd: 1.5,
+  });
+  assert.equal(exhaustedRes.eligible, true);
+  assert.equal(exhaustedRes.action, 'escalate_exhausted');
+});

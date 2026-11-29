@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Bot, Coins, Mic, MessageSquare, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Bot, Clock, Coins, Mic, MessageSquare, RefreshCw } from 'lucide-react';
 import {
     aiUsageService,
     createEmptyAiUsageSummary,
@@ -52,6 +52,7 @@ export function AiUsageCostCard({
 
     const safeBudget = budgetUsd > 0 ? budgetUsd : 20;
     const budgetPct = Math.min(100, Math.round((summary.totalCostUsd / safeBudget) * 100));
+    const budgetReached = summary.totalCostUsd >= safeBudget;
 
     if (variant === 'bi') {
         return (
@@ -64,12 +65,17 @@ export function AiUsageCostCard({
                         <div>
                             <h3 className="text-base font-black text-gray-900">Consumo Estimado OpenAI (IA)</h3>
                             <p className="text-xs text-gray-500">
-                                {periodLabel} · Control real de tokens (gpt-4o-mini) y audios (Whisper)
+                                {periodLabel} · WhatsApp Evolution: $0/msg · Solo se mide consumo real de OpenAI
                             </p>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-2">
+                        {budgetReached && (
+                            <span className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700">
+                                Tope mensual alcanzado
+                            </span>
+                        )}
                         <button
                             type="button"
                             onClick={loadSummary}
@@ -98,7 +104,7 @@ export function AiUsageCostCard({
                         </p>
                         <p className="text-2xl font-black text-gray-900">{formatUsd(summary.totalCostUsd)} USD</p>
                         <p className="text-[11px] text-gray-500 mt-1">
-                            {summary.totalCalls} respuestas IA · {summary.totalTokens.toLocaleString()} tokens
+                            {summary.totalCalls} mensajes IA · {summary.totalTokens.toLocaleString()} tokens
                         </p>
                     </div>
 
@@ -118,7 +124,7 @@ export function AiUsageCostCard({
                             {formatUsd(summary.avgCostPerLeadUsd)}
                         </p>
                         <p className="text-[11px] text-gray-500 mt-1">
-                            {summary.uniqueLeadsCount} lead(s) atendidos por IA
+                            {summary.uniqueLeadsCount} lead(s) · {formatUsd(summary.avgCostPerMessageUsd)}/msg
                         </p>
                     </div>
 
@@ -126,10 +132,18 @@ export function AiUsageCostCard({
                         <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Desglose por Uso</p>
                         <div className="flex items-center justify-between text-xs">
                             <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
-                                <Bot className="w-3.5 h-3.5 text-[#4449AA]" /> Calificador
+                                <Bot className="w-3.5 h-3.5 text-[#4449AA]" /> Chat Calificador
                             </span>
                             <span className="font-bold text-slate-900">
-                                {formatUsd(summary.qualifierCostUsd)} ({summary.qualifierCalls})
+                                {formatUsd(summary.qualifierChatCostUsd)} ({summary.qualifierChatCalls})
+                            </span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs">
+                            <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                                <Clock className="w-3.5 h-3.5 text-indigo-600" /> Seguimientos IA
+                            </span>
+                            <span className="font-bold text-slate-900">
+                                {formatUsd(summary.followupCostUsd)} ({summary.followupCalls})
                             </span>
                         </div>
                         <div className="flex items-center justify-between text-xs">
@@ -155,16 +169,20 @@ export function AiUsageCostCard({
     }
 
     return (
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center">
                 <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             <Coins className="w-3.5 h-3.5 text-[#4449AA]" />
                             Consumo IA ({periodLabel})
                         </span>
-                        <span className="text-[11px] font-semibold text-slate-400">
-                            Meta {formatUsd(safeBudget)}
+                        <span
+                            className={`text-[11px] font-semibold ${
+                                budgetReached ? 'text-rose-600 font-bold' : 'text-slate-400'
+                            }`}
+                        >
+                            {budgetReached ? 'Tope alcanzado' : `Meta ${formatUsd(safeBudget)}`}
                         </span>
                     </div>
                     <div className="flex items-baseline gap-2">
@@ -199,7 +217,7 @@ export function AiUsageCostCard({
                         {formatUsd(summary.avgCostPerLeadUsd)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                        {summary.uniqueLeadsCount} lead(s) atendidos
+                        {summary.uniqueLeadsCount} lead(s) · {formatUsd(summary.avgCostPerMessageUsd)}/msg
                     </p>
                 </div>
 
@@ -207,11 +225,15 @@ export function AiUsageCostCard({
                     <div className="space-y-1 text-[11px]">
                         <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
                             <Bot className="w-3.5 h-3.5 text-[#4449AA]" />
-                            Calificador: {formatUsd(summary.qualifierCostUsd)} ({summary.qualifierCalls})
+                            Chat IA: {formatUsd(summary.qualifierChatCostUsd)} ({summary.qualifierChatCalls})
+                        </div>
+                        <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
+                            <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                            Seguimientos: {formatUsd(summary.followupCostUsd)} ({summary.followupCalls})
                         </div>
                         <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
                             <Mic className="w-3.5 h-3.5 text-amber-600" />
-                            Voz Whisper: {formatUsd(summary.whisperCostUsd)} ({summary.whisperMinutes} min)
+                            Voz Whisper: {formatUsd(summary.whisperCostUsd)} ({summary.whisperMinutes}m)
                         </div>
                         <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
                             <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
@@ -228,6 +250,14 @@ export function AiUsageCostCard({
                         <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                     </button>
                 </div>
+            </div>
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span>
+                    WhatsApp vía Evolution API: <strong className="text-slate-600">$0.00 por mensaje</strong>. Solo se contabiliza consumo real de tokens OpenAI (~$0.0002 por seguimiento).
+                </span>
+                <span>
+                    Tokens mes: <strong className="text-slate-600">{summary.totalTokens.toLocaleString()}</strong>
+                </span>
             </div>
         </div>
     );

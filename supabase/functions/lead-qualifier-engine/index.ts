@@ -2,6 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   DEFAULT_BUSINESS_HOURS,
   DEFAULT_FIRST_TOUCH_TEMPLATE,
+  DEFAULT_FOLLOWUP_DELAYS_HOURS,
+  DEFAULT_FOLLOWUP_PROMPT,
   DEFAULT_HANDOFF_AFTER_HOURS_REPLY,
   DEFAULT_HANDOFF_BUSINESS_REPLY,
   DEFAULT_HANDOFF_KEYWORDS,
@@ -11,12 +13,16 @@ import {
   buildAdvisorWhatsAppAlert,
   calculateOpenAiCostUsd,
   detectExplicitHandoffIntent,
+  evaluateSilentFollowupEligibility,
   extractLeadFirstName,
   filterPersonalBusyGoogleEvents,
   generateAvailableDemoSlots,
+  getZonedParts,
   isGoogleSheetsLead,
   isWithinBusinessHours,
   matchPainPlaybook,
+  normalizeFollowupDelays,
+  parseFollowupAiJson,
   parseQualifierAiJson,
   renderFirstTouchMessage,
   selectNextAdvisorFromRules,
@@ -60,6 +66,7 @@ function formatSvTime(date = new Date()): string {
 
 interface AuthContext {
   isInternal: boolean;
+  isCronAnon?: boolean;
   userId: string | null;
   companyId: string | null;
   isPlatformAdmin: boolean;
@@ -69,6 +76,7 @@ interface AuthContext {
 async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | null> {
   const configuredSecret = (Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
   const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  const anonKey = (Deno.env.get('SUPABASE_ANON_KEY') || '').trim();
   const reqSecret = (req.headers.get('x-sheets-sync-secret') || '').trim();
   const authHeader = req.headers.get('Authorization') || '';
   const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -83,6 +91,17 @@ async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | n
       companyId: null,
       isPlatformAdmin: true,
       fullName: 'Sistema CRM',
+    };
+  }
+
+  if (anonKey && bearer === anonKey) {
+    return {
+      isInternal: true,
+      isCronAnon: true,
+      userId: null,
+      companyId: null,
+      isPlatformAdmin: false,
+      fullName: 'Cron Seguimiento IA',
     };
   }
 
@@ -142,6 +161,13 @@ interface NormalizedConfig {
   sync_google_calendar_busy: boolean;
   ignore_unaccepted_calendar_invites: boolean;
   ai_monthly_budget_usd: number;
+  followup_enabled: boolean;
+  followup_only_business_hours: boolean;
+  followup_max_attempts: number;
+  followup_delays_hours: number[];
+  followup_prompt: string;
+  followup_escalate_on_exhausted: boolean;
+  followup_enforce_budget: boolean;
 }
 
 async function loadCompanyConfig(supabase: any, companyId: string): Promise<NormalizedConfig> {
@@ -150,6 +176,8 @@ async function loadCompanyConfig(supabase: any, companyId: string): Promise<Norm
     .select('*')
     .eq('company_id', companyId)
     .maybeSingle();
+
+  const maxFollowupAttempts = Math.max(1, Math.min(6, Number(data?.followup_max_attempts) || 3));
 
   return {
     company_id: companyId,
@@ -199,6 +227,19 @@ async function loadCompanyConfig(supabase: any, companyId: string): Promise<Norm
     ignore_unaccepted_calendar_invites:
       typeof data?.ignore_unaccepted_calendar_invites === 'boolean' ? data.ignore_unaccepted_calendar_invites : true,
     ai_monthly_budget_usd: Number(data?.ai_monthly_budget_usd) > 0 ? Number(data.ai_monthly_budget_usd) : 20,
+    followup_enabled: Boolean(data?.followup_enabled ?? false),
+    followup_only_business_hours:
+      typeof data?.followup_only_business_hours === 'boolean' ? data.followup_only_business_hours : true,
+    followup_max_attempts: maxFollowupAttempts,
+    followup_delays_hours: normalizeFollowupDelays(
+      data?.followup_delays_hours || DEFAULT_FOLLOWUP_DELAYS_HOURS,
+      maxFollowupAttempts,
+    ),
+    followup_prompt: String(data?.followup_prompt || '').trim() || DEFAULT_FOLLOWUP_PROMPT,
+    followup_escalate_on_exhausted:
+      typeof data?.followup_escalate_on_exhausted === 'boolean' ? data.followup_escalate_on_exhausted : true,
+    followup_enforce_budget:
+      typeof data?.followup_enforce_budget === 'boolean' ? data.followup_enforce_budget : true,
   };
 }
 
@@ -568,7 +609,7 @@ async function notifyAdvisors(
   supabase: any,
   cfg: NormalizedConfig,
   input: {
-    eventType: 'urgent_intake' | 'handoff_human' | 'demo_booked' | 'sla_escalation';
+    eventType: 'urgent_intake' | 'handoff_human' | 'demo_booked' | 'sla_escalation' | 'followup_exhausted';
     lead: any;
     diagnostic: ReturnType<typeof extractLeadDiagnostic>;
     recipientIds: string[];
@@ -588,7 +629,12 @@ async function notifyAdvisors(
     .in('id', uniqueIds);
 
   const withinHours = isWithinBusinessHours(new Date(), cfg.business_hours, cfg.timezone);
-  const allowWhatsApp = cfg.notify_channels.whatsapp && (cfg.notify_advisors_24_7 || withinHours || input.eventType === 'sla_escalation');
+  const allowWhatsApp =
+    cfg.notify_channels.whatsapp &&
+    (cfg.notify_advisors_24_7 ||
+      withinHours ||
+      input.eventType === 'sla_escalation' ||
+      input.eventType === 'followup_exhausted');
 
   const waText = buildAdvisorWhatsAppAlert({
     eventType: input.eventType,
@@ -614,6 +660,7 @@ async function notifyAdvisors(
     handoff_human: `🙋 Lead pide asesor humano: ${input.lead.name}`,
     demo_booked: `📅 Demo agendada (${input.demoSlotLabel || 'Meet'}): ${input.lead.name}`,
     sla_escalation: `⏱️ SLA sin respuesta (${input.advisorName || 'Asesor'}): ${input.lead.name}`,
+    followup_exhausted: `🔔 Seguimiento IA completado (${input.lead.name}): requiere llamada`,
   };
 
   let whatsappCount = 0;
@@ -766,6 +813,27 @@ async function logAiUsage(
     });
   } catch (e: any) {
     console.warn('[lead-qualifier-engine] logAiUsage warn:', e?.message || e);
+  }
+}
+
+async function getCompanyMonthlyAiSpendUsd(
+  supabase: any,
+  companyId: string,
+  timezone = DEFAULT_TZ,
+): Promise<number> {
+  try {
+    const parts = getZonedParts(new Date(), timezone || DEFAULT_TZ);
+    const monthStart = new Date(Date.UTC(parts.year, parts.month - 1, 1, 6, 0, 0)).toISOString();
+    const { data, error } = await supabase
+      .from('ai_usage_logs')
+      .select('estimated_cost_usd')
+      .eq('company_id', companyId)
+      .gte('created_at', monthStart)
+      .limit(5000);
+    if (error || !Array.isArray(data)) return 0;
+    return data.reduce((sum: number, row: any) => sum + (Number(row.estimated_cost_usd) || 0), 0);
+  } catch {
+    return 0;
   }
 }
 
@@ -976,6 +1044,103 @@ async function callQualifierOpenAi(input: {
   };
   return {
     output: parseQualifierAiJson(rawContent),
+    usage,
+  };
+}
+
+async function callFollowupOpenAi(input: {
+  apiKey: string;
+  cfg: NormalizedConfig;
+  lead: any;
+  diagnostic: ReturnType<typeof extractLeadDiagnostic>;
+  playbook: PainPlaybook | null;
+  historyLines: string[];
+  availableSlots: DemoSlot[];
+  attemptNumber: number;
+  maxAttempts: number;
+  lastAiAction: string | null;
+  promptOverride?: string | null;
+}) {
+  const slotsText = input.availableSlots.map((s) => `${s.index}) ${s.label}`).join('\n');
+  const knownProfileLines = [
+    `- Nombre: ${input.lead.name || 'Prospecto'}`,
+    `- Empresa: ${input.lead.company_name || 'No indicada'}`,
+    input.diagnostic.productLabel ? `- Producto de interés: ${input.diagnostic.productLabel}` : null,
+    input.diagnostic.roleTitle ? `- Cargo: ${input.diagnostic.roleTitle}` : null,
+    input.diagnostic.painText ? `- Punto de Mejora / Dolor: ${input.diagnostic.painText}` : null,
+    input.diagnostic.volumeText ? `- Facturas anuales: ${input.diagnostic.volumeText}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const playbookContext = input.playbook
+    ? `PLAYBOOK (${input.playbook.label}): ${input.playbook.strong_modules} — ${input.playbook.value_proposition}`
+    : '';
+
+  const contextSituation =
+    input.lastAiAction === 'offer_slots'
+      ? 'SITUACIÓN ACTUAL: En nuestro último mensaje ya le propusimos horarios para la Demo y el prospecto dejó en visto sin elegir día ni hora.'
+      : 'SITUACIÓN ACTUAL: El prospecto recibió nuestro último mensaje comercial y dejó de responder antes de agendar su Demo.';
+
+  const systemContent = [
+    String(input.promptOverride || '').trim() || input.cfg.followup_prompt || DEFAULT_FOLLOWUP_PROMPT,
+    '',
+    `INTENTO DE SEGUIMIENTO ACTUAL: #${input.attemptNumber} de ${input.maxAttempts}.`,
+    contextSituation,
+    '',
+    'DATOS CONOCIDOS DEL PROSPECTO (NO vuelvas a preguntar lo que ya sabes):',
+    knownProfileLines,
+    playbookContext,
+    '',
+    'HORARIOS FRESCOS DISPONIBLES PARA DEMO POR GOOGLE MEET (usa EXACTAMENTE estos si incluyes horarios):',
+    slotsText || 'Sin horarios calculados (pregunta qué día y hora prefiere o si desea hablar con asesor).',
+    '',
+    'RESPUESTA EN JSON VÁLIDO EXCLUSIVAMENTE:',
+    '{"reply": string, "offers_slots": boolean, "summary": string}',
+    '- Si el intento es #1 tras ofrecer horarios, puedes preguntar de forma amable cuál horario le sirve mejor (o qué otro día prefiere) O incluir 2–3 horarios frescos.',
+    '- Si el intento es #2, incluye los horarios frescos numerados 1, 2, 3 tal cual aparecen arriba (offers_slots: true) o invita a que nos indique su día/hora o si ya está listo para iniciar.',
+    '- Si es el último intento, sé breve y sin presión, dejando claro que podemos agendar cuando guste o conectarlo si ya está listo para arrancar.',
+    '- Máximo 4 líneas reales de WhatsApp, cálido, natural, sin sonar a bot repetitivo.',
+  ].join('\n');
+
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o-mini',
+      temperature: 0.45,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemContent },
+        {
+          role: 'user',
+          content:
+            input.historyLines.length > 0
+              ? `HISTORIAL RECIENTE DEL CHAT:\n${input.historyLines.join('\n')}\n\nGenera el mensaje de seguimiento #${input.attemptNumber} ahora.`
+              : `No hay historial previo en comentarios. El último paso fue: ${input.lastAiAction || 'primer contacto'}. Genera el seguimiento #${input.attemptNumber}.`,
+        },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`OpenAI follow-up error ${res.status}: ${errText.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  const rawContent = data?.choices?.[0]?.message?.content || '';
+  const usage = {
+    model: String(data?.model || 'gpt-4o-mini'),
+    promptTokens: Number(data?.usage?.prompt_tokens) || 0,
+    completionTokens: Number(data?.usage?.completion_tokens) || 0,
+    totalTokens: Number(data?.usage?.total_tokens) || 0,
+  };
+  return {
+    output: parseFollowupAiJson(rawContent),
     usage,
   };
 }
@@ -1224,12 +1389,358 @@ Deno.serve(async (req: Request) => {
     }
 
     const supabase = createClient(supabaseUrl, serviceKey);
-    const auth = await resolveAuth(req, supabase);
-    if (!auth) return json({ ok: false, error: 'Unauthorized' }, 401);
-
     const payload = await req.json().catch(() => ({}));
     const action = String(payload?.action || '').trim();
+    const rawAuth = await resolveAuth(req, supabase);
+
+    // Allow scheduled pg_cron global sweep without legacy JWT while enforcing strict auth everywhere else
+    const isCronSweep = !rawAuth && action === 'run_silent_followups' && !payload?.company_id && !payload?.dry_run;
+    const auth: AuthContext | null =
+      rawAuth ||
+      (isCronSweep
+        ? {
+            isInternal: true,
+            isCronAnon: true,
+            userId: null,
+            companyId: null,
+            isPlatformAdmin: false,
+            fullName: 'Cron Seguimiento IA',
+          }
+        : null);
+
+    if (!auth) return json({ ok: false, error: 'Unauthorized' }, 401);
+    if (auth.isCronAnon && action !== 'run_silent_followups' && action !== 'check_sla_escalations') {
+      return json({ ok: false, error: 'Unauthorized cron action' }, 401);
+    }
     const companyId = String(payload?.company_id || auth.companyId || '').trim();
+
+    // ── Silent Lead Auto-Follow-up Sweep (pg_cron / manual admin) ───────────
+    if (action === 'run_silent_followups') {
+      if (auth.isCronAnon && payload?.company_id) {
+        return json({ ok: false, error: 'Forbidden company filter for cron' }, 403);
+      }
+      if (companyId && !canAccessCompany(auth, companyId)) {
+        return json({ ok: false, error: 'Forbidden' }, 403);
+      }
+
+      const dryRun = Boolean(payload?.dry_run && !auth.isCronAnon);
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      let sessQ = supabase
+        .from('lead_qualifier_sessions')
+        .select('*, leads(*)')
+        .eq('status', 'active')
+        .is('followup_exhausted_at', null)
+        .order('updated_at', { ascending: true })
+        .limit(40);
+      if (companyId) {
+        sessQ = sessQ.eq('company_id', companyId);
+      }
+
+      const { data: activeSessions, error: sessErr } = await sessQ;
+      if (sessErr) {
+        return json({ ok: false, error: sessErr.message }, 500);
+      }
+
+      const cfgCache = new Map<string, NormalizedConfig>();
+      const spendCache = new Map<string, number>();
+      const keyCache = new Map<string, string>();
+      const reasonCounts: Record<string, number> = {};
+      const bumpReason = (r: string) => {
+        reasonCounts[r] = (reasonCounts[r] || 0) + 1;
+      };
+
+      let sentCount = 0;
+      let escalatedCount = 0;
+      let skippedCount = 0;
+      let dueCount = 0;
+      const previewItems: Array<{ lead_id: string; lead_name: string; next_attempt: number; hours_silent: number }> = [];
+
+      for (const sess of activeSessions || []) {
+        if (sentCount >= 25) break;
+        const lead = sess?.leads;
+        if (!lead?.id) {
+          skippedCount++;
+          bumpReason('missing_lead');
+          continue;
+        }
+
+        const cId = String(sess.company_id);
+        let cCfg = cfgCache.get(cId);
+        if (!cCfg) {
+          cCfg = await loadCompanyConfig(supabase, cId);
+          cfgCache.set(cId, cCfg);
+        }
+
+        let monthSpend = spendCache.get(cId);
+        if (monthSpend === undefined) {
+          monthSpend = await getCompanyMonthlyAiSpendUsd(supabase, cId, cCfg.timezone);
+          spendCache.set(cId, monthSpend);
+        }
+
+        let ticketMeta: Record<string, any> | null = null;
+        if (sess.ticket_id) {
+          const { data: tRow } = await supabase
+            .from('tickets')
+            .select('id, metadata')
+            .eq('id', sess.ticket_id)
+            .maybeSingle();
+          ticketMeta = (tRow?.metadata || null) as Record<string, any> | null;
+        }
+
+        const decision = evaluateSilentFollowupEligibility({
+          now,
+          session: sess,
+          config: cCfg,
+          leadStatus: lead.status,
+          ticketMeta,
+          monthSpentUsd: monthSpend,
+        });
+
+        if (!decision.eligible) {
+          if (decision.reason === 'human_staff_replied') {
+            await supabase
+              .from('lead_qualifier_sessions')
+              .update({
+                status: 'human_takeover',
+                handoff_reason: `Asesor (${ticketMeta?.last_staff_reply_by || 'CRM'}) tomó el chat`,
+                handoff_at: nowIso,
+              })
+              .eq('id', sess.id);
+          }
+          skippedCount++;
+          bumpReason(decision.reason);
+          continue;
+        }
+
+        dueCount++;
+        if (dryRun) {
+          previewItems.push({
+            lead_id: lead.id,
+            lead_name: String(lead.name || 'Prospecto'),
+            next_attempt: decision.nextAttempt,
+            hours_silent: decision.hoursSilent,
+          });
+          continue;
+        }
+
+        if (decision.action === 'escalate_exhausted') {
+          let productLabel: string | null = null;
+          if (lead.interested_product_id) {
+            const { data: pr } = await supabase
+              .from('lead_products')
+              .select('name')
+              .eq('id', lead.interested_product_id)
+              .maybeSingle();
+            productLabel = pr?.name || null;
+          }
+          const diagnostic = extractLeadDiagnostic(lead, productLabel);
+          const picked = await pickAdvisorForLead(supabase, cId, lead, false);
+          const targets = [picked.advisorId, ...picked.extraIds].filter(Boolean) as string[];
+
+          if (targets.length > 0) {
+            await notifyAdvisors(supabase, cCfg, {
+              eventType: 'followup_exhausted',
+              lead,
+              diagnostic,
+              recipientIds: targets,
+              summary: `La IA envió ${cCfg.followup_max_attempts} seguimientos sin respuesta. Última acción: ${sess.last_ai_action || 'contacto'}. Conviene llamada telefónica.`,
+              advisorName: picked.advisorName,
+            });
+          }
+
+          await supabase
+            .from('lead_qualifier_sessions')
+            .update({
+              followup_exhausted_at: nowIso,
+              last_ai_action: 'followup_exhausted',
+            })
+            .eq('id', sess.id);
+
+          escalatedCount++;
+          bumpReason('escalated_exhausted');
+          continue;
+        }
+
+        // Atomic claim so concurrent cron runs never double-send the same follow-up attempt
+        const prevCount = Math.max(0, Number(sess.followup_count) || 0);
+        const { data: claimedRow } = await supabase
+          .from('lead_qualifier_sessions')
+          .update({
+            followup_count: prevCount + 1,
+            last_followup_at: nowIso,
+          })
+          .eq('id', sess.id)
+          .eq('status', 'active')
+          .eq('followup_count', prevCount)
+          .select('id')
+          .maybeSingle();
+
+        if (!claimedRow?.id) {
+          skippedCount++;
+          bumpReason('claimed_by_other_worker');
+          continue;
+        }
+
+        let apiKey = keyCache.get(cId);
+        if (apiKey === undefined) {
+          apiKey = await loadOpenAiKey(supabase, cId);
+          keyCache.set(cId, apiKey);
+        }
+
+        if (!apiKey) {
+          await supabase
+            .from('lead_qualifier_sessions')
+            .update({ followup_count: prevCount, last_followup_at: sess.last_followup_at || null })
+            .eq('id', sess.id);
+          skippedCount++;
+          bumpReason('missing_openai_key');
+          continue;
+        }
+
+        try {
+          let productLabel: string | null = null;
+          if (lead.interested_product_id) {
+            const { data: pr } = await supabase
+              .from('lead_products')
+              .select('name')
+              .eq('id', lead.interested_product_id)
+              .maybeSingle();
+            productLabel = pr?.name || null;
+          }
+          const diagnostic = extractLeadDiagnostic(lead, productLabel);
+          const playbook = matchPainPlaybook(cCfg.pain_playbooks, {
+            painText: diagnostic.painText,
+            productLabel,
+            adName: diagnostic.adName,
+          });
+
+          let historyLines: string[] = [];
+          if (sess.ticket_id) {
+            const { data: cmts } = await supabase
+              .from('ticket_comments')
+              .select('body, is_internal')
+              .eq('ticket_id', sess.ticket_id)
+              .eq('is_internal', false)
+              .order('created_at', { ascending: false })
+              .limit(12);
+            historyLines = (cmts || [])
+              .reverse()
+              .map((c: any) => String(c.body || '').trim())
+              .filter(Boolean);
+          }
+
+          const pickedForSlots = await pickAdvisorForLead(supabase, cId, lead, false);
+          const busy = await loadBusyIntervals(
+            supabase,
+            cCfg,
+            cId,
+            pickedForSlots.advisorId,
+            pickedForSlots.advisorEmail,
+          );
+          const freshSlots = generateAvailableDemoSlots({
+            now,
+            businessHours: cCfg.business_hours,
+            timezone: cCfg.timezone,
+            durationMinutes: cCfg.demo_duration_minutes,
+            bufferMinutes: cCfg.demo_buffer_minutes,
+            busyIntervals: busy,
+            count: 3,
+          });
+
+          const { output: aiOut, usage: aiUsage } = await callFollowupOpenAi({
+            apiKey,
+            cfg: cCfg,
+            lead,
+            diagnostic,
+            playbook,
+            historyLines,
+            availableSlots: freshSlots,
+            attemptNumber: decision.nextAttempt,
+            maxAttempts: cCfg.followup_max_attempts,
+            lastAiAction: sess.last_ai_action || null,
+          });
+
+          const replyText =
+            aiOut.reply ||
+            `Hola${extractLeadFirstName(lead.name) ? `, ${extractLeadFirstName(lead.name)}` : ''}, ¿pudiste revisar nuestra propuesta para la demo? Si prefieres otro día u hora, indícanos cuál te queda mejor o si ya estás listo para iniciar.`;
+
+          const sent = await enqueueLeadWhatsApp(supabase, {
+            companyId: cId,
+            lead,
+            text: replyText,
+            activeAfter: true,
+            qualifierStatus: 'active',
+            existingTicketId: sess.ticket_id || null,
+          });
+
+          if (!sent.outboxId) {
+            throw new Error('No se pudo encolar WhatsApp de seguimiento');
+          }
+
+          const stepCost = calculateOpenAiCostUsd({
+            model: aiUsage.model,
+            promptTokens: aiUsage.promptTokens,
+            completionTokens: aiUsage.completionTokens,
+          });
+          spendCache.set(cId, (spendCache.get(cId) || 0) + stepCost);
+
+          await logAiUsage(supabase, {
+            companyId: cId,
+            feature: 'lead_qualifier_followup',
+            model: aiUsage.model,
+            promptTokens: aiUsage.promptTokens,
+            completionTokens: aiUsage.completionTokens,
+            totalTokens: aiUsage.totalTokens,
+            leadId: lead.id,
+            ticketId: sent.ticketId,
+            metadata: {
+              attempt: decision.nextAttempt,
+              max_attempts: cCfg.followup_max_attempts,
+              prior_action: sess.last_ai_action || null,
+              offers_slots: aiOut.offers_slots,
+            },
+          });
+
+          await supabase
+            .from('lead_qualifier_sessions')
+            .update({
+              ticket_id: sent.ticketId,
+              last_ai_sent_at: nowIso,
+              last_ai_action: aiOut.offers_slots ? 'offer_slots' : 'silent_followup',
+              offered_slots: aiOut.offers_slots && freshSlots.length > 0 ? freshSlots : sess.offered_slots || [],
+            })
+            .eq('id', sess.id);
+
+          sentCount++;
+          bumpReason('sent_followup');
+        } catch (err: any) {
+          console.warn('[lead-qualifier-engine] silent followup error:', err?.message || err);
+          await supabase
+            .from('lead_qualifier_sessions')
+            .update({
+              followup_count: prevCount,
+              last_followup_at: sess.last_followup_at || null,
+            })
+            .eq('id', sess.id);
+          skippedCount++;
+          bumpReason('send_error');
+        }
+      }
+
+      return json({
+        ok: true,
+        dry_run: dryRun,
+        checked: (activeSessions || []).length,
+        due: dueCount,
+        sent: sentCount,
+        escalated: escalatedCount,
+        skipped: skippedCount,
+        reasons: reasonCounts,
+        ...(dryRun ? { preview: previewItems } : {}),
+      });
+    }
 
     // ── SLA Escalation Sweep (cron/manual per company or global internal) ─────
     if (action === 'check_sla_escalations') {
@@ -1457,6 +1968,7 @@ async function enrollSingleLead(
       first_message_draft: firstMsg,
       last_ai_draft: firstMsg,
       last_ai_action: 'first_touch_sent',
+      last_ai_sent_at: new Date().toISOString(),
     },
     { onConflict: 'lead_id' },
   );
@@ -1606,6 +2118,7 @@ async function enrollSingleLead(
           first_message_draft: session?.first_message_draft || textToSend,
           last_ai_draft: null,
           last_ai_action: 'draft_approved_sent',
+          last_ai_sent_at: new Date().toISOString(),
         },
         { onConflict: 'lead_id' },
       );
@@ -1747,6 +2260,117 @@ async function enrollSingleLead(
       });
     }
 
+    // ── Dry-Run Silent Follow-up Simulator (0 WhatsApps, 0 DB session edits) ─
+    if (action === 'simulate_followup') {
+      const attemptNumber = Math.max(1, Math.min(6, Number(payload?.attempt_number) || 1));
+      const simLead = {
+        id: '00000000-0000-0000-0000-000000000000',
+        name: String(payload?.lead_name || 'Frank Castellanos'),
+        company_name: String(payload?.company_name || 'Distribuidora Castellanos'),
+        phone: '+50370000000',
+        raw_meta_payload: {
+          fields: {
+            'PUNTO DE MEJORA': String(payload?.pain_text || 'Compra, venta, facturación e inventario'),
+            'FACTURAS ANUAL': String(payload?.volume_text || '2,000 - 5,000'),
+            'URGENCIA DE PROYECTO': String(payload?.urgency_text || 'Lo antes posible'),
+          },
+        },
+      };
+      const diag = extractLeadDiagnostic(simLead, String(payload?.product_label || 'ERP'));
+      const pb = matchPainPlaybook(cfg.pain_playbooks, {
+        painText: diag.painText,
+        productLabel: diag.productLabel,
+      });
+
+      const simulatedNow = new Date();
+      const withinHours = isWithinBusinessHours(simulatedNow, cfg.business_hours, cfg.timezone);
+      const pickedSim = await pickAdvisorForLead(supabase, companyId, simLead, false);
+      const simBusy = await loadBusyIntervals(
+        supabase,
+        cfg,
+        companyId,
+        pickedSim.advisorId,
+        pickedSim.advisorEmail,
+      );
+      const slots = generateAvailableDemoSlots({
+        now: simulatedNow,
+        businessHours: cfg.business_hours,
+        timezone: cfg.timezone,
+        durationMinutes: cfg.demo_duration_minutes,
+        bufferMinutes: cfg.demo_buffer_minutes,
+        busyIntervals: simBusy,
+        count: 3,
+      });
+
+      const apiKey = await loadOpenAiKey(supabase, companyId);
+      if (!apiKey) {
+        return json({ ok: false, error: 'No hay clave de OpenAI activa en Marketing Integrations ni OPENAI_API_KEY' }, 400);
+      }
+
+      const lastAiAction = String(payload?.last_ai_action || 'offer_slots').trim();
+      const defaultHistory =
+        lastAiAction === 'offer_slots'
+          ? [
+              '👤 Prospecto: Compra, venta, facturación e inventario',
+              '🤖 IA: Hola Frank, claro, nuestro ERP abarca compra, venta, facturación e inventario, todo en un solo lugar. ¿Te gustaría agendar una demo?',
+              '👤 Prospecto: Ok',
+              '🤖 IA: ¡Excelente, Frank! Te propongo agendar una demo para mostrarte cómo nuestro ERP puede ayudarte: 1) Lunes 8:00 a. m. 2) Lunes 10:00 a. m. 3) Martes 8:00 a. m.',
+            ]
+          : [
+              `🤖 IA: Hola ${extractLeadFirstName(simLead.name) || 'Frank'}, ¡qué gusto saludarte de parte de Arias Defense! Vimos tu registro sobre ${diag.painText}.`,
+            ];
+
+      const history =
+        Array.isArray(payload?.history) && payload.history.length > 0
+          ? payload.history.map((h: any) => String(h))
+          : defaultHistory;
+
+      const { output: aiOut, usage: aiUsage } = await callFollowupOpenAi({
+        apiKey,
+        cfg,
+        lead: simLead,
+        diagnostic: diag,
+        playbook: pb,
+        historyLines: history,
+        availableSlots: slots,
+        attemptNumber,
+        maxAttempts: cfg.followup_max_attempts,
+        lastAiAction,
+        promptOverride: payload?.followup_prompt_override ? String(payload.followup_prompt_override) : null,
+      });
+
+      const estimatedCostUsd = calculateOpenAiCostUsd({
+        model: aiUsage.model,
+        promptTokens: aiUsage.promptTokens,
+        completionTokens: aiUsage.completionTokens,
+      });
+
+      await logAiUsage(supabase, {
+        companyId,
+        feature: 'lead_qualifier_sim',
+        model: aiUsage.model,
+        promptTokens: aiUsage.promptTokens,
+        completionTokens: aiUsage.completionTokens,
+        totalTokens: aiUsage.totalTokens,
+        metadata: { action: 'simulate_followup', attempt: attemptNumber },
+      });
+
+      return json({
+        ok: true,
+        simulation: {
+          attempt_number: attemptNumber,
+          within_business_hours: withinHours,
+          will_send_now: withinHours || !cfg.followup_only_business_hours,
+          reply: aiOut.reply,
+          offers_slots: aiOut.offers_slots,
+          offered_slots: aiOut.offers_slots ? slots : [],
+          summary: aiOut.summary,
+          tokens: aiUsage.totalTokens,
+          estimated_cost_usd: estimatedCostUsd,
+        },
+      });
+    }
+
     // ── Live Inbound WhatsApp Reply Processor ───────────────────────────────
     if (action === 'process_inbound_reply') {
       const leadId = String(payload?.lead_id || '').trim();
@@ -1777,9 +2401,24 @@ async function enrollSingleLead(
       }
 
       const now = new Date();
+      const nowIso = now.toISOString();
       const withinHours = isWithinBusinessHours(now, cfg.business_hours, cfg.timezone);
       if (!withinHours && !cfg.response_24_7) {
         return json({ ok: true, handled: false, reason: 'outside_business_hours_24_7_off' });
+      }
+
+      const recoveredNow = Boolean(session?.recovered_after_followup || Number(session?.followup_count || 0) > 0);
+      if (session?.id) {
+        await supabase
+          .from('lead_qualifier_sessions')
+          .update({
+            last_lead_reply_at: nowIso,
+            followup_count: 0,
+            last_followup_at: null,
+            followup_exhausted_at: null,
+            recovered_after_followup: recoveredNow,
+          })
+          .eq('id', session.id);
       }
 
       let productLabel: string | null = null;
@@ -2029,6 +2668,12 @@ async function enrollSingleLead(
             assigned_advisor_id: picked.advisorId,
             handoff_summary: aiOut.summary_for_advisor || null,
             advisor_notified_at: now.toISOString(),
+            last_ai_sent_at: new Date().toISOString(),
+            last_lead_reply_at: nowIso,
+            followup_count: 0,
+            last_followup_at: null,
+            followup_exhausted_at: null,
+            recovered_after_followup: recoveredNow,
           },
           { onConflict: 'lead_id' },
         );
@@ -2129,6 +2774,12 @@ async function enrollSingleLead(
           matched_playbook_id: playbook?.id || null,
           last_ai_action: aiOut.action,
           offered_slots: nextOffered,
+          last_ai_sent_at: new Date().toISOString(),
+          last_lead_reply_at: nowIso,
+          followup_count: 0,
+          last_followup_at: null,
+          followup_exhausted_at: null,
+          recovered_after_followup: recoveredNow,
         },
         { onConflict: 'lead_id' },
       );

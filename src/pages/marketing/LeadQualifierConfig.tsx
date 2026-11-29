@@ -44,9 +44,13 @@ import type {
     LeadQualifierSession,
     PainPlaybook,
 } from '../../utils/leadQualifierDefaults';
-import { renderFirstTouchMessage } from '../../utils/leadQualifierDefaults';
+import {
+    DEFAULT_FOLLOWUP_PROMPT,
+    normalizeFollowupDelays,
+    renderFirstTouchMessage,
+} from '../../utils/leadQualifierDefaults';
 
-type ConfigTab = 'master' | 'prompts' | 'playbooks' | 'routing' | 'sessions';
+type ConfigTab = 'master' | 'prompts' | 'followups' | 'playbooks' | 'routing' | 'sessions';
 
 function getZonedDateKey(isoOrDate: string | Date, timeZone: string): string {
     try {
@@ -112,6 +116,7 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
     demo_booked: { label: 'Demo Agendada', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     human_takeover: { label: 'Asesor en Control', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
     closed: { label: 'Cerrada', cls: 'bg-gray-100 text-gray-500 border-gray-200' },
+    closed_discarded: { label: 'Descartada / Erróneo', cls: 'bg-rose-50 text-rose-600 border-rose-200' },
     max_turns: { label: 'Tope Turnos · Asesor', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
 };
 
@@ -160,6 +165,32 @@ export default function LeadQualifierConfig() {
     const [simOfferedSlots, setSimOfferedSlots] = useState<any[]>([]);
     const [simResult, setSimResult] = useState<any | null>(null);
     const [simRunning, setSimRunning] = useState(false);
+
+    // Silent Follow-up Simulator & Manual Sweep
+    const [fuSimAttempt, setFuSimAttempt] = useState<number>(1);
+    const [fuSimScenario, setFuSimScenario] = useState<'offer_slots' | 'first_touch_sent'>('offer_slots');
+    const [fuSimLoading, setFuSimLoading] = useState(false);
+    const [fuSimResult, setFuSimResult] = useState<{
+        attempt_number: number;
+        within_business_hours: boolean;
+        will_send_now: boolean;
+        reply: string;
+        offers_slots: boolean;
+        offered_slots: any[];
+        summary: string;
+        tokens: number;
+        estimated_cost_usd: number;
+    } | null>(null);
+    const [fuSweepLoading, setFuSweepLoading] = useState(false);
+    const [fuSweepResult, setFuSweepResult] = useState<{
+        dry_run: boolean;
+        checked: number;
+        due: number;
+        sent: number;
+        escalated: number;
+        skipped: number;
+        preview?: Array<{ lead_id: string; lead_name: string; next_attempt: number; hours_silent: number }>;
+    } | null>(null);
 
     const loadAll = useCallback(async () => {
         if (!companyId) return;
@@ -430,6 +461,55 @@ export default function LeadQualifierConfig() {
         [sessions],
     );
 
+    const followupStats = useMemo(() => {
+        const activeSilent = sessions.filter((s) => s.status === 'active' && !s.followup_exhausted_at).length;
+        const sentTotal = sessions.reduce((acc, s) => acc + Math.max(0, Number(s.followup_count) || 0), 0);
+        const recovered = sessions.filter((s) => Boolean(s.recovered_after_followup)).length;
+        const exhausted = sessions.filter((s) => Boolean(s.followup_exhausted_at)).length;
+        return { activeSilent, sentTotal, recovered, exhausted };
+    }, [sessions]);
+
+    const handleSimulateFollowup = async () => {
+        if (!companyId || !config) return;
+        setFuSimLoading(true);
+        try {
+            const res = await leadQualifierService.simulateFollowup(companyId, {
+                attempt_number: fuSimAttempt,
+                lead_name: 'Frank Castellanos',
+                company_name: 'Distribuidora Castellanos',
+                pain_text: 'Compra, venta, facturación e inventario',
+                last_ai_action: fuSimScenario,
+                followup_prompt_override: config.followup_prompt,
+            });
+            setFuSimResult(res.simulation);
+        } catch (err: any) {
+            toast.error(err?.message || 'Error al simular seguimiento IA');
+        } finally {
+            setFuSimLoading(false);
+        }
+    };
+
+    const handleRunFollowupSweep = async (dryRun: boolean) => {
+        if (!companyId) return;
+        setFuSweepLoading(true);
+        try {
+            const res = await leadQualifierService.runSilentFollowups(companyId, dryRun);
+            setFuSweepResult(res);
+            if (dryRun) {
+                toast.success(`Vista previa: ${res.due} lead(s) en silencio listos para seguimiento.`);
+            } else {
+                toast.success(
+                    `Barrido ejecutado: ${res.sent} seguimiento(s) enviados, ${res.escalated} escalados al asesor.`,
+                );
+                await loadAll();
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'Error al ejecutar barrido de seguimientos');
+        } finally {
+            setFuSweepLoading(false);
+        }
+    };
+
     const activeTz = config?.timezone || 'America/El_Salvador';
     const todayDateKey = useMemo(() => getZonedDateKey(new Date(), activeTz), [activeTz]);
     const sheetCounts = useMemo(() => {
@@ -604,6 +684,12 @@ export default function LeadQualifierConfig() {
                 {[
                     { id: 'master' as ConfigTab, label: 'Control Maestro & Horario 24/7', icon: Settings2 },
                     { id: 'prompts' as ConfigTab, label: 'Prompts y Traspaso Humano', icon: Sparkles },
+                    {
+                        id: 'followups' as ConfigTab,
+                        label: 'Auto-Seguimiento IA',
+                        icon: Clock,
+                        statusDot: config.followup_enabled,
+                    },
                     { id: 'playbooks' as ConfigTab, label: `Playbooks por Dolor (${config.pain_playbooks.length})`, icon: Bot },
                     { id: 'routing' as ConfigTab, label: `Asesores, WhatsApp & SLA (${rules.length})`, icon: Users },
                     {
@@ -627,6 +713,17 @@ export default function LeadQualifierConfig() {
                         >
                             <Icon className="w-3.5 h-3.5" />
                             <span>{tab.label}</span>
+                            {typeof tab.statusDot === 'boolean' && (
+                                <span
+                                    className={`w-2 h-2 rounded-full ${
+                                        tab.statusDot
+                                            ? 'bg-emerald-400'
+                                            : active
+                                            ? 'bg-white/40'
+                                            : 'bg-slate-300'
+                                    }`}
+                                />
+                            )}
                         </button>
                     );
                 })}
@@ -1042,6 +1139,404 @@ export default function LeadQualifierConfig() {
                                 }
                                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
                             />
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 2B: DYNAMIC SILENT AUTO-FOLLOWUP */}
+            {activeTab === 'followups' && (
+                <div className="space-y-5">
+                    {/* Live Recovery KPI Strip */}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Chats IA Activos (En vigilancia)
+                            </p>
+                            <p className="text-2xl font-black text-slate-900 mt-1">{followupStats.activeSilent}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Esperando respuesta del lead</p>
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Seguimientos Enviados
+                            </p>
+                            <p className="text-2xl font-black text-[#4449AA] mt-1">{followupStats.sentTotal}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Toques activos acumulados</p>
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Rescatados por IA
+                            </p>
+                            <p className="text-2xl font-black text-emerald-600 mt-1">{followupStats.recovered}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Respondieron tras silencio</p>
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Escalados Sin Respuesta
+                            </p>
+                            <p className="text-2xl font-black text-amber-600 mt-1">{followupStats.exhausted}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Agotaron toques IA · Pasar a llamada</p>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                        {/* Left: Master Controls, Dynamic Cadence & Prompt Trainer */}
+                        <div className="space-y-4">
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">
+                                            1. Auto-Seguimiento IA Anti-Silencio (Cron cada 15 min)
+                                        </h2>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Si el lead deja en visto tras el saludo o después de ver horarios de Demo, la IA retoma automáticamente para lograr agendar Meet o detectar si ya está listo para iniciar.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setConfig({ ...config, followup_enabled: !config.followup_enabled })
+                                        }
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 transition ${
+                                            config.followup_enabled
+                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                                                : 'bg-slate-100 border-slate-300 text-slate-600'
+                                        }`}
+                                    >
+                                        {config.followup_enabled ? 'ACTIVO' : 'APAGADO'}
+                                    </button>
+                                </div>
+
+                                <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                                    <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={config.followup_only_business_hours}
+                                            onChange={(e) =>
+                                                setConfig({
+                                                    ...config,
+                                                    followup_only_business_hours: e.target.checked,
+                                                })
+                                            }
+                                            className="accent-[#4449AA] mt-0.5"
+                                        />
+                                        <span>
+                                            <strong>Solo enviar seguimientos en horario laboral ({config.business_hours.start}–{config.business_hours.end}):</strong> nunca molesta de madrugada o domingos.
+                                        </span>
+                                    </label>
+
+                                    <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={config.followup_escalate_on_exhausted}
+                                            onChange={(e) =>
+                                                setConfig({
+                                                    ...config,
+                                                    followup_escalate_on_exhausted: e.target.checked,
+                                                })
+                                            }
+                                            className="accent-[#4449AA] mt-0.5"
+                                        />
+                                        <span>
+                                            <strong>Alertar al asesor al agotar los toques:</strong> envía alerta por WhatsApp/CRM para que un humano lo llame directo.
+                                        </span>
+                                    </label>
+
+                                    <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={config.followup_enforce_budget}
+                                            onChange={(e) =>
+                                                setConfig({
+                                                    ...config,
+                                                    followup_enforce_budget: e.target.checked,
+                                                })
+                                            }
+                                            className="accent-[#4449AA] mt-0.5"
+                                        />
+                                        <span>
+                                            <strong>Freno de presupuesto mensual (${config.ai_monthly_budget_usd} USD):</strong> si el consumo OpenAI del mes alcanza tu tope, pausa los seguimientos automáticos.
+                                        </span>
+                                    </label>
+                                </div>
+
+                                <div className="rounded-xl bg-indigo-50/60 border border-indigo-100 px-3 py-2 text-[11px] text-indigo-900">
+                                    <strong>Frenos automáticos siempre activos:</strong> se detiene al instante si el lead contesta, si un vendedor humano escribe en el chat, si ya agendó Demo, o si cambia a <em>Cerrado</em>, <em>Cliente</em>, <em>Perdido</em> o <em>Erróneo</em>.
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">
+                                            2. Cadencia Dinámica de Seguimientos
+                                        </h2>
+                                        <p className="text-xs text-slate-500">
+                                            Define cuántos toques intentar y cuántas horas esperar tras cada silencio.
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <label className="text-xs font-semibold text-slate-700">
+                                            Máx. toques:
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={6}
+                                            value={config.followup_max_attempts}
+                                            onChange={(e) => {
+                                                const nextMax = Math.max(1, Math.min(6, Number(e.target.value) || 3));
+                                                setConfig({
+                                                    ...config,
+                                                    followup_max_attempts: nextMax,
+                                                    followup_delays_hours: normalizeFollowupDelays(
+                                                        config.followup_delays_hours,
+                                                        nextMax,
+                                                    ),
+                                                });
+                                            }}
+                                            className="w-16 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-center text-slate-900"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                    {normalizeFollowupDelays(
+                                        config.followup_delays_hours,
+                                        config.followup_max_attempts,
+                                    ).map((hrs, idx) => (
+                                        <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                Toque #{idx + 1} (horas)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={336}
+                                                value={hrs}
+                                                onChange={(e) => {
+                                                    const val = Math.max(1, Math.min(336, Number(e.target.value) || 1));
+                                                    const current = normalizeFollowupDelays(
+                                                        config.followup_delays_hours,
+                                                        config.followup_max_attempts,
+                                                    );
+                                                    current[idx] = val;
+                                                    setConfig({ ...config, followup_delays_hours: current });
+                                                }}
+                                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900"
+                                            />
+                                            <p className="text-[10px] text-slate-500 mt-1">
+                                                {hrs >= 24
+                                                    ? `≈ ${(hrs / 24).toFixed(hrs % 24 === 0 ? 0 : 1)} día(s) después`
+                                                    : `${hrs} hora(s) de silencio`}
+                                            </p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">
+                                            3. Entrenamiento del Prompt de Seguimiento
+                                        </h2>
+                                        <p className="text-xs text-slate-500">
+                                            Edita en cualquier momento cómo debe insistir la IA para cerrar la Demo o inicio.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setConfig({ ...config, followup_prompt: DEFAULT_FOLLOWUP_PROMPT })
+                                        }
+                                        className="text-[11px] font-semibold text-[#4449AA] hover:underline"
+                                    >
+                                        Restaurar prompt sugerido
+                                    </button>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                    {[
+                                        'Objetivo: Agendar Demo 30m',
+                                        'Pedir día y hora preferida',
+                                        'Detectar "listo para iniciar"',
+                                        'Horarios reales del asesor',
+                                    ].map((chip) => (
+                                        <span
+                                            key={chip}
+                                            className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4449AA] text-[10px] font-bold border border-indigo-100"
+                                        >
+                                            {chip}
+                                        </span>
+                                    ))}
+                                </div>
+
+                                <textarea
+                                    rows={9}
+                                    value={config.followup_prompt}
+                                    onChange={(e) => setConfig({ ...config, followup_prompt: e.target.value })}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed focus:ring-2 focus:ring-indigo-100 focus:border-[#4449AA] outline-none"
+                                />
+                            </div>
+                        </div>
+
+                        {/* Right: Simulator & Live Manual Sweep */}
+                        <div className="space-y-4">
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">
+                                        Probar Mensaje de Seguimiento (0 WhatsApps Reales)
+                                    </h2>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Simula exactamente cómo responderá la IA con tu prompt actual y consulta los horarios reales disponibles de tu agenda, mostrando tokens y costo exacto en USD.
+                                    </p>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                            Escenario de silencio
+                                        </label>
+                                        <select
+                                            value={fuSimScenario}
+                                            onChange={(e) =>
+                                                setFuSimScenario(
+                                                    e.target.value === 'first_touch_sent'
+                                                        ? 'first_touch_sent'
+                                                        : 'offer_slots',
+                                                )
+                                            }
+                                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                        >
+                                            <option value="offer_slots">
+                                                Vio 3 horarios de Demo y dejó en visto (como Frank)
+                                            </option>
+                                            <option value="first_touch_sent">
+                                                Recibió 1er saludo y nunca respondió
+                                            </option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                            Número de toque a simular
+                                        </label>
+                                        <select
+                                            value={fuSimAttempt}
+                                            onChange={(e) => setFuSimAttempt(Number(e.target.value) || 1)}
+                                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                        >
+                                            {Array.from(
+                                                { length: config.followup_max_attempts },
+                                                (_, idx) => idx + 1,
+                                            ).map((n) => (
+                                                <option key={n} value={n}>
+                                                    Toque #{n} de {config.followup_max_attempts}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <Button
+                                    type="button"
+                                    onClick={handleSimulateFollowup}
+                                    disabled={fuSimLoading}
+                                    className="w-full bg-[#4449AA] hover:bg-[#383d8f] text-white text-xs font-bold h-9 rounded-xl"
+                                >
+                                    {fuSimLoading ? (
+                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                    ) : (
+                                        <Sparkles className="w-4 h-4 mr-1.5" />
+                                    )}
+                                    Simular Seguimiento IA con Prompt Actual
+                                </Button>
+
+                                {fuSimResult && (
+                                    <div className="space-y-3">
+                                        <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-slate-900 whitespace-pre-wrap leading-relaxed">
+                                            {fuSimResult.reply}
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                                            <span>
+                                                <strong>Costo esta simulación:</strong> $
+                                                {fuSimResult.estimated_cost_usd.toFixed(5)} USD (
+                                                {fuSimResult.tokens} tokens)
+                                            </span>
+                                            <span>
+                                                {fuSimResult.offers_slots
+                                                    ? `Incluyó ${fuSimResult.offered_slots.length} horarios reales`
+                                                    : 'Cierre conversacional'}
+                                            </span>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-3">
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">
+                                        Control de Barrido Inmediato
+                                    </h2>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        El sistema corre automáticamente cada 15 min. Puedes previsualizar aquí qué chats están vencidos o ejecutar el barrido ahora mismo (recuerda guardar cambios arriba si editaste reglas).
+                                    </p>
+                                </div>
+
+                                <div className="flex flex-wrap gap-2">
+                                    <Button
+                                        type="button"
+                                        onClick={() => handleRunFollowupSweep(true)}
+                                        disabled={fuSweepLoading}
+                                        className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold h-9 px-3.5 rounded-xl"
+                                    >
+                                        {fuSweepLoading ? (
+                                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                        ) : (
+                                            <Clock className="w-3.5 h-3.5 mr-1.5" />
+                                        )}
+                                        Ver Pendientes (Vista Previa)
+                                    </Button>
+
+                                    <Button
+                                        type="button"
+                                        onClick={() => handleRunFollowupSweep(false)}
+                                        disabled={fuSweepLoading || !config.followup_enabled || !config.is_enabled}
+                                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-9 px-3.5 rounded-xl"
+                                    >
+                                        <Send className="w-3.5 h-3.5 mr-1.5" />
+                                        Ejecutar Barrido Ahora
+                                    </Button>
+                                </div>
+
+                                {fuSweepResult && (
+                                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+                                        <div className="font-semibold text-slate-800">
+                                            Evaluados: {fuSweepResult.checked} · Listos para toque: {fuSweepResult.due}
+                                            {!fuSweepResult.dry_run
+                                                ? ` · Enviados: ${fuSweepResult.sent} · Escalados: ${fuSweepResult.escalated}`
+                                                : ''}
+                                        </div>
+                                        {Array.isArray(fuSweepResult.preview) && fuSweepResult.preview.length > 0 && (
+                                            <div className="space-y-1 max-h-40 overflow-y-auto">
+                                                {fuSweepResult.preview.map((item) => (
+                                                    <div
+                                                        key={item.lead_id}
+                                                        className="flex items-center justify-between text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5"
+                                                    >
+                                                        <span className="font-semibold text-slate-800">
+                                                            {item.lead_name}
+                                                        </span>
+                                                        <span className="text-slate-500">
+                                                            Toque #{item.next_attempt} · {item.hours_silent}h silencio
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1766,7 +2261,22 @@ export default function LeadQualifierConfig() {
                                                     </div>
                                                 </div>
 
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {s.recovered_after_followup && (
+                                                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                            Rescatado por IA
+                                                        </span>
+                                                    )}
+                                                    {(Number(s.followup_count) || 0) > 0 && (
+                                                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold bg-indigo-50 text-indigo-700 border-indigo-200">
+                                                            Seguimientos: {s.followup_count}/{config.followup_max_attempts}
+                                                        </span>
+                                                    )}
+                                                    {s.followup_exhausted_at && (
+                                                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold bg-amber-50 text-amber-700 border-amber-200">
+                                                            Sin resp. tras {config.followup_max_attempts} toques
+                                                        </span>
+                                                    )}
                                                     <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.cls}`}>
                                                         {badge.label}
                                                     </span>
