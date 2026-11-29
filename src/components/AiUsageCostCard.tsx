@@ -94,10 +94,15 @@ export function AiUsageCostCard({
                                 {budgetReached ? 'Tope' : `de ${formatUsd(safeBudget)}`}
                             </span>
                         </div>
-                        <p className="mt-2 text-[11px] text-slate-500">
-                            Chat {formatUsd(summary.qualifierChatCostUsd)} · Seguim.{' '}
-                            {formatUsd(summary.followupCostUsd)} · Audios {formatUsd(summary.whisperCostUsd)}
-                        </p>
+                        <div className="mt-2 space-y-0.5 text-[11px] text-slate-500 tabular-nums leading-snug">
+                            <p>
+                                Chat {formatUsd(summary.qualifierChatCostUsd)} ({summary.qualifierChatCalls} resp.) · Seguim.{' '}
+                                {formatUsd(summary.followupCostUsd)} ({summary.followupCalls})
+                            </p>
+                            <p>
+                                Audios {formatUsd(summary.whisperCostUsd)} ({summary.whisperCalls} · {summary.whisperMinutes} min)
+                            </p>
+                        </div>
                     </div>
 
                     <div className="lg:px-6">
