@@ -1633,3 +1633,75 @@ export function buildStandardizedCampaignName(
     .slice(0, 4) || 'SV';
   return `${slug}_${objTag}_${modeTag}_${country}`;
 }
+
+export interface ExtractedLeadFormOption {
+  id: string;
+  name: string;
+  status: string;
+  leads_count?: number;
+  source?: 'page_api' | 'ad_creative' | 'crm_history';
+}
+
+export function extractLeadFormsFromAds(ads: any[], targetPageId?: string): ExtractedLeadFormOption[] {
+  if (!Array.isArray(ads) || ads.length === 0) return [];
+
+  const cleanTargetPageId = String(targetPageId || '').trim();
+  const candidates: Array<{ form: ExtractedLeadFormOption; matchesPage: boolean }> = [];
+
+  for (const ad of ads) {
+    if (!ad || typeof ad !== 'object') continue;
+    const creative = ad.creative && typeof ad.creative === 'object' ? ad.creative : null;
+    const spec = creative?.object_story_spec && typeof creative.object_story_spec === 'object'
+      ? creative.object_story_spec
+      : null;
+    const specPageId = String(spec?.page_id || '').trim();
+
+    const foundIds: string[] = [];
+    if (ad.leadgen_form_id) foundIds.push(String(ad.leadgen_form_id).trim());
+
+    for (const blockKey of ['link_data', 'video_data', 'photo_data', 'template_data']) {
+      const formId = spec?.[blockKey]?.call_to_action?.value?.lead_gen_form_id;
+      if (formId) foundIds.push(String(formId).trim());
+    }
+
+    const assetCtas = creative?.asset_feed_spec?.call_to_actions;
+    if (Array.isArray(assetCtas)) {
+      for (const cta of assetCtas) {
+        const formId = cta?.value?.lead_gen_form_id;
+        if (formId) foundIds.push(String(formId).trim());
+      }
+    }
+
+    const rawContextName = String(ad.campaign?.name || ad.name || '').trim();
+    const shortContext = rawContextName.length > 48 ? `${rawContextName.slice(0, 45).trimEnd()}...` : rawContextName;
+
+    for (const id of foundIds) {
+      if (!id) continue;
+      const label = shortContext
+        ? `Formulario activo · ${shortContext}`
+        : `Formulario activo #...${id.slice(-6)}`;
+      candidates.push({
+        form: {
+          id,
+          name: label,
+          status: 'ACTIVE',
+          source: 'ad_creative',
+        },
+        matchesPage: Boolean(cleanTargetPageId && specPageId === cleanTargetPageId),
+      });
+    }
+  }
+
+  if (candidates.length === 0) return [];
+
+  const hasPageMatch = Boolean(cleanTargetPageId) && candidates.some((c) => c.matchesPage);
+  const filtered = hasPageMatch ? candidates.filter((c) => c.matchesPage) : candidates;
+
+  const deduped = new Map<string, ExtractedLeadFormOption>();
+  for (const { form } of filtered) {
+    if (!deduped.has(form.id)) {
+      deduped.set(form.id, form);
+    }
+  }
+  return [...deduped.values()];
+}

@@ -551,8 +551,8 @@ export function MetaCampaignLauncherModal({
                             </div>
 
                             {objective === 'OUTCOME_LEADS' && (
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1">
+                                <div className="space-y-1.5">
+                                    <div className="flex items-center gap-1">
                                         <label className="font-semibold text-slate-700">Formulario Instantáneo (anti-erróneos)</label>
                                         <InfoHint
                                             align="left"
@@ -574,6 +574,21 @@ export function MetaCampaignLauncherModal({
                                             </option>
                                         ))}
                                     </select>
+                                    {leadForms.length > 0 &&
+                                        leadForms.find((f) => f.id === leadFormId)?.source === 'ad_creative' && (
+                                            <p className="text-[11px] text-slate-500">
+                                                Formulario detectado automáticamente desde tus anuncios previos en Meta Ads.
+                                            </p>
+                                        )}
+                                    {leadForms.length === 0 && (
+                                        <input
+                                            type="text"
+                                            value={leadFormId}
+                                            onChange={(e) => setLeadFormId(e.target.value)}
+                                            placeholder="O pega manualmente el ID del formulario de Meta (opcional)"
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400"
+                                        />
+                                    )}
                                 </div>
                             )}
                         </div>

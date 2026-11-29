@@ -771,3 +771,63 @@ test('16. computeCampaignHealthAlerts and buildStandardizedCampaignName flag 0 a
     'FACTURACION_DTE_CRECIMIENTO_RELEVO_GT',
   );
 });
+
+test('17. extractLeadFormsFromAds extracts, deduplicates, and prioritizes page-matched lead forms', () => {
+  const ads = [
+    {
+      id: 'ad-1',
+      name: 'Anuncio Estático 1',
+      campaign: { name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026' },
+      creative: {
+        id: 'cr-1',
+        object_story_spec: {
+          page_id: '1419411104579894',
+          link_data: {
+            call_to_action: { type: 'LEARN_MORE', value: { lead_gen_form_id: '991100223344' } },
+          },
+        },
+      },
+    },
+    {
+      id: 'ad-2',
+      name: 'Anuncio Video Duplicate Form',
+      campaign: { name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026' },
+      creative: {
+        id: 'cr-2',
+        object_story_spec: {
+          page_id: '1419411104579894',
+          video_data: {
+            call_to_action: { type: 'SIGN_UP', value: { lead_gen_form_id: '991100223344' } },
+          },
+        },
+      },
+    },
+    {
+      id: 'ad-3',
+      name: 'Anuncio Otra Pagina',
+      campaign: { name: 'OTRA CAMPAÑA' },
+      creative: {
+        id: 'cr-3',
+        object_story_spec: {
+          page_id: '999999999999',
+          video_data: {
+            call_to_action: { type: 'LEARN_MORE', value: { lead_gen_form_id: '888877776666' } },
+          },
+        },
+      },
+    },
+  ];
+
+  const matched = mod.extractLeadFormsFromAds(ads, '1419411104579894');
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].id, '991100223344');
+  assert.equal(matched[0].source, 'ad_creative');
+  assert.match(matched[0].name, /^Formulario activo · CAMPAÑA CLIENTES/);
+
+  const fallbackAll = mod.extractLeadFormsFromAds(ads, 'page_without_direct_match');
+  assert.equal(fallbackAll.length, 2);
+  assert.deepEqual(
+    fallbackAll.map((f) => f.id),
+    ['991100223344', '888877776666'],
+  );
+});

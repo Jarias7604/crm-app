@@ -369,6 +369,7 @@ export interface MetaLeadFormOption {
     name: string;
     status: string;
     leads_count?: number;
+    source?: 'page_api' | 'ad_creative' | 'crm_history';
 }
 
 export interface MetaFlyerOption {

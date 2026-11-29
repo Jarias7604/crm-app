@@ -11,11 +11,13 @@ import {
   computeRoiMetrics,
   enrichAndRankCampaigns,
   extractCampaignPrimaryResult,
+  extractLeadFormsFromAds,
   extractMetaLeadCount,
   extractMetaLinkClicks,
   normalizeAdAccountId,
   resolveWonDealAmount,
   type CrmAttributionLeadInput,
+  type ExtractedLeadFormOption,
   type LeadQualityLeadInput,
 } from './helpers.ts';
 
@@ -433,20 +435,108 @@ Deno.serve(async (req: Request) => {
       }
 
       const targetPageId = String(payload?.page_id || pages[0]?.id || '').trim();
-      let leadForms: Array<{ id: string; name: string; status: string; leads_count?: number }> = [];
+      let leadForms: ExtractedLeadFormOption[] = [];
+
+      const mapPageApiForms = (rows: any[]): ExtractedLeadFormOption[] =>
+        rows.map((f: any) => ({
+          id: String(f.id),
+          name: String(f.name || 'Formulario Meta'),
+          status: String(f.status || 'ACTIVE'),
+          leads_count: typeof f.leads_count === 'number' ? f.leads_count : undefined,
+          source: 'page_api' as const,
+        }));
+
       if (targetPageId) {
         const dbPageMatch = dbPages.find((p: any) => p.id === targetPageId);
-        const pageToken = dbPageMatch?.access_token || activeAcc.access_token;
-        const formsRes = await fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(pageToken)}`,
+        let freshPageToken = '';
+
+        // Tier 1: Ask Graph API for a page access token via active ad account token
+        const pageTokRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}?fields=access_token&access_token=${encodeURIComponent(activeAcc.access_token)}`,
         );
-        if (formsRes.ok && Array.isArray(formsRes.data?.data)) {
-          leadForms = formsRes.data.data.map((f: any) => ({
-            id: String(f.id),
-            name: String(f.name || 'Formulario Meta'),
-            status: String(f.status || 'ACTIVE'),
-            leads_count: typeof f.leads_count === 'number' ? f.leads_count : undefined,
-          }));
+        if (pageTokRes.ok && pageTokRes.data?.access_token) {
+          freshPageToken = String(pageTokRes.data.access_token);
+          const formsRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(freshPageToken)}`,
+          );
+          if (formsRes.ok && Array.isArray(formsRes.data?.data) && formsRes.data.data.length > 0) {
+            leadForms = mapPageApiForms(formsRes.data.data);
+          }
+        }
+
+        // Tier 2: Direct call using active ad account token (Business Manager System User tokens)
+        if (leadForms.length === 0) {
+          const formsRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          );
+          if (formsRes.ok && Array.isArray(formsRes.data?.data) && formsRes.data.data.length > 0) {
+            leadForms = mapPageApiForms(formsRes.data.data);
+          }
+        }
+
+        // Tier 3: Fallback to stored Facebook page token
+        if (leadForms.length === 0 && dbPageMatch?.access_token) {
+          const formsRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(dbPageMatch.access_token)}`,
+          );
+          if (formsRes.ok && Array.isArray(formsRes.data?.data) && formsRes.data.data.length > 0) {
+            leadForms = mapPageApiForms(formsRes.data.data);
+          }
+        }
+
+        // Tier 4: Extract lead_gen_form_id directly from ad creatives readable via ads_read/ads_management
+        if (leadForms.length === 0) {
+          const adsRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/ads?fields=id,name,status,campaign{name},creative{id,name,object_story_spec}&limit=50&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          );
+          if (adsRes.ok && Array.isArray(adsRes.data?.data)) {
+            leadForms = extractLeadFormsFromAds(adsRes.data.data, targetPageId);
+            if (leadForms.length > 0) {
+              const enrichToken = freshPageToken || activeAcc.access_token;
+              await Promise.all(
+                leadForms.slice(0, 5).map(async (f) => {
+                  const detailRes = await fetchJsonWithTimeout(
+                    `https://graph.facebook.com/${META_API_VERSION}/${f.id}?fields=id,name,status,leads_count&access_token=${encodeURIComponent(enrichToken)}`,
+                    5000,
+                  );
+                  if (detailRes.ok && detailRes.data?.name) {
+                    f.name = String(detailRes.data.name);
+                    if (detailRes.data.status) f.status = String(detailRes.data.status);
+                    if (typeof detailRes.data.leads_count === 'number') {
+                      f.leads_count = detailRes.data.leads_count;
+                    }
+                  }
+                }),
+              );
+            }
+          }
+        }
+      }
+
+      // Tier 5: Fallback to recent CRM leads if Meta did not expose forms directly
+      if (leadForms.length === 0) {
+        const { data: recentFormLeads } = await supabase
+          .from('leads')
+          .select('notes, raw_meta_payload, meta_campaign_name')
+          .eq('company_id', companyId)
+          .order('created_at', { ascending: false })
+          .limit(200);
+
+        const seenDbForms = new Set<string>();
+        for (const l of recentFormLeads || []) {
+          const rawFormId = l?.raw_meta_payload?.form_id ? String(l.raw_meta_payload.form_id).trim() : '';
+          const noteMatch = typeof l?.notes === 'string' ? l.notes.match(/Lead Form ID:\s*(\d{6,})/i) : null;
+          const formId = rawFormId || (noteMatch ? noteMatch[1] : '');
+          if (!formId || seenDbForms.has(formId)) continue;
+          seenDbForms.add(formId);
+          const campLabel = String(l?.meta_campaign_name || l?.raw_meta_payload?.campaign_name || '').trim();
+          const shortCamp = campLabel.length > 42 ? `${campLabel.slice(0, 39).trimEnd()}...` : campLabel;
+          leadForms.push({
+            id: formId,
+            name: shortCamp ? `Formulario CRM · ${shortCamp}` : `Formulario CRM #...${formId.slice(-6)}`,
+            status: 'ACTIVE',
+            source: 'crm_history',
+          });
         }
       }
 
