@@ -772,32 +772,49 @@ test('16. computeCampaignHealthAlerts and buildStandardizedCampaignName flag 0 a
   );
 });
 
-test('17. extractLeadFormsFromAds extracts, deduplicates, and prioritizes page-matched lead forms', () => {
+test('17. extractLeadFormsFromAds distinguishes forms by ad name + ID tail, sums 90d leads, and sorts winner first', () => {
   const ads = [
     {
       id: 'ad-1',
-      name: 'Anuncio Estático 1',
+      name: 'Estático - Demo ERP',
       campaign: { name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026' },
+      insights: { data: [{ actions: [{ action_type: 'lead', value: '12' }] }] },
       creative: {
         id: 'cr-1',
         object_story_spec: {
           page_id: '1419411104579894',
           link_data: {
-            call_to_action: { type: 'LEARN_MORE', value: { lead_gen_form_id: '991100223344' } },
+            call_to_action: { type: 'LEARN_MORE', value: { lead_gen_form_id: '991100111111' } },
           },
         },
       },
     },
     {
       id: 'ad-2',
-      name: 'Anuncio Video Duplicate Form',
+      name: 'Video Ganador DTE',
       campaign: { name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026' },
+      insights: { data: [{ actions: [{ action_type: 'lead', value: '35' }] }] },
       creative: {
         id: 'cr-2',
         object_story_spec: {
           page_id: '1419411104579894',
           video_data: {
             call_to_action: { type: 'SIGN_UP', value: { lead_gen_form_id: '991100223344' } },
+          },
+        },
+      },
+    },
+    {
+      id: 'ad-2b',
+      name: 'Retargeting Ganador',
+      campaign: { name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026' },
+      insights: { data: [{ actions: [{ action_type: 'lead', value: '10' }] }] },
+      creative: {
+        id: 'cr-2b',
+        object_story_spec: {
+          page_id: '1419411104579894',
+          link_data: {
+            call_to_action: { type: 'LEARN_MORE', value: { lead_gen_form_id: '991100223344' } },
           },
         },
       },
@@ -819,15 +836,22 @@ test('17. extractLeadFormsFromAds extracts, deduplicates, and prioritizes page-m
   ];
 
   const matched = mod.extractLeadFormsFromAds(ads, '1419411104579894');
-  assert.equal(matched.length, 1);
+  assert.equal(matched.length, 2);
+  // Winner (35 + 10 = 45 leads) sorted first
   assert.equal(matched[0].id, '991100223344');
+  assert.equal(matched[0].leads_count, 45);
   assert.equal(matched[0].source, 'ad_creative');
-  assert.match(matched[0].name, /^Formulario activo · CAMPAÑA CLIENTES/);
+  assert.equal(matched[0].name, 'Video Ganador DTE (#...223344)');
+  // Second form has distinct ad name + ID tail
+  assert.equal(matched[1].id, '991100111111');
+  assert.equal(matched[1].leads_count, 12);
+  assert.equal(matched[1].name, 'Estático - Demo ERP (#...111111)');
 
   const fallbackAll = mod.extractLeadFormsFromAds(ads, 'page_without_direct_match');
-  assert.equal(fallbackAll.length, 2);
+  assert.equal(fallbackAll.length, 3);
   assert.deepEqual(
     fallbackAll.map((f) => f.id),
-    ['991100223344', '888877776666'],
+    ['991100223344', '991100111111', '888877776666'],
   );
+  assert.equal(fallbackAll[2].leads_count, undefined);
 });

@@ -1646,7 +1646,12 @@ export function extractLeadFormsFromAds(ads: any[], targetPageId?: string): Extr
   if (!Array.isArray(ads) || ads.length === 0) return [];
 
   const cleanTargetPageId = String(targetPageId || '').trim();
-  const candidates: Array<{ form: ExtractedLeadFormOption; matchesPage: boolean }> = [];
+  const candidates: Array<{
+    id: string;
+    contextName: string;
+    leadsCount: number;
+    matchesPage: boolean;
+  }> = [];
 
   for (const ad of ads) {
     if (!ad || typeof ad !== 'object') continue;
@@ -1672,21 +1677,17 @@ export function extractLeadFormsFromAds(ads: any[], targetPageId?: string): Extr
       }
     }
 
-    const rawContextName = String(ad.campaign?.name || ad.name || '').trim();
-    const shortContext = rawContextName.length > 48 ? `${rawContextName.slice(0, 45).trimEnd()}...` : rawContextName;
+    const uniqueAdIds = [...new Set(foundIds.filter(Boolean))];
+    if (uniqueAdIds.length === 0) continue;
 
-    for (const id of foundIds) {
-      if (!id) continue;
-      const label = shortContext
-        ? `Formulario activo · ${shortContext}`
-        : `Formulario activo #...${id.slice(-6)}`;
+    const adLeads = extractMetaLeadCount(ad?.insights?.data?.[0]?.actions);
+    const contextName = String(ad.name || ad.adset?.name || ad.campaign?.name || '').trim();
+
+    for (const id of uniqueAdIds) {
       candidates.push({
-        form: {
-          id,
-          name: label,
-          status: 'ACTIVE',
-          source: 'ad_creative',
-        },
+        id,
+        contextName,
+        leadsCount: adLeads,
         matchesPage: Boolean(cleanTargetPageId && specPageId === cleanTargetPageId),
       });
     }
@@ -1697,11 +1698,46 @@ export function extractLeadFormsFromAds(ads: any[], targetPageId?: string): Extr
   const hasPageMatch = Boolean(cleanTargetPageId) && candidates.some((c) => c.matchesPage);
   const filtered = hasPageMatch ? candidates.filter((c) => c.matchesPage) : candidates;
 
-  const deduped = new Map<string, ExtractedLeadFormOption>();
-  for (const { form } of filtered) {
-    if (!deduped.has(form.id)) {
-      deduped.set(form.id, form);
+  const grouped = new Map<
+    string,
+    { id: string; bestContextName: string; bestAdLeads: number; totalLeads: number }
+  >();
+  for (const item of filtered) {
+    const existing = grouped.get(item.id);
+    if (!existing) {
+      grouped.set(item.id, {
+        id: item.id,
+        bestContextName: item.contextName,
+        bestAdLeads: item.leadsCount,
+        totalLeads: item.leadsCount,
+      });
+    } else {
+      existing.totalLeads += item.leadsCount;
+      if (
+        item.leadsCount > existing.bestAdLeads ||
+        (!existing.bestContextName && item.contextName)
+      ) {
+        existing.bestContextName = item.contextName || existing.bestContextName;
+        existing.bestAdLeads = item.leadsCount;
+      }
     }
   }
-  return [...deduped.values()];
+
+  return [...grouped.values()]
+    .sort((a, b) => b.totalLeads - a.totalLeads)
+    .map((entry) => {
+      const shortContext =
+        entry.bestContextName.length > 42
+          ? `${entry.bestContextName.slice(0, 39).trimEnd()}...`
+          : entry.bestContextName;
+      const tail = `(#...${entry.id.slice(-6)})`;
+      const name = shortContext ? `${shortContext} ${tail}` : `Formulario activo ${tail}`;
+      return {
+        id: entry.id,
+        name,
+        status: 'ACTIVE',
+        ...(entry.totalLeads > 0 ? { leads_count: entry.totalLeads } : {}),
+        source: 'ad_creative' as const,
+      };
+    });
 }

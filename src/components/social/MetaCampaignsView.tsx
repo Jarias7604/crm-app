@@ -844,6 +844,7 @@ export function MetaCampaignsView({
                 companyId={companyId}
                 selectedAdAccountId={selectedAdAccountId}
                 relaySourceCampaign={relaySource}
+                historicalCpl={leadCpl > 0 ? leadCpl : null}
                 onClose={() => {
                     setLauncherOpen(false);
                     setRelaySource(null);

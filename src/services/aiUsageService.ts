@@ -19,6 +19,8 @@ export interface AiUsageSummary {
     whisperCostUsd: number;
     whisperCalls: number;
     whisperMinutes: number;
+    adsPlannerCostUsd: number;
+    adsPlannerCalls: number;
     supportCostUsd: number;
     supportCalls: number;
     totalTokens: number;
@@ -44,6 +46,8 @@ export function createEmptyAiUsageSummary(): AiUsageSummary {
         whisperCostUsd: 0,
         whisperCalls: 0,
         whisperMinutes: 0,
+        adsPlannerCostUsd: 0,
+        adsPlannerCalls: 0,
         supportCostUsd: 0,
         supportCalls: 0,
         totalTokens: 0,
@@ -135,6 +139,9 @@ export const aiUsageService = {
                     summary.whisperCostUsd += cost;
                     summary.whisperCalls += 1;
                     totalAudioSec += audioSec;
+                } else if (feat === 'meta_ads_ai_planner') {
+                    summary.adsPlannerCostUsd += cost;
+                    summary.adsPlannerCalls += 1;
                 } else {
                     summary.supportCostUsd += cost;
                     summary.supportCalls += 1;

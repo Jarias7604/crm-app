@@ -32,6 +32,7 @@ interface MetaCampaignLauncherModalProps {
     companyId: string;
     selectedAdAccountId?: string;
     relaySourceCampaign?: MetaAdsCampaignPoint | null;
+    historicalCpl?: number | null;
     onClose: () => void;
     onCreated: () => void;
     onOpenConnect?: () => void;
@@ -44,6 +45,7 @@ export function MetaCampaignLauncherModal({
     companyId,
     selectedAdAccountId,
     relaySourceCampaign,
+    historicalCpl,
     onClose,
     onCreated,
     onOpenConnect,
@@ -268,6 +270,18 @@ export function MetaCampaignLauncherModal({
     if (!open) return null;
 
     const monthlyEst = Math.round((Number(dailyBudgetUsd) || 0) * 30);
+    const hasHistCpl = typeof historicalCpl === 'number' && Number.isFinite(historicalCpl) && historicalCpl > 0;
+    const estLeadsLow =
+        objective === 'OUTCOME_LEADS' && monthlyEst > 0
+            ? Math.max(1, Math.round(hasHistCpl ? (monthlyEst / (historicalCpl as number)) * 0.85 : monthlyEst / 12))
+            : 0;
+    const estLeadsHigh =
+        objective === 'OUTCOME_LEADS' && monthlyEst > 0
+            ? Math.max(estLeadsLow + 1, Math.round(hasHistCpl ? (monthlyEst / (historicalCpl as number)) * 1.25 : monthlyEst / 6))
+            : 0;
+    const estimateBasis = hasHistCpl
+        ? `tu costo real histórico ($${(historicalCpl as number).toFixed(2)}/lead)`
+        : 'referencia B2B ($6–$12/lead)';
 
     return (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
@@ -490,6 +504,15 @@ export function MetaCampaignLauncherModal({
                                         />
                                     </div>
                                     <p className="text-[10.5px] text-slate-400 mt-1">~${monthlyEst.toLocaleString()} USD/mes</p>
+                                    {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
+                                        <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8]">
+                                            <span>Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes</span>
+                                            <InfoHint
+                                                align="right"
+                                                text={`Cálculo basado en ${estimateBasis}. Al renovar creatividades y bajar la fatiga, el costo por lead tiende a bajar y acercarse al rango alto.`}
+                                            />
+                                        </div>
+                                    )}
                                 </div>
                             </div>
 
@@ -774,7 +797,12 @@ export function MetaCampaignLauncherModal({
                                 </div>
                                 <div>
                                     <span className="text-[10.5px] text-slate-500">Presupuesto</span>
-                                    <p className="font-bold text-[#1D4ED8] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst}/mes)</p>
+                                    <p className="font-bold text-[#1D4ED8] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst.toLocaleString()}/mes)</p>
+                                    {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
+                                        <p className="text-[10.5px] font-medium text-slate-600 mt-0.5">
+                                            Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes
+                                        </p>
+                                    )}
                                 </div>
                                 <div>
                                     <span className="text-[10.5px] text-slate-500">Ritmo</span>

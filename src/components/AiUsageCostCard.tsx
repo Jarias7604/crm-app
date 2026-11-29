@@ -77,7 +77,7 @@ export function AiUsageCostCard({
                             <span className="text-xs font-medium text-slate-500">Gasto OpenAI (mes)</span>
                             <InfoHint
                                 align="left"
-                                text="WhatsApp vía Evolution API es gratis ($0/msg). Aquí solo se mide lo que cobra OpenAI por redactar respuestas (Chat/Seguimientos) y transcribir notas de voz (Audios). El primer saludo usa plantilla y cuesta $0. Medición activa desde el 27 nov 2026."
+                                text="WhatsApp vía Evolution API es gratis ($0/msg). Aquí solo se mide lo que cobra OpenAI por redactar respuestas (Chat/Seguimientos), transcribir notas de voz (Audios) y sugerencias de campañas (Ads IA). El primer saludo usa plantilla y cuesta $0. Medición activa desde el 27 nov 2026."
                             />
                         </div>
                         <div className="mt-1 flex items-baseline gap-2">
@@ -101,6 +101,9 @@ export function AiUsageCostCard({
                             </p>
                             <p>
                                 Audios {formatUsd(summary.whisperCostUsd)} ({summary.whisperCalls} · {summary.whisperMinutes} min)
+                                {summary.adsPlannerCalls > 0 && (
+                                    <> · Ads IA {formatUsd(summary.adsPlannerCostUsd)} ({summary.adsPlannerCalls})</>
+                                )}
                             </p>
                         </div>
                     </div>
@@ -264,6 +267,16 @@ export function AiUsageCostCard({
                                 {formatUsd(summary.whisperCostUsd)} ({summary.whisperMinutes}m)
                             </span>
                         </div>
+                        {summary.adsPlannerCalls > 0 && (
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                                    <Coins className="w-3.5 h-3.5 text-sky-600" /> Ads IA (Campañas)
+                                </span>
+                                <span className="font-bold text-slate-900">
+                                    {formatUsd(summary.adsPlannerCostUsd)} ({summary.adsPlannerCalls})
+                                </span>
+                            </div>
+                        )}
                         <div className="flex items-center justify-between text-xs">
                             <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
                                 <MessageSquare className="w-3.5 h-3.5 text-emerald-600" /> Soporte IA

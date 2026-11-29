@@ -487,7 +487,7 @@ Deno.serve(async (req: Request) => {
         // Tier 4: Extract lead_gen_form_id directly from ad creatives readable via ads_read/ads_management
         if (leadForms.length === 0) {
           const adsRes = await fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/ads?fields=id,name,status,campaign{name},creative{id,name,object_story_spec}&limit=50&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+            `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/ads?fields=id,name,status,campaign{name},adset{name},creative{id,name,object_story_spec},insights.date_preset(last_90d){actions}&limit=50&access_token=${encodeURIComponent(activeAcc.access_token)}`,
           );
           if (adsRes.ok && Array.isArray(adsRes.data?.data)) {
             leadForms = extractLeadFormsFromAds(adsRes.data.data, targetPageId);
@@ -508,6 +508,16 @@ Deno.serve(async (req: Request) => {
                   }
                 }),
               );
+              const nameCounts = new Map<string, number>();
+              for (const f of leadForms) {
+                nameCounts.set(f.name, (nameCounts.get(f.name) || 0) + 1);
+              }
+              for (const f of leadForms) {
+                if ((nameCounts.get(f.name) || 0) > 1 && !f.name.includes(`#...${f.id.slice(-6)}`)) {
+                  f.name = `${f.name} (#...${f.id.slice(-6)})`;
+                }
+              }
+              leadForms.sort((a, b) => (b.leads_count || 0) - (a.leads_count || 0));
             }
           }
         }
