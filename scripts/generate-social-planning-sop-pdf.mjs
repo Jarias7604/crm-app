@@ -180,7 +180,7 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.2 · ROI Meta Ads Real + Alcance Deduplicado + Calidad y Erróneos + Comparativo Mensual</span>
+    <span>Marketing y Redes Sociales / Versión 2.3 · ROI Meta Ads Real + Erróneos + Redirecciones CRM y Seguimiento Sin Contactar</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -198,7 +198,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.2 · ROI Meta Ads Real + Alcance Deduplicado + Calidad de Leads (Erróneos y Pipeline Abierto)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.3 · ROI Meta Ads Real + Erróneos + Redirecciones 1-Clic al CRM (Sin Contactar por Asesor)</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
@@ -454,12 +454,11 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>2.2 / 28 Nov. 2026</strong></td><td>Inicia <strong>Resumen y ROI</strong> en <em>Solo Meta Ads</em>, corrige <strong>Alcance único</strong> deduplicado de cuenta, separa <strong>CPL Leads</strong> vs global, agrega comparativo vs período anterior, panel <strong>Erróneos (llegaron mal) + Pipeline</strong> y alerta <em>Revisar fechas</em>.</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td><strong>2.3 / 28 Nov. 2026</strong></td><td>Agrega redirección en 1 clic a <code>/leads</code> en las 5 tarjetas operativas y panel de presión <strong>Sin contactar por asesor</strong> (días de espera, chips por asesor y aviso WhatsApp).</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td>2.2 / 28 Nov. 2026</td><td>Inicia <strong>Resumen y ROI</strong> en <em>Solo Meta Ads</em>, corrige <strong>Alcance único</strong> deduplicado de cuenta, separa <strong>CPL Leads</strong> vs global, agrega comparativo vs período anterior, panel <strong>Erróneos (llegaron mal) + Pipeline</strong> y alerta <em>Revisar fechas</em>.</td><td>Superada por v2.3</td></tr>
         <tr><td>2.1 / 28 Nov. 2026</td><td>Elimina tarjeta duplicada en <strong>Campañas Meta</strong> y conecta atribución 3 niveles (Nombre Campaña, Anuncio/Conjunto Meta y Sheet) para llenar la columna <strong>CRM (Leads · Cierres)</strong> con leads ingresados, cierres ganados y ROAS por campaña.</td><td>Superada por v2.2</td></tr>
         <tr><td>2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo limpio de <strong>Rendimiento comercial</strong> en <strong>Resumen y ROI</strong> (franja única con ROI%, gráfica <em>Inversión y ventas ganadas</em> + <em>Origen de los cierres</em> + embudo vertical <em>De Meta Ads al CRM</em> con Alcance y CTR) y unificación visual en <strong>Ventas y cohortes</strong>.</td><td>Superada por v2.1</td></tr>
-        <tr><td>1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con estado/objetivo real, tarjeta <strong>Mejor campaña del período</strong> con motivo (ROAS o CPL), filtros/ordenamiento, atribución de leads/ventas CRM por campaña y panel <strong>Detalle de Campaña</strong> (gráfico diario, embudo, frecuencia y leads).</td><td>Superada por v2.0</td></tr>
-        <tr><td>1.8 / 27 Nov. 2026</td><td>Unifica el <strong>Selector Moderno de Marca y Páginas Estilo Metricool</strong> como único selector en la barra superior de <strong>Calendario, Lista y Estadísticas &amp; Ads</strong> (sin duplicado), alinea en <strong>una sola línea ejecutiva</strong> la gráfica <em>Inversión vs Ganado</em> + <em>Cohorte</em> + <em>Embudo Ads → CRM</em> (<code>6 + 3 + 3</code> cols.), moderniza <em>Filtros</em> y añade Bottom Sheet iOS en celular (393×852).</td><td>Superada por v1.9</td></tr>
-        <tr><td>1.6–1.7 / 27 Nov. 2026</td><td>Selector Moderno Multi-Red y rediseño en 3 sub-vistas (<em>Resumen &amp; ROI</em>, <em>Campañas Meta</em>, <em>Ventas &amp; Cohorte</em>) con atribución exacta <code>Redes Sociales</code> vs <code>Meta Ads</code> vs <code>Otros</code> y días en cerrar.</td><td>Superada por v1.8</td></tr>
+        <tr><td>1.8–1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con Detalle de Campaña, unifica el Selector Moderno Estilo Metricool y añade Bottom Sheet iOS.</td><td>Superada por v2.0</td></tr>
       </tbody>
     </table>
   </div>
@@ -648,15 +647,15 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h1 class="sec-h1" style="font-size:18px;">Rendimiento Comercial: ROI Real, Erróneos, Pipeline y Cohorte CRM</h1>
     <p class="lead-p" style="margin-bottom:4px;">Inicia en <strong>Solo Meta Ads</strong> con alcance deduplicado, comparativo vs período anterior y trazabilidad de leads erróneos y pipeline abierto.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Auditar ROI Meta Ads, Embudo con Erróneos y Salud Operativa (Pipeline y Calidad)</div>
-    <p class="body-p" style="margin-bottom:3px;">Revise la franja de ROI (con enlace a CRM total), el embudo <strong>De Meta Ads al CRM</strong> (distinguiendo <em>erróneos</em> vs <em>válidos</em>, alcance único real y frecuencia) y expanda <strong>Ver erróneos</strong> para abrir cada lead inválido.</p>
-    <div class="shot-frame compact" style="width:52%;">
-      <img src="${pAnalytics}" alt="Resumen y ROI Meta Ads con Salud Operativa y Detalle de Erróneos" />
-      <div class="callout-box" style="left:4.5%;top:15.2%;width:91.0%;height:9.2%;"><span class="callout-tag">1. ROI Meta Ads + Δ vs mes ant. + CPL Leads</span></div>
-      <div class="callout-box" style="left:57.5%;top:26.2%;width:38.0%;height:32.5%;"><span class="callout-tag right">2. Embudo Meta + Erróneos + Alcance real</span></div>
-      <div class="callout-box" style="left:4.5%;top:60.5%;width:91.0%;height:38.0%;"><span class="callout-tag">3. Salud operativa: Pipeline abierto y Detalle Erróneos</span></div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Auditar ROI Meta Ads, Salud Operativa y Redirigir Leads Sin Contactar por Asesor</div>
+    <p class="body-p" style="margin-bottom:3px;">Pulse cualquiera de las 5 tarjetas para abrir esos leads exactos en <code>/leads</code>; en <strong>Sin contactar</strong> expanda <strong>Ver por asesor</strong> para ver días de espera, copiar el aviso a WhatsApp o filtrar por asesor.</p>
+    <div class="shot-frame compact" style="width:50%;">
+      <img src="${pAnalytics}" alt="Resumen y ROI Meta Ads con Redirecciones CRM y Panel Sin Contactar por Asesor" />
+      <div class="callout-box" style="left:4.5%;top:14.8%;width:91.0%;height:8.8%;"><span class="callout-tag">1. ROI Meta Ads + Δ vs mes ant. + CPL Leads</span></div>
+      <div class="callout-box" style="left:57.5%;top:25.2%;width:38.0%;height:31.5%;"><span class="callout-tag right">2. Embudo Meta + Erróneos + Alcance real</span></div>
+      <div class="callout-box" style="left:4.5%;top:58.5%;width:91.0%;height:40.2%;"><span class="callout-tag">3. Tarjetas 1-clic a CRM + Sin contactar por asesor</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:4px;">Figura 11. Resumen y ROI (Solo Meta Ads por defecto) con comparativo mensual, alcance deduplicado y panel de Erróneos y Pipeline.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:4px;">Figura 11. Resumen y ROI (Solo Meta Ads por defecto) con redirección en 1 clic a /leads y panel de seguimiento Sin contactar.</div>
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">12 ·</span> Auditar origen exacto y detectar anomalías de fechas en Ventas y cohortes</div>
     <p class="body-p" style="margin-bottom:3px;">En <strong>Ventas y cohortes</strong>, valide ingreso CRM, cierre real y días de maduración; si algún registro cierra antes de su ingreso al CRM se muestra la alerta <strong>Revisar fechas</strong>.</p>
