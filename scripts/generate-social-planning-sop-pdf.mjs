@@ -180,7 +180,7 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.0 · Rendimiento Comercial Limpio + Campañas Meta Móvil/Desktop + ROI + MCP</span>
+    <span>Marketing y Redes Sociales / Versión 2.1 · Rendimiento Comercial Limpio + Campañas Meta CRM Cierres + ROI + MCP</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -198,7 +198,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.0 · Rendimiento Comercial Ejecutivo Limpio (Resumen y ROI, Campañas Meta Móvil/Desktop y Cohortes)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.1 · Rendimiento Comercial Limpio + Atribución CRM (Leads y Cierres) por Campaña Meta</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
@@ -335,7 +335,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr>
           <td><strong>Estadísticas, Campañas &amp; ROI</strong></td>
           <td><code>meta-ads-insights</code> (solo lectura) + UI limpia</td>
-          <td>Incluye <em>Resumen &amp; ROI</em>, <strong>Campañas Meta</strong> (tarjetas móviles estilo Meta, tabla desktop ordenable, <em>Mejor campaña del período</em> con motivo y panel detalle con embudo y leads CRM) y <em>Ventas &amp; Cohorte</em>.</td>
+          <td>Incluye <em>Resumen y ROI</em>, <strong>Campañas Meta</strong> (tarjetas móviles estilo Meta, tabla desktop ordenable con columna <em>CRM Leads · Cierres</em> y panel detalle con embudo y leads) y <em>Ventas y cohortes</em>.</td>
         </tr>
         <tr>
           <td><strong>Filtro Este Mes (MTD)</strong></td>
@@ -454,7 +454,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td>2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo limpio de <strong>Rendimiento comercial</strong> en <strong>Resumen y ROI</strong> (franja única con ROI%, gráfica <em>Inversión y ventas ganadas</em> + <em>Origen de los cierres</em> + embudo vertical <em>De Meta Ads al CRM</em> con Alcance y CTR) y unificación visual en <strong>Ventas y cohortes</strong>.</td><td>Vigente en producción</td></tr>
+        <tr><td>2.1 / 28 Nov. 2026</td><td>Elimina tarjeta duplicada en <strong>Campañas Meta</strong> y conecta atribución 3 niveles (Nombre Campaña, Anuncio/Conjunto Meta y Sheet) para llenar la columna <strong>CRM (Leads · Cierres)</strong> con leads ingresados, cierres ganados y ROAS por campaña.</td><td>Vigente en producción</td></tr>
+        <tr><td>2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo limpio de <strong>Rendimiento comercial</strong> en <strong>Resumen y ROI</strong> (franja única con ROI%, gráfica <em>Inversión y ventas ganadas</em> + <em>Origen de los cierres</em> + embudo vertical <em>De Meta Ads al CRM</em> con Alcance y CTR) y unificación visual en <strong>Ventas y cohortes</strong>.</td><td>Superada por v2.1</td></tr>
         <tr><td>1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con estado/objetivo real, tarjeta <strong>Mejor campaña del período</strong> con motivo (ROAS o CPL), filtros/ordenamiento, atribución de leads/ventas CRM por campaña y panel <strong>Detalle de Campaña</strong> (gráfico diario, embudo, frecuencia y leads).</td><td>Superada por v2.0</td></tr>
         <tr><td>1.8 / 27 Nov. 2026</td><td>Unifica el <strong>Selector Moderno de Marca y Páginas Estilo Metricool</strong> como único selector en la barra superior de <strong>Calendario, Lista y Estadísticas &amp; Ads</strong> (sin duplicado), alinea en <strong>una sola línea ejecutiva</strong> la gráfica <em>Inversión vs Ganado</em> + <em>Cohorte</em> + <em>Embudo Ads → CRM</em> (<code>6 + 3 + 3</code> cols.), moderniza <em>Filtros</em> y añade Bottom Sheet iOS en celular (393×852).</td><td>Superada por v1.9</td></tr>
         <tr><td>1.7 / 27 Nov. 2026</td><td>Reemplaza el menú desplegable nativo en <em>Estadísticas &amp; Ads</em> por un <strong>Selector Moderno de Marca y Cuentas Estilo Metricool</strong> con avatar de marca, íconos vectoriales (Meta Ads, Facebook, Instagram, YouTube), listado de páginas conectadas y píldora superior multi-red diferenciada.</td><td>Superada por v1.8</td></tr>
@@ -680,18 +681,18 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
     <div class="kicker">11 / PROCEDIMIENTO VISUAL</div>
-    <h1 class="sec-h1" style="font-size:18.5px;">Campañas Meta: Comparativa, Mejor Campaña y Detalle (Desktop + Móvil)</h1>
-    <p class="lead-p" style="margin-bottom:5px;">Identifique al instante qué campaña rinde mejor, por qué gana (ROAS o CPL) y qué leads/ventas del CRM generó.</p>
+    <h1 class="sec-h1" style="font-size:18.5px;">Campañas Meta: Comparativa con Leads/Cierres CRM y Detalle (Desktop + Móvil)</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Compare gasto, resultados, costo unitario y cuántos leads y ventas cerradas generó cada campaña en el CRM.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">13 ·</span> Evaluar campañas por estado, objetivo, resultado y ventas CRM en Desktop</div>
-    <p class="body-p" style="margin-bottom:3px;">En <strong>Estadísticas &amp; Ads → Campañas Meta</strong>, revise la franja de resumen, la tarjeta <strong>Mejor campaña del período</strong> con el motivo, filtre por <em>Activas / Pausadas / Completadas</em> y haga clic en cualquier fila.</p>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">13 ·</span> Evaluar campañas por estado, objetivo, resultado y CRM (Leads · Cierres) en Desktop</div>
+    <p class="body-p" style="margin-bottom:3px;">En <strong>Estadísticas &amp; Ads → Campañas Meta</strong>, revise la franja de resumen, filtre por <em>Activas / Pausadas / Completadas</em>, consulte la columna <strong>CRM (Leads · Cierres)</strong> y haga clic en cualquier fila.</p>
     <div class="shot-frame compact" style="width:74%;">
-      <img src="${pCampDesktop}" alt="Vista Desktop de Campañas Meta con mejor campaña y tabla comparativa" />
-      <div class="callout-box" style="left:7.8%;top:22.4%;width:84.4%;height:11.8%;"><span class="callout-tag">1. Resumen período y ROAS CRM</span></div>
-      <div class="callout-box" style="left:7.8%;top:36.2%;width:84.4%;height:9.8%;"><span class="callout-tag right">2. Mejor campaña con motivo</span></div>
-      <div class="callout-box" style="left:7.8%;top:55.5%;width:84.4%;height:42.5%;"><span class="callout-tag right" style="top:3px;right:4px;left:auto;">3. Tabla ordenable: Resultado, Costo/Res., Alcance y Ventas CRM</span></div>
+      <img src="${pCampDesktop}" alt="Vista Desktop de Campañas Meta con columna CRM Leads y Cierres" />
+      <div class="callout-box" style="left:7.8%;top:21.5%;width:84.4%;height:11.6%;"><span class="callout-tag">1. Resumen período y ROAS CRM</span></div>
+      <div class="callout-box" style="left:7.8%;top:34.8%;width:84.4%;height:5.2%;"><span class="callout-tag right">2. Filtros, búsqueda y orden</span></div>
+      <div class="callout-box" style="left:7.8%;top:41.5%;width:84.4%;height:41.0%;"><span class="callout-tag bottom right">3. Tabla comparativa con Leads y Cierres CRM</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 13. Comparativa desktop limpia de Campañas Meta con ganador automático, filtros y atribución directa al CRM.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 13. Comparativa desktop sin duplicados de Campañas Meta mostrando Leads y Cierres reales del CRM por campaña.</div>
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">14 ·</span> Auditar el Detalle de Campaña (gráfico, embudo y leads) y tarjetas en Móvil</div>
     <p class="body-p" style="margin-bottom:3px;">Al tocar una campaña se abre su <strong>Detalle</strong> (panel lateral en PC / hoja inferior en celular) con inversión diaria, embudo completo, frecuencia y leads CRM; en celular muestra tarjetas estilo Meta Ads.</p>
@@ -703,8 +704,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <div class="callout-box" style="left:62.8%;top:67.8%;width:35.0%;height:29.8%;"><span class="callout-tag right">3. Embudo y CRM</span></div>
       </div>
       <div class="shot-frame" style="width:20%;margin:0;">
-        <img src="${pCampMovil}" alt="Tarjetas móviles estilo Meta Ads en CRM" />
-        <div class="callout-box" style="left:3.5%;top:44.4%;width:93.0%;height:29.0%;"><span class="callout-tag bottom right">4. Tarjeta móvil</span></div>
+        <img src="${pCampMovil}" alt="Tarjetas móviles estilo Meta Ads en CRM con Leads y Cierres" />
+        <div class="callout-box" style="left:3.5%;top:28.5%;width:93.0%;height:29.0%;"><span class="callout-tag bottom right">4. Tarjeta móvil</span></div>
       </div>
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Panel Detalle de Campaña (izquierda) y tarjetas móviles nativas estilo Meta Ads con métricas en 3 columnas (derecha).</div>

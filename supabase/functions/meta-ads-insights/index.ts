@@ -473,6 +473,7 @@ Deno.serve(async (req: Request) => {
       if (origin.is_meta_or_social || isMetaOrSheetsLead(l)) metaSheetLeads++;
       const dayKey = toSvYmd(l.created_at);
       if (dayKey) crmLeadsByDay.set(dayKey, (crmLeadsByDay.get(dayKey) || 0) + 1);
+      const rawMeta = l.raw_meta_payload && typeof l.raw_meta_payload === 'object' ? l.raw_meta_payload : null;
       crmLeadsForAttribution.push({
         id: l.id,
         name: l.name || 'Lead sin nombre',
@@ -481,8 +482,11 @@ Deno.serve(async (req: Request) => {
         amount: resolveWonDealAmount(l),
         created_date: dayKey,
         campaign_label: origin.campaign_label,
+        ad_name: rawMeta?.ad_name || rawMeta?.fields?.['ANUNCIO DE CONVERSION'] || l.meta_campaign_name || null,
+        sheet_name: rawMeta?.sheet_name || null,
         is_won: l.status === 'Cerrado' || l.status === 'Cliente',
         is_meta_or_social: origin.is_meta_or_social || isMetaOrSheetsLead(l),
+        is_meta_ads: origin.is_meta_ads,
       });
     }
 
@@ -550,6 +554,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (wonItems.length < 100) {
+        const rawMeta = l.raw_meta_payload && typeof l.raw_meta_payload === 'object' ? l.raw_meta_payload : null;
         wonItems.push({
           id: l.id,
           name: l.name || 'Lead sin nombre',
@@ -562,6 +567,8 @@ Deno.serve(async (req: Request) => {
           is_meta_source: origin.is_meta_or_social,
           is_meta_ads: origin.is_meta_ads,
           campaign_label: origin.campaign_label,
+          ad_name: rawMeta?.ad_name || rawMeta?.fields?.['ANUNCIO DE CONVERSION'] || l.meta_campaign_name || null,
+          sheet_name: rawMeta?.sheet_name || null,
           amount: Number(dealAmount.toFixed(2)),
           value: Number(dealPotential.toFixed(2)),
           created_date: createdDateKey,
@@ -683,7 +690,9 @@ Deno.serve(async (req: Request) => {
       `&time_range=${timeRangeParam}&limit=60&access_token=${tokenParam}`;
 
     const campMetaFieldsFull =
-      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(1){creative{thumbnail_url,image_url}}';
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(100){id,name,creative{thumbnail_url,image_url}},adsets.limit(50){id,name}';
+    const campMetaFieldsMid =
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(50){id,name},adsets.limit(50){id,name}';
     const campMetaFieldsBase =
       'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget';
 
@@ -701,12 +710,20 @@ Deno.serve(async (req: Request) => {
     if (campMetaRes.ok && !campMetaRes.data?.error && Array.isArray(campMetaRes.data?.data)) {
       metaCampaignRows = campMetaRes.data.data;
     } else {
-      const fallbackMetaUrl =
+      const midMetaUrl =
         `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
-        `?fields=${encodeURIComponent(campMetaFieldsBase)}&limit=100&access_token=${tokenParam}`;
-      const fallbackMetaRes = await fetchJsonWithTimeout(fallbackMetaUrl).catch(() => null);
-      if (fallbackMetaRes?.ok && !fallbackMetaRes.data?.error && Array.isArray(fallbackMetaRes.data?.data)) {
-        metaCampaignRows = fallbackMetaRes.data.data;
+        `?fields=${encodeURIComponent(campMetaFieldsMid)}&limit=100&access_token=${tokenParam}`;
+      const midMetaRes = await fetchJsonWithTimeout(midMetaUrl).catch(() => null);
+      if (midMetaRes?.ok && !midMetaRes.data?.error && Array.isArray(midMetaRes.data?.data)) {
+        metaCampaignRows = midMetaRes.data.data;
+      } else {
+        const fallbackMetaUrl =
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
+          `?fields=${encodeURIComponent(campMetaFieldsBase)}&limit=100&access_token=${tokenParam}`;
+        const fallbackMetaRes = await fetchJsonWithTimeout(fallbackMetaUrl).catch(() => null);
+        if (fallbackMetaRes?.ok && !fallbackMetaRes.data?.error && Array.isArray(fallbackMetaRes.data?.data)) {
+          metaCampaignRows = fallbackMetaRes.data.data;
+        }
       }
     }
 
@@ -729,6 +746,7 @@ Deno.serve(async (req: Request) => {
       wonItems,
       new Date(),
       rawCampRows,
+      since,
     );
 
     // Merge CRM leads and won deals per day into daily series

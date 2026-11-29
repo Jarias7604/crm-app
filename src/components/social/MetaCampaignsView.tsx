@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
     ArrowDownUp,
     ArrowUpRight,
-    Award,
     ChevronRight,
     Clock,
     Plus,
@@ -63,7 +62,7 @@ export function MetaCampaignsView({
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCampaign, setSelectedCampaign] = useState<MetaAdsCampaignPoint | null>(null);
 
-    const { campaigns, winner } = useMemo(
+    const { campaigns } = useMemo(
         () => resolveCampaignsWithFallback(rawCampaigns, wonItems, backendWinner),
         [rawCampaigns, wonItems, backendWinner],
     );
@@ -82,6 +81,14 @@ export function MetaCampaignsView({
 
     const totalWonAttributed = useMemo(
         () => campaigns.reduce((acc, c) => acc + (Number(c.crm_won_amount) || 0), 0),
+        [campaigns],
+    );
+    const totalCrmLeadsAttributed = useMemo(
+        () => campaigns.reduce((acc, c) => acc + (Number(c.crm_leads) || 0), 0),
+        [campaigns],
+    );
+    const totalCrmWonDealsAttributed = useMemo(
+        () => campaigns.reduce((acc, c) => acc + (Number(c.crm_won_deals) || 0), 0),
         [campaigns],
     );
     const overallRoas =
@@ -112,11 +119,6 @@ export function MetaCampaignsView({
             return b.spend - a.spend;
         });
     }, [campaigns, statusFilter, searchQuery, sortMode]);
-
-    const winnerCampaignObj = useMemo(
-        () => (winner ? campaigns.find((c) => c.campaign_id === winner.campaign_id) || null : null),
-        [winner, campaigns],
-    );
 
     const statusPills: Array<{ id: StatusFilter; label: string; count: number }> = [
         { id: 'all', label: 'Todas', count: statusCounts.all },
@@ -184,43 +186,7 @@ export function MetaCampaignsView({
                 </div>
             </div>
 
-            {/* 2. TARJETA "MEJOR CAMPAÑA DEL PERÍODO" */}
-            {winner && winnerCampaignObj && (
-                <button
-                    type="button"
-                    onClick={() => setSelectedCampaign(winnerCampaignObj)}
-                    className="w-full text-left bg-white border border-slate-200/90 hover:border-blue-300 rounded-2xl p-4 sm:px-5 sm:py-4 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-2xs"
-                >
-                    <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                        <CampaignThumbnail
-                            thumbnailUrl={winnerCampaignObj.thumbnail_url}
-                            name={winnerCampaignObj.campaign_name}
-                            statusDotClass={getStatusMeta(winnerCampaignObj.normalized_status).dotClass}
-                        />
-                        <div className="min-w-0">
-                            <div className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#1D4ED8] mb-0.5">
-                                <Award className="w-3.5 h-3.5" />
-                                Mejor campaña del período
-                            </div>
-                            <div className="text-sm font-extrabold text-slate-900 truncate">
-                                {winner.campaign_name}
-                            </div>
-                            <p className="text-xs text-slate-600 mt-0.5 leading-snug">{winner.reason}</p>
-                        </div>
-                    </div>
-
-                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                        <span className="text-lg font-black text-emerald-700 tabular-nums">
-                            {winner.headline_metric}
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#1D4ED8]">
-                            Ver detalle <ArrowUpRight className="w-3.5 h-3.5" />
-                        </span>
-                    </div>
-                </button>
-            )}
-
-            {/* 3. CONTROLES: ESTADO + BÚSQUEDA + ORDEN */}
+            {/* 2. CONTROLES: ESTADO + BÚSQUEDA + ORDEN */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
                     {statusPills.map((pill) => {
@@ -301,7 +267,6 @@ export function MetaCampaignsView({
                     <div className="md:hidden space-y-3">
                         {filteredCampaigns.map((c) => {
                             const statusMeta = getStatusMeta(c.normalized_status);
-                            const isWinner = winner?.campaign_id === c.campaign_id;
                             const resultsCount = c.results ?? c.meta_leads;
                             const resultLabel = c.result_label || 'Leads (Form)';
                             const costVal = c.cost_per_result ?? c.cpl;
@@ -315,7 +280,7 @@ export function MetaCampaignsView({
                                     className="w-full text-left bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-2xs active:bg-slate-50 transition cursor-pointer"
                                 >
                                     {/* Top status pills row (matching Fotos 1 & 3) */}
-                                    {(c.days_left || c.meta_leads > 0 || isWinner) && (
+                                    {(c.days_left || c.meta_leads > 0) && (
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 {c.normalized_status === 'active' && typeof c.days_left === 'number' && (
@@ -327,11 +292,6 @@ export function MetaCampaignsView({
                                                 {c.meta_leads > 0 && (
                                                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
                                                         Nuevos leads
-                                                    </span>
-                                                )}
-                                                {isWinner && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
-                                                        Mejor campaña
                                                     </span>
                                                 )}
                                             </div>
@@ -366,7 +326,7 @@ export function MetaCampaignsView({
                                                 </div>
                                             </div>
                                         </div>
-                                        {!(c.days_left || c.meta_leads > 0 || isWinner) && (
+                                        {!(c.days_left || c.meta_leads > 0) && (
                                             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                                         )}
                                     </div>
@@ -399,15 +359,20 @@ export function MetaCampaignsView({
                                         </div>
                                     </div>
 
-                                    {/* CRM Attribution / Diagnostic Strip */}
+                                    {/* CRM Attribution Strip */}
                                     {(c.crm_won_deals || 0) > 0 ? (
                                         <div className="rounded-xl bg-emerald-50/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-emerald-800">
                                             <span>
-                                                {c.crm_won_deals} venta(s) CRM · {fmtUsd(c.crm_won_amount)}
+                                                {c.crm_leads || 0} leads CRM · {c.crm_won_deals} cierre(s) ({fmtUsd(c.crm_won_amount)})
                                             </span>
                                             {c.roas !== null && c.roas !== undefined && (
-                                                <span className="font-extrabold">ROAS {c.roas}x</span>
+                                                <span className="font-extrabold shrink-0">ROAS {c.roas}x</span>
                                             )}
+                                        </div>
+                                    ) : (c.crm_leads || 0) > 0 ? (
+                                        <div className="rounded-xl bg-[#EFF6FF] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#1D4ED8]">
+                                            <span>{c.crm_leads} lead(s) en CRM · 0 cierres</span>
+                                            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                                         </div>
                                     ) : c.insight_note ? (
                                         <div
@@ -452,14 +417,13 @@ export function MetaCampaignsView({
                                         <th className="py-3 px-4 text-right">Costo / Res.</th>
                                         <th className="py-3 px-4 text-right">Gastado</th>
                                         <th className="py-3 px-4 text-right">Alcance · CTR</th>
-                                        <th className="py-3 px-4 text-right">CRM (Leads · Ventas)</th>
+                                        <th className="py-3 px-4 text-right">CRM (Leads · Cierres)</th>
                                         <th className="py-3 px-6 text-right">Detalle</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 text-xs">
                                     {filteredCampaigns.map((c) => {
                                         const statusMeta = getStatusMeta(c.normalized_status);
-                                        const isWinner = winner?.campaign_id === c.campaign_id;
                                         const resultsCount = c.results ?? c.meta_leads;
                                         const resultLabel = c.result_label || 'Leads (Form)';
                                         const costVal = c.cost_per_result ?? c.cpl;
@@ -484,11 +448,6 @@ export function MetaCampaignsView({
                                                                 <span className="font-bold text-slate-900 truncate">
                                                                     {c.campaign_name}
                                                                 </span>
-                                                                {isWinner && (
-                                                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 shrink-0">
-                                                                        Top
-                                                                    </span>
-                                                                )}
                                                             </div>
                                                             <div className="text-[11px] text-slate-400 truncate mt-0.5">
                                                                 {c.objective_label || 'Campaña Meta'}
@@ -534,17 +493,20 @@ export function MetaCampaignsView({
                                                     {(c.crm_won_deals || 0) > 0 ? (
                                                         <div>
                                                             <span className="font-bold text-emerald-700 tabular-nums">
-                                                                {fmtUsd(c.crm_won_amount)}
+                                                                {c.crm_won_deals} cierre{c.crm_won_deals === 1 ? '' : 's'} · {fmtUsd(c.crm_won_amount)}
                                                             </span>
                                                             <div className="text-[10.5px] text-slate-500">
-                                                                {c.crm_leads || 0} leads · {c.crm_won_deals} venta(s)
-                                                                {c.roas ? ` · ${c.roas}x` : ''}
+                                                                {c.crm_leads || 0} lead(s) CRM
+                                                                {c.roas ? ` · ROAS ${c.roas}x` : ''}
                                                             </div>
                                                         </div>
                                                     ) : (c.crm_leads || 0) > 0 ? (
-                                                        <span className="font-semibold text-slate-700 tabular-nums">
-                                                            {c.crm_leads} lead(s)
-                                                        </span>
+                                                        <div>
+                                                            <span className="font-semibold text-slate-800 tabular-nums">
+                                                                {c.crm_leads} lead{c.crm_leads === 1 ? '' : 's'} CRM
+                                                            </span>
+                                                            <div className="text-[10.5px] text-slate-400">0 cierres</div>
+                                                        </div>
                                                     ) : (
                                                         <span className="text-slate-400">—</span>
                                                     )}
@@ -573,8 +535,20 @@ export function MetaCampaignsView({
                                         <td className="py-3 px-4 text-right text-slate-600">
                                             {fmtCompactMetric(summary.reach)} · {summary.ctr}%
                                         </td>
-                                        <td className="py-3 px-4 text-right text-emerald-700">
-                                            {totalWonAttributed > 0 ? fmtUsd(totalWonAttributed) : '—'}
+                                        <td className="py-3 px-4 text-right">
+                                            {totalCrmLeadsAttributed > 0 || totalCrmWonDealsAttributed > 0 ? (
+                                                <div>
+                                                    <span className="text-emerald-700">
+                                                        {totalCrmWonDealsAttributed} cierre{totalCrmWonDealsAttributed === 1 ? '' : 's'}
+                                                        {totalWonAttributed > 0 ? ` · ${fmtUsd(totalWonAttributed)}` : ''}
+                                                    </span>
+                                                    <div className="text-[10.5px] font-medium text-slate-500">
+                                                        {totalCrmLeadsAttributed} lead(s) CRM
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <span className="text-slate-400">—</span>
+                                            )}
                                         </td>
                                         <td className="py-3 px-6" />
                                     </tr>

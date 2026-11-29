@@ -449,3 +449,129 @@ test('11. enrichAndRankCampaigns merges metadata, attributes CRM sales, picks wi
   assert.equal(out.winner.headline_metric, '1.79x ROAS');
   assert.equal(out.unattributed_crm.leads, 1);
 });
+
+test('12. enrichAndRankCampaigns matches Google Sheet AD_NAME via Meta ads/adsets, sheet_name, and single Lead-Form fallback without double-counting', () => {
+  const now = new Date('2026-11-28T19:30:00Z');
+  const rawInsightRows = [
+    {
+      campaign_id: '201',
+      campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026',
+      spend: '468.15',
+      impressions: '52000',
+      reach: '38200',
+      clicks: '910',
+      actions: [{ action_type: 'lead', value: '51' }],
+    },
+    {
+      campaign_id: '202',
+      campaign_name: 'CAMPAÑA CRECIMIENTO NOVIEMBRE 2026',
+      spend: '39.36',
+      impressions: '42000',
+      reach: '28000',
+      clicks: '926',
+      actions: [{ action_type: 'instagram_profile_visit', value: '926' }],
+    },
+  ];
+  const base = mod.aggregateMetaInsights([], rawInsightRows);
+  const metadata = [
+    {
+      id: '201',
+      status: 'ACTIVE',
+      effective_status: 'ACTIVE',
+      objective: 'OUTCOME_LEADS',
+      ads: {
+        data: [
+          {
+            id: 'ad-1',
+            name: 'ERP | Clientes potenciales | audiencia intereses B2B',
+            creative: { thumbnail_url: 'https://cdn.example/ad1.jpg' },
+          },
+        ],
+      },
+      adsets: {
+        data: [{ id: 'as-1', name: 'Estatico - Toma control de tu negocio' }],
+      },
+    },
+    {
+      id: '202',
+      status: 'ACTIVE',
+      effective_status: 'ACTIVE',
+      objective: 'OUTCOME_ENGAGEMENT',
+    },
+  ];
+  const crmLeads = [
+    {
+      id: 'l-ad-match',
+      name: 'José Méndez',
+      status: 'Cliente',
+      amount: 320.0,
+      created_date: '2026-11-21',
+      campaign_label: 'ERP | Clientes potenciales | audiencia intereses B2B',
+      ad_name: 'ERP | Clientes potenciales | audiencia intereses B2B',
+      sheet_name: 'NOVIEMBRE 2026',
+      is_won: true,
+      is_meta_or_social: true,
+      is_meta_ads: true,
+    },
+    {
+      id: 'l-sheet-match',
+      name: 'Elena Ruiz',
+      status: 'Prospecto',
+      amount: 0,
+      created_date: '2026-11-05',
+      campaign_label: 'Estatico - Donde consultas los pagos de cada lote',
+      ad_name: 'Estatico - Donde consultas los pagos de cada lote',
+      sheet_name: 'NOVIEMBRE 2026',
+      is_won: false,
+      is_meta_or_social: true,
+      is_meta_ads: true,
+    },
+  ];
+  const wonItems = [
+    {
+      id: 'l-ad-match',
+      name: 'José Méndez',
+      status: 'Cliente',
+      amount: 320.0,
+      created_date: '2026-11-21',
+      won_date: '2026-11-24',
+      campaign_label: 'ERP | Clientes potenciales | audiencia intereses B2B',
+      ad_name: 'ERP | Clientes potenciales | audiencia intereses B2B',
+      sheet_name: 'NOVIEMBRE 2026',
+      is_meta_source: true,
+      is_meta_ads: true,
+    },
+    {
+      id: 'l-oct-prev',
+      name: 'Lead Octubre',
+      status: 'Cerrado',
+      amount: 525.45,
+      created_date: '2026-10-12',
+      won_date: '2026-11-10',
+      campaign_label: 'Estatico - Viejo Octubre',
+      sheet_name: 'OCTUBRE 2026',
+      is_meta_source: true,
+      is_meta_ads: true,
+    },
+  ];
+
+  const out = mod.enrichAndRankCampaigns(
+    base.campaigns,
+    metadata,
+    crmLeads,
+    wonItems,
+    now,
+    rawInsightRows,
+    '2026-11-01',
+  );
+  // Both November Meta Ads leads matched to 201 (not 202 engagement), and closed deal counted only once!
+  assert.equal(out.campaigns[0].campaign_id, '201');
+  assert.equal(out.campaigns[0].crm_leads, 2);
+  assert.equal(out.campaigns[0].crm_won_deals, 1);
+  assert.equal(out.campaigns[0].crm_won_amount, 320);
+  // Engagement campaign has 0 CRM leads
+  assert.equal(out.campaigns[1].crm_leads, 0);
+  // October deal stayed unattributed cleanly
+  assert.equal(out.unattributed_crm.won_deals, 1);
+  assert.equal(out.unattributed_crm.won_amount, 525.45);
+});

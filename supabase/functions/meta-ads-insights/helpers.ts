@@ -36,10 +36,18 @@ export interface MetaCampaignMetadataLike {
   lifetime_budget?: string | number | null;
   ads?: {
     data?: Array<{
+      id?: string | null;
+      name?: string | null;
       creative?: {
         thumbnail_url?: string | null;
         image_url?: string | null;
       } | null;
+    }>;
+  } | null;
+  adsets?: {
+    data?: Array<{
+      id?: string | null;
+      name?: string | null;
     }>;
   } | null;
 }
@@ -704,8 +712,11 @@ export interface CrmAttributionLeadInput {
   amount: number;
   created_date: string;
   campaign_label?: string | null;
+  ad_name?: string | null;
+  sheet_name?: string | null;
   is_won: boolean;
   is_meta_or_social?: boolean;
+  is_meta_ads?: boolean;
 }
 
 export interface CrmAttributionWonInput {
@@ -717,7 +728,10 @@ export interface CrmAttributionWonInput {
   created_date?: string;
   won_date: string;
   campaign_label?: string | null;
+  ad_name?: string | null;
+  sheet_name?: string | null;
   is_meta_source?: boolean;
+  is_meta_ads?: boolean;
 }
 
 export function enrichAndRankCampaigns(
@@ -727,6 +741,7 @@ export function enrichAndRankCampaigns(
   wonItemsList: CrmAttributionWonInput[] = [],
   now = new Date(),
   rawInsightRows: MetaInsightRowLike[] = [],
+  rangeSince?: string | null,
 ): {
   campaigns: MetaAdsCampaignPoint[];
   winner: CampaignWinnerSummary | null;
@@ -745,8 +760,19 @@ export function enrichAndRankCampaigns(
     if (r?.campaign_id) insightById.set(String(r.campaign_id), r);
   }
 
+  const matchLabelsByCampaignId = new Map<string, string[]>();
+
   const enriched: MetaAdsCampaignPoint[] = (campaigns || []).map((c) => {
     const meta = metaById.get(c.campaign_id) || metaByName.get(normalizeCampaignKey(c.campaign_name));
+    const labels = [c.campaign_name];
+    for (const ad of meta?.ads?.data || []) {
+      if (ad?.name && String(ad.name).trim()) labels.push(String(ad.name).trim());
+    }
+    for (const adset of meta?.adsets?.data || []) {
+      if (adset?.name && String(adset.name).trim()) labels.push(String(adset.name).trim());
+    }
+    matchLabelsByCampaignId.set(c.campaign_id, labels);
+
     const rawInsight = insightById.get(c.campaign_id);
     const effectiveStatus = meta?.effective_status ?? c.effective_status ?? null;
     const status = meta?.status ?? c.status ?? null;
@@ -764,9 +790,14 @@ export function enrichAndRankCampaigns(
     const daily_budget = meta ? parseBudget(meta.daily_budget) : c.daily_budget ?? null;
     const lifetime_budget = meta ? parseBudget(meta.lifetime_budget) : c.lifetime_budget ?? null;
 
-    const firstCreative = meta?.ads?.data?.[0]?.creative;
-    const thumbnail_url =
-      firstCreative?.thumbnail_url || firstCreative?.image_url || c.thumbnail_url || null;
+    let thumbnail_url: string | null = c.thumbnail_url || null;
+    for (const ad of meta?.ads?.data || []) {
+      const url = ad?.creative?.thumbnail_url || ad?.creative?.image_url || null;
+      if (url) {
+        thumbnail_url = url;
+        break;
+      }
+    }
 
     const primary = rawInsight
       ? extractCampaignPrimaryResult(rawInsight, objective, c.campaign_name)
@@ -852,10 +883,60 @@ export function enrichAndRankCampaigns(
     };
   });
 
-  // Attribute CRM leads and won deals per campaign
+  // Attribute CRM leads and won deals per campaign (3-tier: direct campaign/ad/adset, sheet_name, single Lead-Form fallback)
   let unattributedLeads = 0;
   let unattributedWonDeals = 0;
   let unattributedWonAmount = 0;
+
+  const isLeadFormCampaign = (camp: MetaAdsCampaignPoint): boolean => {
+    const obj = String(camp.objective || '').toUpperCase();
+    return (
+      camp.meta_leads > 0 ||
+      obj === 'OUTCOME_LEADS' ||
+      obj === 'LEAD_GENERATION' ||
+      /\bclientes?\s+potenciales\b|\bleads?\b/i.test(camp.campaign_name)
+    );
+  };
+  const leadFormCampaigns = enriched.filter(isLeadFormCampaign);
+
+  const findMatchingCampaign = (item: {
+    campaign_label?: string | null;
+    ad_name?: string | null;
+    sheet_name?: string | null;
+    created_date?: string | null;
+    is_meta_ads?: boolean;
+  }): MetaAdsCampaignPoint | undefined => {
+    const candidates = [item.campaign_label, item.ad_name].filter(
+      (v): v is string => Boolean(v && String(v).trim()),
+    );
+    for (const candidate of candidates) {
+      for (const camp of enriched) {
+        const labels = matchLabelsByCampaignId.get(camp.campaign_id) || [camp.campaign_name];
+        if (labels.some((lbl) => matchCampaignLabel(candidate, lbl))) {
+          return camp;
+        }
+      }
+    }
+
+    if (item.is_meta_ads && item.sheet_name) {
+      const sheetKey = normalizeCampaignKey(item.sheet_name);
+      if (sheetKey.length >= 5) {
+        const sheetMatches = leadFormCampaigns.filter((camp) =>
+          normalizeCampaignKey(camp.campaign_name).includes(sheetKey),
+        );
+        if (sheetMatches.length === 1) return sheetMatches[0];
+      }
+    }
+
+    if (item.is_meta_ads && leadFormCampaigns.length === 1) {
+      const created = String(item.created_date || '').slice(0, 10);
+      if (!rangeSince || (created && created >= rangeSince)) {
+        return leadFormCampaigns[0];
+      }
+    }
+
+    return undefined;
+  };
 
   const sampleMap = new Map<string, CampaignCrmLeadSummary[]>();
   const matchedWonLeadIds = new Map<string, Set<string>>();
@@ -865,7 +946,7 @@ export function enrichAndRankCampaigns(
   }
 
   for (const lead of crmLeadsList || []) {
-    const match = enriched.find((camp) => matchCampaignLabel(lead.campaign_label, camp.campaign_name));
+    const match = findMatchingCampaign(lead);
     if (match) {
       match.crm_leads = (match.crm_leads || 0) + 1;
       const list = sampleMap.get(match.campaign_id)!;
@@ -878,19 +959,27 @@ export function enrichAndRankCampaigns(
         created_date: lead.created_date,
         is_won: Boolean(lead.is_won),
       });
-    } else if (lead.is_meta_or_social || lead.campaign_label) {
+      if (lead.is_won) {
+        const wonIds = matchedWonLeadIds.get(match.campaign_id)!;
+        if (!wonIds.has(lead.id)) {
+          wonIds.add(lead.id);
+          match.crm_won_deals = (match.crm_won_deals || 0) + 1;
+          match.crm_won_amount = round2((match.crm_won_amount || 0) + (Number(lead.amount) || 0));
+        }
+      }
+    } else if (lead.is_meta_or_social || lead.is_meta_ads || lead.campaign_label) {
       unattributedLeads++;
     }
   }
 
   for (const won of wonItemsList || []) {
-    const match = enriched.find((camp) => matchCampaignLabel(won.campaign_label, camp.campaign_name));
+    const match = findMatchingCampaign(won);
     if (match) {
-      match.crm_won_deals = (match.crm_won_deals || 0) + 1;
-      match.crm_won_amount = round2((match.crm_won_amount || 0) + (Number(won.amount) || 0));
       const wonIds = matchedWonLeadIds.get(match.campaign_id)!;
       if (!wonIds.has(won.id)) {
         wonIds.add(won.id);
+        match.crm_won_deals = (match.crm_won_deals || 0) + 1;
+        match.crm_won_amount = round2((match.crm_won_amount || 0) + (Number(won.amount) || 0));
         const list = sampleMap.get(match.campaign_id)!;
         const existingIdx = list.findIndex((item) => item.id === won.id);
         if (existingIdx >= 0) {
@@ -908,7 +997,7 @@ export function enrichAndRankCampaigns(
           });
         }
       }
-    } else if (won.is_meta_source || won.campaign_label) {
+    } else if (won.is_meta_source || won.is_meta_ads || won.campaign_label) {
       unattributedWonDeals++;
       unattributedWonAmount = round2(unattributedWonAmount + (Number(won.amount) || 0));
     }
