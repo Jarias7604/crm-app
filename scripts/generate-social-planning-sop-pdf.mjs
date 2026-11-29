@@ -180,7 +180,7 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.1 · Rendimiento Comercial Limpio + Campañas Meta CRM Cierres + ROI + MCP</span>
+    <span>Marketing y Redes Sociales / Versión 2.2 · ROI Meta Ads Real + Alcance Deduplicado + Calidad y Erróneos + Comparativo Mensual</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -198,7 +198,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.1 · Rendimiento Comercial Limpio + Atribución CRM (Leads y Cierres) por Campaña Meta</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.2 · ROI Meta Ads Real + Alcance Deduplicado + Calidad de Leads (Erróneos y Pipeline Abierto)</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
@@ -333,9 +333,9 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
           <td>Permite publicar o mover varios posts a Eliminados en lote, conservando auditoría de fecha/usuario y botón <em>Restaurar</em> en 1 clic.</td>
         </tr>
         <tr>
-          <td><strong>Estadísticas, Campañas &amp; ROI</strong></td>
-          <td><code>meta-ads-insights</code> (solo lectura) + UI limpia</td>
-          <td>Incluye <em>Resumen y ROI</em>, <strong>Campañas Meta</strong> (tarjetas móviles estilo Meta, tabla desktop ordenable con columna <em>CRM Leads · Cierres</em> y panel detalle con embudo y leads) y <em>Ventas y cohortes</em>.</td>
+          <td><strong>Estadísticas, Campañas &amp; Calidad</strong></td>
+          <td><code>meta-ads-insights</code> (solo lectura) + UI ejecutiva</td>
+          <td>Inicia por defecto en <em>Solo Meta Ads</em>, calcula alcance único deduplicado de cuenta, separa CPL de Leads vs global, compara vs período anterior y muestra <strong>Erróneos (llegaron mal)</strong>, pipeline abierto y alertas de fechas CRM.</td>
         </tr>
         <tr>
           <td><strong>Filtro Este Mes (MTD)</strong></td>
@@ -454,14 +454,12 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td>2.1 / 28 Nov. 2026</td><td>Elimina tarjeta duplicada en <strong>Campañas Meta</strong> y conecta atribución 3 niveles (Nombre Campaña, Anuncio/Conjunto Meta y Sheet) para llenar la columna <strong>CRM (Leads · Cierres)</strong> con leads ingresados, cierres ganados y ROAS por campaña.</td><td>Vigente en producción</td></tr>
+        <tr><td><strong>2.2 / 28 Nov. 2026</strong></td><td>Inicia <strong>Resumen y ROI</strong> en <em>Solo Meta Ads</em>, corrige <strong>Alcance único</strong> deduplicado de cuenta, separa <strong>CPL Leads</strong> vs global, agrega comparativo vs período anterior, panel <strong>Erróneos (llegaron mal) + Pipeline</strong> y alerta <em>Revisar fechas</em>.</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td>2.1 / 28 Nov. 2026</td><td>Elimina tarjeta duplicada en <strong>Campañas Meta</strong> y conecta atribución 3 niveles (Nombre Campaña, Anuncio/Conjunto Meta y Sheet) para llenar la columna <strong>CRM (Leads · Cierres)</strong> con leads ingresados, cierres ganados y ROAS por campaña.</td><td>Superada por v2.2</td></tr>
         <tr><td>2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo limpio de <strong>Rendimiento comercial</strong> en <strong>Resumen y ROI</strong> (franja única con ROI%, gráfica <em>Inversión y ventas ganadas</em> + <em>Origen de los cierres</em> + embudo vertical <em>De Meta Ads al CRM</em> con Alcance y CTR) y unificación visual en <strong>Ventas y cohortes</strong>.</td><td>Superada por v2.1</td></tr>
         <tr><td>1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con estado/objetivo real, tarjeta <strong>Mejor campaña del período</strong> con motivo (ROAS o CPL), filtros/ordenamiento, atribución de leads/ventas CRM por campaña y panel <strong>Detalle de Campaña</strong> (gráfico diario, embudo, frecuencia y leads).</td><td>Superada por v2.0</td></tr>
         <tr><td>1.8 / 27 Nov. 2026</td><td>Unifica el <strong>Selector Moderno de Marca y Páginas Estilo Metricool</strong> como único selector en la barra superior de <strong>Calendario, Lista y Estadísticas &amp; Ads</strong> (sin duplicado), alinea en <strong>una sola línea ejecutiva</strong> la gráfica <em>Inversión vs Ganado</em> + <em>Cohorte</em> + <em>Embudo Ads → CRM</em> (<code>6 + 3 + 3</code> cols.), moderniza <em>Filtros</em> y añade Bottom Sheet iOS en celular (393×852).</td><td>Superada por v1.9</td></tr>
-        <tr><td>1.7 / 27 Nov. 2026</td><td>Reemplaza el menú desplegable nativo en <em>Estadísticas &amp; Ads</em> por un <strong>Selector Moderno de Marca y Cuentas Estilo Metricool</strong> con avatar de marca, íconos vectoriales (Meta Ads, Facebook, Instagram, YouTube), listado de páginas conectadas y píldora superior multi-red diferenciada.</td><td>Superada por v1.8</td></tr>
-        <tr><td>1.6 / 27 Nov. 2026</td><td>Rediseño limpio estilo Metricool en 3 sub-vistas (<em>Resumen &amp; ROI</em>, <em>Campañas Meta</em>, <em>Ventas &amp; Cohorte</em>), atribución exacta <code>Redes Sociales</code> vs <code>Meta Ads</code> vs <code>Otros</code> y detalle de fecha de ingreso CRM, fecha de cierre, cohorte y días en cerrar.</td><td>Superada por v1.7</td></tr>
-        <tr><td>1.5 / 27 Nov. 2026</td><td>Agrega <strong>Panel de Retorno de Inversión (ROI)</strong> en <strong>Estadísticas &amp; Ads</strong> (Inversión Ads + IA vs Ventas Ganadas <code>Cerrado</code>/<code>Cliente</code> por fecha de cierre real) y gráfica diaria <em>Inversión vs Ganado (\$USD)</em>.</td><td>Superada por v1.6</td></tr>
-        <tr><td>1.4 / 27 Nov. 2026</td><td>Agrega pestaña <strong>Estadísticas &amp; Ads</strong> (inversión Meta Ads, impresiones, clics, formularios llenados, CPL y cruce CRM/IA) y filtro <strong>Este Mes (MTD)</strong> en <code>/reports</code>.</td><td>Superada por v1.5</td></tr>
+        <tr><td>1.6–1.7 / 27 Nov. 2026</td><td>Selector Moderno Multi-Red y rediseño en 3 sub-vistas (<em>Resumen &amp; ROI</em>, <em>Campañas Meta</em>, <em>Ventas &amp; Cohorte</em>) con atribución exacta <code>Redes Sociales</code> vs <code>Meta Ads</code> vs <code>Otros</code> y días en cerrar.</td><td>Superada por v1.8</td></tr>
       </tbody>
     </table>
   </div>
@@ -639,7 +637,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
   ${ftr(10, 13)}
 </section>
 
-<!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Ventas & Cohorte CRM) -->
+<!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Salud Operativa Erróneos + Ventas & Cohorte CRM) -->
 <section class="page">
   <div>
     <div class="top-rule" style="margin-bottom:10px;">
@@ -647,28 +645,27 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
     <div class="kicker">10 / PROCEDIMIENTO VISUAL</div>
-    <h1 class="sec-h1" style="font-size:18.5px;">Rendimiento Comercial: Resumen y ROI y Cohorte de Ventas CRM</h1>
-    <p class="lead-p" style="margin-bottom:5px;">Evaluación ejecutiva limpia por rango de fechas, origen exacto (<em>Meta Ads</em>, <em>Redes Sociales</em>, <em>Otros</em>) y maduración del prospecto.</p>
+    <h1 class="sec-h1" style="font-size:18px;">Rendimiento Comercial: ROI Real, Erróneos, Pipeline y Cohorte CRM</h1>
+    <p class="lead-p" style="margin-bottom:4px;">Inicia en <strong>Solo Meta Ads</strong> con alcance deduplicado, comparativo vs período anterior y trazabilidad de leads erróneos y pipeline abierto.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Leer de un vistazo: Resultado neto, Gráfica + Cierres y Embudo Meta Ads → CRM</div>
-    <p class="body-p" style="margin-bottom:3px;">En <strong>Estadísticas &amp; Ads → Resumen y ROI</strong>, filtre por <strong>Origen</strong> o <strong>Cohorte</strong> y revise la franja de resultado neto, la gráfica con <strong>Origen de los cierres</strong> y el embudo vertical <strong>De Meta Ads al CRM</strong>.</p>
-    <div class="shot-frame compact" style="width:74%;">
-      <img src="${pAnalytics}" alt="Rendimiento comercial Resumen y ROI con gráfica, origen de cierres y embudo vertical" />
-      <div class="callout-box" style="left:7.8%;top:25.2%;width:84.4%;height:11.2%;"><span class="callout-tag">1. Resultado después de inversión + ROI%</span></div>
-      <div class="callout-box" style="left:7.8%;top:38.8%;width:48.5%;height:50.8%;"><span class="callout-tag bottom">2. Inversión vs Ventas + Origen de los cierres</span></div>
-      <div class="callout-box" style="left:57.5%;top:38.8%;width:34.7%;height:50.8%;"><span class="callout-tag bottom right">3. Embudo vertical + Alcance y CTR</span></div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Auditar ROI Meta Ads, Embudo con Erróneos y Salud Operativa (Pipeline y Calidad)</div>
+    <p class="body-p" style="margin-bottom:3px;">Revise la franja de ROI (con enlace a CRM total), el embudo <strong>De Meta Ads al CRM</strong> (distinguiendo <em>erróneos</em> vs <em>válidos</em>, alcance único real y frecuencia) y expanda <strong>Ver erróneos</strong> para abrir cada lead inválido.</p>
+    <div class="shot-frame compact" style="width:52%;">
+      <img src="${pAnalytics}" alt="Resumen y ROI Meta Ads con Salud Operativa y Detalle de Erróneos" />
+      <div class="callout-box" style="left:4.5%;top:15.2%;width:91.0%;height:9.2%;"><span class="callout-tag">1. ROI Meta Ads + Δ vs mes ant. + CPL Leads</span></div>
+      <div class="callout-box" style="left:57.5%;top:26.2%;width:38.0%;height:32.5%;"><span class="callout-tag right">2. Embudo Meta + Erróneos + Alcance real</span></div>
+      <div class="callout-box" style="left:4.5%;top:60.5%;width:91.0%;height:38.0%;"><span class="callout-tag">3. Salud operativa: Pipeline abierto y Detalle Erróneos</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 11. Vista ejecutiva limpia de Resumen y ROI con franja unificada, gráfica con origen de cierres y embudo vertical Meta Ads → CRM.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:4px;">Figura 11. Resumen y ROI (Solo Meta Ads por defecto) con comparativo mensual, alcance deduplicado y panel de Erróneos y Pipeline.</div>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">12 ·</span> Auditar fecha de ingreso CRM, fecha de cierre, días y origen en Ventas &amp; Cohorte</div>
-    <p class="body-p" style="margin-bottom:3px;">En la sub-pestaña <strong>Ventas &amp; Cohorte</strong>, verifique qué cierres ingresaron en el mismo mes frente a meses anteriores, su origen real y ábralos directo en el CRM.</p>
-    <div class="shot-frame compact" style="width:76%;">
-      <img src="${pRoiCierres}" alt="Sub-pestaña Ventas y Cohorte CRM con fecha ingreso, cierre y origen exacto" />
-      <div class="callout-box" style="left:20.5%;top:19.6%;width:76.2%;height:10.4%;"><span class="callout-tag">1. Pestaña Ventas &amp; Cohorte (3) y período</span></div>
-      <div class="callout-box" style="left:20.5%;top:32.0%;width:76.2%;height:12.6%;"><span class="callout-tag bottom right">2. Resumen Cohorte (\$220.35 mismo mes · \$774.50 ant.)</span></div>
-      <div class="callout-box" style="left:20.5%;top:49.4%;width:76.2%;height:45.0%;"><span class="callout-tag bottom">3. Auditoría: Ingreso CRM, Cierre, Días, Origen y Abrir</span></div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">12 ·</span> Auditar origen exacto y detectar anomalías de fechas en Ventas y cohortes</div>
+    <p class="body-p" style="margin-bottom:3px;">En <strong>Ventas y cohortes</strong>, valide ingreso CRM, cierre real y días de maduración; si algún registro cierra antes de su ingreso al CRM se muestra la alerta <strong>Revisar fechas</strong>.</p>
+    <div class="shot-frame compact" style="width:68%;">
+      <img src="${pRoiCierres}" alt="Ventas y cohortes con alerta de higiene Revisar fechas" />
+      <div class="callout-box" style="left:4.5%;top:18.0%;width:91.0%;height:15.0%;"><span class="callout-tag">1. Resumen por cohorte y origen exacto</span></div>
+      <div class="callout-box" style="left:4.5%;top:43.5%;width:91.0%;height:34.0%;"><span class="callout-tag bottom">2. Alerta de fechas invertidas (Revisar fechas)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de ventas ganadas separando ingreso CRM vs cierre, días de maduración y origen exacto.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de cierres con detección automática de inconsistencias entre fecha de ingreso CRM y fecha de cierre.</div>
   </div>
   ${ftr(11, 13)}
 </section>
@@ -681,34 +678,33 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
     <div class="kicker">11 / PROCEDIMIENTO VISUAL</div>
-    <h1 class="sec-h1" style="font-size:18.5px;">Campañas Meta: Comparativa con Leads/Cierres CRM y Detalle (Desktop + Móvil)</h1>
-    <p class="lead-p" style="margin-bottom:5px;">Compare gasto, resultados, costo unitario y cuántos leads y ventas cerradas generó cada campaña en el CRM.</p>
+    <h1 class="sec-h1" style="font-size:18.5px;">Campañas Meta: CPL Separado, Calidad CRM (Erróneos/Abiertos) y Detalle</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Separa el CPL de campañas de Leads frente al gasto de Crecimiento, muestra alcance deduplicado y desglosa erróneos por campaña.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">13 ·</span> Evaluar campañas por estado, objetivo, resultado y CRM (Leads · Cierres) en Desktop</div>
-    <p class="body-p" style="margin-bottom:3px;">En <strong>Estadísticas &amp; Ads → Campañas Meta</strong>, revise la franja de resumen, filtre por <em>Activas / Pausadas / Completadas</em>, consulte la columna <strong>CRM (Leads · Cierres)</strong> y haga clic en cualquier fila.</p>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">13 ·</span> Comparar campañas con CPL real de Leads, CPL válido y calidad CRM en Desktop</div>
+    <p class="body-p" style="margin-bottom:3px;">En <strong>Campañas Meta</strong>, consulte el <strong>CPL Leads</strong> (y su comparativo vs período anterior), el <strong>CPL válido</strong> excluyendo erróneos, y el desglose <em>CRM · erróneos · abiertos · ROAS</em> por fila.</p>
     <div class="shot-frame compact" style="width:74%;">
-      <img src="${pCampDesktop}" alt="Vista Desktop de Campañas Meta con columna CRM Leads y Cierres" />
-      <div class="callout-box" style="left:7.8%;top:21.5%;width:84.4%;height:11.6%;"><span class="callout-tag">1. Resumen período y ROAS CRM</span></div>
-      <div class="callout-box" style="left:7.8%;top:34.8%;width:84.4%;height:5.2%;"><span class="callout-tag right">2. Filtros, búsqueda y orden</span></div>
-      <div class="callout-box" style="left:7.8%;top:41.5%;width:84.4%;height:41.0%;"><span class="callout-tag bottom right">3. Tabla comparativa con Leads y Cierres CRM</span></div>
+      <img src="${pCampDesktop}" alt="Vista Desktop de Campañas Meta con CPL separado y calidad CRM" />
+      <div class="callout-box" style="left:4.5%;top:18.5%;width:91.0%;height:16.5%;"><span class="callout-tag right">1. CPL Leads separado + CPL válido + ROAS</span></div>
+      <div class="callout-box" style="left:4.5%;top:43.0%;width:91.0%;height:47.0%;"><span class="callout-tag bottom right">2. CRM (erróneos · abiertos · cierres) y alcance cuenta</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 13. Comparativa desktop sin duplicados de Campañas Meta mostrando Leads y Cierres reales del CRM por campaña.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 13. Comparativa desktop de Campañas Meta con separación de CPL, conteo de leads erróneos/abiertos y alcance deduplicado.</div>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">14 ·</span> Auditar el Detalle de Campaña (gráfico, embudo y leads) y tarjetas en Móvil</div>
-    <p class="body-p" style="margin-bottom:3px;">Al tocar una campaña se abre su <strong>Detalle</strong> (panel lateral en PC / hoja inferior en celular) con inversión diaria, embudo completo, frecuencia y leads CRM; en celular muestra tarjetas estilo Meta Ads.</p>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">14 ·</span> Filtrar Ganados / Abiertos / Erróneos en el Detalle y consultar tarjetas Móvil</div>
+    <p class="body-p" style="margin-bottom:3px;">Al abrir una campaña, el panel <strong>Detalle</strong> incluye el embudo completo con <em>Erróneos (llegaron mal)</em>, <em>Leads válidos</em>, barra de estado y filtros rápidos en la lista CRM; en móvil conserva tarjetas de 3 columnas.</p>
     <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
       <div class="shot-frame" style="width:63%;margin:0;">
-        <img src="${pCampDetalle}" alt="Panel Detalle de Campaña con gráfico diario y embudo Meta a CRM" />
-        <div class="callout-box" style="left:62.8%;top:1.5%;width:35.0%;height:31.2%;"><span class="callout-tag right" style="top:3px;right:24px;left:auto;">1. Estado, días y resumen</span></div>
-        <div class="callout-box" style="left:62.8%;top:35.2%;width:35.0%;height:30.2%;"><span class="callout-tag right">2. Gráfico diario</span></div>
-        <div class="callout-box" style="left:62.8%;top:67.8%;width:35.0%;height:29.8%;"><span class="callout-tag right">3. Embudo y CRM</span></div>
+        <img src="${pCampDetalle}" alt="Panel Detalle de Campaña con embudo de Erróneos y Pipeline" />
+        <div class="callout-box" style="left:61.5%;top:22.8%;width:37.0%;height:10.5%;"><span class="callout-tag right" style="top:3px;right:18px;left:auto;">1. KPIs y ROAS</span></div>
+        <div class="callout-box" style="left:61.5%;top:35.8%;width:37.0%;height:29.8%;"><span class="callout-tag right">2. Gráfico diario</span></div>
+        <div class="callout-box" style="left:61.5%;top:68.5%;width:37.0%;height:29.8%;"><span class="callout-tag right">3. Embudo c/Erróneos</span></div>
       </div>
       <div class="shot-frame" style="width:20%;margin:0;">
-        <img src="${pCampMovil}" alt="Tarjetas móviles estilo Meta Ads en CRM con Leads y Cierres" />
-        <div class="callout-box" style="left:3.5%;top:28.5%;width:93.0%;height:29.0%;"><span class="callout-tag bottom right">4. Tarjeta móvil</span></div>
+        <img src="${pCampMovil}" alt="Tarjetas móviles estilo Meta Ads con erróneos y abiertos" />
+        <div class="callout-box" style="left:3.5%;top:69.5%;width:93.0%;height:29.5%;"><span class="callout-tag right">4. Móvil CRM/ROAS</span></div>
       </div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Panel Detalle de Campaña (izquierda) y tarjetas móviles nativas estilo Meta Ads con métricas en 3 columnas (derecha).</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Detalle de Campaña (izquierda) con trazabilidad de leads erróneos y válidos, y vista móvil nativa (derecha).</div>
   </div>
   ${ftr(12, 13)}
 </section>
@@ -721,28 +717,29 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
     <div class="kicker">12 / REPORTES BI Y FÓRMULAS ROI</div>
-    <h1 class="sec-h1" style="font-size:18.5px;">Reportes BI (MTD), Fórmulas ROI y Control de Privacidad</h1>
-    <p class="lead-p" style="margin-bottom:6px;">Criterios contables del cálculo ROI sincronizado con Dashboard CRM y seguimiento acumulado mensual en /reports.</p>
+    <h1 class="sec-h1" style="font-size:18.5px;">Reportes BI (MTD), Fórmulas ROI y Criterios de Calidad</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Criterios ejecutivos exactos de rentabilidad, alcance deduplicado, costo real por lead válido y control operativo mensual en /reports.</p>
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">15 ·</span> Auditar desempeño mensual acumulado con Este Mes (MTD) en /reports</div>
     <p class="body-p" style="margin-bottom:4px;">En <strong>Reportes BI → Gráficos e Insights</strong>, el filtro <strong>Este Mes (MTD)</strong> carga por defecto el rango del día 1 al día actual junto al consumo real de OpenAI IA.</p>
-    <div class="shot-frame compact" style="width:76%;">
+    <div class="shot-frame compact" style="width:70%;">
       <img src="${pReportsMtd}" alt="Reportes BI con filtro Este Mes MTD" />
       <div class="callout-box" style="left:65.4%;top:20.8%;width:31.4%;height:4.8%;"><span class="callout-tag">1. Filtro Este Mes (MTD) por defecto</span></div>
       <div class="callout-box" style="left:20.0%;top:41.2%;width:76.8%;height:24.0%;"><span class="callout-tag">2. Card Consumo Estimado OpenAI (MTD)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:8px;">Figura 15. Reportes BI en modo Este Mes (MTD) mostrando totales acumulados del mes actual y gasto OpenAI IA.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 15. Reportes BI en modo Este Mes (MTD) mostrando totales acumulados del mes actual y gasto OpenAI IA.</div>
 
-    <h3 class="sub-h" style="margin:6px 0 4px 0;">Criterios de cálculo ROI y sincronización con Dashboard CRM</h3>
-    <table class="inst" style="margin-bottom:8px;">
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Fórmulas ejecutivas de ROI, Calidad y Alcance</h3>
+    <table class="inst" style="margin-bottom:6px;">
       <thead>
-        <tr><th style="width:26%;">Indicador</th><th style="width:34%;">Fórmula aplicada</th><th style="width:40%;">Fuente y regla operativa</th></tr>
+        <tr><th style="width:24%;">Indicador</th><th style="width:36%;">Fórmula aplicada</th><th style="width:40%;">Fuente y regla operativa</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>Inversión Total</strong></td><td><code>Inversión Meta Ads + Consumo IA</code></td><td>Gasto reportado por Meta Graph API (<code>ads_read</code>) más costo real registrado en <code>ai_usage_logs</code>.</td></tr>
-        <tr><td><strong>Ventas Ganadas</strong></td><td><code>Σ COALESCE(closing_amount, value)</code></td><td>Leads en estado <code>Cerrado</code> o <code>Cliente</code> con <code>internal_won_date</code> dentro del rango seleccionado.</td></tr>
-        <tr><td><strong>Utilidad Neta &amp; ROI %</strong></td><td><code>((Ganado − Inv.) / Inv.) × 100</code></td><td>Muestra rentabilidad real del período tanto global CRM como filtrada a origen Meta / FB.</td></tr>
-        <tr><td><strong>ROAS &amp; CAC</strong></td><td><code>ROAS = Ganado / Ads · CAC = Inv. / Cierres</code></td><td>Mide retorno bruto por dólar en pauta y costo promedio de adquisición por cliente ganado.</td></tr>
+        <tr><td><strong>ROI Puro Meta Ads</strong></td><td><code>(Ganado Meta − Inv. Total) / Inv.</code></td><td>Vista por defecto en <em>Resumen y ROI</em>; excluye ventas de <em>Otros</em> o <em>Redes</em> salvo que se amplíe el filtro de Origen.</td></tr>
+        <tr><td><strong>Alcance Único Real</strong></td><td><code>Insights(account, time_range).reach</code></td><td>Consulta deduplicada a nivel cuenta en Meta API (nunca suma reach diario para evitar doble conteo de personas).</td></tr>
+        <tr><td><strong>CPL Leads vs Global</strong></td><td><code>Gasto Camp. Leads / Formularios</code></td><td>Aísla el costo de generación de leads respecto a campañas de Crecimiento/Interacción y muestra variación vs período anterior.</td></tr>
+        <tr><td><strong>Erróneos &amp; CPL Válido</strong></td><td><code>Gasto Leads / (CRM Leads − Erróneos)</code></td><td>Leads en estado <code>Erróneo</code> (WhatsApp inexistente / dato malo); mide gasto estimado perdido y costo real por lead contactable.</td></tr>
+        <tr><td><strong>Pipeline y Tasa Cierre</strong></td><td><code>Ganados / Leads Válidos (y Totales)</code></td><td>Suma valor potencial de leads en <em>Cotizado / En seguimiento</em> y alerta fechas invertidas (<code>cierre &lt; ingreso</code>).</td></tr>
       </tbody>
     </table>
 
