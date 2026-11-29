@@ -7,13 +7,21 @@ import {
     type AiUsageSummary,
 } from '../services/aiUsageService';
 
+export interface AiUsageHeroOpsMetrics {
+    activeSilent: number;
+    sentFollowups: number;
+    demosBooked: number;
+    recovered: number;
+}
+
 interface AiUsageCostCardProps {
     companyId: string;
     startDate?: string;
     periodLabel?: string;
     budgetUsd?: number;
-    variant?: 'compact' | 'bi';
+    variant?: 'compact' | 'bi' | 'hero';
     showConfigLink?: boolean;
+    opsMetrics?: AiUsageHeroOpsMetrics;
 }
 
 export function formatUsd(amount: number): string {
@@ -31,6 +39,7 @@ export function AiUsageCostCard({
     budgetUsd = 20,
     variant = 'compact',
     showConfigLink = false,
+    opsMetrics,
 }: AiUsageCostCardProps) {
     const [summary, setSummary] = useState<AiUsageSummary>(() => createEmptyAiUsageSummary());
     const [loading, setLoading] = useState(true);
@@ -53,6 +62,84 @@ export function AiUsageCostCard({
     const safeBudget = budgetUsd > 0 ? budgetUsd : 20;
     const budgetPct = Math.min(100, Math.round((summary.totalCostUsd / safeBudget) * 100));
     const budgetReached = summary.totalCostUsd >= safeBudget;
+
+    if (variant === 'hero') {
+        const activeSilent = opsMetrics?.activeSilent ?? 0;
+        const sentFollowups = opsMetrics?.sentFollowups ?? 0;
+        const demosBooked = opsMetrics?.demosBooked ?? 0;
+        const recovered = opsMetrics?.recovered ?? 0;
+        return (
+            <div className="bg-[#F4F7FC] border border-slate-200/80 rounded-2xl px-5 py-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
+                    <div className="lg:pr-5">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-slate-600">Consumo OpenAI (mes)</span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 flex-wrap">
+                            <span className="text-2xl font-extrabold tracking-tight text-[#1D4ED8] tabular-nums">
+                                {formatUsd(summary.totalCostUsd)}
+                            </span>
+                            <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                    budgetReached
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : 'bg-[#E5EDFF] text-[#1D4ED8]'
+                                }`}
+                            >
+                                {budgetReached ? 'Tope alcanzado' : `${budgetPct}% de ${formatUsd(safeBudget)}`}
+                            </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                            Chat {formatUsd(summary.qualifierChatCostUsd)} ({summary.qualifierChatCalls}) · Seguim.{' '}
+                            {formatUsd(summary.followupCostUsd)} ({summary.followupCalls}) · Voz{' '}
+                            {formatUsd(summary.whisperCostUsd)}
+                        </p>
+                    </div>
+
+                    <div className="lg:px-5">
+                        <span className="text-xs font-medium text-slate-600">En vigilancia activa</span>
+                        <div className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                            {activeSilent}
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                            {sentFollowups} seguimiento(s) enviado(s)
+                        </p>
+                    </div>
+
+                    <div className="lg:px-5">
+                        <span className="text-xs font-medium text-slate-600">Demos y rescates</span>
+                        <div className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                            {demosBooked + recovered}
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                            {demosBooked} demo(s) · {recovered} rescatado(s)
+                        </p>
+                    </div>
+
+                    <div className="lg:pl-5 relative">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-slate-600">Costo promedio / lead</span>
+                            <button
+                                type="button"
+                                onClick={loadSummary}
+                                disabled={loading}
+                                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/80 transition"
+                                title="Actualizar consumo"
+                            >
+                                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                            </button>
+                        </div>
+                        <div className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                            {formatUsd(summary.avgCostPerLeadUsd)}
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                            {summary.uniqueLeadsCount} lead(s) · Hoy {formatUsd(summary.todayCostUsd)} · WhatsApp $0/msg
+                        </p>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     if (variant === 'bi') {
         return (

@@ -4,28 +4,21 @@ import {
     AlertTriangle,
     ArrowLeft,
     Bell,
-    Bot,
     Calendar,
     Check,
-    CheckCircle2,
     Clock,
     ExternalLink,
     FileSpreadsheet,
-    FlaskConical,
     Loader2,
     MessageSquare,
-    Moon,
     Pause,
     Play,
     Plus,
     RefreshCw,
     Save,
     Send,
-    Settings2,
-    ShieldAlert,
     Sparkles,
     Trash2,
-    Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
@@ -50,7 +43,8 @@ import {
     renderFirstTouchMessage,
 } from '../../utils/leadQualifierDefaults';
 
-type ConfigTab = 'master' | 'prompts' | 'followups' | 'playbooks' | 'routing' | 'sessions';
+type ConfigTab = 'overview' | 'followups' | 'messages' | 'routing' | 'sessions';
+type MessagesSubTab = 'prompts' | 'handoff' | 'playbooks';
 
 function getZonedDateKey(isoOrDate: string | Date, timeZone: string): string {
     try {
@@ -109,22 +103,23 @@ function extractSheetPainLabel(lead: PendingSheetLead): string {
 }
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-    draft_pending: { label: 'Borrador Pendiente', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-    active: { label: 'IA Activa', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    draft_pending: { label: 'Borrador pendiente', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+    active: { label: 'Seguimiento activo', cls: 'bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]' },
     paused: { label: 'Pausada', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
-    handed_off: { label: 'Pidió Asesor', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
-    demo_booked: { label: 'Demo Agendada', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-    human_takeover: { label: 'Asesor en Control', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-    closed: { label: 'Cerrada', cls: 'bg-gray-100 text-gray-500 border-gray-200' },
+    handed_off: { label: 'En asesor', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+    demo_booked: { label: 'Demo agendada', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    human_takeover: { label: 'Atendido por equipo', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+    closed: { label: 'Cerrada', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
     closed_discarded: { label: 'Descartada / Erróneo', cls: 'bg-rose-50 text-rose-600 border-rose-200' },
-    max_turns: { label: 'Tope Turnos · Asesor', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+    max_turns: { label: 'Tope turnos · Asesor', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
 };
 
 export default function LeadQualifierConfig() {
     const { profile, simulatedCompanyId } = useAuth();
     const companyId = simulatedCompanyId || profile?.company_id || '';
 
-    const [activeTab, setActiveTab] = useState<ConfigTab>('master');
+    const [activeTab, setActiveTab] = useState<ConfigTab>('overview');
+    const [messagesSubTab, setMessagesSubTab] = useState<MessagesSubTab>('prompts');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -140,25 +135,21 @@ export default function LeadQualifierConfig() {
     const [team, setTeam] = useState<TeamMemberOption[]>([]);
     const [products, setProducts] = useState<ProductOption[]>([]);
 
-    // New/Edit routing rule form
     const [editingRule, setEditingRule] = useState<Partial<LeadDemoRoutingRule> | null>(null);
     const [savingRule, setSavingRule] = useState(false);
 
-    // Draft inline editor map
     const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
     const [sendingDraftId, setSendingDraftId] = useState<string | null>(null);
 
-    // Test WhatsApp advisor alert state
     const [testAdvisorId, setTestAdvisorId] = useState<string>('');
     const [sendingTestWa, setSendingTestWa] = useState(false);
     const [runningSla, setRunningSla] = useState(false);
 
-    // Safe Dry-Run Simulator
     const [simName, setSimName] = useState('Evany Susana Ortiz');
     const [simCompany, setSimCompany] = useState('Susana Calvo Salón');
     const [simPain, setSimPain] = useState('Inventarios y productos');
-    const [simVolume, setSimVolume] = useState('2,000 - 5,000');
-    const [simUrgency, setSimUrgency] = useState('Lo antes posible');
+    const [simVolume] = useState('2,000 - 5,000');
+    const [simUrgency] = useState('Lo antes posible');
     const [simTimeMode, setSimTimeMode] = useState<'day' | 'night'>('night');
     const [simIncoming, setSimIncoming] = useState('');
     const [simHistory, setSimHistory] = useState<string[]>([]);
@@ -166,7 +157,6 @@ export default function LeadQualifierConfig() {
     const [simResult, setSimResult] = useState<any | null>(null);
     const [simRunning, setSimRunning] = useState(false);
 
-    // Silent Follow-up Simulator & Manual Sweep
     const [fuSimAttempt, setFuSimAttempt] = useState<number>(1);
     const [fuSimScenario, setFuSimScenario] = useState<'offer_slots' | 'first_touch_sent'>('offer_slots');
     const [fuSimLoading, setFuSimLoading] = useState(false);
@@ -239,7 +229,7 @@ export default function LeadQualifierConfig() {
             }
             setDraftEdits(nextEdits);
         } catch (err: any) {
-            toast.error(err?.message || 'Error al cargar configuración del Calificador IA');
+            toast.error(err?.message || 'Error al cargar configuración comercial');
         } finally {
             setLoading(false);
         }
@@ -258,8 +248,8 @@ export default function LeadQualifierConfig() {
             setSavedConfigIsEnabled(Boolean(saved.is_enabled));
             toast.success(
                 saved.is_enabled
-                    ? `Configuración guardada (${saved.mode === 'draft' ? 'Modo Borrador Seguro' : 'Modo Automático'})`
-                    : 'Configuración guardada (Motor Apagado)',
+                    ? `Configuración guardada (${saved.mode === 'draft' ? 'Borrador manual' : 'Automático 24/7'})`
+                    : 'Configuración guardada (Motor en pausa)',
             );
         } catch (err: any) {
             toast.error(err?.message || 'No se pudo guardar la configuración');
@@ -290,12 +280,12 @@ export default function LeadQualifierConfig() {
         const id = `custom_${Date.now()}`;
         const fresh: PainPlaybook = {
             id,
-            label: 'Nuevo Dolor / Necesidad',
+            label: 'Nuevo argumento comercial',
             product_hint: 'ERP',
             keywords: ['nueva palabra clave'],
-            strong_modules: 'Módulos clave que resuelven este dolor',
+            strong_modules: 'Módulos clave que resuelven este punto',
             value_proposition: 'Explica el beneficio tangible en 2 líneas.',
-            qualifying_question: '¿Pregunta breve para calificar al prospecto?',
+            qualifying_question: '¿Pregunta breve para avanzar a demo?',
             is_active: true,
         };
         setConfig({ ...config, pain_playbooks: [...config.pain_playbooks, fresh] });
@@ -304,7 +294,7 @@ export default function LeadQualifierConfig() {
     const handleDeletePlaybook = (idx: number) => {
         if (!config) return;
         if (config.pain_playbooks.length <= 1) {
-            toast.error('Debes conservar al menos un playbook activo');
+            toast.error('Debes conservar al menos un argumento activo');
             return;
         }
         setConfig({
@@ -328,7 +318,7 @@ export default function LeadQualifierConfig() {
             setEditingRule(null);
             const rls = await leadQualifierService.getRoutingRules(companyId);
             setRules(rls);
-            toast.success('Regla de enrutamiento guardada');
+            toast.success('Regla de asignación guardada');
         } catch (err: any) {
             toast.error(err?.message || 'Error al guardar regla');
         } finally {
@@ -371,7 +361,7 @@ export default function LeadQualifierConfig() {
         try {
             await leadQualifierService.updateSessionStatus(sess.id, nextStatus);
             setSessions((prev) => prev.map((s) => (s.id === sess.id ? { ...s, status: nextStatus } : s)));
-            toast.success(nextStatus === 'paused' ? 'Bot pausado para este prospecto' : 'Bot reactivado');
+            toast.success(nextStatus === 'paused' ? 'Seguimiento pausado para este prospecto' : 'Seguimiento reactivado');
         } catch (err: any) {
             toast.error(err?.message || 'No se pudo actualizar estado');
         }
@@ -412,7 +402,6 @@ export default function LeadQualifierConfig() {
         if (!companyId) return;
         setSimRunning(true);
         const msg = overrideMsg !== undefined ? overrideMsg : simIncoming;
-        // Monday 10:00 AM SV (16:00Z) vs Monday 10:00 PM SV (Tue 04:00Z)
         const simIso = simTimeMode === 'day' ? '2026-11-23T16:00:00Z' : '2026-11-24T04:00:00Z';
         try {
             const res = await leadQualifierService.simulateConversation(companyId, {
@@ -435,8 +424,8 @@ export default function LeadQualifierConfig() {
             if (sim?.reply) {
                 setSimHistory((prev) => [
                     ...prev,
-                    ...(msg ? [`👤 Prospecto: ${msg}`] : []),
-                    `🤖 IA: ${sim.reply}`,
+                    ...(msg ? [`Prospecto: ${msg}`] : []),
+                    `Respuesta: ${sim.reply}`,
                 ]);
             }
         } catch (err: any) {
@@ -458,6 +447,11 @@ export default function LeadQualifierConfig() {
 
     const pendingDraftsCount = useMemo(
         () => sessions.filter((s) => s.status === 'draft_pending').length,
+        [sessions],
+    );
+
+    const demosBookedCount = useMemo(
+        () => sessions.filter((s) => s.status === 'demo_booked').length,
         [sessions],
     );
 
@@ -483,7 +477,7 @@ export default function LeadQualifierConfig() {
             });
             setFuSimResult(res.simulation);
         } catch (err: any) {
-            toast.error(err?.message || 'Error al simular seguimiento IA');
+            toast.error(err?.message || 'Error al simular seguimiento');
         } finally {
             setFuSimLoading(false);
         }
@@ -516,11 +510,7 @@ export default function LeadQualifierConfig() {
         const weekAgoMs = Date.now() - 7 * 86_400_000;
         const today = pendingSheetLeads.filter((l) => getZonedDateKey(l.created_at, activeTz) === todayDateKey);
         const week = pendingSheetLeads.filter((l) => new Date(l.created_at).getTime() >= weekAgoMs);
-        return {
-            today,
-            week,
-            all: pendingSheetLeads,
-        };
+        return { today, week, all: pendingSheetLeads };
     }, [pendingSheetLeads, activeTz, todayDateKey]);
 
     const filteredSheetLeads = useMemo(() => {
@@ -560,11 +550,9 @@ export default function LeadQualifierConfig() {
             if (res.enrolled_count === 0) {
                 toast.error('Ninguno de los leads seleccionados pudo activarse (sin teléfono válido o ya inscritos).');
             } else if (res.mode === 'auto') {
-                toast.success(
-                    `IA activada para ${res.enrolled_count} lead(s): 1er WhatsApp encolado y visible en Chats WhatsApp`,
-                );
+                toast.success(`Atención activada para ${res.enrolled_count} lead(s) en Chats WhatsApp`);
             } else {
-                toast.success(`${res.enrolled_count} borrador(es) preparados abajo para aprobación`);
+                toast.success(`${res.enrolled_count} borrador(es) preparados para aprobación`);
             }
         } catch (err: any) {
             toast.error(err?.message || 'Error al activar leads de Google Sheets');
@@ -573,376 +561,396 @@ export default function LeadQualifierConfig() {
         }
     };
 
+    const activePlaybooksCount = useMemo(
+        () => (config?.pain_playbooks || []).filter((p) => p.is_active !== false).length,
+        [config],
+    );
+
+    const delaysList = useMemo(
+        () =>
+            config
+                ? normalizeFollowupDelays(config.followup_delays_hours, config.followup_max_attempts)
+                : [3, 24, 48],
+        [config],
+    );
+
+    const nextRecommendedStep = useMemo(() => {
+        if (!config) return { tab: 'overview' as ConfigTab, text: '' };
+        if (rules.length === 0) {
+            return {
+                tab: 'routing' as ConfigTab,
+                text: 'Siguiente paso recomendado: asigna al menos un asesor responsable en Asesores y agenda.',
+            };
+        }
+        if (!config.is_enabled) {
+            return {
+                tab: 'overview' as ConfigTab,
+                text: 'Siguiente paso recomendado: activa el motor arriba y guarda cambios para atender prospectos.',
+            };
+        }
+        if (config.mode === 'auto' && !config.followup_enabled) {
+            return {
+                tab: 'followups' as ConfigTab,
+                text: 'Siguiente paso recomendado: activa Seguimiento automático para rescatar chats en silencio.',
+            };
+        }
+        if (pendingDraftsCount > 0) {
+            return {
+                tab: 'sessions' as ConfigTab,
+                text: `Tienes ${pendingDraftsCount} borrador(es) listos para aprobar en Cola y simulador.`,
+            };
+        }
+        return {
+            tab: 'sessions' as ConfigTab,
+            text: `Operación lista: ${followupStats.activeSilent} chat(s) bajo seguimiento y ${demosBookedCount} demo(s) agendada(s).`,
+        };
+    }, [config, rules.length, pendingDraftsCount, followupStats.activeSilent, demosBookedCount]);
+
     if (loading || !config) {
         return (
             <div className="p-8 flex items-center justify-center min-h-[420px]">
                 <div className="flex items-center gap-3 text-slate-500 text-sm font-medium">
-                    <Loader2 className="w-5 h-5 animate-spin text-[#4449AA]" />
-                    <span>Cargando Centro de Calificación IA y Enrutamiento…</span>
+                    <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+                    <span>Cargando configuración comercial…</span>
                 </div>
             </div>
         );
     }
 
+    const tabs: Array<{
+        id: ConfigTab;
+        label: string;
+        dot?: 'green' | 'amber';
+        badge?: number;
+    }> = [
+        { id: 'overview', label: 'Resumen y operación' },
+        {
+            id: 'followups',
+            label: 'Seguimiento automático',
+            dot: config.followup_enabled ? 'green' : undefined,
+        },
+        { id: 'messages', label: 'Mensajes y argumentos' },
+        {
+            id: 'routing',
+            label: 'Asesores y agenda',
+            dot: rules.length === 0 ? 'amber' : undefined,
+        },
+        {
+            id: 'sessions',
+            label: 'Cola y simulador',
+            badge: pendingDraftsCount > 0 ? pendingDraftsCount : undefined,
+        },
+    ];
+
+    const roadmapSteps = [
+        {
+            id: 'overview' as ConfigTab,
+            title: '1. Operación y horario',
+            detail: config.is_enabled
+                ? `${config.mode === 'auto' ? 'Automático 24/7' : 'Borrador manual'} · ${config.business_hours.start}–${config.business_hours.end}`
+                : 'En pausa · Activar arriba para iniciar',
+            status: config.is_enabled ? ('ok' as const) : ('pending' as const),
+        },
+        {
+            id: 'messages' as ConfigTab,
+            title: '2. Mensajes y argumentos',
+            detail: `${activePlaybooksCount} argumento(s) activos según dolor`,
+            status: activePlaybooksCount > 0 ? ('ok' as const) : ('pending' as const),
+        },
+        {
+            id: 'followups' as ConfigTab,
+            title: '3. Seguimiento anti-silencio',
+            detail: config.followup_enabled
+                ? `Activo cada ${delaysList.join('h · ')}h`
+                : 'Pausado · Activar para evitar chats fríos',
+            status: config.followup_enabled ? ('active' as const) : ('pending' as const),
+        },
+        {
+            id: 'routing' as ConfigTab,
+            title: '4. Asesores y calendario',
+            detail:
+                rules.length > 0
+                    ? `${rules.length} regla(s) de asignación configurada(s)`
+                    : 'Pendiente: define quién atiende las demos',
+            status: rules.length > 0 ? ('ok' as const) : ('warn' as const),
+        },
+        {
+            id: 'sessions' as ConfigTab,
+            title: '5. Cola Sheets y simulación',
+            detail: `${pendingSheetLeads.length} pendiente(s) · ${sessions.length} conversación(es)`,
+            status: pendingDraftsCount > 0 ? ('warn' as const) : ('ok' as const),
+        },
+    ];
+
     return (
-        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5">
-            {/* Top Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div className="px-4 sm:px-7 py-5 max-w-7xl mx-auto space-y-5">
+            {/* Clean Executive Header (no enclosing box) */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <Link to="/leads" className="inline-flex items-center gap-1 hover:text-[#4449AA] font-medium">
-                            <ArrowLeft className="w-3.5 h-3.5" /> Prospectos / Leads
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                        <Link to="/leads" className="inline-flex items-center gap-1 hover:text-[#1D4ED8] font-medium transition">
+                            <ArrowLeft className="w-3.5 h-3.5" /> Prospectos
                         </Link>
                         <span>/</span>
-                        <span className="font-semibold text-slate-700">Calificador IA y Enrutamiento</span>
+                        <span className="text-slate-700 font-medium">Calificador comercial</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#4449AA]">
-                            <Bot className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                                Calificador WhatsApp IA & Auto-Agendamiento
-                            </h1>
-                            <p className="text-xs text-slate-500">
-                                Arquitectura SaaS multi-empresa: conecta diagnóstico del Sheet → WhatsApp IA 24/7 → Google Meet → Alerta al asesor.
-                            </p>
-                        </div>
-                    </div>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">Calificador comercial</h1>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
-                    <Link
-                        to="/support/chat"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
-                    >
-                        <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
-                        Chats WhatsApp
-                    </Link>
-
                     <button
                         type="button"
                         onClick={() => setConfig({ ...config, is_enabled: !config.is_enabled })}
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
-                            config.is_enabled
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700 shadow-sm'
-                                : 'bg-slate-100 border-slate-300 text-slate-600'
-                        }`}
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 transition"
                     >
                         <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                                config.is_enabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                            className={`w-2 h-2 rounded-full ${
+                                config.is_enabled ? 'bg-emerald-500' : 'bg-slate-400'
                             }`}
                         />
-                        {config.is_enabled ? 'Motor IA: ACTIVO' : 'Motor IA: APAGADO (Seguro)'}
+                        <span>Motor: {config.is_enabled ? 'Activo' : 'Pausado'}</span>
                     </button>
+
+                    <Link
+                        to="/support/chat"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+                    >
+                        <MessageSquare className="w-3.5 h-3.5 text-slate-500" />
+                        Chats WhatsApp
+                    </Link>
 
                     <Button
                         type="button"
                         onClick={handleSaveConfig}
                         disabled={saving}
-                        className="bg-[#4449AA] hover:bg-[#383d8f] text-white text-xs font-bold px-4 h-9 rounded-xl shadow-sm"
+                        className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold px-4 h-9 rounded-xl shadow-xs"
                     >
-                        {saving ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Save className="w-3.5 h-3.5 mr-1.5" />}
-                        Guardar Cambios
+                        {saving ? (
+                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        ) : (
+                            <Save className="w-3.5 h-3.5 mr-1.5" />
+                        )}
+                        Guardar cambios
                     </Button>
                 </div>
             </div>
 
-            {/* Safety Notice when OFF or Draft */}
-            {(!config.is_enabled || config.mode === 'draft') && (
-                <div
-                    className={`rounded-2xl border p-3.5 flex items-start gap-3 text-xs ${
-                        !config.is_enabled
-                            ? 'bg-slate-50 border-slate-200 text-slate-700'
-                            : 'bg-amber-50/70 border-amber-200 text-amber-900'
-                    }`}
-                >
-                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                    <div>
-                        <span className="font-bold">
-                            {!config.is_enabled
-                                ? 'Modo Seguro (Apagado): '
-                                : 'Modo Borrador Activo: '}
-                        </span>
-                        {!config.is_enabled
-                            ? 'Ningún lead nuevo recibirá mensajes automáticos hasta que enciendas el Motor IA arriba y guardes. Tu equipo sigue trabajando normalmente y los chats de Soporte Técnico no se ven afectados.'
-                            : 'Cuando entre un lead nuevo por Google Sheets, la IA redactará su primer mensaje personalizado y lo dejará en la pestaña "Simulador y Cola" para que tú lo apruebes con 1 clic antes de enviarlo por WhatsApp.'}
-                    </div>
-                </div>
-            )}
-
-            {/* AI Usage Cost Card */}
-            <AiUsageCostCard
-                companyId={companyId}
-                budgetUsd={config.ai_monthly_budget_usd}
-                variant="compact"
-            />
-
-            {/* Navigation Tabs */}
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-2xl p-1.5 overflow-x-auto shadow-sm">
-                {[
-                    { id: 'master' as ConfigTab, label: 'Control Maestro & Horario 24/7', icon: Settings2 },
-                    { id: 'prompts' as ConfigTab, label: 'Prompts y Traspaso Humano', icon: Sparkles },
-                    {
-                        id: 'followups' as ConfigTab,
-                        label: 'Auto-Seguimiento IA',
-                        icon: Clock,
-                        statusDot: config.followup_enabled,
-                    },
-                    { id: 'playbooks' as ConfigTab, label: `Playbooks por Dolor (${config.pain_playbooks.length})`, icon: Bot },
-                    { id: 'routing' as ConfigTab, label: `Asesores, WhatsApp & SLA (${rules.length})`, icon: Users },
-                    {
-                        id: 'sessions' as ConfigTab,
-                        label: `Cola Borradores & Simulador${pendingDraftsCount > 0 ? ` (${pendingDraftsCount})` : ''}`,
-                        icon: FlaskConical,
-                    },
-                ].map((tab) => {
-                    const Icon = tab.icon;
+            {/* Clean Underline Navigation Tabs */}
+            <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">
+                {tabs.map((tab) => {
                     const active = activeTab === tab.id;
                     return (
                         <button
                             key={tab.id}
                             type="button"
                             onClick={() => setActiveTab(tab.id)}
-                            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                            className={`pb-3 text-sm font-medium whitespace-nowrap border-b-2 transition inline-flex items-center gap-2 ${
                                 active
-                                    ? 'bg-[#4449AA] text-white shadow-sm'
-                                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                                    ? 'border-[#1D4ED8] text-slate-900 font-semibold'
+                                    : 'border-transparent text-slate-500 hover:text-slate-800'
                             }`}
                         >
-                            <Icon className="w-3.5 h-3.5" />
                             <span>{tab.label}</span>
-                            {typeof tab.statusDot === 'boolean' && (
+                            {tab.dot && (
                                 <span
-                                    className={`w-2 h-2 rounded-full ${
-                                        tab.statusDot
-                                            ? 'bg-emerald-400'
-                                            : active
-                                            ? 'bg-white/40'
-                                            : 'bg-slate-300'
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                        tab.dot === 'green' ? 'bg-emerald-500' : 'bg-amber-500'
                                     }`}
                                 />
+                            )}
+                            {tab.badge !== undefined && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                                    {tab.badge}
+                                </span>
                             )}
                         </button>
                     );
                 })}
             </div>
 
-            {/* TAB 1: MASTER CONTROL */}
-            {activeTab === 'master' && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
-                        <div className="flex items-center justify-between">
-                            <h2 className="text-sm font-bold text-slate-900">1. Modo de Operación y Fuentes Permitidas</h2>
-                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-                                Aislado de Soporte Técnico
-                            </span>
-                        </div>
+            {/* Unified Executive Hero Band (matches Rendimiento comercial) */}
+            <AiUsageCostCard
+                companyId={companyId}
+                budgetUsd={config.ai_monthly_budget_usd}
+                variant="hero"
+                opsMetrics={{
+                    activeSilent: followupStats.activeSilent,
+                    sentFollowups: followupStats.sentTotal,
+                    demosBooked: demosBookedCount,
+                    recovered: followupStats.recovered,
+                }}
+            />
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <button
-                                type="button"
-                                onClick={() => setConfig({ ...config, mode: 'draft' })}
-                                className={`text-left p-3.5 rounded-xl border-2 transition ${
-                                    config.mode === 'draft'
-                                        ? 'border-[#4449AA] bg-indigo-50/40'
-                                        : 'border-slate-200 hover:border-slate-300'
-                                }`}
-                            >
-                                <div className="flex items-center justify-between mb-1">
-                                    <span className="text-xs font-bold text-slate-900">📝 Borrador (Manual)</span>
-                                    {config.mode === 'draft' && <CheckCircle2 className="w-4 h-4 text-[#4449AA]" />}
-                                </div>
-                                <p className="text-[11px] text-slate-500 leading-relaxed">
-                                    Recomendado al inicio. Prepara el mensaje personalizado y espera tu clic para enviar.
-                                </p>
-                            </button>
+            {/* Quiet Operational Mode Strip (only when paused or manual draft mode) */}
+            {(!config.is_enabled || config.mode === 'draft') && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <span>
+                        <strong className="text-slate-800">
+                            {!config.is_enabled ? 'Motor en pausa:' : 'Modo borrador manual:'}
+                        </strong>{' '}
+                        {!config.is_enabled
+                            ? 'no se enviarán mensajes automáticos a nuevos prospectos hasta activar el motor arriba y guardar.'
+                            : 'cada mensaje inicial se prepara en Cola y simulador para aprobación manual antes del envío.'}
+                    </span>
+                    {!config.is_enabled ? (
+                        <button
+                            type="button"
+                            onClick={() => setConfig({ ...config, is_enabled: true })}
+                            className="font-semibold text-[#1D4ED8] hover:underline"
+                        >
+                            Activar motor
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('sessions')}
+                            className="font-semibold text-[#1D4ED8] hover:underline"
+                        >
+                            Ir a Cola ({pendingDraftsCount})
+                        </button>
+                    )}
+                </div>
+            )}
 
-                            <button
-                                type="button"
-                                onClick={() => setConfig({ ...config, mode: 'auto' })}
-                                className={`text-left p-3.5 rounded-xl border-2 transition ${
-                                    config.mode === 'auto'
-                                        ? 'border-emerald-600 bg-emerald-50/40'
-                                        : 'border-slate-200 hover:border-slate-300'
-                                }`}
-                            >
-                                <div className="flex items-center justify-between mb-1">
-                                    <span className="text-xs font-bold text-slate-900">🚀 Automático 24/7</span>
-                                    {config.mode === 'auto' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
-                                </div>
-                                <p className="text-[11px] text-slate-500 leading-relaxed">
-                                    Saluda al instante en cuanto entra el lead de Sheets/Ads y califica hasta agendar Meet.
-                                </p>
-                            </button>
-                        </div>
-
-                        <div className="space-y-2 pt-2 border-t border-slate-100">
-                            <label className="block text-xs font-bold text-slate-700">
-                                ¿A qué orígenes de leads aplica el Calificador IA?
-                            </label>
-                            <div className="flex flex-wrap gap-2">
-                                {[
-                                    { key: 'google_sheets', label: 'Google Sheets (Formulario)' },
-                                    { key: 'facebook_ads', label: 'Meta / Facebook Ads' },
-                                    { key: 'all', label: 'Cualquier origen nuevo' },
-                                ].map((item) => {
-                                    const checked = config.allowed_sources.includes(item.key);
-                                    return (
-                                        <button
-                                            key={item.key}
-                                            type="button"
-                                            onClick={() => handleToggleSource(item.key)}
-                                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                                                checked
-                                                    ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
-                                                    : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                                            }`}
-                                        >
-                                            <Check className={`w-3.5 h-3.5 ${checked ? 'opacity-100' : 'opacity-20'}`} />
-                                            {item.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <p className="text-[11px] text-slate-400">
-                                Garantía anti-caos: los chats históricos, grupos de soporte y clientes existentes nunca son respondidos por este bot comercial.
-                            </p>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            {/* TAB 1: RESUMEN Y OPERACIÓN */}
+            {activeTab === 'overview' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* Left: Operación y Horario */}
+                    <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Máximo de turnos IA antes de pasar a humano
-                                </label>
-                                <input
-                                    type="number"
-                                    min={2}
-                                    max={20}
-                                    value={config.max_ai_turns}
-                                    onChange={(e) => setConfig({ ...config, max_ai_turns: Number(e.target.value) || 6 })}
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
-                                />
+                                <h2 className="text-base font-bold text-slate-900">Operación y horario</h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Define cómo responde el sistema y en qué jornada agenda citas por Google Meet.
+                                </p>
                             </div>
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Zona Horaria Empresa
-                                </label>
-                                <input
-                                    type="text"
-                                    value={config.timezone}
-                                    onChange={(e) => setConfig({ ...config, timezone: e.target.value })}
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
-                                />
+
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setConfig({ ...config, mode: 'draft' })}
+                                    className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                                        config.mode === 'draft'
+                                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                                            : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    Borrador manual
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setConfig({ ...config, mode: 'auto' })}
+                                    className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                                        config.mode === 'auto'
+                                            ? 'bg-[#EEF2FF] text-[#1D4ED8] font-semibold'
+                                            : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    Automático 24/7
+                                </button>
                             </div>
                         </div>
-                    </div>
 
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
-                        <h2 className="text-sm font-bold text-slate-900">2. Cobertura Nocturna 24/7 vs Horario Real de Demos</h2>
-
-                        <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/80 flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-2.5">
-                                <Moon className="w-4 h-4 text-[#4449AA] mt-0.5 shrink-0" />
-                                <div>
-                                    <p className="text-xs font-bold text-slate-900">
-                                        Atender 24/7 por WhatsApp (Ej. leads a las 10:00 PM)
-                                    </p>
-                                    <p className="text-[11px] text-slate-600 mt-0.5">
-                                        La IA responde al instante en la noche/madrugada para no enfriar al lead, y propone horarios de Demo únicamente dentro de tu jornada laboral real.
-                                    </p>
-                                </div>
+                        <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/50 px-4 py-3 cursor-pointer">
+                            <div>
+                                <p className="text-xs font-semibold text-slate-900">Atender prospectos 24/7 por WhatsApp</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Responde al instante aunque escriban de noche y ofrece demos únicamente dentro del horario laboral real.
+                                </p>
                             </div>
                             <input
                                 type="checkbox"
                                 checked={config.response_24_7}
                                 onChange={(e) => setConfig({ ...config, response_24_7: e.target.checked })}
-                                className="w-4 h-4 accent-[#4449AA] mt-1 cursor-pointer"
+                                className="w-4 h-4 accent-[#1D4ED8] mt-0.5 shrink-0"
                             />
-                        </div>
+                        </label>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">L-V Inicio</label>
-                                <input
-                                    type="time"
-                                    value={config.business_hours.start}
-                                    onChange={(e) =>
-                                        setConfig({
-                                            ...config,
-                                            business_hours: { ...config.business_hours, start: e.target.value },
-                                        })
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                                />
+                        <div className="space-y-3 pt-1 border-t border-slate-100">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold text-slate-700">Jornada habilitada para Demos</span>
+                                <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(config.business_hours.sat_enabled)}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                business_hours: {
+                                                    ...config.business_hours,
+                                                    sat_enabled: e.target.checked,
+                                                },
+                                            })
+                                        }
+                                        className="accent-[#1D4ED8]"
+                                    />
+                                    Incluir sábados
+                                </label>
                             </div>
-                            <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">L-V Fin</label>
-                                <input
-                                    type="time"
-                                    value={config.business_hours.end}
-                                    onChange={(e) =>
-                                        setConfig({
-                                            ...config,
-                                            business_hours: { ...config.business_hours, end: e.target.value },
-                                        })
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sáb Inicio</label>
-                                <input
-                                    type="time"
-                                    value={config.business_hours.sat_start || '08:00'}
-                                    onChange={(e) =>
-                                        setConfig({
-                                            ...config,
-                                            business_hours: { ...config.business_hours, sat_start: e.target.value },
-                                        })
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sáb Fin</label>
-                                <input
-                                    type="time"
-                                    value={config.business_hours.sat_end || '12:00'}
-                                    onChange={(e) =>
-                                        setConfig({
-                                            ...config,
-                                            business_hours: { ...config.business_hours, sat_end: e.target.value },
-                                        })
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                                />
-                            </div>
-                        </div>
 
-                        <div className="flex items-center justify-between text-xs pt-1">
-                            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={Boolean(config.business_hours.sat_enabled)}
-                                    onChange={(e) =>
-                                        setConfig({
-                                            ...config,
-                                            business_hours: { ...config.business_hours, sat_enabled: e.target.checked },
-                                        })
-                                    }
-                                    className="accent-[#4449AA]"
-                                />
-                                Permitir agendar Demos los Sábados por la mañana
-                            </label>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div>
+                                    <label className="block text-[11px] text-slate-500 mb-1">L–V Inicio</label>
+                                    <input
+                                        type="time"
+                                        value={config.business_hours.start}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                business_hours: { ...config.business_hours, start: e.target.value },
+                                            })
+                                        }
+                                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] text-slate-500 mb-1">L–V Fin</label>
+                                    <input
+                                        type="time"
+                                        value={config.business_hours.end}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                business_hours: { ...config.business_hours, end: e.target.value },
+                                            })
+                                        }
+                                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] text-slate-500 mb-1">Sáb Inicio</label>
+                                    <input
+                                        type="time"
+                                        value={config.business_hours.sat_start || '08:00'}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                business_hours: { ...config.business_hours, sat_start: e.target.value },
+                                            })
+                                        }
+                                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] text-slate-500 mb-1">Sáb Fin</label>
+                                    <input
+                                        type="time"
+                                        value={config.business_hours.sat_end || '12:00'}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                business_hours: { ...config.business_hours, sat_end: e.target.value },
+                                            })
+                                        }
+                                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                    />
+                                </div>
+                            </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
                             <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Duración Demo (min)
-                                </label>
+                                <label className="block text-[11px] text-slate-500 mb-1">Duración demo (min)</label>
                                 <input
                                     type="number"
                                     min={15}
@@ -951,13 +959,11 @@ export default function LeadQualifierConfig() {
                                     onChange={(e) =>
                                         setConfig({ ...config, demo_duration_minutes: Number(e.target.value) || 30 })
                                     }
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Margen entre citas (min)
-                                </label>
+                                <label className="block text-[11px] text-slate-500 mb-1">Margen entre citas (min)</label>
                                 <input
                                     type="number"
                                     min={0}
@@ -966,13 +972,11 @@ export default function LeadQualifierConfig() {
                                     onChange={(e) =>
                                         setConfig({ ...config, demo_buffer_minutes: Number(e.target.value) || 15 })
                                     }
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Presupuesto IA / mes (USD)
-                                </label>
+                                <label className="block text-[11px] text-slate-500 mb-1">Presupuesto OpenAI / mes (USD)</label>
                                 <input
                                     type="number"
                                     min={1}
@@ -985,696 +989,747 @@ export default function LeadQualifierConfig() {
                                             ai_monthly_budget_usd: Math.max(1, Number(e.target.value) || 20),
                                         })
                                     }
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
                                 />
                             </div>
                         </div>
 
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                                    <Calendar className="w-3.5 h-3.5 text-[#4449AA]" />
-                                    Reglas Inteligentes de Agenda & Prioridad de Demos
-                                </div>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    Demos tienen prioridad
-                                </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-[11px] text-slate-500 mb-1">
+                                    Máx. respuestas automáticas antes de asesor
+                                </label>
+                                <input
+                                    type="number"
+                                    min={2}
+                                    max={20}
+                                    value={config.max_ai_turns}
+                                    onChange={(e) => setConfig({ ...config, max_ai_turns: Number(e.target.value) || 6 })}
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                                />
                             </div>
-
-                            <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                            <div>
+                                <label className="block text-[11px] text-slate-500 mb-1">Zona horaria</label>
                                 <input
-                                    type="checkbox"
-                                    checked={config.sync_google_calendar_busy}
-                                    onChange={(e) =>
-                                        setConfig({ ...config, sync_google_calendar_busy: e.target.checked })
-                                    }
-                                    className="accent-[#4449AA] mt-0.5"
+                                    type="text"
+                                    value={config.timezone}
+                                    onChange={(e) => setConfig({ ...config, timezone: e.target.value })}
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
                                 />
-                                <span>
-                                    <strong>Sincronizar Google Calendar del asesor asignado:</strong> bloquea solo eventos ocupados de su calendario principal.
-                                </span>
-                            </label>
-
-                            <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={config.ignore_unaccepted_calendar_invites}
-                                    onChange={(e) =>
-                                        setConfig({
-                                            ...config,
-                                            ignore_unaccepted_calendar_invites: e.target.checked,
-                                        })
-                                    }
-                                    className="accent-[#4449AA] mt-0.5"
-                                />
-                                <span>
-                                    <strong>Ignorar invitaciones &quot;en la lupa&quot; y calendarios compartidos:</strong> demos de Patricia u otros compañeros sin aceptar / opcionales no bloquean tu agenda.
-                                </span>
-                            </label>
-
-                            <p className="text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-200/80 rounded-lg px-2.5 py-1.5">
-                                Prioridad Demos CRM: los seguimientos secundarios (<strong>Llamada</strong>, WhatsApp, Email o Cotización) NO bloquean horarios disponibles para Demos.
-                            </p>
+                            </div>
                         </div>
 
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                        <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-700">Orígenes atendidos</span>
+                                <span className="text-[11px] text-slate-400">
+                                    Grupos y soporte técnico quedan excluidos siempre
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                {[
+                                    { key: 'google_sheets', label: 'Google Sheets' },
+                                    { key: 'facebook_ads', label: 'Meta Ads' },
+                                    { key: 'all', label: 'Todos los orígenes' },
+                                ].map((item) => {
+                                    const checked = config.allowed_sources.includes(item.key);
+                                    return (
+                                        <button
+                                            key={item.key}
+                                            type="button"
+                                            onClick={() => handleToggleSource(item.key)}
+                                            className={`px-3 py-1.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition ${
+                                                checked
+                                                    ? 'bg-[#EEF2FF] border-[#C7D2FE] text-[#1D4ED8] font-semibold'
+                                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            <Check className={`w-3.5 h-3.5 ${checked ? 'opacity-100' : 'opacity-20'}`} />
+                                            {item.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
                             <button
                                 type="button"
                                 onClick={() => setConfig(buildDefaultQualifierConfig(companyId))}
-                                className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 underline"
+                                className="font-medium text-slate-400 hover:text-slate-700 underline"
                             >
-                                Restaurar valores sugeridos de fábrica
+                                Restaurar valores sugeridos
                             </button>
-                            <span className="text-[11px] text-slate-400">Multi-tenant: solo afecta a tu empresa</span>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* TAB 2: PROMPTS & HUMAN HANDOFF */}
-            {activeTab === 'prompts' && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
-                        <div className="flex items-center justify-between">
-                            <h2 className="text-sm font-bold text-slate-900">Primer Saludo Automático (Ataque al Dolor)</h2>
-                            <span className="text-[11px] text-slate-500">
-                                Variables: {'{nombre}'}, {'{empresa}'}, {'{dolor}'}, {'{propuesta_dolor}'}, {'{pregunta_dolor}'}
-                            </span>
-                        </div>
-                        <textarea
-                            rows={5}
-                            value={config.first_touch_template}
-                            onChange={(e) => setConfig({ ...config, first_touch_template: e.target.value })}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed focus:ring-2 focus:ring-indigo-100 focus:border-[#4449AA] outline-none"
-                        />
-                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1">
-                            <div className="text-[11px] font-bold text-emerald-800">Vista previa real (WhatsApp):</div>
-                            <pre className="text-xs text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">
-                                {firstTouchPreview}
-                            </pre>
-                        </div>
-
-                        <div className="pt-2 border-t border-slate-100 space-y-2">
-                            <label className="block text-xs font-bold text-slate-900">
-                                Instrucciones Maestras del Agente Comercial (System Prompt)
-                            </label>
-                            <textarea
-                                rows={7}
-                                value={config.system_prompt}
-                                onChange={(e) => setConfig({ ...config, system_prompt: e.target.value })}
-                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed focus:ring-2 focus:ring-indigo-100 focus:border-[#4449AA] outline-none"
-                            />
+                            <span className="text-slate-400">WhatsApp Evolution API · $0.00/mensaje</span>
                         </div>
                     </div>
 
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
-                        <h2 className="text-sm font-bold text-slate-900">Protocolo de Traspaso a Asesor Humano</h2>
-                        <p className="text-xs text-slate-500">
-                            Si el lead escribe cualquiera de estas frases (o la IA detecta que pide atención personal o quiere contratar ya), el bot se pausa al instante, asigna el lead y dispara la alerta al asesor.
-                        </p>
-
+                    {/* Right: Por dónde empezar · Flujo del prospecto */}
+                    <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-5">
                         <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Frases / Palabras clave de Traspaso (separadas por coma)
-                            </label>
-                            <textarea
-                                rows={3}
-                                value={config.handoff_keywords.join(', ')}
-                                onChange={(e) =>
-                                    setConfig({
-                                        ...config,
-                                        handoff_keywords: e.target.value
-                                            .split(',')
-                                            .map((k) => k.trim())
-                                            .filter(Boolean),
-                                    })
-                                }
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
-                            />
+                            <h2 className="text-base font-bold text-slate-900">Por dónde empezar</h2>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                                Revisa en orden de arriba a abajo que cada paso esté listo antes de operar.
+                            </p>
                         </div>
 
-                        <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Respuesta al lead en HORARIO LABORAL ({'{nombre}'}, {'{asesor}'})
-                            </label>
-                            <textarea
-                                rows={3}
-                                value={config.handoff_reply_business_hours}
-                                onChange={(e) =>
-                                    setConfig({ ...config, handoff_reply_business_hours: e.target.value })
-                                }
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
-                            />
-                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab(nextRecommendedStep.tab)}
+                            className="w-full text-left rounded-xl border border-[#C7D2FE] bg-[#F4F7FC] px-3.5 py-2.5 text-xs text-slate-800 hover:bg-[#EBF0FB] transition"
+                        >
+                            {nextRecommendedStep.text}
+                        </button>
 
-                        <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Respuesta al lead FUERA DE HORARIO / 10:00 PM ({'{nombre}'}, {'{asesor}'})
-                            </label>
-                            <textarea
-                                rows={3}
-                                value={config.handoff_reply_after_hours}
-                                onChange={(e) =>
-                                    setConfig({ ...config, handoff_reply_after_hours: e.target.value })
-                                }
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
-                            />
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* TAB 2B: DYNAMIC SILENT AUTO-FOLLOWUP */}
-            {activeTab === 'followups' && (
-                <div className="space-y-5">
-                    {/* Live Recovery KPI Strip */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                Chats IA Activos (En vigilancia)
-                            </p>
-                            <p className="text-2xl font-black text-slate-900 mt-1">{followupStats.activeSilent}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Esperando respuesta del lead</p>
-                        </div>
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                Seguimientos Enviados
-                            </p>
-                            <p className="text-2xl font-black text-[#4449AA] mt-1">{followupStats.sentTotal}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Toques activos acumulados</p>
-                        </div>
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                Rescatados por IA
-                            </p>
-                            <p className="text-2xl font-black text-emerald-600 mt-1">{followupStats.recovered}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Respondieron tras silencio</p>
-                        </div>
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                Escalados Sin Respuesta
-                            </p>
-                            <p className="text-2xl font-black text-amber-600 mt-1">{followupStats.exhausted}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Agotaron toques IA · Pasar a llamada</p>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                        {/* Left: Master Controls, Dynamic Cadence & Prompt Trainer */}
-                        <div className="space-y-4">
-                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div>
-                                        <h2 className="text-sm font-bold text-slate-900">
-                                            1. Auto-Seguimiento IA Anti-Silencio (Cron cada 15 min)
-                                        </h2>
-                                        <p className="text-xs text-slate-500 mt-0.5">
-                                            Si el lead deja en visto tras el saludo o después de ver horarios de Demo, la IA retoma automáticamente para lograr agendar Meet o detectar si ya está listo para iniciar.
-                                        </p>
-                                    </div>
+                        <div className="relative space-y-1">
+                            {roadmapSteps.map((step, idx) => {
+                                const isLast = idx === roadmapSteps.length - 1;
+                                const dotColor =
+                                    step.status === 'ok'
+                                        ? 'bg-emerald-500 border-emerald-500'
+                                        : step.status === 'active'
+                                        ? 'bg-[#1D4ED8] border-[#1D4ED8]'
+                                        : step.status === 'warn'
+                                        ? 'bg-amber-500 border-amber-500'
+                                        : 'bg-white border-slate-300';
+                                return (
                                     <button
+                                        key={step.id}
                                         type="button"
-                                        onClick={() =>
-                                            setConfig({ ...config, followup_enabled: !config.followup_enabled })
-                                        }
-                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 transition ${
-                                            config.followup_enabled
-                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                                                : 'bg-slate-100 border-slate-300 text-slate-600'
-                                        }`}
+                                        onClick={() => setActiveTab(step.id)}
+                                        className="w-full text-left group relative flex items-start justify-between gap-3 py-2.5 px-2 rounded-xl hover:bg-slate-50 transition"
                                     >
-                                        {config.followup_enabled ? 'ACTIVO' : 'APAGADO'}
+                                        {!isLast && (
+                                            <span
+                                                className="absolute left-[13px] top-6 bottom-[-10px] w-px bg-slate-200"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        <div className="flex items-start gap-3 min-w-0">
+                                            <span
+                                                className={`mt-1 w-2.5 h-2.5 rounded-full border-2 shrink-0 relative z-10 ${dotColor}`}
+                                            />
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-semibold text-slate-900 group-hover:text-[#1D4ED8] transition">
+                                                    {step.title}
+                                                </p>
+                                                <p className="text-[11px] text-slate-500 truncate">{step.detail}</p>
+                                            </div>
+                                        </div>
+                                        <span className="text-[11px] font-medium text-slate-400 group-hover:text-[#1D4ED8] shrink-0 pt-0.5">
+                                            Abrir
+                                        </span>
                                     </button>
+                                );
+                            })}
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 grid grid-cols-2 gap-4">
+                            <div>
+                                <p className="text-[11px] text-slate-500">Escalados sin respuesta</p>
+                                <p className="text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                                    {followupStats.exhausted}
+                                </p>
+                            </div>
+                            <div className="border-l border-slate-100 pl-4">
+                                <p className="text-[11px] text-slate-500">Tope mensual OpenAI</p>
+                                <p className="text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                                    ${config.ai_monthly_budget_usd} USD
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 2: SEGUIMIENTO AUTOMÁTICO */}
+            {activeTab === 'followups' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* Left: Controls, Cadence, & Trainable Prompt */}
+                    <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl divide-y divide-slate-100">
+                        <div className="p-5 sm:p-6 space-y-4">
+                            <div className="flex items-start justify-between gap-3">
+                                <div>
+                                    <h2 className="text-base font-bold text-slate-900">Seguimiento automático</h2>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Revisa chats en silencio cada 15 min y retoma la charla para agendar demo o detectar inicio inmediato.
+                                    </p>
                                 </div>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setConfig({ ...config, followup_enabled: !config.followup_enabled })
+                                    }
+                                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 shrink-0 transition"
+                                >
+                                    <span
+                                        className={`w-2 h-2 rounded-full ${
+                                            config.followup_enabled ? 'bg-emerald-500' : 'bg-slate-400'
+                                        }`}
+                                    />
+                                    {config.followup_enabled ? 'Activo' : 'Pausado'}
+                                </button>
+                            </div>
 
-                                <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                                    <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={config.followup_only_business_hours}
-                                            onChange={(e) =>
-                                                setConfig({
-                                                    ...config,
-                                                    followup_only_business_hours: e.target.checked,
-                                                })
-                                            }
-                                            className="accent-[#4449AA] mt-0.5"
-                                        />
-                                        <span>
-                                            <strong>Solo enviar seguimientos en horario laboral ({config.business_hours.start}–{config.business_hours.end}):</strong> nunca molesta de madrugada o domingos.
-                                        </span>
-                                    </label>
+                            <div className="space-y-2.5">
+                                <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={config.followup_only_business_hours}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                followup_only_business_hours: e.target.checked,
+                                            })
+                                        }
+                                        className="accent-[#1D4ED8] mt-0.5"
+                                    />
+                                    <span>
+                                        <strong>Solo en horario laboral ({config.business_hours.start}–{config.business_hours.end}):</strong> evita mensajes de noche o domingos.
+                                    </span>
+                                </label>
 
-                                    <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={config.followup_escalate_on_exhausted}
-                                            onChange={(e) =>
-                                                setConfig({
-                                                    ...config,
-                                                    followup_escalate_on_exhausted: e.target.checked,
-                                                })
-                                            }
-                                            className="accent-[#4449AA] mt-0.5"
-                                        />
-                                        <span>
-                                            <strong>Alertar al asesor al agotar los toques:</strong> envía alerta por WhatsApp/CRM para que un humano lo llame directo.
-                                        </span>
-                                    </label>
+                                <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={config.followup_escalate_on_exhausted}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                followup_escalate_on_exhausted: e.target.checked,
+                                            })
+                                        }
+                                        className="accent-[#1D4ED8] mt-0.5"
+                                    />
+                                    <span>
+                                        <strong>Alertar al asesor al agotar los toques:</strong> envía aviso por WhatsApp y CRM para llamada directa.
+                                    </span>
+                                </label>
 
-                                    <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={config.followup_enforce_budget}
-                                            onChange={(e) =>
-                                                setConfig({
-                                                    ...config,
-                                                    followup_enforce_budget: e.target.checked,
-                                                })
-                                            }
-                                            className="accent-[#4449AA] mt-0.5"
-                                        />
-                                        <span>
-                                            <strong>Freno de presupuesto mensual (${config.ai_monthly_budget_usd} USD):</strong> si el consumo OpenAI del mes alcanza tu tope, pausa los seguimientos automáticos.
-                                        </span>
-                                    </label>
+                                <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={config.followup_enforce_budget}
+                                        onChange={(e) =>
+                                            setConfig({
+                                                ...config,
+                                                followup_enforce_budget: e.target.checked,
+                                            })
+                                        }
+                                        className="accent-[#1D4ED8] mt-0.5"
+                                    />
+                                    <span>
+                                        <strong>Respetar tope mensual (${config.ai_monthly_budget_usd} USD):</strong> pausa envíos automáticos si se alcanza el límite de consumo.
+                                    </span>
+                                </label>
+                            </div>
+
+                            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                                Se detiene automáticamente cuando el prospecto responde, cuando interviene un asesor humano, cuando agenda demo o si cambia a Cerrado, Cliente, Perdido o Erróneo.
+                            </p>
+                        </div>
+
+                        <div className="p-5 sm:p-6 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="text-sm font-bold text-slate-900">Cadencia de toques</h3>
+                                    <p className="text-xs text-slate-500">
+                                        Horas de espera tras silencio antes de enviar cada recordatorio.
+                                    </p>
                                 </div>
-
-                                <div className="rounded-xl bg-indigo-50/60 border border-indigo-100 px-3 py-2 text-[11px] text-indigo-900">
-                                    <strong>Frenos automáticos siempre activos:</strong> se detiene al instante si el lead contesta, si un vendedor humano escribe en el chat, si ya agendó Demo, o si cambia a <em>Cerrado</em>, <em>Cliente</em>, <em>Perdido</em> o <em>Erróneo</em>.
+                                <div className="flex items-center gap-2">
+                                    <label className="text-xs font-medium text-slate-600">Máx. toques:</label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={6}
+                                        value={config.followup_max_attempts}
+                                        onChange={(e) => {
+                                            const nextMax = Math.max(1, Math.min(6, Number(e.target.value) || 3));
+                                            setConfig({
+                                                ...config,
+                                                followup_max_attempts: nextMax,
+                                                followup_delays_hours: normalizeFollowupDelays(
+                                                    config.followup_delays_hours,
+                                                    nextMax,
+                                                ),
+                                            });
+                                        }}
+                                        className="w-16 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-center text-slate-900"
+                                    />
                                 </div>
                             </div>
 
-                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <h2 className="text-sm font-bold text-slate-900">
-                                            2. Cadencia Dinámica de Seguimientos
-                                        </h2>
-                                        <p className="text-xs text-slate-500">
-                                            Define cuántos toques intentar y cuántas horas esperar tras cada silencio.
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <label className="text-xs font-semibold text-slate-700">
-                                            Máx. toques:
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                {delaysList.map((hrs, idx) => (
+                                    <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                            Toque {idx + 1} (horas)
                                         </label>
                                         <input
                                             type="number"
                                             min={1}
-                                            max={6}
-                                            value={config.followup_max_attempts}
+                                            max={336}
+                                            value={hrs}
                                             onChange={(e) => {
-                                                const nextMax = Math.max(1, Math.min(6, Number(e.target.value) || 3));
-                                                setConfig({
-                                                    ...config,
-                                                    followup_max_attempts: nextMax,
-                                                    followup_delays_hours: normalizeFollowupDelays(
-                                                        config.followup_delays_hours,
-                                                        nextMax,
-                                                    ),
-                                                });
+                                                const val = Math.max(1, Math.min(336, Number(e.target.value) || 1));
+                                                const current = normalizeFollowupDelays(
+                                                    config.followup_delays_hours,
+                                                    config.followup_max_attempts,
+                                                );
+                                                current[idx] = val;
+                                                setConfig({ ...config, followup_delays_hours: current });
                                             }}
-                                            className="w-16 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-center text-slate-900"
+                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
                                         />
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                                    {normalizeFollowupDelays(
-                                        config.followup_delays_hours,
-                                        config.followup_max_attempts,
-                                    ).map((hrs, idx) => (
-                                        <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                                Toque #{idx + 1} (horas)
-                                            </label>
-                                            <input
-                                                type="number"
-                                                min={1}
-                                                max={336}
-                                                value={hrs}
-                                                onChange={(e) => {
-                                                    const val = Math.max(1, Math.min(336, Number(e.target.value) || 1));
-                                                    const current = normalizeFollowupDelays(
-                                                        config.followup_delays_hours,
-                                                        config.followup_max_attempts,
-                                                    );
-                                                    current[idx] = val;
-                                                    setConfig({ ...config, followup_delays_hours: current });
-                                                }}
-                                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900"
-                                            />
-                                            <p className="text-[10px] text-slate-500 mt-1">
-                                                {hrs >= 24
-                                                    ? `≈ ${(hrs / 24).toFixed(hrs % 24 === 0 ? 0 : 1)} día(s) después`
-                                                    : `${hrs} hora(s) de silencio`}
-                                            </p>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <h2 className="text-sm font-bold text-slate-900">
-                                            3. Entrenamiento del Prompt de Seguimiento
-                                        </h2>
-                                        <p className="text-xs text-slate-500">
-                                            Edita en cualquier momento cómo debe insistir la IA para cerrar la Demo o inicio.
+                                        <p className="text-[10px] text-slate-500 mt-1">
+                                            {hrs >= 24
+                                                ? `≈ ${(hrs / 24).toFixed(hrs % 24 === 0 ? 0 : 1)} día(s)`
+                                                : `${hrs} hora(s)`}
                                         </p>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setConfig({ ...config, followup_prompt: DEFAULT_FOLLOWUP_PROMPT })
-                                        }
-                                        className="text-[11px] font-semibold text-[#4449AA] hover:underline"
-                                    >
-                                        Restaurar prompt sugerido
-                                    </button>
-                                </div>
-
-                                <div className="flex flex-wrap gap-1.5">
-                                    {[
-                                        'Objetivo: Agendar Demo 30m',
-                                        'Pedir día y hora preferida',
-                                        'Detectar "listo para iniciar"',
-                                        'Horarios reales del asesor',
-                                    ].map((chip) => (
-                                        <span
-                                            key={chip}
-                                            className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4449AA] text-[10px] font-bold border border-indigo-100"
-                                        >
-                                            {chip}
-                                        </span>
-                                    ))}
-                                </div>
-
-                                <textarea
-                                    rows={9}
-                                    value={config.followup_prompt}
-                                    onChange={(e) => setConfig({ ...config, followup_prompt: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed focus:ring-2 focus:ring-indigo-100 focus:border-[#4449AA] outline-none"
-                                />
+                                ))}
                             </div>
                         </div>
 
-                        {/* Right: Simulator & Live Manual Sweep */}
-                        <div className="space-y-4">
-                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div className="p-5 sm:p-6 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <h2 className="text-sm font-bold text-slate-900">
-                                        Probar Mensaje de Seguimiento (0 WhatsApps Reales)
-                                    </h2>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        Simula exactamente cómo responderá la IA con tu prompt actual y consulta los horarios reales disponibles de tu agenda, mostrando tokens y costo exacto en USD.
+                                    <h3 className="text-sm font-bold text-slate-900">Instrucciones de seguimiento</h3>
+                                    <p className="text-xs text-slate-500">
+                                        Ajusta el enfoque comercial para pedir horario de demo, día preferido o confirmar inicio.
                                     </p>
                                 </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setConfig({ ...config, followup_prompt: DEFAULT_FOLLOWUP_PROMPT })}
+                                    className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                                >
+                                    Restaurar sugerido
+                                </button>
+                            </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                            Escenario de silencio
-                                        </label>
-                                        <select
-                                            value={fuSimScenario}
-                                            onChange={(e) =>
-                                                setFuSimScenario(
-                                                    e.target.value === 'first_touch_sent'
-                                                        ? 'first_touch_sent'
-                                                        : 'offer_slots',
-                                                )
-                                            }
-                                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
-                                        >
-                                            <option value="offer_slots">
-                                                Vio 3 horarios de Demo y dejó en visto (como Frank)
+                            <textarea
+                                rows={8}
+                                value={config.followup_prompt}
+                                onChange={(e) => setConfig({ ...config, followup_prompt: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#1D4ED8]/15 focus:border-[#1D4ED8] outline-none"
+                            />
+                        </div>
+                    </div>
+
+                    {/* Right: Simulator & Manual Sweep */}
+                    <div className="lg:col-span-5 space-y-4">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-4">
+                            <div>
+                                <h2 className="text-base font-bold text-slate-900">Probar mensaje (sin envío real)</h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Genera una vista previa con tu agenda real disponible y muestra el costo exacto por envío.
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                        Escenario
+                                    </label>
+                                    <select
+                                        value={fuSimScenario}
+                                        onChange={(e) =>
+                                            setFuSimScenario(
+                                                e.target.value === 'first_touch_sent'
+                                                    ? 'first_touch_sent'
+                                                    : 'offer_slots',
+                                            )
+                                        }
+                                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800"
+                                    >
+                                        <option value="offer_slots">Vio horarios de demo y dejó en visto</option>
+                                        <option value="first_touch_sent">Recibió primer saludo sin respuesta</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                        Intento a probar
+                                    </label>
+                                    <select
+                                        value={fuSimAttempt}
+                                        onChange={(e) => setFuSimAttempt(Number(e.target.value) || 1)}
+                                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800"
+                                    >
+                                        {Array.from(
+                                            { length: config.followup_max_attempts },
+                                            (_, idx) => idx + 1,
+                                        ).map((n) => (
+                                            <option key={n} value={n}>
+                                                Toque {n} de {config.followup_max_attempts}
                                             </option>
-                                            <option value="first_touch_sent">
-                                                Recibió 1er saludo y nunca respondió
-                                            </option>
-                                        </select>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <Button
+                                type="button"
+                                onClick={handleSimulateFollowup}
+                                disabled={fuSimLoading}
+                                className="w-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-9 rounded-xl"
+                            >
+                                {fuSimLoading ? (
+                                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                ) : (
+                                    <Sparkles className="w-4 h-4 mr-1.5" />
+                                )}
+                                Simular mensaje de seguimiento
+                            </Button>
+
+                            {fuSimResult && (
+                                <div className="space-y-2.5">
+                                    <div className="p-3.5 rounded-xl bg-[#F4F7FC] border border-[#C7D2FE] text-xs text-slate-900 whitespace-pre-wrap leading-relaxed">
+                                        {fuSimResult.reply}
                                     </div>
-                                    <div>
-                                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                            Número de toque a simular
-                                        </label>
-                                        <select
-                                            value={fuSimAttempt}
-                                            onChange={(e) => setFuSimAttempt(Number(e.target.value) || 1)}
-                                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
-                                        >
-                                            {Array.from(
-                                                { length: config.followup_max_attempts },
-                                                (_, idx) => idx + 1,
-                                            ).map((n) => (
-                                                <option key={n} value={n}>
-                                                    Toque #{n} de {config.followup_max_attempts}
-                                                </option>
-                                            ))}
-                                        </select>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                                        <span>
+                                            Costo simulación:{' '}
+                                            <strong className="text-slate-900">
+                                                ${fuSimResult.estimated_cost_usd.toFixed(5)} USD
+                                            </strong>{' '}
+                                            ({fuSimResult.tokens} tok)
+                                        </span>
+                                        <span>
+                                            {fuSimResult.offers_slots
+                                                ? `${fuSimResult.offered_slots.length} horario(s) reales`
+                                                : 'Seguimiento conversacional'}
+                                        </span>
                                     </div>
                                 </div>
+                            )}
+                        </div>
+
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-3">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-900">Barrido manual</h3>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Además del ciclo automático cada 15 min, puedes revisar qué leads están pendientes ahora.
+                                </p>
+                            </div>
+
+                            <div className="flex flex-wrap gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => handleRunFollowupSweep(true)}
+                                    disabled={fuSweepLoading}
+                                    className="text-xs font-semibold h-9 px-3.5 rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50"
+                                >
+                                    {fuSweepLoading ? (
+                                        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                    ) : (
+                                        <Clock className="w-3.5 h-3.5 mr-1.5" />
+                                    )}
+                                    Ver pendientes
+                                </Button>
 
                                 <Button
                                     type="button"
-                                    onClick={handleSimulateFollowup}
-                                    disabled={fuSimLoading}
-                                    className="w-full bg-[#4449AA] hover:bg-[#383d8f] text-white text-xs font-bold h-9 rounded-xl"
+                                    onClick={() => handleRunFollowupSweep(false)}
+                                    disabled={fuSweepLoading || !config.followup_enabled || !config.is_enabled}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold h-9 px-3.5 rounded-xl"
                                 >
-                                    {fuSimLoading ? (
-                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                                    ) : (
-                                        <Sparkles className="w-4 h-4 mr-1.5" />
-                                    )}
-                                    Simular Seguimiento IA con Prompt Actual
+                                    <Send className="w-3.5 h-3.5 mr-1.5" />
+                                    Ejecutar barrido ahora
                                 </Button>
-
-                                {fuSimResult && (
-                                    <div className="space-y-3">
-                                        <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-slate-900 whitespace-pre-wrap leading-relaxed">
-                                            {fuSimResult.reply}
-                                        </div>
-                                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                                            <span>
-                                                <strong>Costo esta simulación:</strong> $
-                                                {fuSimResult.estimated_cost_usd.toFixed(5)} USD (
-                                                {fuSimResult.tokens} tokens)
-                                            </span>
-                                            <span>
-                                                {fuSimResult.offers_slots
-                                                    ? `Incluyó ${fuSimResult.offered_slots.length} horarios reales`
-                                                    : 'Cierre conversacional'}
-                                            </span>
-                                        </div>
-                                    </div>
-                                )}
                             </div>
 
-                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-3">
+                            {fuSweepResult && (
+                                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+                                    <div className="font-medium text-slate-800">
+                                        Evaluados: {fuSweepResult.checked} · Listos: {fuSweepResult.due}
+                                        {!fuSweepResult.dry_run
+                                            ? ` · Enviados: ${fuSweepResult.sent} · Escalados: ${fuSweepResult.escalated}`
+                                            : ''}
+                                    </div>
+                                    {Array.isArray(fuSweepResult.preview) && fuSweepResult.preview.length > 0 && (
+                                        <div className="space-y-1 max-h-40 overflow-y-auto">
+                                            {fuSweepResult.preview.map((item) => (
+                                                <div
+                                                    key={item.lead_id}
+                                                    className="flex items-center justify-between text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5"
+                                                >
+                                                    <span className="font-semibold text-slate-800">{item.lead_name}</span>
+                                                    <span className="text-slate-500">
+                                                        Toque {item.next_attempt} · {item.hours_silent}h silencio
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 3: MENSAJES Y ARGUMENTOS */}
+            {activeTab === 'messages' && (
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                            {(
+                                [
+                                    { id: 'prompts', label: 'Saludo y tono comercial' },
+                                    { id: 'handoff', label: 'Traspaso a asesor' },
+                                    {
+                                        id: 'playbooks',
+                                        label: `Argumentos por dolor (${config.pain_playbooks.length})`,
+                                    },
+                                ] as const
+                            ).map((sub) => (
+                                <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => setMessagesSubTab(sub.id)}
+                                    className={`px-3.5 py-1.5 rounded-lg font-medium transition ${
+                                        messagesSubTab === sub.id
+                                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                                            : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    {sub.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {messagesSubTab === 'playbooks' && (
+                            <Button
+                                type="button"
+                                onClick={handleAddPlaybook}
+                                className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold px-3.5 h-9 rounded-xl"
+                            >
+                                <Plus className="w-4 h-4 mr-1" /> Agregar argumento
+                            </Button>
+                        )}
+                    </div>
+
+                    {messagesSubTab === 'prompts' && (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h2 className="text-base font-bold text-slate-900">Primer saludo por WhatsApp</h2>
+                                    <span className="text-[11px] text-slate-400">
+                                        {'{nombre}'}, {'{empresa}'}, {'{dolor}'}, {'{propuesta_dolor}'}, {'{pregunta_dolor}'}
+                                    </span>
+                                </div>
+                                <textarea
+                                    rows={5}
+                                    value={config.first_touch_template}
+                                    onChange={(e) => setConfig({ ...config, first_touch_template: e.target.value })}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#1D4ED8]/15 focus:border-[#1D4ED8] outline-none"
+                                />
+                                <div className="rounded-xl bg-[#F4F7FC] border border-slate-200 p-3.5 space-y-1">
+                                    <div className="text-[11px] font-semibold text-slate-600">
+                                        Vista previa en WhatsApp
+                                    </div>
+                                    <pre className="text-xs text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">
+                                        {firstTouchPreview}
+                                    </pre>
+                                </div>
+                            </div>
+
+                            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-3">
                                 <div>
-                                    <h2 className="text-sm font-bold text-slate-900">
-                                        Control de Barrido Inmediato
-                                    </h2>
+                                    <h2 className="text-base font-bold text-slate-900">Instrucciones maestras de conversación</h2>
                                     <p className="text-xs text-slate-500 mt-0.5">
-                                        El sistema corre automáticamente cada 15 min. Puedes previsualizar aquí qué chats están vencidos o ejecutar el barrido ahora mismo (recuerda guardar cambios arriba si editaste reglas).
+                                        Reglas generales para responder preguntas del prospecto y llevarlo a una Demo por Meet.
                                     </p>
                                 </div>
-
-                                <div className="flex flex-wrap gap-2">
-                                    <Button
-                                        type="button"
-                                        onClick={() => handleRunFollowupSweep(true)}
-                                        disabled={fuSweepLoading}
-                                        className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold h-9 px-3.5 rounded-xl"
-                                    >
-                                        {fuSweepLoading ? (
-                                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                                        ) : (
-                                            <Clock className="w-3.5 h-3.5 mr-1.5" />
-                                        )}
-                                        Ver Pendientes (Vista Previa)
-                                    </Button>
-
-                                    <Button
-                                        type="button"
-                                        onClick={() => handleRunFollowupSweep(false)}
-                                        disabled={fuSweepLoading || !config.followup_enabled || !config.is_enabled}
-                                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-9 px-3.5 rounded-xl"
-                                    >
-                                        <Send className="w-3.5 h-3.5 mr-1.5" />
-                                        Ejecutar Barrido Ahora
-                                    </Button>
-                                </div>
-
-                                {fuSweepResult && (
-                                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
-                                        <div className="font-semibold text-slate-800">
-                                            Evaluados: {fuSweepResult.checked} · Listos para toque: {fuSweepResult.due}
-                                            {!fuSweepResult.dry_run
-                                                ? ` · Enviados: ${fuSweepResult.sent} · Escalados: ${fuSweepResult.escalated}`
-                                                : ''}
-                                        </div>
-                                        {Array.isArray(fuSweepResult.preview) && fuSweepResult.preview.length > 0 && (
-                                            <div className="space-y-1 max-h-40 overflow-y-auto">
-                                                {fuSweepResult.preview.map((item) => (
-                                                    <div
-                                                        key={item.lead_id}
-                                                        className="flex items-center justify-between text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5"
-                                                    >
-                                                        <span className="font-semibold text-slate-800">
-                                                            {item.lead_name}
-                                                        </span>
-                                                        <span className="text-slate-500">
-                                                            Toque #{item.next_attempt} · {item.hours_silent}h silencio
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                                <textarea
+                                    rows={12}
+                                    value={config.system_prompt}
+                                    onChange={(e) => setConfig({ ...config, system_prompt: e.target.value })}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#1D4ED8]/15 focus:border-[#1D4ED8] outline-none"
+                                />
                             </div>
                         </div>
-                    </div>
-                </div>
-            )}
+                    )}
 
-            {/* TAB 3: PAIN PLAYBOOKS */}
-            {activeTab === 'playbooks' && (
-                <div className="space-y-4">
-                    <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-                        <div>
-                            <h2 className="text-sm font-bold text-slate-900">Playbooks Dinámicos según Punto de Mejora</h2>
-                            <p className="text-xs text-slate-500">
-                                El sistema lee la columna "Punto de mejora" del Google Sheet y elige automáticamente tus módulos fuertes y argumento de venta.
-                            </p>
-                        </div>
-                        <Button
-                            type="button"
-                            onClick={handleAddPlaybook}
-                            className="bg-[#4449AA] hover:bg-[#383d8f] text-white text-xs font-bold px-3.5 h-9 rounded-xl"
-                        >
-                            <Plus className="w-4 h-4 mr-1" /> Agregar Playbook
-                        </Button>
-                    </div>
+                    {messagesSubTab === 'handoff' && (
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-4 max-w-3xl">
+                            <div>
+                                <h2 className="text-base font-bold text-slate-900">Protocolo de traspaso a asesor</h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Cuando el prospecto use estas frases o confirme que desea contratar, se pausa el automatismo y se avisa al asesor asignado.
+                                </p>
+                            </div>
 
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        {config.pain_playbooks.map((pb, idx) => (
-                            <div key={pb.id} className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm space-y-3">
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 flex-1">
-                                        <input
-                                            type="checkbox"
-                                            checked={pb.is_active !== false}
-                                            onChange={(e) => handleUpdatePlaybook(idx, { is_active: e.target.checked })}
-                                            className="accent-[#4449AA]"
-                                        />
-                                        <input
-                                            type="text"
-                                            value={pb.label}
-                                            onChange={(e) => handleUpdatePlaybook(idx, { label: e.target.value })}
-                                            className="font-bold text-xs text-slate-900 border border-slate-200 rounded-lg px-2.5 py-1.5 flex-1"
-                                        />
-                                        <input
-                                            type="text"
-                                            value={pb.product_hint}
-                                            onChange={(e) => handleUpdatePlaybook(idx, { product_hint: e.target.value })}
-                                            placeholder="ERP / SIPLE"
-                                            className="w-20 text-center font-bold text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1.5"
-                                        />
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => handleDeletePlaybook(idx)}
-                                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                                        title="Eliminar playbook"
-                                    >
-                                        <Trash2 className="w-4 h-4" />
-                                    </button>
-                                </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Frases disparadoras de traspaso (separadas por coma)
+                                </label>
+                                <textarea
+                                    rows={3}
+                                    value={config.handoff_keywords.join(', ')}
+                                    onChange={(e) =>
+                                        setConfig({
+                                            ...config,
+                                            handoff_keywords: e.target.value
+                                                .split(',')
+                                                .map((k) => k.trim())
+                                                .filter(Boolean),
+                                        })
+                                    }
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
+                                />
+                            </div>
 
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                                        Palabras clave del Excel / Formulario (separadas por coma)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={(pb.keywords || []).join(', ')}
-                                        onChange={(e) =>
-                                            handleUpdatePlaybook(idx, {
-                                                keywords: e.target.value
-                                                    .split(',')
-                                                    .map((k) => k.trim())
-                                                    .filter(Boolean),
-                                            })
-                                        }
-                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                                        Módulos Fuertes a Destacar
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={pb.strong_modules}
-                                        onChange={(e) => handleUpdatePlaybook(idx, { strong_modules: e.target.value })}
-                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                                        Propuesta de Valor (Cómo resolvemos su dolor)
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                        Respuesta en horario laboral ({'{nombre}'}, {'{asesor}'})
                                     </label>
                                     <textarea
-                                        rows={2}
-                                        value={pb.value_proposition}
-                                        onChange={(e) => handleUpdatePlaybook(idx, { value_proposition: e.target.value })}
-                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                                        rows={3}
+                                        value={config.handoff_reply_business_hours}
+                                        onChange={(e) =>
+                                            setConfig({ ...config, handoff_reply_business_hours: e.target.value })
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
                                     />
                                 </div>
-
                                 <div>
-                                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                                        Pregunta Calificadora / Cierre hacia Demo
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                        Respuesta fuera de horario ({'{nombre}'}, {'{asesor}'})
                                     </label>
-                                    <input
-                                        type="text"
-                                        value={pb.qualifying_question}
-                                        onChange={(e) => handleUpdatePlaybook(idx, { qualifying_question: e.target.value })}
-                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                                    <textarea
+                                        rows={3}
+                                        value={config.handoff_reply_after_hours}
+                                        onChange={(e) =>
+                                            setConfig({ ...config, handoff_reply_after_hours: e.target.value })
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800"
                                     />
                                 </div>
                             </div>
-                        ))}
-                    </div>
+                        </div>
+                    )}
+
+                    {messagesSubTab === 'playbooks' && (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            {config.pain_playbooks.map((pb, idx) => (
+                                <div key={pb.id} className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 flex-1">
+                                            <input
+                                                type="checkbox"
+                                                checked={pb.is_active !== false}
+                                                onChange={(e) => handleUpdatePlaybook(idx, { is_active: e.target.checked })}
+                                                className="accent-[#1D4ED8]"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={pb.label}
+                                                onChange={(e) => handleUpdatePlaybook(idx, { label: e.target.value })}
+                                                className="font-semibold text-xs text-slate-900 border border-slate-200 rounded-lg px-2.5 py-1.5 flex-1"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={pb.product_hint}
+                                                onChange={(e) => handleUpdatePlaybook(idx, { product_hint: e.target.value })}
+                                                placeholder="ERP / SIPLE"
+                                                className="w-20 text-center font-semibold text-[11px] text-[#1D4ED8] bg-[#EEF2FF] border border-[#C7D2FE] rounded-lg px-2 py-1.5"
+                                            />
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeletePlaybook(idx)}
+                                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                            title="Eliminar argumento"
+                                        >
+                                            <Trash2 className="w-4 h-4" />
+                                        </button>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                            Palabras clave del formulario (separadas por coma)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={(pb.keywords || []).join(', ')}
+                                            onChange={(e) =>
+                                                handleUpdatePlaybook(idx, {
+                                                    keywords: e.target.value
+                                                        .split(',')
+                                                        .map((k) => k.trim())
+                                                        .filter(Boolean),
+                                                })
+                                            }
+                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                            Módulos a destacar
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={pb.strong_modules}
+                                            onChange={(e) => handleUpdatePlaybook(idx, { strong_modules: e.target.value })}
+                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                            Propuesta de valor
+                                        </label>
+                                        <textarea
+                                            rows={2}
+                                            value={pb.value_proposition}
+                                            onChange={(e) => handleUpdatePlaybook(idx, { value_proposition: e.target.value })}
+                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                            Pregunta de cierre hacia demo
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={pb.qualifying_question}
+                                            onChange={(e) =>
+                                                handleUpdatePlaybook(idx, { qualifying_question: e.target.value })
+                                            }
+                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                                        />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
 
-            {/* TAB 4: ROUTING, ADVISOR WHATSAPP & SLA */}
+            {/* TAB 4: ASESORES Y AGENDA */}
             {activeTab === 'routing' && (
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                    <div className="lg:col-span-2 space-y-4">
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    <div className="lg:col-span-7 space-y-4">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <h2 className="text-sm font-bold text-slate-900">
-                                        Reglas Dinámicas de Asignación (Patricia, Jimmy, Diana o Equipo)
-                                    </h2>
-                                    <p className="text-xs text-slate-500">
-                                        Define quién recibe la Demo o el traspaso según el producto (ERP, SIPLE o todos) en modo Fijo o Round-Robin.
+                                    <h2 className="text-base font-bold text-slate-900">Reglas de asignación</h2>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Define qué asesor recibe cada demo o traspaso según producto.
                                     </p>
                                 </div>
                                 <Button
                                     type="button"
                                     onClick={() =>
                                         setEditingRule({
-                                            name: 'Regla Comercial Principal',
+                                            name: 'Regla comercial principal',
                                             product_id: null,
                                             strategy: 'round_robin',
                                             assignee_user_ids: [],
@@ -1683,17 +1738,19 @@ export default function LeadQualifierConfig() {
                                             is_active: true,
                                         })
                                     }
-                                    className="bg-[#4449AA] hover:bg-[#383d8f] text-white text-xs font-bold h-9 px-3.5 rounded-xl"
+                                    className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-9 px-3.5 rounded-xl"
                                 >
-                                    <Plus className="w-4 h-4 mr-1" /> Nueva Regla
+                                    <Plus className="w-4 h-4 mr-1" /> Nueva regla
                                 </Button>
                             </div>
 
                             {editingRule && (
-                                <div className="border-2 border-indigo-200 bg-indigo-50/30 rounded-2xl p-4 space-y-3">
+                                <div className="border border-[#C7D2FE] bg-[#F4F7FC] rounded-2xl p-4 space-y-3">
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                         <div>
-                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Nombre de Regla</label>
+                                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                                Nombre de regla
+                                            </label>
                                             <input
                                                 type="text"
                                                 value={editingRule.name || ''}
@@ -1703,7 +1760,9 @@ export default function LeadQualifierConfig() {
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Producto</label>
+                                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                                Producto
+                                            </label>
                                             <select
                                                 value={editingRule.product_id || ''}
                                                 onChange={(e) =>
@@ -1711,7 +1770,7 @@ export default function LeadQualifierConfig() {
                                                 }
                                                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
                                             >
-                                                <option value="">Todos los productos (Global)</option>
+                                                <option value="">Todos los productos</option>
                                                 {products.map((p) => (
                                                     <option key={p.id} value={p.id}>
                                                         {p.name}
@@ -1720,7 +1779,9 @@ export default function LeadQualifierConfig() {
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Estrategia</label>
+                                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                                Estrategia
+                                            </label>
                                             <select
                                                 value={editingRule.strategy || 'round_robin'}
                                                 onChange={(e) =>
@@ -1731,16 +1792,16 @@ export default function LeadQualifierConfig() {
                                                 }
                                                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
                                             >
-                                                <option value="round_robin">🔄 Rotación (Round-Robin)</option>
-                                                <option value="fixed">📌 Asesor Fijo</option>
+                                                <option value="round_robin">Rotación (Round-Robin)</option>
+                                                <option value="fixed">Asesor fijo</option>
                                             </select>
                                         </div>
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div>
-                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                                Asesor(es) Responsables (Reciben Lead + Demo + WhatsApp)
+                                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                                Asesor(es) responsables
                                             </label>
                                             <div className="max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-xl p-2 space-y-1">
                                                 {team.map((m) => {
@@ -1761,9 +1822,9 @@ export default function LeadQualifierConfig() {
                                                                             : [...cur, m.id];
                                                                         setEditingRule({ ...editingRule, assignee_user_ids: next });
                                                                     }}
-                                                                    className="accent-[#4449AA]"
+                                                                    className="accent-[#1D4ED8]"
                                                                 />
-                                                                <span className="font-semibold text-slate-800">
+                                                                <span className="font-medium text-slate-800">
                                                                     {m.full_name || m.email}
                                                                 </span>
                                                             </span>
@@ -1777,8 +1838,8 @@ export default function LeadQualifierConfig() {
                                         </div>
 
                                         <div>
-                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                                Copia WhatsApp / Supervisión (Opcional, Ej. Jimmy)
+                                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                                Copia WhatsApp / Supervisión
                                             </label>
                                             <div className="max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-xl p-2 space-y-1">
                                                 {team.map((m) => {
@@ -1799,9 +1860,9 @@ export default function LeadQualifierConfig() {
                                                                             : [...cur, m.id];
                                                                         setEditingRule({ ...editingRule, notify_extra_user_ids: next });
                                                                     }}
-                                                                    className="accent-[#4449AA]"
+                                                                    className="accent-[#1D4ED8]"
                                                                 />
-                                                                <span className="font-semibold text-slate-800">
+                                                                <span className="font-medium text-slate-800">
                                                                     {m.full_name || m.email}
                                                                 </span>
                                                             </span>
@@ -1828,9 +1889,9 @@ export default function LeadQualifierConfig() {
                                             type="button"
                                             onClick={handleSaveRule}
                                             disabled={savingRule}
-                                            className="bg-[#4449AA] text-white text-xs font-bold h-8 px-4 rounded-xl"
+                                            className="bg-[#1D4ED8] text-white text-xs font-semibold h-8 px-4 rounded-xl"
                                         >
-                                            {savingRule ? 'Guardando...' : 'Guardar Regla'}
+                                            {savingRule ? 'Guardando...' : 'Guardar regla'}
                                         </Button>
                                     </div>
                                 </div>
@@ -1838,7 +1899,7 @@ export default function LeadQualifierConfig() {
 
                             {rules.length === 0 ? (
                                 <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-                                    Aún no hay reglas creadas. Crea una regla arriba (por ejemplo: <strong>Patricia</strong> para ERP y <strong>Jimmy</strong> o <strong>Diana</strong> en copia) para que el sistema asigne y notifique por WhatsApp dinámicamente.
+                                    Aún no hay reglas creadas. Agrega una regla arriba para asignar demos y traspasos automáticamente.
                                 </div>
                             ) : (
                                 <div className="space-y-2.5">
@@ -1856,25 +1917,25 @@ export default function LeadQualifierConfig() {
                                                 className="border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/50"
                                             >
                                                 <div className="space-y-1">
-                                                    <div className="flex items-center gap-2">
+                                                    <div className="flex items-center gap-2 flex-wrap">
                                                         <span className="text-xs font-bold text-slate-900">{r.name}</span>
-                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE]">
                                                             {prod ? prod.name : 'Todos los productos'}
                                                         </span>
-                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
-                                                            {r.strategy === 'fixed' ? 'Asesor Fijo' : 'Round-Robin'}
+                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">
+                                                            {r.strategy === 'fixed' ? 'Asesor fijo' : 'Round-Robin'}
                                                         </span>
                                                     </div>
                                                     <div className="text-[11px] text-slate-600">
                                                         <strong>Responsables:</strong> {assignees || 'Sin asignar'}
-                                                        {extras ? ` · CC WhatsApp: ${extras}` : ''}
+                                                        {extras ? ` · Copia WhatsApp: ${extras}` : ''}
                                                     </div>
                                                 </div>
                                                 <div className="flex items-center gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => setEditingRule(r)}
-                                                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white"
+                                                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-white"
                                                     >
                                                         Editar
                                                     </button>
@@ -1892,21 +1953,67 @@ export default function LeadQualifierConfig() {
                                 </div>
                             )}
                         </div>
+
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                                    <Calendar className="w-4 h-4 text-[#1D4ED8]" />
+                                    Reglas de Google Calendar y prioridad de demos
+                                </div>
+                                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    Demos tienen prioridad
+                                </span>
+                            </div>
+
+                            <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={config.sync_google_calendar_busy}
+                                    onChange={(e) =>
+                                        setConfig({ ...config, sync_google_calendar_busy: e.target.checked })
+                                    }
+                                    className="accent-[#1D4ED8] mt-0.5"
+                                />
+                                <span>
+                                    <strong>Sincronizar Google Calendar del asesor asignado:</strong> bloquea solo eventos ocupados de su calendario principal.
+                                </span>
+                            </label>
+
+                            <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={config.ignore_unaccepted_calendar_invites}
+                                    onChange={(e) =>
+                                        setConfig({
+                                            ...config,
+                                            ignore_unaccepted_calendar_invites: e.target.checked,
+                                        })
+                                    }
+                                    className="accent-[#1D4ED8] mt-0.5"
+                                />
+                                <span>
+                                    <strong>Ignorar invitaciones &quot;en la lupa&quot; y calendarios compartidos:</strong> eventos opcionales o sin aceptar no bloquean la agenda.
+                                </span>
+                            </label>
+
+                            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                                Los seguimientos secundarios (llamadas, WhatsApp, email o cotizaciones) no bloquean espacios disponibles para Demos.
+                            </p>
+                        </div>
                     </div>
 
-                    {/* Right Column: Notifications + Test Alert + SLA */}
-                    <div className="space-y-4">
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-3">
+                    <div className="lg:col-span-5 space-y-4">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-3">
                             <div className="flex items-center gap-2">
-                                <Bell className="w-4 h-4 text-[#4449AA]" />
-                                <h2 className="text-sm font-bold text-slate-900">Alertas WhatsApp al Equipo</h2>
+                                <Bell className="w-4 h-4 text-[#1D4ED8]" />
+                                <h2 className="text-base font-bold text-slate-900">Alertas WhatsApp al equipo</h2>
                             </div>
 
                             <div className="space-y-2 text-xs">
                                 {[
-                                    { key: 'notify_on_demo_booked' as const, label: 'Al agendar Demo (con enlace Google Meet)' },
+                                    { key: 'notify_on_demo_booked' as const, label: 'Al agendar demo (con enlace Google Meet)' },
                                     { key: 'notify_on_handoff' as const, label: 'Al pedir hablar con un asesor humano' },
-                                    { key: 'notify_on_urgent_intake' as const, label: 'Al entrar lead de Urgencia Alta desde Sheet' },
+                                    { key: 'notify_on_urgent_intake' as const, label: 'Al entrar lead de urgencia alta desde Sheet' },
                                     { key: 'notify_advisors_24_7' as const, label: 'Enviar alerta al asesor también de noche (24/7)' },
                                 ].map((item) => (
                                     <label key={item.key} className="flex items-center gap-2 text-slate-700 font-medium cursor-pointer">
@@ -1914,7 +2021,7 @@ export default function LeadQualifierConfig() {
                                             type="checkbox"
                                             checked={Boolean(config[item.key])}
                                             onChange={(e) => setConfig({ ...config, [item.key]: e.target.checked })}
-                                            className="accent-[#4449AA]"
+                                            className="accent-[#1D4ED8]"
                                         />
                                         <span>{item.label}</span>
                                     </label>
@@ -1922,8 +2029,8 @@ export default function LeadQualifierConfig() {
                             </div>
 
                             <div className="pt-2 border-t border-slate-100 space-y-2">
-                                <label className="block text-[11px] font-bold text-slate-700">
-                                    Canales de Notificación
+                                <label className="block text-[11px] font-semibold text-slate-700">
+                                    Canales de notificación
                                 </label>
                                 <div className="flex flex-wrap gap-3 text-xs">
                                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -1936,7 +2043,7 @@ export default function LeadQualifierConfig() {
                                                     notify_channels: { ...config.notify_channels, whatsapp: e.target.checked },
                                                 })
                                             }
-                                            className="accent-[#4449AA]"
+                                            className="accent-[#1D4ED8]"
                                         />
                                         <span>WhatsApp directo</span>
                                     </label>
@@ -1950,7 +2057,7 @@ export default function LeadQualifierConfig() {
                                                     notify_channels: { ...config.notify_channels, crm_alert: e.target.checked },
                                                 })
                                             }
-                                            className="accent-[#4449AA]"
+                                            className="accent-[#1D4ED8]"
                                         />
                                         <span>Campana CRM</span>
                                     </label>
@@ -1958,13 +2065,13 @@ export default function LeadQualifierConfig() {
                             </div>
 
                             <div className="pt-3 border-t border-slate-100 space-y-2">
-                                <label className="block text-[11px] font-bold text-slate-700">
-                                    Probar Alerta Ejecutiva por WhatsApp Ahora
+                                <label className="block text-[11px] font-semibold text-slate-700">
+                                    Probar alerta por WhatsApp
                                 </label>
                                 <select
                                     value={testAdvisorId}
                                     onChange={(e) => setTestAdvisorId(e.target.value)}
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium"
                                 >
                                     {team.map((m) => (
                                         <option key={m.id} value={m.id}>
@@ -1977,25 +2084,25 @@ export default function LeadQualifierConfig() {
                                     variant="outline"
                                     onClick={handleSendTestAdvisorAlert}
                                     disabled={sendingTestWa || !testAdvisorId}
-                                    className="w-full text-xs font-bold h-9 rounded-xl border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                    className="w-full text-xs font-semibold h-9 rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50"
                                 >
                                     {sendingTestWa ? (
                                         <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
                                     ) : (
                                         <Send className="w-3.5 h-3.5 mr-1.5" />
                                     )}
-                                    Enviar WhatsApp de Prueba al Asesor
+                                    Enviar WhatsApp de prueba al asesor
                                 </Button>
                             </div>
                         </div>
 
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-3">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-3">
                             <div className="flex items-center gap-2">
                                 <Clock className="w-4 h-4 text-rose-600" />
-                                <h2 className="text-sm font-bold text-slate-900">Escalamiento SLA (Anti-Fuga)</h2>
+                                <h2 className="text-base font-bold text-slate-900">Escalamiento SLA (anti-fuga)</h2>
                             </div>
-                            <p className="text-[11px] text-slate-500">
-                                Si un lead pide hablar con asesor y nadie le escribe en X minutos, se alerta por WhatsApp al supervisor de respaldo.
+                            <p className="text-xs text-slate-500">
+                                Si un prospecto pide asesor y nadie le escribe en este tiempo, se alerta al supervisor de respaldo.
                             </p>
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -2014,14 +2121,14 @@ export default function LeadQualifierConfig() {
                             </div>
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                    Supervisor de Respaldo SLA
+                                    Supervisor de respaldo
                                 </label>
                                 <select
                                     value={config.sla_backup_user_id || ''}
                                     onChange={(e) =>
                                         setConfig({ ...config, sla_backup_user_id: e.target.value || null })
                                     }
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium"
                                 >
                                     <option value="">Administrador principal automático</option>
                                     {team.map((m) => (
@@ -2036,38 +2143,41 @@ export default function LeadQualifierConfig() {
                                 variant="outline"
                                 onClick={handleRunSlaCheck}
                                 disabled={runningSla}
-                                className="w-full text-xs font-semibold h-8 rounded-xl"
+                                className="w-full text-xs font-semibold h-9 rounded-xl"
                             >
-                                {runningSla ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 mr-1" />}
-                                Revisar SLA Vencidos Ahora
+                                {runningSla ? (
+                                    <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                                ) : (
+                                    <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                                )}
+                                Revisar SLA vencidos ahora
                             </Button>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* TAB 5: DRAFTS, SESSIONS & SAFE SIMULATOR */}
+            {/* TAB 5: COLA Y SIMULADOR */}
             {activeTab === 'sessions' && (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                    {/* Left: Pending Google Sheets Queue + Drafts & Sessions */}
-                    <div className="space-y-4">
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                    <div className="xl:col-span-7 space-y-4">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2.5">
                                     <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
                                         <FileSpreadsheet className="w-4 h-4" />
                                     </div>
                                     <div>
                                         <h2 className="text-sm font-bold text-slate-900">
-                                            Leads de Google Sheets sin IA Activa
+                                            Leads de Google Sheets sin atención iniciada
                                         </h2>
                                         <p className="text-[11px] text-slate-500">
-                                            Activa en lote los leads que entraron antes de encender el motor.
+                                            Activa por lote los leads que ingresaron antes de encender el motor.
                                         </p>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center gap-1">
+                                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
                                     {(
                                         [
                                             { id: 'today', label: `Hoy (${sheetCounts.today.length})` },
@@ -2079,10 +2189,10 @@ export default function LeadQualifierConfig() {
                                             key={pill.id}
                                             type="button"
                                             onClick={() => setSheetDateFilter(pill.id)}
-                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                                            className={`px-2.5 py-1 rounded-lg font-medium transition ${
                                                 sheetDateFilter === pill.id
-                                                    ? 'bg-[#4449AA] border-[#4449AA] text-white'
-                                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                                                    : 'text-slate-500 hover:text-slate-800'
                                             }`}
                                         >
                                             {pill.label}
@@ -2098,14 +2208,12 @@ export default function LeadQualifierConfig() {
                             ) : (
                                 <>
                                     <div className="flex items-center justify-between text-[11px] text-slate-500 px-0.5">
-                                        <span>
-                                            Mostrando {filteredSheetLeads.length} lead(s) sin sesión IA aún
-                                        </span>
+                                        <span>Mostrando {filteredSheetLeads.length} lead(s) sin sesión</span>
                                         <div className="flex items-center gap-2">
                                             <button
                                                 type="button"
                                                 onClick={handleSelectAllFilteredSheetLeads}
-                                                className="font-bold text-[#4449AA] hover:underline"
+                                                className="font-semibold text-[#1D4ED8] hover:underline"
                                             >
                                                 {selectableFilteredIds.length > 0 &&
                                                 selectableFilteredIds.every((id) => selectedSheetLeadIds.includes(id))
@@ -2136,7 +2244,7 @@ export default function LeadQualifierConfig() {
                                                         !hasPhone
                                                             ? 'opacity-55 bg-slate-50 border-slate-200 cursor-not-allowed'
                                                             : checked
-                                                            ? 'bg-indigo-50/50 border-[#4449AA]/50 cursor-pointer'
+                                                            ? 'bg-[#EEF2FF]/60 border-[#1D4ED8]/40 cursor-pointer'
                                                             : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
                                                     }`}
                                                 >
@@ -2145,11 +2253,11 @@ export default function LeadQualifierConfig() {
                                                         disabled={!hasPhone}
                                                         checked={checked}
                                                         onChange={() => handleToggleSelectSheetLead(lead.id)}
-                                                        className="mt-0.5 w-3.5 h-3.5 accent-[#4449AA]"
+                                                        className="mt-0.5 w-3.5 h-3.5 accent-[#1D4ED8]"
                                                     />
                                                     <div className="flex-1 min-w-0">
                                                         <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                                            <div className="font-bold text-slate-900 truncate">
+                                                            <div className="font-semibold text-slate-900 truncate">
                                                                 {lead.name}
                                                                 {lead.company_name ? (
                                                                     <span className="font-normal text-slate-500">
@@ -2158,14 +2266,14 @@ export default function LeadQualifierConfig() {
                                                                     </span>
                                                                 ) : null}
                                                             </div>
-                                                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">
+                                                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">
                                                                 {formatSheetLeadTime(lead.created_at, activeTz, todayDateKey)}
                                                             </span>
                                                         </div>
                                                         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-slate-500">
                                                             <span>{lead.phone || 'Sin teléfono válido'}</span>
                                                             {painLabel && (
-                                                                <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                                                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-medium">
                                                                     {painLabel}
                                                                 </span>
                                                             )}
@@ -2181,12 +2289,12 @@ export default function LeadQualifierConfig() {
                             <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                                 <p className="text-[11px] text-slate-500 leading-snug">
                                     {!config.is_enabled
-                                        ? 'Enciende "Motor IA: ACTIVO" arriba y pulsa "Guardar Cambios" primero.'
+                                        ? 'Activa el motor arriba y guarda cambios primero.'
                                         : !savedConfigIsEnabled
-                                        ? 'Pulsa "Guardar Cambios" arriba para confirmar el Motor IA antes de enviar.'
+                                        ? 'Pulsa "Guardar cambios" arriba para confirmar antes de enviar.'
                                         : config.mode === 'auto'
-                                        ? 'Modo Automático: enviará el 1er WhatsApp al instante y aparecerán en Chats WhatsApp.'
-                                        : 'Modo Borrador: creará los borradores abajo para que los revises y envíes.'}
+                                        ? 'Modo Automático: enviará el primer WhatsApp al instante.'
+                                        : 'Modo Borrador: preparará los mensajes abajo para aprobación.'}
                                 </p>
                                 <Button
                                     type="button"
@@ -2197,24 +2305,24 @@ export default function LeadQualifierConfig() {
                                         !config.is_enabled ||
                                         !savedConfigIsEnabled
                                     }
-                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3.5 rounded-xl shrink-0"
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold h-8 px-3.5 rounded-xl shrink-0"
                                 >
                                     {enrollingBatch ? (
                                         <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
                                     ) : (
                                         <Send className="w-3.5 h-3.5 mr-1.5" />
                                     )}
-                                    Activar IA para Seleccionados ({selectedSheetLeadIds.length})
+                                    Iniciar en seleccionados ({selectedSheetLeadIds.length})
                                 </Button>
                             </div>
                         </div>
 
-                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4">
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <h2 className="text-sm font-bold text-slate-900">Cola de Borradores y Sesiones IA</h2>
+                                    <h2 className="text-sm font-bold text-slate-900">Borradores y conversaciones activas</h2>
                                     <p className="text-xs text-slate-500">
-                                        Aprueba mensajes en modo Borrador, pausa o reactiva un lead individual o abre su ficha CRM.
+                                        Aprueba borradores pendientes, pausa o reactiva el seguimiento individual o abre la ficha del lead.
                                     </p>
                                 </div>
                                 <button
@@ -2227,138 +2335,159 @@ export default function LeadQualifierConfig() {
                                 </button>
                             </div>
 
-                        {sessions.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">
-                                No hay sesiones registradas aún. Cuando actives el motor en modo Borrador o Automático y entre un lead por Sheets, aparecerá aquí.
-                            </div>
-                        ) : (
-                            <div className="space-y-3 max-h-[640px] overflow-y-auto pr-1">
-                                {sessions.map((s) => {
-                                    const badge = STATUS_BADGE[s.status] || {
-                                        label: s.status,
-                                        cls: 'bg-slate-100 text-slate-600 border-slate-200',
-                                    };
-                                    const advisor = team.find((m) => m.id === s.assigned_advisor_id);
-                                    const draftText = draftEdits[s.lead_id] ?? s.last_ai_draft ?? s.first_message_draft ?? '';
-                                    return (
-                                        <div key={s.id} className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <div>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-xs font-bold text-slate-900">
-                                                            {s.leads?.name || 'Prospecto'}
-                                                        </span>
-                                                        {s.leads?.company_name && (
-                                                            <span className="text-[11px] text-slate-500">
-                                                                · {s.leads.company_name}
+                            {sessions.length === 0 ? (
+                                <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">
+                                    Aún no hay conversaciones registradas.
+                                </div>
+                            ) : (
+                                <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
+                                    {sessions.map((s) => {
+                                        const badge = STATUS_BADGE[s.status] || {
+                                            label: s.status,
+                                            cls: 'bg-slate-100 text-slate-600 border-slate-200',
+                                        };
+                                        const advisor = team.find((m) => m.id === s.assigned_advisor_id);
+                                        const draftText =
+                                            draftEdits[s.lead_id] ?? s.last_ai_draft ?? s.first_message_draft ?? '';
+                                        return (
+                                            <div key={s.id} className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="text-xs font-bold text-slate-900">
+                                                                {s.leads?.name || 'Prospecto'}
+                                                            </span>
+                                                            {s.leads?.company_name && (
+                                                                <span className="text-[11px] text-slate-500">
+                                                                    · {s.leads.company_name}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[11px] text-slate-400">
+                                                            {s.leads?.phone || 'Sin teléfono'} · Turnos: {s.turn_count}
+                                                            {s.matched_playbook_id ? ` · ${s.matched_playbook_id}` : ''}
+                                                            {advisor ? ` · Asesor: ${advisor.full_name}` : ''}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        {s.recovered_after_followup && (
+                                                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                                Rescatado
                                                             </span>
                                                         )}
-                                                    </div>
-                                                    <div className="text-[11px] text-slate-400">
-                                                        {s.leads?.phone || 'Sin teléfono'} · Turnos: {s.turn_count}
-                                                        {s.matched_playbook_id ? ` · Playbook: ${s.matched_playbook_id}` : ''}
-                                                        {advisor ? ` · Asesor: ${advisor.full_name}` : ''}
-                                                    </div>
-                                                </div>
-
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    {s.recovered_after_followup && (
-                                                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">
-                                                            Rescatado por IA
-                                                        </span>
-                                                    )}
-                                                    {(Number(s.followup_count) || 0) > 0 && (
-                                                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold bg-indigo-50 text-indigo-700 border-indigo-200">
-                                                            Seguimientos: {s.followup_count}/{config.followup_max_attempts}
-                                                        </span>
-                                                    )}
-                                                    {s.followup_exhausted_at && (
-                                                        <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold bg-amber-50 text-amber-700 border-amber-200">
-                                                            Sin resp. tras {config.followup_max_attempts} toques
-                                                        </span>
-                                                    )}
-                                                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.cls}`}>
-                                                        {badge.label}
-                                                    </span>
-                                                    <Link
-                                                        to={`/leads?lead=${s.lead_id}`}
-                                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#4449AA]"
-                                                        title="Abrir ficha CRM"
-                                                    >
-                                                        <ExternalLink className="w-3.5 h-3.5" />
-                                                    </Link>
-                                                    {(s.status === 'active' || s.status === 'paused') && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleToggleSessionPause(s)}
-                                                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
-                                                            title={s.status === 'active' ? 'Pausar IA en este chat' : 'Reactivar IA'}
-                                                        >
-                                                            {s.status === 'active' ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {s.status === 'draft_pending' && (
-                                                <div className="space-y-2 pt-1">
-                                                    <textarea
-                                                        rows={3}
-                                                        value={draftText}
-                                                        onChange={(e) =>
-                                                            setDraftEdits((prev) => ({ ...prev, [s.lead_id]: e.target.value }))
-                                                        }
-                                                        className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-amber-50/30 text-xs text-slate-800"
-                                                    />
-                                                    <Button
-                                                        type="button"
-                                                        onClick={() => handleApproveDraft(s)}
-                                                        disabled={sendingDraftId === s.lead_id}
-                                                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3.5 rounded-xl"
-                                                    >
-                                                        {sendingDraftId === s.lead_id ? (
-                                                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                                                        ) : (
-                                                            <Send className="w-3.5 h-3.5 mr-1.5" />
+                                                        {(Number(s.followup_count) || 0) > 0 && (
+                                                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]">
+                                                                Seguimientos: {s.followup_count}/{config.followup_max_attempts}
+                                                            </span>
                                                         )}
-                                                        Aprobar y Enviar por WhatsApp
-                                                    </Button>
+                                                        {s.followup_exhausted_at && (
+                                                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-amber-50 text-amber-700 border-amber-200">
+                                                                Sin resp. tras {config.followup_max_attempts} toques
+                                                            </span>
+                                                        )}
+                                                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}`}>
+                                                            {badge.label}
+                                                        </span>
+                                                        <Link
+                                                            to={`/leads?lead=${s.lead_id}`}
+                                                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#1D4ED8]"
+                                                            title="Abrir ficha CRM"
+                                                        >
+                                                            <ExternalLink className="w-3.5 h-3.5" />
+                                                        </Link>
+                                                        {(s.status === 'active' || s.status === 'paused') && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleSessionPause(s)}
+                                                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                                                                title={
+                                                                    s.status === 'active'
+                                                                        ? 'Pausar seguimiento en este chat'
+                                                                        : 'Reactivar seguimiento'
+                                                                }
+                                                            >
+                                                                {s.status === 'active' ? (
+                                                                    <Pause className="w-3.5 h-3.5" />
+                                                                ) : (
+                                                                    <Play className="w-3.5 h-3.5" />
+                                                                )}
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 </div>
-                                            )}
 
-                                            {s.booked_meet_link && (
-                                                <div className="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
-                                                    <Calendar className="w-3.5 h-3.5 shrink-0" />
-                                                    <span>
-                                                        Demo: {s.booked_start_time ? new Date(s.booked_start_time).toLocaleString('es-SV') : ''} ·{' '}
-                                                        <a href={s.booked_meet_link} target="_blank" rel="noreferrer" className="underline font-bold">
-                                                            Abrir Meet
-                                                        </a>
-                                                    </span>
-                                                </div>
-                                            )}
+                                                {s.status === 'draft_pending' && (
+                                                    <div className="space-y-2 pt-1">
+                                                        <textarea
+                                                            rows={3}
+                                                            value={draftText}
+                                                            onChange={(e) =>
+                                                                setDraftEdits((prev) => ({
+                                                                    ...prev,
+                                                                    [s.lead_id]: e.target.value,
+                                                                }))
+                                                            }
+                                                            className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-amber-50/30 text-xs text-slate-800"
+                                                        />
+                                                        <Button
+                                                            type="button"
+                                                            onClick={() => handleApproveDraft(s)}
+                                                            disabled={sendingDraftId === s.lead_id}
+                                                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold h-8 px-3.5 rounded-xl"
+                                                        >
+                                                            {sendingDraftId === s.lead_id ? (
+                                                                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                                            ) : (
+                                                                <Send className="w-3.5 h-3.5 mr-1.5" />
+                                                            )}
+                                                            Aprobar y enviar por WhatsApp
+                                                        </Button>
+                                                    </div>
+                                                )}
 
-                                            {s.handoff_reason && (
-                                                <div className="text-[11px] text-slate-600 bg-slate-50 rounded-xl px-3 py-1.5">
-                                                    <strong>Motivo:</strong> {s.handoff_reason}
-                                                    {s.handoff_summary ? ` — ${s.handoff_summary}` : ''}
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
+                                                {s.booked_meet_link && (
+                                                    <div className="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
+                                                        <Calendar className="w-3.5 h-3.5 shrink-0" />
+                                                        <span>
+                                                            Demo:{' '}
+                                                            {s.booked_start_time
+                                                                ? new Date(s.booked_start_time).toLocaleString('es-SV')
+                                                                : ''}{' '}
+                                                            ·{' '}
+                                                            <a
+                                                                href={s.booked_meet_link}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="underline font-semibold"
+                                                            >
+                                                                Abrir Meet
+                                                            </a>
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                {s.handoff_reason && (
+                                                    <div className="text-[11px] text-slate-600 bg-slate-50 rounded-xl px-3 py-1.5">
+                                                        <strong>Motivo:</strong> {s.handoff_reason}
+                                                        {s.handoff_summary ? ` — ${s.handoff_summary}` : ''}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     </div>
 
-                    {/* Right: Safe Simulator */}
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                    {/* Right: Safe Conversation Simulator */}
+                    <div className="xl:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-4">
                         <div className="flex items-center justify-between">
                             <div>
-                                <h2 className="text-sm font-bold text-slate-900">Simulador Seguro (0 WhatsApps Reales)</h2>
+                                <h2 className="text-base font-bold text-slate-900">Simulador (sin envíos reales)</h2>
                                 <p className="text-xs text-slate-500">
-                                    Prueba prompts, dolores del Sheet, horario 10:00 PM y traspaso a humano sin enviar nada a clientes reales.
+                                    Prueba mensajes, horario nocturno y traspaso a asesor antes de enviar a clientes.
                                 </p>
                             </div>
                             <button
@@ -2374,7 +2503,7 @@ export default function LeadQualifierConfig() {
                             </button>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <input
                                 type="text"
                                 value={simName}
@@ -2398,26 +2527,32 @@ export default function LeadQualifierConfig() {
                             />
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-semibold text-slate-600">Hora simulada:</span>
-                            <button
-                                type="button"
-                                onClick={() => setSimTimeMode('day')}
-                                className={`px-2.5 py-1 rounded-lg border font-semibold ${
-                                    simTimeMode === 'day' ? 'bg-amber-50 border-amber-300 text-amber-800' : 'border-slate-200 text-slate-500'
-                                }`}
-                            >
-                                ☀️ 10:00 AM (Laboral)
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setSimTimeMode('night')}
-                                className={`px-2.5 py-1 rounded-lg border font-semibold ${
-                                    simTimeMode === 'night' ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'border-slate-200 text-slate-500'
-                                }`}
-                            >
-                                🌙 10:00 PM (Nocturno)
-                            </button>
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-slate-600">Horario simulado:</span>
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                                <button
+                                    type="button"
+                                    onClick={() => setSimTimeMode('day')}
+                                    className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                                        simTimeMode === 'day'
+                                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                                            : 'text-slate-500'
+                                    }`}
+                                >
+                                    10:00 AM (Laboral)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSimTimeMode('night')}
+                                    className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                                        simTimeMode === 'night'
+                                            ? 'bg-[#EEF2FF] text-[#1D4ED8] font-semibold'
+                                            : 'text-slate-500'
+                                    }`}
+                                >
+                                    10:00 PM (Nocturno)
+                                </button>
+                            </div>
                         </div>
 
                         <div className="flex flex-wrap gap-1.5">
@@ -2425,31 +2560,33 @@ export default function LeadQualifierConfig() {
                                 type="button"
                                 onClick={() => handleRunSimulation('')}
                                 disabled={simRunning}
-                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-medium text-slate-700"
                             >
-                                1. Simular 1er Saludo
+                                1. Simular 1er saludo
                             </button>
                             <button
                                 type="button"
                                 onClick={() => {
-                                    setSimIncoming('Sí me interesa ver cómo manejan las bodegas y el DTE, qué horarios tienen para una demo?');
-                                    handleRunSimulation('Sí me interesa ver cómo manejan las bodegas y el DTE, qué horarios tienen para una demo?');
+                                    const q = 'Sí me interesa ver cómo manejan las bodegas y el DTE, qué horarios tienen para una demo?';
+                                    setSimIncoming(q);
+                                    handleRunSimulation(q);
                                 }}
                                 disabled={simRunning}
-                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-medium text-slate-700"
                             >
-                                2. Pedir Demo
+                                2. Pedir demo
                             </button>
                             <button
                                 type="button"
                                 onClick={() => {
-                                    setSimIncoming('Quiero hablar con alguien en persona ahorita');
-                                    handleRunSimulation('Quiero hablar con alguien en persona ahorita');
+                                    const q = 'Quiero hablar con alguien en persona ahorita';
+                                    setSimIncoming(q);
+                                    handleRunSimulation(q);
                                 }}
                                 disabled={simRunning}
-                                className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700"
+                                className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-medium text-rose-700"
                             >
-                                3. Pedir Humano
+                                3. Pedir asesor
                             </button>
                         </div>
 
@@ -2468,7 +2605,7 @@ export default function LeadQualifierConfig() {
                                 type="button"
                                 onClick={() => handleRunSimulation()}
                                 disabled={simRunning}
-                                className="bg-[#4449AA] hover:bg-[#383d8f] text-white text-xs font-bold h-9 px-3.5 rounded-xl"
+                                className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-9 px-3.5 rounded-xl"
                             >
                                 {simRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Probar'}
                             </Button>
@@ -2477,16 +2614,16 @@ export default function LeadQualifierConfig() {
                         <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 min-h-[200px] max-h-[340px] overflow-y-auto space-y-2 text-xs">
                             {simHistory.length === 0 ? (
                                 <p className="text-slate-400 text-center py-8">
-                                    Pulsa "1. Simular 1er Saludo" o escribe un mensaje arriba para ver cómo responde el agente con tu configuración actual.
+                                    Pulsa &quot;1. Simular 1er saludo&quot; o escribe un mensaje para probar la respuesta.
                                 </p>
                             ) : (
                                 simHistory.map((line, i) => (
                                     <div
                                         key={i}
                                         className={`p-2.5 rounded-xl whitespace-pre-wrap ${
-                                            line.startsWith('👤')
+                                            line.startsWith('Prospecto:')
                                                 ? 'bg-white border border-slate-200 text-slate-800 ml-6'
-                                                : 'bg-indigo-50 border border-indigo-200 text-slate-900 mr-6'
+                                                : 'bg-[#EEF2FF] border border-[#C7D2FE] text-slate-900 mr-6'
                                         }`}
                                     >
                                         {line}
@@ -2499,14 +2636,14 @@ export default function LeadQualifierConfig() {
                             <div className="rounded-xl border border-slate-200 bg-white p-3 text-[11px] space-y-1 text-slate-600">
                                 <div>
                                     <strong>Acción detectada:</strong> {simResult.action} ·{' '}
-                                    <strong>Playbook:</strong> {simResult.matched_playbook || 'Default'} ·{' '}
-                                    <strong>¿Responde en este horario?:</strong>{' '}
+                                    <strong>Argumento:</strong> {simResult.matched_playbook || 'General'} ·{' '}
+                                    <strong>Responde en este horario:</strong>{' '}
                                     {simResult.will_respond_at_this_hour ? 'Sí' : 'No (24/7 apagado)'}
                                 </div>
                                 {simResult.advisor_alert_preview && (
                                     <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-slate-800 whitespace-pre-wrap">
-                                        <div className="font-bold text-emerald-800 mb-1 flex items-center gap-1">
-                                            <AlertTriangle className="w-3.5 h-3.5" /> Vista previa Alerta WhatsApp al Asesor:
+                                        <div className="font-semibold text-emerald-800 mb-1 flex items-center gap-1">
+                                            <AlertTriangle className="w-3.5 h-3.5" /> Vista previa alerta WhatsApp al asesor:
                                         </div>
                                         {simResult.advisor_alert_preview}
                                     </div>
