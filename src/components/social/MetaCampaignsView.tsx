@@ -1,22 +1,31 @@
 import { useMemo, useState } from 'react';
 import {
+    AlertTriangle,
     ArrowDownUp,
     ArrowUpRight,
     ChevronRight,
     Clock,
+    Loader2,
+    Pause,
+    Play,
     Plus,
     Search,
 } from 'lucide-react';
-import type {
-    CampaignWinnerSummary,
-    LeadQualityBreakdown,
-    MetaAdsCampaignPoint,
-    MetaAdsComparisonSummary,
-    MetaAdsInsightsResponse,
-    MetaAdsWonDealItem,
-} from '../../services/social/metaAdsService';
-import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
+import toast from 'react-hot-toast';
 import {
+    metaAdsService,
+    type CampaignWinnerSummary,
+    type LeadQualityBreakdown,
+    type MetaAdsCampaignPoint,
+    type MetaAdsComparisonSummary,
+    type MetaAdsInsightsResponse,
+    type MetaAdsWonDealItem,
+} from '../../services/social/metaAdsService';
+import { InfoHint } from '../InfoHint';
+import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
+import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
+import {
+    computeCampaignHealthAlerts,
     fmtCompactMetric,
     fmtUsd,
     formatDeltaPill,
@@ -44,6 +53,7 @@ interface MetaCampaignsViewProps {
     selectedAdAccountId?: string;
     onOpenConnect: () => void;
     onOpenLead: (leadId: string) => void;
+    onRefresh?: () => void;
 }
 
 export function MetaCampaignsView({
@@ -63,16 +73,49 @@ export function MetaCampaignsView({
     selectedAdAccountId,
     onOpenConnect,
     onOpenLead,
+    onRefresh,
 }: MetaCampaignsViewProps) {
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [sortMode, setSortMode] = useState<SortMode>('spend');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCampaign, setSelectedCampaign] = useState<MetaAdsCampaignPoint | null>(null);
+    const [launcherOpen, setLauncherOpen] = useState(false);
+    const [relaySource, setRelaySource] = useState<MetaAdsCampaignPoint | null>(null);
+    const [togglingId, setTogglingId] = useState<string | null>(null);
 
     const { campaigns } = useMemo(
         () => resolveCampaignsWithFallback(rawCampaigns, wonItems, backendWinner),
         [rawCampaigns, wonItems, backendWinner],
     );
+
+    const healthAlerts = useMemo(
+        () => (connected ? computeCampaignHealthAlerts(campaigns) : []),
+        [campaigns, connected],
+    );
+
+    const handleToggleCampaignStatus = async (c: MetaAdsCampaignPoint) => {
+        if (!companyId || !/^\d+$/.test(c.campaign_id)) return;
+        const nextStatus = c.normalized_status === 'active' ? 'PAUSED' : 'ACTIVE';
+        setTogglingId(c.campaign_id);
+        try {
+            await metaAdsService.toggleCampaignStatus(companyId, {
+                campaign_id: c.campaign_id,
+                status: nextStatus,
+                ad_account_id: selectedAdAccountId,
+            });
+            toast.success(
+                nextStatus === 'ACTIVE'
+                    ? `Campaña "${c.campaign_name}" activada en Meta`
+                    : `Campaña "${c.campaign_name}" pausada en Meta`,
+            );
+            onRefresh?.();
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo cambiar el estado en Meta');
+            if (err?.needs_write_permission) onOpenConnect();
+        } finally {
+            setTogglingId(null);
+        }
+    };
 
     const statusCounts = useMemo(() => {
         let active = 0;
@@ -158,9 +201,19 @@ export function MetaCampaignsView({
                     </div>
 
                     <div className="lg:px-5">
-                        <div className="text-[11px] font-semibold text-slate-500">Campañas activas</div>
+                        <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                            <span>Campañas activas</span>
+                            <InfoHint
+                                align="left"
+                                text="Cuántas campañas están gastando y mostrando anuncios hoy en Meta. Si llega a 0, el CRM te avisa arriba para crear o activar un relevo."
+                            />
+                        </div>
                         <div className="flex items-center gap-2 mt-1">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                            <span
+                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                    statusCounts.active > 0 ? 'bg-emerald-500' : 'bg-amber-500'
+                                }`}
+                            />
                             <span className="text-2xl sm:text-[26px] font-black text-slate-900 tracking-tight tabular-nums">
                                 {loading ? '…' : statusCounts.active}
                             </span>
@@ -171,7 +224,13 @@ export function MetaCampaignsView({
                     </div>
 
                     <div className="lg:px-5">
-                        <div className="text-[11px] font-semibold text-slate-500">Formularios Meta</div>
+                        <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                            <span>Formularios Meta</span>
+                            <InfoHint
+                                align="center"
+                                text="Cantidad total de formularios llenados en tus anuncios. Abajo ves los clics recibidos y el CTR (% que hizo clic tras ver el anuncio)."
+                            />
+                        </div>
                         <div className="text-2xl sm:text-[26px] font-black text-slate-900 mt-1 tracking-tight tabular-nums">
                             {loading ? '…' : summary.meta_leads.toLocaleString('en-US')}
                         </div>
@@ -181,8 +240,12 @@ export function MetaCampaignsView({
                     </div>
 
                     <div className="lg:pl-5">
-                        <div className="text-[11px] font-semibold text-slate-500">
-                            {hasBlendedDiff ? 'Costo / lead (Leads)' : 'Costo promedio / lead'}
+                        <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                            <span>{hasBlendedDiff ? 'Costo / lead (Leads)' : 'Costo promedio / lead'}</span>
+                            <InfoHint
+                                align="right"
+                                text="Cuánto pagaste en Meta por cada formulario recibido. ROAS CRM = cuántas veces regresó en ventas lo invertido. CPL válido = costo real tras descontar números erróneos."
+                            />
                         </div>
                         <div className="flex flex-wrap items-baseline gap-2 mt-1">
                             <span className="text-2xl sm:text-[26px] font-black text-[#1D4ED8] tracking-tight tabular-nums">
@@ -219,7 +282,54 @@ export function MetaCampaignsView({
                 </div>
             </div>
 
-            {/* 2. CONTROLES: ESTADO + BÚSQUEDA + ORDEN */}
+            {/* 1B. SMART HEALTH & RELAY ALERTS ("La pantalla te habla") */}
+            {!loading && healthAlerts.length > 0 && (
+                <div className="space-y-2">
+                    {healthAlerts.slice(0, 2).map((al) => {
+                        const matchedCamp = campaigns.find((c) => c.campaign_id === al.campaign_id) || null;
+                        const isCrit = al.severity === 'critical';
+                        return (
+                            <div
+                                key={al.id}
+                                className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                                    isCrit
+                                        ? 'bg-rose-50/70 border-rose-200/90 text-rose-950'
+                                        : 'bg-amber-50/75 border-amber-200/90 text-amber-950'
+                                }`}
+                            >
+                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                    <AlertTriangle
+                                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                            isCrit ? 'text-rose-600' : 'text-amber-600'
+                                        }`}
+                                    />
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-bold">{al.title}</p>
+                                        <p className="text-[11px] opacity-85 mt-0.5">{al.description}</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setRelaySource(al.type === 'no_active_campaigns' ? null : matchedCamp);
+                                        setLauncherOpen(true);
+                                    }}
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer transition ${
+                                        isCrit
+                                            ? 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
+                                            : 'bg-white hover:bg-amber-100/70 border border-amber-300 text-amber-950'
+                                    }`}
+                                >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    {al.cta_label}
+                                </button>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* 2. CONTROLES: ESTADO + BÚSQUEDA + ORDEN + NUEVA CAMPAÑA */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
                     {statusPills.map((pill) => {
@@ -270,6 +380,20 @@ export function MetaCampaignsView({
                             <option value="sales">Más ventas CRM</option>
                         </select>
                     </div>
+
+                    {connected && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setRelaySource(null);
+                                setLauncherOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer shrink-0 transition shadow-2xs"
+                        >
+                            <Plus className="w-3.5 h-3.5" />
+                            Nueva campaña
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -455,11 +579,35 @@ export function MetaCampaignsView({
                                         <th className="py-3 px-6">Campaña</th>
                                         <th className="py-3 px-4">Estado</th>
                                         <th className="py-3 px-4 text-right">Resultado</th>
-                                        <th className="py-3 px-4 text-right">Costo / Res.</th>
+                                        <th className="py-3 px-4 text-right">
+                                            <span className="inline-flex items-center justify-end gap-1">
+                                                Costo / Res.
+                                                <InfoHint
+                                                    align="center"
+                                                    text="Costo unitario por cada resultado principal (ej. costo por lead en Clientes Potenciales o por interacción en Crecimiento)."
+                                                />
+                                            </span>
+                                        </th>
                                         <th className="py-3 px-4 text-right">Gastado</th>
-                                        <th className="py-3 px-4 text-right">Alcance · CTR</th>
-                                        <th className="py-3 px-4 text-right">CRM (Leads · Cierres)</th>
-                                        <th className="py-3 px-6 text-right">Detalle</th>
+                                        <th className="py-3 px-4 text-right">
+                                            <span className="inline-flex items-center justify-end gap-1">
+                                                Alcance · CTR · Frec.
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Alcance = personas alcanzadas. CTR = % de clics sobre vistas. Frecuencia (ej. 2.55x) = cuántas veces vio el anuncio cada persona; arriba de 2.5x conviene rotar el anuncio."
+                                                />
+                                            </span>
+                                        </th>
+                                        <th className="py-3 px-4 text-right">
+                                            <span className="inline-flex items-center justify-end gap-1">
+                                                CRM (Leads · Cierres)
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Cuántos leads reales entraron a tu CRM desde esa campaña, cuántos llegaron con número erróneo y cuántas ventas ($ USD) se cerraron."
+                                                />
+                                            </span>
+                                        </th>
+                                        <th className="py-3 px-6 text-right">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -527,7 +675,19 @@ export function MetaCampaignsView({
                                                         {fmtCompactMetric(c.reach)}
                                                     </div>
                                                     <div className="text-[10.5px] text-slate-400">
-                                                        CTR {c.ctr}%{(c.frequency || 0) > 0 ? ` · ${c.frequency}x` : ''}
+                                                        CTR {c.ctr}%
+                                                        {(c.frequency || 0) > 0 && (
+                                                            <span
+                                                                className={
+                                                                    (c.frequency || 0) >= 2.5
+                                                                        ? 'text-amber-700 font-semibold'
+                                                                        : ''
+                                                                }
+                                                            >
+                                                                {' · '}
+                                                                {c.frequency}x
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </td>
                                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -567,9 +727,35 @@ export function MetaCampaignsView({
                                                     )}
                                                 </td>
                                                 <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                                                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#1D4ED8]">
-                                                        Ver <ArrowUpRight className="w-3.5 h-3.5" />
-                                                    </span>
+                                                    <div className="inline-flex items-center justify-end gap-2">
+                                                        {connected && /^\d+$/.test(c.campaign_id) && c.normalized_status !== 'completed' && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={togglingId === c.campaign_id}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleToggleCampaignStatus(c);
+                                                                }}
+                                                                title={
+                                                                    c.normalized_status === 'active'
+                                                                        ? 'Pausar campaña en Meta'
+                                                                        : 'Activar campaña en Meta'
+                                                                }
+                                                                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer disabled:opacity-50"
+                                                            >
+                                                                {togglingId === c.campaign_id ? (
+                                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                                ) : c.normalized_status === 'active' ? (
+                                                                    <Pause className="w-3 h-3" />
+                                                                ) : (
+                                                                    <Play className="w-3 h-3 text-emerald-600" />
+                                                                )}
+                                                            </button>
+                                                        )}
+                                                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#1D4ED8]">
+                                                            Ver <ArrowUpRight className="w-3.5 h-3.5" />
+                                                        </span>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -650,6 +836,20 @@ export function MetaCampaignsView({
                 selectedAdAccountId={selectedAdAccountId}
                 onClose={() => setSelectedCampaign(null)}
                 onOpenLead={onOpenLead}
+            />
+
+            {/* Minimalist SaaS 3-Step Meta Campaign Launcher */}
+            <MetaCampaignLauncherModal
+                open={launcherOpen}
+                companyId={companyId}
+                selectedAdAccountId={selectedAdAccountId}
+                relaySourceCampaign={relaySource}
+                onClose={() => {
+                    setLauncherOpen(false);
+                    setRelaySource(null);
+                }}
+                onCreated={() => onRefresh?.()}
+                onOpenConnect={onOpenConnect}
             />
         </div>
     );

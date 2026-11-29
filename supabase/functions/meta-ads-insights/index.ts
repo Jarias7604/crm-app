@@ -96,16 +96,77 @@ function toSvYmd(iso: string): string {
   }
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 12000) {
+async function fetchJsonWithTimeout(url: string, timeoutMs = 12000, init?: RequestInit) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { ...(init || {}), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, data };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function postMetaForm(url: string, params: Record<string, string>, timeoutMs = 20000) {
+  return fetchJsonWithTimeout(url, timeoutMs, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params).toString(),
+  });
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function isMetaPermissionError(errObj: any): boolean {
+  const code = Number(errObj?.code);
+  const msg = String(errObj?.message || '').toLowerCase();
+  return (
+    code === 200 ||
+    code === 10 ||
+    code === 294 ||
+    msg.includes('ads_management') ||
+    msg.includes('permission') ||
+    msg.includes('permiso')
+  );
+}
+
+async function resolveActiveAdAccount(supabase: any, companyId: string, requestedAdAccountId?: string | null) {
+  const { data: adAccounts } = await supabase
+    .from('social_accounts')
+    .select('id, account_id, account_name, display_name, access_token, is_default, metadata')
+    .eq('company_id', companyId)
+    .eq('platform', 'meta_ads')
+    .eq('is_active', true)
+    .order('is_default', { ascending: false })
+    .order('created_at', { ascending: true });
+
+  if (!adAccounts || adAccounts.length === 0) return null;
+  const normalizedReq = normalizeAdAccountId(requestedAdAccountId);
+  return (normalizedReq && adAccounts.find((a: any) => a.account_id === normalizedReq)) || adAccounts[0];
+}
+
+async function loadOpenAiKey(supabase: any, companyId: string): Promise<string> {
+  const { data: rows } = await supabase
+    .from('marketing_integrations')
+    .select('company_id, settings, is_active')
+    .eq('provider', 'openai')
+    .eq('is_active', true);
+
+  if (Array.isArray(rows) && rows.length > 0) {
+    const own = rows.find((r: any) => r.company_id === companyId && r.settings?.apiKey);
+    if (own?.settings?.apiKey) return String(own.settings.apiKey).trim();
+    const anyRow = rows.find((r: any) => r.settings?.apiKey);
+    if (anyRow?.settings?.apiKey) return String(anyRow.settings.apiKey).trim();
+  }
+  return String(Deno.env.get('OPENAI_API_KEY') || '').trim();
 }
 
 async function upsertMetaAdAccounts(
@@ -308,6 +369,559 @@ Deno.serve(async (req: Request) => {
         .eq('company_id', companyId)
         .eq('platform', 'meta_ads');
       return json({ ok: true });
+    }
+
+    // ── ACTION: get_launch_resources ─────────────────────────────────────────────
+    if (action === 'get_launch_resources') {
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads en Estadísticas o Conexiones.' }, 400);
+      }
+
+      const [permRes, pagesRes, aiFlyersRes, studioFlyersRes] = await Promise.all([
+        fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/me/permissions?access_token=${encodeURIComponent(activeAcc.access_token)}`,
+        ),
+        supabase
+          .from('social_accounts')
+          .select('id, account_id, account_name, display_name, access_token, avatar_url, metadata')
+          .eq('company_id', companyId)
+          .eq('platform', 'facebook')
+          .eq('is_active', true)
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('ai_generated_flyers')
+          .select('id, prompt_used, selected_url, image_urls, format, created_at')
+          .eq('company_id', companyId)
+          .order('created_at', { ascending: false })
+          .limit(12),
+        supabase
+          .from('marketing_flyers')
+          .select('id, name, thumbnail_url, bg_image_url, format, created_at')
+          .eq('company_id', companyId)
+          .order('created_at', { ascending: false })
+          .limit(12),
+      ]);
+
+      let hasWritePermission = activeAcc.metadata?.connection_mode === 'token';
+      if (permRes.ok && Array.isArray(permRes.data?.data)) {
+        const adsMgmt = permRes.data.data.find((p: any) => p?.permission === 'ads_management');
+        if (adsMgmt) hasWritePermission = adsMgmt.status === 'granted';
+        else hasWritePermission = false;
+      }
+
+      const dbPages = (pagesRes.data || []).map((p: any) => ({
+        id: p.metadata?.page_id || p.account_id,
+        name: p.display_name || p.account_name || 'Página de Facebook',
+        avatar_url: p.avatar_url || null,
+        access_token: p.access_token || null,
+      }));
+
+      // Fallback: check promote_pages directly on the ad account when no FB page row exists
+      let pages = dbPages.map(({ access_token: _tok, ...rest }: any) => rest);
+      if (pages.length === 0) {
+        const promRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/promote_pages?fields=id,name,picture{url}&limit=15&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+        );
+        if (promRes.ok && Array.isArray(promRes.data?.data)) {
+          pages = promRes.data.data.map((p: any) => ({
+            id: p.id,
+            name: p.name || 'Página de Facebook',
+            avatar_url: p.picture?.data?.url || null,
+          }));
+        }
+      }
+
+      const targetPageId = String(payload?.page_id || pages[0]?.id || '').trim();
+      let leadForms: Array<{ id: string; name: string; status: string; leads_count?: number }> = [];
+      if (targetPageId) {
+        const dbPageMatch = dbPages.find((p: any) => p.id === targetPageId);
+        const pageToken = dbPageMatch?.access_token || activeAcc.access_token;
+        const formsRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(pageToken)}`,
+        );
+        if (formsRes.ok && Array.isArray(formsRes.data?.data)) {
+          leadForms = formsRes.data.data.map((f: any) => ({
+            id: String(f.id),
+            name: String(f.name || 'Formulario Meta'),
+            status: String(f.status || 'ACTIVE'),
+            leads_count: typeof f.leads_count === 'number' ? f.leads_count : undefined,
+          }));
+        }
+      }
+
+      const flyers: Array<{ id: string; label: string; url: string; source: 'ai' | 'studio'; created_at: string }> = [];
+      for (const f of aiFlyersRes.data || []) {
+        const url = String(f.selected_url || (Array.isArray(f.image_urls) ? f.image_urls[0] : '') || '').trim();
+        if (url) {
+          flyers.push({
+            id: `ai_${f.id}`,
+            label: String(f.prompt_used || 'Flyer IA').slice(0, 60),
+            url,
+            source: 'ai',
+            created_at: f.created_at,
+          });
+        }
+      }
+      for (const f of studioFlyersRes.data || []) {
+        const url = String(f.thumbnail_url || f.bg_image_url || '').trim();
+        if (url) {
+          flyers.push({
+            id: `st_${f.id}`,
+            label: String(f.name || 'Flyer Studio').slice(0, 60),
+            url,
+            source: 'studio',
+            created_at: f.created_at,
+          });
+        }
+      }
+
+      return json({
+        ok: true,
+        has_write_permission: hasWritePermission,
+        ad_account: {
+          account_id: activeAcc.account_id,
+          account_name: activeAcc.display_name || activeAcc.account_name || activeAcc.account_id,
+          currency: activeAcc.metadata?.currency || 'USD',
+        },
+        pages,
+        lead_forms: leadForms,
+        flyers: flyers.slice(0, 16),
+      });
+    }
+
+    // ── ACTION: generate_ai_campaign_proposal ────────────────────────────────────
+    if (action === 'generate_ai_campaign_proposal') {
+      const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000).toISOString();
+      const [{ data: companyRow }, { data: recentLeads }] = await Promise.all([
+        supabase.from('companies').select('name').eq('id', companyId).maybeSingle(),
+        supabase
+          .from('leads')
+          .select('status, value, closing_amount, next_action_notes, raw_meta_payload, source')
+          .eq('company_id', companyId)
+          .gte('created_at', sixtyDaysAgo)
+          .limit(200),
+      ]);
+
+      const companyName = String(companyRow?.name || 'Nuestra Empresa').trim();
+      const leadsList = recentLeads || [];
+      let wonCount = 0;
+      let errCount = 0;
+      const painCounter = new Map<string, number>();
+
+      for (const l of leadsList) {
+        const bucket = classifyLeadPipelineStage(l.status);
+        if (bucket === 'won') wonCount++;
+        if (bucket === 'erroneous') errCount++;
+        const fields = l.raw_meta_payload?.fields;
+        const painRaw =
+          (fields && typeof fields === 'object'
+            ? fields['¿Cuál es tu principal punto de mejora?'] ||
+              fields['PUNTO DE MEJORA'] ||
+              fields['Punto de mejora']
+            : null) || l.next_action_notes;
+        const pain = String(painRaw || '').trim();
+        if (pain && pain.length <= 60) {
+          painCounter.set(pain, (painCounter.get(pain) || 0) + 1);
+        }
+      }
+      const topPains = [...painCounter.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([k]) => k);
+
+      const objective = String(payload?.objective || 'OUTCOME_LEADS');
+      const sourceCampaignName = String(payload?.source_campaign_name || '').trim();
+      const fallbackProposal = {
+        campaign_name: `${companyName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 14) || 'CRM'}_${objective === 'OUTCOME_ENGAGEMENT' ? 'CRECIMIENTO' : 'LEADS'}_ALWAYS_ON_SV`,
+        strategy_mode: 'always_on',
+        daily_budget_usd: 15,
+        recommended_angle:
+          topPains[0]
+            ? `Enfoque directo en "${topPains[0]}" (dolor principal en tus últimos ${leadsList.length} leads)`
+            : 'Propuesta directa enfocada en ahorro operativo, control en tiempo real y demo de 30 min',
+        ad_variations: [
+          {
+            label: 'Dolor principal (Directo)',
+            headline: `Control total para tu negocio sin hojas de Excel`,
+            primary_text: `¿Sigues perdiendo tiempo cuadrando inventarios, facturación y reportes a mano?\n\nEn ${companyName} ayudamos a empresas en El Salvador a controlar cada venta, bodega y factura DTE desde un solo sistema.\n\nSolicita una demo gratuita de 30 min y descúbrelo en vivo.`,
+            description: 'Demo personalizada por Google Meet · Implementación guiada',
+            cta: 'LEARN_MORE',
+          },
+          {
+            label: 'Facturación DTE y Rentabilidad',
+            headline: 'Cumple DTE y controla márgenes al centavo',
+            primary_text: `Factura electrónicamente directo a Hacienda sin reprocesos y conoce en segundos cuánto ganas en cada sucursal.\n\nDeja tus datos con tu número real de WhatsApp y te mostramos el sistema funcionando con tus propios flujos.`,
+            description: 'Respuesta en minutos por WhatsApp',
+            cta: 'SIGN_UP',
+          },
+          {
+            label: 'Prueba Social / Demo Rápida',
+            headline: 'Agenda tu demo en 30 minutos hoy',
+            primary_text: `Empresas salvadoreñas ya automatizaron sus ventas, compras e inventarios con ${companyName}.\n\nHaz clic abajo y elige el horario que más te convenga para ver la plataforma sin compromiso.`,
+            description: 'Cupos limitados esta semana',
+            cta: 'LEARN_MORE',
+          },
+        ],
+        video_script: `[0–5s GANCHO]: "¿Todavía manejas tu inventario, facturación DTE y reportes en Excel separados?"\n[5–18s SOLUCIÓN]: "Con ${companyName}, ves tus ventas, bodegas, DTE de Hacienda y cobranza en una sola pantalla en tiempo real."\n[18–25s CIERRE]: "Toca aquí abajo, deja tu WhatsApp y agenda una demo gratuita de 30 minutos esta semana."`,
+        anti_error_tips: [
+          'Usa un formulario de Meta en modo "Mayor intención" (Higher Intent) con pantalla de confirmación.',
+          `Actualmente registras ${errCount} lead(s) erróneos recientes: agrega una pregunta manual pidiendo confirmar el WhatsApp (+503...).`,
+        ],
+      };
+
+      const apiKey = await loadOpenAiKey(supabase, companyId);
+      if (!apiKey) {
+        return json({ ok: true, ai_powered: false, proposal: fallbackProposal });
+      }
+
+      try {
+        const prompt = `Eres Director de Marketing Performance B2B SaaS. Analiza esta empresa y responde SOLO JSON válido:
+Empresa: ${companyName}
+Objetivo campaña: ${objective === 'OUTCOME_ENGAGEMENT' ? 'Crecimiento / Interacción' : 'Generación de Leads (Formulario)'}
+Campaña previa a relevar: ${sourceCampaignName || 'Nueva campaña'}
+Últimos 60 días CRM: ${leadsList.length} leads totales, ${wonCount} ventas cerradas, ${errCount} números erróneos.
+Principales dolores detectados en leads: ${topPains.join(', ') || 'Control integral, DTE, inventarios'}.
+
+Devuelve este JSON exacto en español claro y profesional:
+{
+  "campaign_name": "NOMBRE_CORTO_EN_MAYUSCULAS_SIN_MES",
+  "strategy_mode": "always_on",
+  "daily_budget_usd": 15,
+  "recommended_angle": "Frase de 1 línea explicando por qué este ángulo dará mejor ROI",
+  "ad_variations": [
+    { "label": "Ángulo 1", "headline": "máx 45 caracteres", "primary_text": "texto persuasivo de 3 líneas con llamado a demo", "description": "subtítulo breve", "cta": "LEARN_MORE" },
+    { "label": "Ángulo 2", "headline": "máx 45 caracteres", "primary_text": "texto persuasivo de 3 líneas", "description": "subtítulo breve", "cta": "SIGN_UP" },
+    { "label": "Ángulo 3", "headline": "máx 45 caracteres", "primary_text": "texto persuasivo de 3 líneas", "description": "subtítulo breve", "cta": "LEARN_MORE" }
+  ],
+  "video_script": "Guión de 25 segundos separado en [0-5s Gancho], [5-18s Solución], [18-25s Cierre] listo para grabar o generar en HeyGen",
+  "anti_error_tips": ["consejo 1", "consejo 2"]
+}`;
+
+        const aiRes = await fetchJsonWithTimeout('https://api.openai.com/v1/chat/completions', 20000, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            response_format: { type: 'json_object' },
+            temperature: 0.5,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        });
+
+        if (aiRes.ok && aiRes.data?.choices?.[0]?.message?.content) {
+          const parsed = JSON.parse(aiRes.data.choices[0].message.content);
+          const usage = aiRes.data.usage || {};
+          const promptTokens = Number(usage.prompt_tokens) || 0;
+          const completionTokens = Number(usage.completion_tokens) || 0;
+          const totalTokens = Number(usage.total_tokens) || promptTokens + completionTokens;
+          const estimatedCostUsd = Number(((promptTokens * 0.15 + completionTokens * 0.6) / 1_000_000).toFixed(6));
+
+          await supabase.from('ai_usage_logs').insert({
+            company_id: companyId,
+            feature: 'meta_ads_ai_planner',
+            provider: 'openai',
+            model: 'gpt-4o-mini',
+            prompt_tokens: promptTokens,
+            completion_tokens: completionTokens,
+            total_tokens: totalTokens,
+            estimated_cost_usd: estimatedCostUsd,
+            metadata: { objective, company_name: companyName },
+          });
+
+          return json({
+            ok: true,
+            ai_powered: true,
+            estimated_cost_usd: estimatedCostUsd,
+            proposal: {
+              ...fallbackProposal,
+              ...parsed,
+              ad_variations:
+                Array.isArray(parsed.ad_variations) && parsed.ad_variations.length > 0
+                  ? parsed.ad_variations
+                  : fallbackProposal.ad_variations,
+            },
+          });
+        }
+      } catch (err) {
+        console.warn('[meta-ads-insights] AI proposal fallback:', err);
+      }
+      return json({ ok: true, ai_powered: false, proposal: fallbackProposal });
+    }
+
+    // ── ACTION: toggle_campaign_status ───────────────────────────────────────────
+    if (action === 'toggle_campaign_status') {
+      const campaignId = String(payload?.campaign_id || '').trim();
+      const nextStatus = payload?.status === 'ACTIVE' ? 'ACTIVE' : 'PAUSED';
+      if (!/^\d+$/.test(campaignId)) {
+        return json({ ok: false, error: 'campaign_id inválido' }, 400);
+      }
+
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Cuenta Meta Ads no encontrada' }, 404);
+      }
+
+      const updateRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}`,
+        { status: nextStatus, access_token: activeAcc.access_token },
+      );
+
+      if (!updateRes.ok || updateRes.data?.error) {
+        const errObj = updateRes.data?.error;
+        if (isMetaPermissionError(errObj)) {
+          return json(
+            {
+              ok: false,
+              needs_write_permission: true,
+              error:
+                'Tu conexión actual de Meta Ads solo tiene permiso de lectura (ads_read). Reconecta habilitando ads_management para activar o pausar campañas desde el CRM.',
+            },
+            403,
+          );
+        }
+        return json({
+          ok: false,
+          error: errObj?.message || `Meta rechazó actualizar la campaña (HTTP ${updateRes.status})`,
+        }, 400);
+      }
+
+      return json({ ok: true, campaign_id: campaignId, status: nextStatus });
+    }
+
+    // ── ACTION: create_meta_campaign ─────────────────────────────────────────────
+    if (action === 'create_meta_campaign') {
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 400);
+      }
+
+      const campaignName = String(payload?.campaign_name || '').trim();
+      const pageId = String(payload?.page_id || '').trim();
+      const objective = payload?.objective === 'OUTCOME_ENGAGEMENT' ? 'OUTCOME_ENGAGEMENT' : 'OUTCOME_LEADS';
+      const dailyBudgetUsd = Math.max(2, Number(payload?.daily_budget_usd) || 10);
+      const countries =
+        Array.isArray(payload?.countries) && payload.countries.length > 0
+          ? payload.countries.map((c: any) => String(c).toUpperCase().trim()).filter(Boolean)
+          : ['SV'];
+      const ageMin = Math.max(18, Math.min(65, Number(payload?.age_min) || 24));
+      const ageMax = Math.max(ageMin, Math.min(65, Number(payload?.age_max) || 60));
+      const publishStatus = payload?.publish_status === 'ACTIVE' ? 'ACTIVE' : 'PAUSED';
+      const leadFormId = String(payload?.lead_form_id || '').trim();
+      const headline = String(payload?.headline || '').trim();
+      const primaryText = String(payload?.primary_text || '').trim();
+      const description = String(payload?.description || '').trim();
+      const ctaType = String(payload?.cta || 'LEARN_MORE').trim() || 'LEARN_MORE';
+      const mediaUrl = String(payload?.media_url || '').trim();
+      const mediaType = payload?.media_type === 'video' ? 'video' : 'image';
+      const destinationUrl = String(payload?.destination_url || 'https://ariascrm.com').trim();
+
+      if (!campaignName) return json({ ok: false, error: 'Escribe el nombre de la campaña.' }, 400);
+      if (!pageId) return json({ ok: false, error: 'Selecciona la página de Facebook que publicará el anuncio.' }, 400);
+      if (objective === 'OUTCOME_LEADS' && !leadFormId) {
+        return json({ ok: false, error: 'Selecciona el Formulario Instantáneo de Meta para recibir los leads.' }, 400);
+      }
+      if (!mediaUrl || !primaryText || !headline) {
+        return json({ ok: false, error: 'Completa el creativo (imagen o video), título y texto del anuncio.' }, 400);
+      }
+
+      const token = activeAcc.access_token;
+      const adAccountId = activeAcc.account_id;
+
+      // 1) Always create campaign PAUSED first for safe atomic setup
+      const campRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/campaigns`,
+        {
+          name: campaignName,
+          objective,
+          status: 'PAUSED',
+          special_ad_categories: '[]',
+          is_adset_budget_sharing_enabled: 'false',
+          access_token: token,
+        },
+      );
+      if (!campRes.ok || !campRes.data?.id) {
+        const errObj = campRes.data?.error;
+        if (isMetaPermissionError(errObj)) {
+          return json(
+            {
+              ok: false,
+              needs_write_permission: true,
+              error:
+                'Tu conexión actual de Meta Ads solo tiene permiso de lectura (ads_read). Reconecta habilitando ads_management para crear campañas desde el CRM.',
+            },
+            403,
+          );
+        }
+        return json({ ok: false, error: errObj?.message || 'Meta rechazó crear la campaña.' }, 400);
+      }
+      const createdCampaignId = String(campRes.data.id);
+
+      // 2) Create AdSet
+      const adSetParams: Record<string, string> = {
+        name: `${campaignName} - Conjunto 1`,
+        campaign_id: createdCampaignId,
+        daily_budget: String(Math.round(dailyBudgetUsd * 100)),
+        billing_event: 'IMPRESSIONS',
+        optimization_goal: objective === 'OUTCOME_LEADS' ? 'LEAD_GENERATION' : 'POST_ENGAGEMENT',
+        bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+        targeting: JSON.stringify({
+          geo_locations: { countries },
+          age_min: ageMin,
+          age_max: ageMax,
+        }),
+        promoted_object: JSON.stringify({ page_id: pageId }),
+        status: 'PAUSED',
+        access_token: token,
+      };
+      if (payload?.start_time) adSetParams.start_time = String(payload.start_time);
+      if (payload?.stop_time) adSetParams.end_time = String(payload.stop_time);
+
+      const adSetRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adsets`,
+        adSetParams,
+      );
+      if (!adSetRes.ok || !adSetRes.data?.id) {
+        return json({
+          ok: false,
+          created_campaign_id: createdCampaignId,
+          error: `Campaña creada pausada (${createdCampaignId}), pero falló el Conjunto de Anuncios: ${adSetRes.data?.error?.message || 'Error en AdSet'}`,
+        }, 400);
+      }
+      const createdAdSetId = String(adSetRes.data.id);
+
+      // 3) Upload Media (Image bytes -> adimages OR Video URL -> advideos)
+      let creativeStorySpec: Record<string, any> | null = null;
+      if (mediaType === 'video') {
+        const vidRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/advideos`,
+          { file_url: mediaUrl, title: headline, access_token: token },
+          45000,
+        );
+        if (!vidRes.ok || !vidRes.data?.id) {
+          return json({
+            ok: false,
+            created_campaign_id: createdCampaignId,
+            error: `Meta rechazó el video: ${vidRes.data?.error?.message || 'No se pudo procesar el URL de video'}`,
+          }, 400);
+        }
+        creativeStorySpec = {
+          page_id: pageId,
+          video_data: {
+            video_id: String(vidRes.data.id),
+            message: primaryText,
+            title: headline,
+            ...(description ? { link_description: description } : {}),
+            call_to_action: {
+              type: ctaType,
+              value: leadFormId ? { lead_gen_form_id: leadFormId } : { link: destinationUrl },
+            },
+          },
+        };
+      } else {
+        const imgFetch = await fetch(mediaUrl);
+        if (!imgFetch.ok) {
+          return json({ ok: false, error: `No se pudo descargar la imagen seleccionada (${imgFetch.status}).` }, 400);
+        }
+        const bytes = new Uint8Array(await imgFetch.arrayBuffer());
+        const b64 = uint8ToBase64(bytes);
+        const upRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adimages`,
+          { bytes: b64, access_token: token },
+          30000,
+        );
+        const imagesObj = upRes.data?.images || {};
+        const firstKey = Object.keys(imagesObj)[0];
+        const imageHash = firstKey ? imagesObj[firstKey]?.hash : null;
+        if (!upRes.ok || !imageHash) {
+          return json({
+            ok: false,
+            created_campaign_id: createdCampaignId,
+            error: `Meta rechazó subir la imagen: ${upRes.data?.error?.message || 'Formato inválido'}`,
+          }, 400);
+        }
+        creativeStorySpec = {
+          page_id: pageId,
+          link_data: {
+            message: primaryText,
+            image_hash: imageHash,
+            name: headline,
+            ...(description ? { description } : {}),
+            link: destinationUrl,
+            call_to_action: {
+              type: ctaType,
+              value: leadFormId ? { lead_gen_form_id: leadFormId } : { link: destinationUrl },
+            },
+          },
+        };
+      }
+
+      // 4) Create AdCreative + Ad
+      const creativeRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adcreatives`,
+        {
+          name: `${campaignName} - Creativo`,
+          object_story_spec: JSON.stringify(creativeStorySpec),
+          access_token: token,
+        },
+      );
+      if (!creativeRes.ok || !creativeRes.data?.id) {
+        return json({
+          ok: false,
+          created_campaign_id: createdCampaignId,
+          error: `Campaña creada pausada (${createdCampaignId}), pero falló el Creativo: ${creativeRes.data?.error?.message || 'Error en AdCreative'}`,
+        }, 400);
+      }
+
+      const adRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/ads`,
+        {
+          name: `${campaignName} - Anuncio 1`,
+          adset_id: createdAdSetId,
+          creative: JSON.stringify({ creative_id: String(creativeRes.data.id) }),
+          status: 'PAUSED',
+          access_token: token,
+        },
+      );
+      if (!adRes.ok || !adRes.data?.id) {
+        return json({
+          ok: false,
+          created_campaign_id: createdCampaignId,
+          error: `Campaña creada pausada (${createdCampaignId}), pero falló el Anuncio: ${adRes.data?.error?.message || 'Error en Ad'}`,
+        }, 400);
+      }
+      const createdAdId = String(adRes.data.id);
+
+      // 5) Optionally activate if user picked ACTIVE
+      if (publishStatus === 'ACTIVE') {
+        await Promise.all([
+          postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
+            status: 'ACTIVE',
+            access_token: token,
+          }),
+          postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdSetId}`, {
+            status: 'ACTIVE',
+            access_token: token,
+          }),
+          postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdCampaignId}`, {
+            status: 'ACTIVE',
+            access_token: token,
+          }),
+        ]);
+      }
+
+      return json({
+        ok: true,
+        campaign_id: createdCampaignId,
+        adset_id: createdAdSetId,
+        creative_id: String(creativeRes.data.id),
+        ad_id: createdAdId,
+        campaign_name: campaignName,
+        status: publishStatus,
+      });
     }
 
     // ── ACTION: get_campaign_detail (Daily breakdown for single campaign) ────────

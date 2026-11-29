@@ -35,11 +35,13 @@ import type { SocialAccount } from '../../services/social/socialPublishService';
 import { MetaCampaignsView } from './MetaCampaignsView';
 import { formatDeltaPill } from './campaignDisplayUtils';
 import { MetaAdsIcon } from './SocialBrandKit';
+import { InfoHint } from '../InfoHint';
 
 interface PlanningAnalyticsTabProps {
     companyId: string;
     metaAdsAccounts: SocialAccount[];
     selectedAdAccountId?: string;
+    initialSubTab?: AnalyticsSubTab;
     onOpenConnect: () => void;
 }
 
@@ -150,12 +152,17 @@ export function PlanningAnalyticsTab({
     companyId,
     metaAdsAccounts,
     selectedAdAccountId,
+    initialSubTab,
     onOpenConnect,
 }: PlanningAnalyticsTabProps) {
     const navigate = useNavigate();
     const initialRange = getMetaAdsPresetRange('mtd');
 
-    const [subTab, setSubTab] = useState<AnalyticsSubTab>('overview');
+    const [subTab, setSubTab] = useState<AnalyticsSubTab>(initialSubTab || 'overview');
+
+    useEffect(() => {
+        if (initialSubTab) setSubTab(initialSubTab);
+    }, [initialSubTab]);
     const [preset, setPreset] = useState<MetaAdsDatePreset>('mtd');
     const [since, setSince] = useState(initialRange.since);
     const [until, setUntil] = useState(initialRange.until);
@@ -711,7 +718,13 @@ export function PlanningAnalyticsTab({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5">
-                            <span className="text-xs font-medium text-slate-500">Cohorte:</span>
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                                Cohorte:
+                                <InfoHint
+                                    align="right"
+                                    text="Distingue si la venta vino de un lead que entró en este mismo período (Mismo período) o de un prospecto que entró antes y se cerró ahora (Período anterior)."
+                                />
+                            </span>
                             <div className="inline-flex items-center rounded-xl border border-slate-200/90 bg-white p-0.5 shadow-2xs overflow-x-auto max-w-full">
                                 {cohortPills.map((opt) => {
                                     const active = cohortScope === opt.id;
@@ -738,8 +751,12 @@ export function PlanningAnalyticsTab({
                     <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 px-5 sm:px-6 py-5">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
                             <div className="lg:pr-6">
-                                <div className="text-xs font-medium text-slate-600">
-                                    Resultado después de inversión
+                                <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+                                    <span>Resultado después de inversión</span>
+                                    <InfoHint
+                                        align="left"
+                                        text="Dinero que queda tras restar lo invertido en anuncios. ROI (%) = ganancia neta sobre inversión. ROAS = cuántas veces regresa cada dólar invertido (ej. 1.75x = $1.75 por cada $1). CAC = costo promedio para cerrar 1 venta."
+                                    />
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2.5 mt-1.5">
                                     <span
@@ -826,7 +843,13 @@ export function PlanningAnalyticsTab({
                             </div>
 
                             <div className="lg:px-6">
-                                <div className="text-xs font-medium text-slate-600">Inversión total</div>
+                                <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+                                    <span>Inversión total</span>
+                                    <InfoHint
+                                        align="center"
+                                        text="Suma real cobrada por Meta Ads en el rango seleccionado (separa campañas de Leads y campañas de Crecimiento/Interacción)."
+                                    />
+                                </div>
                                 <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
                                     <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
                                         {loading ? '…' : fmtUsd(totalInvestment)}
@@ -847,7 +870,13 @@ export function PlanningAnalyticsTab({
                             </div>
 
                             <div className="lg:pl-6">
-                                <div className="text-xs font-medium text-slate-600">Formularios Meta</div>
+                                <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+                                    <span>Formularios Meta</span>
+                                    <InfoHint
+                                        align="right"
+                                        text="Personas que completaron el formulario del anuncio en Facebook o Instagram. CPL = costo promedio pagado por cada formulario recibido."
+                                    />
+                                </div>
                                 <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
                                     <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
                                         {loading ? '…' : summary.meta_leads.toLocaleString('en-US')}
@@ -1155,20 +1184,42 @@ export function PlanningAnalyticsTab({
 
                             <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100">
                                 <div>
-                                    <div className="text-xs font-medium text-slate-500">Alcance único</div>
+                                    <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                                        <span>Alcance único</span>
+                                        <InfoHint
+                                            align="left"
+                                            text="Personas distintas que vieron tu anuncio al menos una vez (a diferencia de Impresiones, que cuenta cuántas veces totales se mostró)."
+                                        />
+                                    </div>
                                     <div className="text-xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
                                         {summary.reach.toLocaleString('en-US')}
                                     </div>
                                 </div>
                                 <div className="pl-3 border-l border-slate-100">
-                                    <div className="text-xs font-medium text-slate-500">CTR</div>
+                                    <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                                        <span>CTR</span>
+                                        <InfoHint
+                                            align="center"
+                                            text="Porcentaje de personas que hicieron clic después de ver el anuncio. Arriba de 1.5% indica un anuncio atractivo en B2B."
+                                        />
+                                    </div>
                                     <div className="text-xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
                                         {summary.ctr}%
                                     </div>
                                 </div>
                                 <div className="pl-3 border-l border-slate-100">
-                                    <div className="text-xs font-medium text-slate-500">Frecuencia</div>
-                                    <div className="text-xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                                    <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                                        <span>Frecuencia</span>
+                                        <InfoHint
+                                            align="right"
+                                            text="Cuántas veces promedio vio el mismo anuncio cada persona (ej. 2.5x = dos veces y media). Si pasa de 2.5x el público se cansa y conviene cambiar la imagen o video."
+                                        />
+                                    </div>
+                                    <div
+                                        className={`text-xl font-black mt-1 tracking-tight tabular-nums ${
+                                            (summary.frequency || 0) >= 2.5 ? 'text-amber-700' : 'text-slate-900'
+                                        }`}
+                                    >
                                         {(summary.frequency || 0) > 0 ? `${summary.frequency}x` : '—'}
                                     </div>
                                 </div>
@@ -1193,12 +1244,20 @@ export function PlanningAnalyticsTab({
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EFF6FF] text-[#1D4ED8]">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EFF6FF] text-[#1D4ED8]">
                                         Cierre cohorte: {metaQuality.close_rate_total_pct}% ({metaQuality.close_rate_valid_pct}% s/válidos)
+                                        <InfoHint
+                                            align="right"
+                                            text="Porcentaje de leads de este período que ya cerraron venta. 's/válidos' descuenta los números falsos/erróneos para medir la efectividad real del equipo."
+                                        />
                                     </span>
                                     {metaCac !== null && (
-                                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
                                             CAC Meta: {fmtUsd(metaCac)}
+                                            <InfoHint
+                                                align="right"
+                                                text="Costo promedio de pauta necesario para ganar 1 cliente nuevo (Inversión Meta ÷ ventas cerradas de Meta)."
+                                            />
                                         </span>
                                     )}
                                 </div>
@@ -1390,8 +1449,12 @@ export function PlanningAnalyticsTab({
                                     }`}
                                 >
                                     <div className="flex items-center justify-between gap-1">
-                                        <span className="text-[11px] font-semibold text-rose-800">
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-800">
                                             Erróneos (llegaron mal)
+                                            <InfoHint
+                                                align="left"
+                                                text="Leads cuyo teléfono no tiene WhatsApp o llegaron mal escritos. Abajo ves cuánto costó cada lead válido real tras descontar ese desperdicio."
+                                            />
                                         </span>
                                         {Boolean(metaQuality.bucket_lead_ids?.erroneous?.length) && (
                                             <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-700 shrink-0">
@@ -1774,6 +1837,7 @@ export function PlanningAnalyticsTab({
                     selectedAdAccountId={selectedAdAccountId}
                     onOpenConnect={onOpenConnect}
                     onOpenLead={openLeadInCrm}
+                    onRefresh={loadInsights}
                 />
             )}
 

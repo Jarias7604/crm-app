@@ -66,7 +66,13 @@ export function initiateMetaOAuth(companyId: string) {
     window.location.href = url;
 }
 
-export const META_ADS_SCOPES = ['ads_read', 'business_management'].join(',');
+export const META_ADS_SCOPES = [
+    'ads_read',
+    'ads_management',
+    'business_management',
+    'pages_show_list',
+    'pages_read_engagement',
+].join(',');
 
 export function initiateMetaAdsOAuth(companyId: string) {
     const cleanOrigin = window.location.origin.replace('://www.', '://');
@@ -720,7 +726,7 @@ export function SocialConnectionsGrid({
                                 Opción 1 · Conexión rápida 1 clic (Facebook OAuth)
                             </div>
                             <p className="text-[11px] text-slate-600">
-                                Solicita únicamente permiso <code>ads_read</code> y <code>business_management</code> para leer tus cuentas publicitarias.
+                                Solicita permiso <code>ads_read</code>, <code>ads_management</code> y <code>business_management</code> para leer métricas reales y crear o pausar campañas desde el CRM.
                             </p>
                             <button
                                 type="button"
@@ -737,7 +743,7 @@ export function SocialConnectionsGrid({
                                 Opción 2 · Token Permanente (Business Manager — Recomendado)
                             </div>
                             <p className="text-[11px] text-slate-500">
-                                Pega el token de Usuario del Sistema con permiso <code>ads_read</code>. No caduca ni depende de revisión de app.
+                                Pega el token de Usuario del Sistema con permisos <code>ads_read</code> y <code>ads_management</code>. No caduca ni depende de revisión de app.
                             </p>
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">

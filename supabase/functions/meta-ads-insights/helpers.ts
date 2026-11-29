@@ -1532,3 +1532,104 @@ export function enrichAndRankCampaigns(
     },
   };
 }
+
+export interface MetaCampaignHealthAlert {
+  id: string;
+  severity: 'critical' | 'warning' | 'info';
+  type: 'no_active_campaigns' | 'ending_soon' | 'creative_fatigue';
+  title: string;
+  description: string;
+  campaign_id?: string;
+  campaign_name?: string;
+  cta_label: string;
+}
+
+export function computeCampaignHealthAlerts(
+  campaigns: Array<{
+    campaign_id: string;
+    campaign_name: string;
+    normalized_status?: string;
+    days_left?: number | null;
+    frequency?: number | null;
+    spend?: number;
+  }>,
+): MetaCampaignHealthAlert[] {
+  const alerts: MetaCampaignHealthAlert[] = [];
+  if (!Array.isArray(campaigns) || campaigns.length === 0) return alerts;
+
+  const activeCampaigns = campaigns.filter((c) => c.normalized_status === 'active');
+  if (activeCampaigns.length === 0) {
+    alerts.push({
+      id: 'no_active_campaigns',
+      severity: 'critical',
+      type: 'no_active_campaigns',
+      title: 'Sin campañas activas en este momento',
+      description:
+        'Actualmente tienes 0 campañas activas generando prospectos. Crea un relevo continuo (Always-On) para no cortar el flujo de leads.',
+      campaign_id: campaigns[0]?.campaign_id,
+      campaign_name: campaigns[0]?.campaign_name,
+      cta_label: 'Crear campaña',
+    });
+  }
+
+  for (const camp of activeCampaigns) {
+    if (typeof camp.days_left === 'number' && camp.days_left >= 0 && camp.days_left <= 3) {
+      alerts.push({
+        id: `ending_${camp.campaign_id}`,
+        severity: 'warning',
+        type: 'ending_soon',
+        title:
+          camp.days_left === 0
+            ? `Termina hoy: ${camp.campaign_name}`
+            : `Termina en ${camp.days_left} día${camp.days_left === 1 ? '' : 's'}: ${camp.campaign_name}`,
+        description:
+          'Programa el relevo antes de que finalice para mantener el aprendizaje de Meta y evitar quedarte en 0.',
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        cta_label: 'Programar relevo',
+      });
+    }
+  }
+
+  const fatiguePool = activeCampaigns.length > 0 ? activeCampaigns : campaigns;
+  for (const camp of fatiguePool) {
+    const freq = Number(camp.frequency) || 0;
+    if ((Number(camp.spend) || 0) > 0 && freq >= 2.5) {
+      alerts.push({
+        id: `fatigue_${camp.campaign_id}`,
+        severity: 'warning',
+        type: 'creative_fatigue',
+        title: `Fatiga de anuncio (${freq.toFixed(2)}x): ${camp.campaign_name}`,
+        description:
+          'La misma persona ya vio este anuncio más de 2.5 veces. Conviene rotar imagen o video para que no suba el costo por lead.',
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        cta_label: 'Crear relevo',
+      });
+    }
+  }
+
+  return alerts;
+}
+
+export function buildStandardizedCampaignName(
+  brandOrProduct: string,
+  objective: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT' | string,
+  mode: 'always_on' | 'scheduled_relay',
+  countryCode = 'SV',
+): string {
+  const slug = String(brandOrProduct || 'CRM')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18) || 'CRM';
+  const objTag = objective === 'OUTCOME_ENGAGEMENT' ? 'CRECIMIENTO' : 'LEADS';
+  const modeTag = mode === 'always_on' ? 'ALWAYS_ON' : 'RELEVO';
+  const country = String(countryCode || 'SV')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 4) || 'SV';
+  return `${slug}_${objTag}_${modeTag}_${country}`;
+}

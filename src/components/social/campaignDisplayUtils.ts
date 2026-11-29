@@ -4,6 +4,11 @@ import type {
     MetaAdsCampaignPoint,
     MetaAdsWonDealItem,
 } from '../../services/social/metaAdsService';
+export {
+    buildStandardizedCampaignName,
+    computeCampaignHealthAlerts,
+    type MetaCampaignHealthAlert,
+} from '../../../supabase/functions/meta-ads-insights/helpers';
 
 export function fmtUsd(n: number | null | undefined, decimals = 2): string {
     const val = Number(n) || 0;

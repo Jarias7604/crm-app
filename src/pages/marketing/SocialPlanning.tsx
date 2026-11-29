@@ -52,6 +52,11 @@ import {
 } from '../../components/social/SocialBrandKit';
 import { PostLivePreview } from '../../components/social/PostLivePreview';
 import { PlanningAnalyticsTab } from '../../components/social/PlanningAnalyticsTab';
+import {
+    computeCampaignHealthAlerts,
+    type MetaCampaignHealthAlert,
+} from '../../components/social/campaignDisplayUtils';
+import { getMetaAdsPresetRange, metaAdsService } from '../../services/social/metaAdsService';
 import { groupSocialBrands, pickDistinctPlatformAccounts } from '../../lib/socialBrandMatcher';
 
 type PlanningTab = 'calendar' | 'list' | 'deleted' | 'analytics' | 'connections';
@@ -256,6 +261,36 @@ export default function SocialPlanning() {
         const defaultAd = metaAdsAccounts.find((a) => a.is_default && a.account_id) || metaAdsAccounts[0];
         return defaultAd?.account_id || undefined;
     }, [activeBrand, activeSingleAccount, brandGroups, metaAdsAccounts]);
+
+    const [analyticsInitialSubTab, setAnalyticsInitialSubTab] = useState<'overview' | 'campaigns' | 'sales'>('overview');
+    const [calendarAdsStatus, setCalendarAdsStatus] = useState<{
+        activeCount: number;
+        alerts: MetaCampaignHealthAlert[];
+    } | null>(null);
+
+    useEffect(() => {
+        if (!companyId || metaAdsAccounts.length === 0) {
+            setCalendarAdsStatus(null);
+            return;
+        }
+        let cancelled = false;
+        const { since, until } = getMetaAdsPresetRange('mtd');
+        metaAdsService
+            .getInsights(companyId, { since, until, ad_account_id: selectedMetaAdAccountId })
+            .then((res) => {
+                if (cancelled || !res.connected) return;
+                const camps = res.campaigns || [];
+                const activeCount = camps.filter((c) => c.normalized_status === 'active').length;
+                const alerts = computeCampaignHealthAlerts(camps);
+                setCalendarAdsStatus({ activeCount, alerts });
+            })
+            .catch(() => {
+                // Silent fallback if insights fail while on calendar tab
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [companyId, metaAdsAccounts.length, selectedMetaAdAccountId]);
     const brandPostCounts = useMemo(() => {
         const map: Record<string, number> = {};
         for (const b of brandGroups) {
@@ -1681,6 +1716,48 @@ export default function SocialPlanning() {
                 {/* TAB 1: CALENDAR (HOURLY & CARDS) */}
                 {activeTab === 'calendar' && (
                     <>
+                        {calendarAdsStatus && (
+                            <div
+                                className={`rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                                    calendarAdsStatus.activeCount === 0
+                                        ? 'bg-rose-50/75 border-rose-200 text-rose-900'
+                                        : calendarAdsStatus.alerts.length > 0
+                                          ? 'bg-amber-50/75 border-amber-200 text-amber-900'
+                                          : 'bg-[#F4F7FC] border-slate-200/80 text-slate-700'
+                                }`}
+                            >
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                        className={`w-2 h-2 rounded-full shrink-0 ${
+                                            calendarAdsStatus.activeCount === 0
+                                                ? 'bg-rose-500'
+                                                : calendarAdsStatus.alerts.length > 0
+                                                  ? 'bg-amber-500'
+                                                  : 'bg-emerald-500'
+                                        }`}
+                                    />
+                                    <span className="truncate font-medium">
+                                        {calendarAdsStatus.activeCount === 0
+                                            ? 'Meta Ads: 0 campañas activas — programa un relevo para no frenar tus leads.'
+                                            : calendarAdsStatus.alerts.length > 0
+                                              ? `Meta Ads: ${calendarAdsStatus.activeCount} activa(s) · ${calendarAdsStatus.alerts[0].title}`
+                                              : `Meta Ads: ${calendarAdsStatus.activeCount} campaña(s) activa(s) en este período.`}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAnalyticsInitialSubTab('campaigns');
+                                        setActiveTab('analytics');
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8] hover:underline shrink-0 cursor-pointer"
+                                >
+                                    Ver campañas / Crear relevo
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
+                        )}
+
                         {calendarMode === 'hourly' ? (
                             <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden flex flex-col">
                                 {/* Sticky 7-Day Header */}
@@ -2285,6 +2362,7 @@ export default function SocialPlanning() {
                         companyId={companyId}
                         metaAdsAccounts={metaAdsAccounts}
                         selectedAdAccountId={selectedMetaAdAccountId}
+                        initialSubTab={analyticsInitialSubTab}
                         onOpenConnect={() => setActiveTab('connections')}
                     />
                 )}

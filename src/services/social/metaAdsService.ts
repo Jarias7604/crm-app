@@ -358,12 +358,83 @@ export function getMetaAdsPresetRange(preset: Exclude<MetaAdsDatePreset, 'custom
     return { since: toSvYmd(ref), until: today };
 }
 
+export interface MetaLaunchPageOption {
+    id: string;
+    name: string;
+    avatar_url?: string | null;
+}
+
+export interface MetaLeadFormOption {
+    id: string;
+    name: string;
+    status: string;
+    leads_count?: number;
+}
+
+export interface MetaFlyerOption {
+    id: string;
+    label: string;
+    url: string;
+    source: 'ai' | 'studio';
+    created_at: string;
+}
+
+export interface MetaLaunchResourcesResponse {
+    ok: boolean;
+    has_write_permission: boolean;
+    ad_account: {
+        account_id: string;
+        account_name: string;
+        currency: string;
+    };
+    pages: MetaLaunchPageOption[];
+    lead_forms: MetaLeadFormOption[];
+    flyers: MetaFlyerOption[];
+}
+
+export interface AiCampaignVariation {
+    label: string;
+    headline: string;
+    primary_text: string;
+    description: string;
+    cta: 'LEARN_MORE' | 'SIGN_UP' | string;
+}
+
+export interface AiCampaignProposal {
+    campaign_name: string;
+    strategy_mode: 'always_on' | 'scheduled_relay';
+    daily_budget_usd: number;
+    recommended_angle: string;
+    ad_variations: AiCampaignVariation[];
+    video_script: string;
+    anti_error_tips: string[];
+}
+
 export const metaAdsService = {
     async invoke<T = any>(body: Record<string, any>): Promise<T> {
         const { data, error } = await supabase.functions.invoke('meta-ads-insights', { body });
-        if (error) throw new Error(error.message || 'Error al consultar Meta Ads');
+        if (error) {
+            let detailedMessage = '';
+            let needsWrite = false;
+            try {
+                const errJson = await (error as any).context?.json?.();
+                detailedMessage = String(errJson?.error || errJson?.message || '').trim();
+                needsWrite = Boolean(errJson?.needs_write_permission);
+            } catch {
+                // Ignore response body parse failure
+            }
+            const err = new Error(detailedMessage || error.message || 'Error al consultar Meta Ads') as Error & {
+                needs_write_permission?: boolean;
+            };
+            if (needsWrite) err.needs_write_permission = true;
+            throw err;
+        }
         if (data && data.ok === false) {
-            throw new Error(data.error || 'Error en Meta Ads');
+            const err = new Error(data.error || 'Error en Meta Ads') as Error & {
+                needs_write_permission?: boolean;
+            };
+            if (data.needs_write_permission) err.needs_write_permission = true;
+            throw err;
         }
         return data as T;
     },
@@ -425,6 +496,83 @@ export const metaAdsService = {
             action: 'disconnect',
             company_id: companyId,
             account_row_id: accountRowId,
+        });
+    },
+
+    async getLaunchResources(
+        companyId: string,
+        params?: { ad_account_id?: string | null; page_id?: string | null },
+    ): Promise<MetaLaunchResourcesResponse> {
+        return this.invoke<MetaLaunchResourcesResponse>({
+            action: 'get_launch_resources',
+            company_id: companyId,
+            ...(params?.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params?.page_id ? { page_id: params.page_id } : {}),
+        });
+    },
+
+    async generateAiCampaignProposal(
+        companyId: string,
+        params?: { objective?: string; source_campaign_name?: string | null },
+    ): Promise<{ ok: boolean; ai_powered: boolean; estimated_cost_usd?: number; proposal: AiCampaignProposal }> {
+        return this.invoke({
+            action: 'generate_ai_campaign_proposal',
+            company_id: companyId,
+            ...(params?.objective ? { objective: params.objective } : {}),
+            ...(params?.source_campaign_name ? { source_campaign_name: params.source_campaign_name } : {}),
+        });
+    },
+
+    async createMetaCampaign(
+        companyId: string,
+        payload: {
+            ad_account_id?: string | null;
+            page_id: string;
+            campaign_name: string;
+            objective: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT';
+            daily_budget_usd: number;
+            countries: string[];
+            age_min: number;
+            age_max: number;
+            strategy_mode: 'always_on' | 'scheduled_relay';
+            start_time?: string;
+            stop_time?: string;
+            publish_status: 'PAUSED' | 'ACTIVE';
+            lead_form_id?: string;
+            headline: string;
+            primary_text: string;
+            description?: string;
+            cta: string;
+            media_url: string;
+            media_type: 'image' | 'video';
+            destination_url?: string;
+        },
+    ): Promise<{
+        ok: boolean;
+        campaign_id: string;
+        adset_id: string;
+        creative_id: string;
+        ad_id: string;
+        campaign_name: string;
+        status: 'PAUSED' | 'ACTIVE';
+    }> {
+        return this.invoke({
+            action: 'create_meta_campaign',
+            company_id: companyId,
+            ...payload,
+        });
+    },
+
+    async toggleCampaignStatus(
+        companyId: string,
+        params: { campaign_id: string; status: 'ACTIVE' | 'PAUSED'; ad_account_id?: string | null },
+    ): Promise<{ ok: boolean; campaign_id: string; status: 'ACTIVE' | 'PAUSED' }> {
+        return this.invoke({
+            action: 'toggle_campaign_status',
+            company_id: companyId,
+            campaign_id: params.campaign_id,
+            status: params.status,
+            ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
         });
     },
 };

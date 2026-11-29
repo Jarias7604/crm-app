@@ -722,3 +722,52 @@ test('15. classifyLeadPipelineStage, computeLeadQualityBreakdown, and enrichAndR
     { advisor_id: 'adv-2', advisor_name: 'Grecia Vasquez', count: 1, lead_ids: ['4'] },
   ]);
 });
+
+test('16. computeCampaignHealthAlerts and buildStandardizedCampaignName flag 0 active, ending <=3d, and >=2.5x fatigue', () => {
+  const zeroActiveAlerts = mod.computeCampaignHealthAlerts([
+    {
+      campaign_id: 'c1',
+      campaign_name: 'CAMPAÑA NOV',
+      normalized_status: 'paused',
+      frequency: 2.55,
+      spend: 525.37,
+    },
+  ]);
+  assert.equal(zeroActiveAlerts.some((a) => a.type === 'no_active_campaigns' && a.severity === 'critical'), true);
+  assert.equal(zeroActiveAlerts.some((a) => a.type === 'creative_fatigue'), true);
+
+  const endingAndFatigue = mod.computeCampaignHealthAlerts([
+    {
+      campaign_id: 'c2',
+      campaign_name: 'ERP_LEADS_ALWAYS_ON_SV',
+      normalized_status: 'active',
+      days_left: 2,
+      frequency: 2.6,
+      spend: 120,
+    },
+  ]);
+  assert.equal(endingAndFatigue.some((a) => a.type === 'no_active_campaigns'), false);
+  assert.equal(endingAndFatigue.some((a) => a.type === 'ending_soon'), true);
+  assert.equal(endingAndFatigue.some((a) => a.type === 'creative_fatigue'), true);
+
+  const healthy = mod.computeCampaignHealthAlerts([
+    {
+      campaign_id: 'c3',
+      campaign_name: 'ERP_LEADS_ALWAYS_ON_SV',
+      normalized_status: 'active',
+      days_left: null,
+      frequency: 1.4,
+      spend: 80,
+    },
+  ]);
+  assert.equal(healthy.length, 0);
+
+  assert.equal(
+    mod.buildStandardizedCampaignName('Arias ERP', 'OUTCOME_LEADS', 'always_on', 'SV'),
+    'ARIAS_ERP_LEADS_ALWAYS_ON_SV',
+  );
+  assert.equal(
+    mod.buildStandardizedCampaignName('Facturación DTE', 'OUTCOME_ENGAGEMENT', 'scheduled_relay', 'gt'),
+    'FACTURACION_DTE_CRECIMIENTO_RELEVO_GT',
+  );
+});
