@@ -354,7 +354,15 @@ export const leadQualifierService = {
         return (data || []) as ProductOption[];
     },
 
-    async updateMemberPhone(userId: string, phone: string): Promise<string> {
+    async updateMemberPhone(userId: string, phone: string | null): Promise<string | null> {
+        if (phone === null || phone.trim() === '') {
+            const { error } = await supabase
+                .from('profiles')
+                .update({ phone: null })
+                .eq('id', userId);
+            if (error) throw error;
+            return null;
+        }
         const cleaned = phone.replace(/[^\d+]/g, '').trim();
         const digits = cleaned.replace(/\D/g, '');
         if (digits.length < 8) {

@@ -178,6 +178,7 @@ export default function LeadQualifierConfig() {
 
     const [testAdvisorId, setTestAdvisorId] = useState<string>('');
     const [quickPhone, setQuickPhone] = useState<string>('');
+    const [editingPhone, setEditingPhone] = useState(false);
     const [savingPhone, setSavingPhone] = useState(false);
     const [sendingTestWa, setSendingTestWa] = useState(false);
     const [runningSla, setRunningSla] = useState(false);
@@ -418,9 +419,28 @@ export default function LeadQualifierConfig() {
                 prev.map((m) => (m.id === selectedTestAdvisor.id ? { ...m, phone: savedPhone } : m)),
             );
             setQuickPhone('');
+            setEditingPhone(false);
             toast.success('WhatsApp guardado. Ya puedes enviar la alerta de prueba.');
         } catch (err: any) {
             toast.error(err?.message || 'No se pudo guardar el teléfono');
+        } finally {
+            setSavingPhone(false);
+        }
+    };
+
+    const handleClearQuickPhone = async () => {
+        if (!selectedTestAdvisor) return;
+        setSavingPhone(true);
+        try {
+            await leadQualifierService.updateMemberPhone(selectedTestAdvisor.id, null);
+            setTeam((prev) =>
+                prev.map((m) => (m.id === selectedTestAdvisor.id ? { ...m, phone: null } : m)),
+            );
+            setQuickPhone('');
+            setEditingPhone(false);
+            toast.success('Número removido de este asesor');
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo quitar el teléfono');
         } finally {
             setSavingPhone(false);
         }
@@ -2066,6 +2086,7 @@ export default function LeadQualifierConfig() {
                                     onChange={(e) => {
                                         setTestAdvisorId(e.target.value);
                                         setQuickPhone('');
+                                        setEditingPhone(false);
                                     }}
                                     className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium"
                                 >
@@ -2076,10 +2097,48 @@ export default function LeadQualifierConfig() {
                                     ))}
                                 </select>
 
-                                {selectedTestAdvisor && !selectedTestAdvisor.phone && (
-                                    <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 p-3 space-y-2">
-                                        <p className="text-[11px] font-medium text-amber-900">
-                                            Falta el WhatsApp de {selectedTestAdvisor.full_name || selectedTestAdvisor.email} para enviarle alertas.
+                                {selectedTestAdvisor && selectedTestAdvisor.phone && !editingPhone && (
+                                    <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+                                        <span className="text-slate-500 truncate">{selectedTestAdvisor.email}</span>
+                                        <div className="flex items-center gap-3 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setQuickPhone(selectedTestAdvisor.phone || '');
+                                                    setEditingPhone(true);
+                                                }}
+                                                className="font-medium text-[#1D4ED8] hover:underline"
+                                            >
+                                                Editar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleClearQuickPhone}
+                                                disabled={savingPhone}
+                                                className="font-medium text-slate-400 hover:text-rose-600 hover:underline disabled:opacity-50"
+                                            >
+                                                Quitar
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {selectedTestAdvisor && (!selectedTestAdvisor.phone || editingPhone) && (
+                                    <div
+                                        className={`rounded-xl border p-3 space-y-2 ${
+                                            editingPhone
+                                                ? 'bg-slate-50 border-slate-200'
+                                                : 'bg-amber-50/80 border-amber-200/80'
+                                        }`}
+                                    >
+                                        <p
+                                            className={`text-[11px] font-medium ${
+                                                editingPhone ? 'text-slate-700' : 'text-amber-900'
+                                            }`}
+                                        >
+                                            {editingPhone
+                                                ? `Editar WhatsApp de ${selectedTestAdvisor.full_name || selectedTestAdvisor.email} (${selectedTestAdvisor.email}):`
+                                                : `Falta el WhatsApp de ${selectedTestAdvisor.full_name || selectedTestAdvisor.email} (${selectedTestAdvisor.email}) para enviarle alertas.`}
                                         </p>
                                         <div className="flex items-center gap-2">
                                             <input
@@ -2087,7 +2146,9 @@ export default function LeadQualifierConfig() {
                                                 value={quickPhone}
                                                 onChange={(e) => setQuickPhone(e.target.value)}
                                                 placeholder="Ej. +503 7000-0000"
-                                                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-800"
+                                                className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border bg-white text-xs text-slate-800 ${
+                                                    editingPhone ? 'border-slate-200' : 'border-amber-200'
+                                                }`}
                                             />
                                             <Button
                                                 type="button"
@@ -2101,6 +2162,18 @@ export default function LeadQualifierConfig() {
                                                     'Guardar'
                                                 )}
                                             </Button>
+                                            {editingPhone && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditingPhone(false);
+                                                        setQuickPhone('');
+                                                    }}
+                                                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 px-1"
+                                                >
+                                                    Cancelar
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 )}
@@ -2119,6 +2192,13 @@ export default function LeadQualifierConfig() {
                                     )}
                                     Enviar alerta de prueba
                                 </Button>
+
+                                <p className="text-[11px] text-slate-400">
+                                    ¿Cambiar el nombre de un asesor?{' '}
+                                    <Link to="/company/team" className="text-[#1D4ED8] hover:underline font-medium">
+                                        Ir a Equipo
+                                    </Link>
+                                </p>
                             </div>
                         </div>
 
