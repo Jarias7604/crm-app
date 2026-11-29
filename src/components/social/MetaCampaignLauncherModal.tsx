@@ -162,9 +162,16 @@ export function MetaCampaignLauncherModal({
     const handleSuggestWithAi = async () => {
         setAiLoading(true);
         try {
+            const selectedPageName = pages.find((p) => p.id === pageId)?.name || null;
+            const selectedFormName = leadForms.find((f) => f.id === leadFormId)?.name || null;
             const res = await metaAdsService.generateAiCampaignProposal(companyId, {
                 objective,
                 source_campaign_name: relaySourceCampaign?.campaign_name || null,
+                ad_account_id: selectedAdAccountId || null,
+                page_id: pageId || null,
+                page_name: selectedPageName,
+                country_code: countryCode,
+                lead_form_name: selectedFormName,
             });
             const p = res.proposal;
             setProposal(p);
@@ -282,6 +289,10 @@ export function MetaCampaignLauncherModal({
     const estimateBasis = hasHistCpl
         ? `tu costo real histórico ($${(historicalCpl as number).toFixed(2)}/lead)`
         : 'referencia B2B ($6–$12/lead)';
+    const activeVariation = proposal?.ad_variations?.[selectedVariationIdx] || null;
+    const activeVideoScript =
+        String(activeVariation?.video_script || '').trim() || String(proposal?.video_script || '').trim();
+    const activeWhyItWorks = String(activeVariation?.why_it_works || '').trim();
 
     return (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
@@ -377,8 +388,32 @@ export function MetaCampaignLauncherModal({
                     )}
 
                     {proposal?.recommended_angle && (
-                        <div className="rounded-xl bg-[#F4F7FC] border border-blue-100 px-4 py-3 text-[11.5px] text-slate-700">
-                            <span className="font-bold text-[#1D4ED8]">Recomendación IA:</span> {proposal.recommended_angle}
+                        <div className="rounded-xl bg-[#F4F7FC] border border-blue-100 px-4 py-3 text-[11.5px] text-slate-700 space-y-1">
+                            <div>
+                                <span className="font-bold text-[#1D4ED8]">
+                                    Recomendación IA
+                                    {proposal.analysis_summary?.page_name
+                                        ? ` (${proposal.analysis_summary.page_name})`
+                                        : ''}
+                                    :
+                                </span>{' '}
+                                {proposal.recommended_angle}
+                            </div>
+                            {proposal.analysis_summary && (
+                                <div className="text-[10.5px] text-slate-500">
+                                    Analizó {proposal.analysis_summary.leads_analyzed} leads CRM ·{' '}
+                                    {proposal.analysis_summary.won_deals} ventas ($
+                                    {proposal.analysis_summary.won_revenue.toLocaleString()}) ·{' '}
+                                    {proposal.analysis_summary.serious_leads} leads serios ·{' '}
+                                    {proposal.analysis_summary.meta_ads_analyzed} anuncios Meta (90d)
+                                </div>
+                            )}
+                            {proposal.analysis_summary?.serious_buyer_profile && (
+                                <div className="text-[10.5px] text-slate-600">
+                                    <strong className="text-slate-700">Perfil serio:</strong>{' '}
+                                    {proposal.analysis_summary.serious_buyer_profile}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -647,6 +682,11 @@ export function MetaCampaignLauncherModal({
                                             </button>
                                         ))}
                                     </div>
+                                    {activeWhyItWorks && (
+                                        <p className="text-[11px] text-[#1D4ED8] bg-[#F4F7FC] border border-blue-100 rounded-lg px-2.5 py-1.5">
+                                            <strong>Por qué funciona:</strong> {activeWhyItWorks}
+                                        </p>
+                                    )}
                                 </div>
                             )}
 
@@ -684,7 +724,7 @@ export function MetaCampaignLauncherModal({
                                 />
                             </div>
 
-                            {proposal?.video_script && (
+                            {activeVideoScript && (
                                 <div className="rounded-xl border border-slate-200 bg-slate-50/70">
                                     <button
                                         type="button"
@@ -700,12 +740,12 @@ export function MetaCampaignLauncherModal({
                                     {showHeygenScript && (
                                         <div className="px-3.5 pb-3 space-y-2 border-t border-slate-200/70 pt-2">
                                             <pre className="text-[11px] text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
-                                                {proposal.video_script}
+                                                {activeVideoScript}
                                             </pre>
                                             <button
                                                 type="button"
                                                 onClick={() => {
-                                                    navigator.clipboard.writeText(proposal.video_script);
+                                                    navigator.clipboard.writeText(activeVideoScript);
                                                     toast.success('Guión copiado para pegarlo en ChatGPT + HeyGen');
                                                 }}
                                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"

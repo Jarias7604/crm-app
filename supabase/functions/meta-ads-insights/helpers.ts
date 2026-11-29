@@ -1741,3 +1741,325 @@ export function extractLeadFormsFromAds(ads: any[], targetPageId?: string): Extr
       };
     });
 }
+
+export interface MetaAdPerformanceDigest {
+  name: string;
+  campaign_name: string;
+  status: string;
+  spend: number;
+  leads: number;
+  cpl: number | null;
+  ctr: number;
+  frequency: number;
+  headline: string;
+  primary_text: string;
+  fatigued: boolean;
+}
+
+export interface AiCampaignDataContext {
+  brand_name: string;
+  page_name: string;
+  country_name: string;
+  products: string[];
+  total_leads: number;
+  won_count: number;
+  won_revenue: number;
+  avg_ticket: number;
+  serious_count: number;
+  erroneous_count: number;
+  lost_count: number;
+  serious_pains: string[];
+  serious_roles: string[];
+  serious_methods: string[];
+  serious_volumes: string[];
+  serious_urgencies: string[];
+  winning_crm_ads: string[];
+  lost_reasons: string[];
+  top_meta_ads: MetaAdPerformanceDigest[];
+  fatigued_meta_ads: MetaAdPerformanceDigest[];
+  account_cpl: number | null;
+  avg_ctr: number;
+  serious_buyer_profile: string;
+}
+
+const COUNTRY_NAME_MAP: Record<string, string> = {
+  SV: 'El Salvador',
+  GT: 'Guatemala',
+  HN: 'Honduras',
+  CR: 'Costa Rica',
+  US: 'Estados Unidos',
+};
+
+function normFieldKey(k: string): string {
+  return String(k || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+function findStructuredField(
+  fields: Record<string, any> | null | undefined,
+  patterns: string[],
+  notesBlock: string,
+  noteLabel?: string,
+): string {
+  if (fields && typeof fields === 'object') {
+    const entries = Object.entries(fields);
+    for (const pat of patterns) {
+      const target = normFieldKey(pat);
+      for (const [k, v] of entries) {
+        if (v === undefined || v === null) continue;
+        const val = String(v).trim();
+        if (!val) continue;
+        const nk = normFieldKey(k);
+        if (nk === target || nk.includes(target)) return val;
+      }
+    }
+  }
+  if (noteLabel && notesBlock) {
+    const m = notesBlock.match(new RegExp(`${noteLabel}\\s*:\\s*([^\\n|]+)`, 'i'));
+    if (m?.[1]?.trim()) return m[1].trim();
+  }
+  return '';
+}
+
+function addWeightedScore(map: Map<string, number>, rawVal: string, weight: number, maxLen = 90) {
+  const val = String(rawVal || '').trim().replace(/\s+/g, ' ');
+  if (!val || val.length < 2 || val.length > maxLen) return;
+  map.set(val, (map.get(val) || 0) + weight);
+}
+
+function topWeightedKeys(map: Map<string, number>, limit = 5): string[] {
+  return [...map.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([k]) => k);
+}
+
+export function buildAiCampaignContext(input: {
+  companyName: string;
+  pageName?: string;
+  countryCode?: string;
+  products?: string[];
+  leads: any[];
+  productMap?: Map<string, string>;
+  metaAds?: any[];
+}): AiCampaignDataContext {
+  const brandName = String(input.companyName || 'Nuestra Empresa').trim() || 'Nuestra Empresa';
+  const pageName = String(input.pageName || '').trim() || brandName;
+  const code = String(input.countryCode || 'SV').trim().toUpperCase();
+  const countryName = COUNTRY_NAME_MAP[code] || 'Latinoamérica';
+  const products = (input.products || []).map((p) => String(p || '').trim()).filter(Boolean);
+  const leads = Array.isArray(input.leads) ? input.leads : [];
+  const productMap = input.productMap instanceof Map ? input.productMap : new Map<string, string>();
+  const metaAdsRaw = Array.isArray(input.metaAds) ? input.metaAds : [];
+
+  let wonCount = 0;
+  let wonRevenue = 0;
+  let seriousCount = 0;
+  let erroneousCount = 0;
+  let lostCount = 0;
+
+  const painScores = new Map<string, number>();
+  const roleScores = new Map<string, number>();
+  const methodScores = new Map<string, number>();
+  const volumeScores = new Map<string, number>();
+  const urgencyScores = new Map<string, number>();
+  const adScores = new Map<string, number>();
+  const productScores = new Map<string, number>();
+  const lostReasonCounts = new Map<string, number>();
+
+  for (const l of leads) {
+    if (!l || typeof l !== 'object') continue;
+    const stage = classifyLeadPipelineStage(l.status);
+    if (stage === 'won') {
+      wonCount++;
+      wonRevenue += resolveWonDealAmount(l);
+    } else if (stage === 'active_pipeline') {
+      seriousCount++;
+    } else if (stage === 'erroneous') {
+      erroneousCount++;
+    } else if (stage === 'lost') {
+      lostCount++;
+    }
+
+    if (stage === 'erroneous' || stage === 'lost') {
+      const reason = String(l.lost_notes || '').trim();
+      if (reason && reason.length <= 100) {
+        lostReasonCounts.set(reason, (lostReasonCounts.get(reason) || 0) + 1);
+      }
+      continue;
+    }
+
+    // Prioritize closed-won (3x) and active serious pipeline (2x) over uncontacted (1x)
+    const weight = stage === 'won' ? 3 : stage === 'active_pipeline' ? 2 : 1;
+    const fields = l.raw_meta_payload?.fields && typeof l.raw_meta_payload.fields === 'object'
+      ? l.raw_meta_payload.fields
+      : null;
+    const notesBlock = `${l.next_action_notes || ''}\n${l.notes || ''}`;
+
+    const pain = findStructuredField(
+      fields,
+      ['PUNTO DE MEJORA', 'AREA DE MEJORA', 'NECESIDAD'],
+      notesBlock,
+      'Punto de Mejora',
+    );
+    const role = findStructuredField(fields, ['CARGO', 'PUESTO', 'ROL'], notesBlock, 'Cargo');
+    const method = findStructuredField(
+      fields,
+      ['METODO DE GESTION ACTUAL', 'METODO ACTUAL'],
+      notesBlock,
+      'Método actual',
+    );
+    const volume = findStructuredField(
+      fields,
+      ['FACTURAS ANUAL', 'FACTURAS ANUALES'],
+      notesBlock,
+      'Facturas anuales',
+    );
+    const urgency = findStructuredField(
+      fields,
+      ['URGENCIA DE PROYECTO', 'URGENCIA DE PROJECTO', 'URGENCIA', 'PLAZO'],
+      notesBlock,
+      'Urgencia',
+    );
+    const convAd =
+      String(l.meta_campaign_name || '').trim() ||
+      findStructuredField(fields, ['ANUNCIO DE CONVERSION', 'ANUNCIO', 'CAMPAIGN'], notesBlock);
+
+    const linkedProduct = l.interested_product_id ? productMap.get(String(l.interested_product_id)) || '' : '';
+
+    addWeightedScore(painScores, pain, weight, 85);
+    addWeightedScore(roleScores, role, weight, 60);
+    addWeightedScore(methodScores, method, weight, 70);
+    addWeightedScore(volumeScores, volume, weight, 50);
+    addWeightedScore(urgencyScores, urgency, weight, 50);
+    addWeightedScore(productScores, linkedProduct, weight, 70);
+    if (stage === 'won' || stage === 'active_pipeline') {
+      addWeightedScore(adScores, convAd, weight, 90);
+    }
+  }
+
+  const seriousPains = topWeightedKeys(painScores, 4);
+  const seriousRoles = topWeightedKeys(roleScores, 4);
+  const seriousMethods = topWeightedKeys(methodScores, 3);
+  const seriousVolumes = topWeightedKeys(volumeScores, 3);
+  const seriousUrgencies = topWeightedKeys(urgencyScores, 3);
+  const winningCrmAds = topWeightedKeys(adScores, 4);
+  const topLeadProducts = topWeightedKeys(productScores, 3);
+  const lostReasons = topWeightedKeys(lostReasonCounts, 4);
+
+  const parsedMetaAds: MetaAdPerformanceDigest[] = [];
+  let totalMetaSpend = 0;
+  let totalMetaLeads = 0;
+  let totalMetaClicks = 0;
+  let totalMetaImpressions = 0;
+
+  for (const ad of metaAdsRaw) {
+    if (!ad || typeof ad !== 'object') continue;
+    const row = ad?.insights?.data?.[0] || null;
+    const spend = Number(row?.spend) || 0;
+    const impressions = Number(row?.impressions) || 0;
+    const clicks = Number(row?.clicks) || 0;
+    const frequency = Number(row?.frequency) || 0;
+    const ctrVal = Number(row?.ctr) || (impressions > 0 ? (clicks / impressions) * 100 : 0);
+    const leadsCount = extractMetaLeadCount(row?.actions);
+    const cpl = leadsCount > 0 && spend > 0 ? Number((spend / leadsCount).toFixed(2)) : null;
+
+    totalMetaSpend += spend;
+    totalMetaLeads += leadsCount;
+    totalMetaClicks += clicks;
+    totalMetaImpressions += impressions;
+
+    const creative = ad.creative && typeof ad.creative === 'object' ? ad.creative : null;
+    const spec = creative?.object_story_spec && typeof creative.object_story_spec === 'object'
+      ? creative.object_story_spec
+      : null;
+    const linkData = spec?.link_data || {};
+    const videoData = spec?.video_data || {};
+    const photoData = spec?.photo_data || {};
+
+    const headline = String(
+      creative?.title || linkData?.name || videoData?.title || photoData?.name || '',
+    ).trim();
+    const primaryText = String(
+      creative?.body || linkData?.message || videoData?.message || photoData?.message || '',
+    ).trim();
+
+    parsedMetaAds.push({
+      name: String(ad.name || 'Anuncio Meta').trim(),
+      campaign_name: String(ad.campaign?.name || '').trim(),
+      status: String(ad.status || 'UNKNOWN').trim(),
+      spend: Number(spend.toFixed(2)),
+      leads: leadsCount,
+      cpl,
+      ctr: Number(ctrVal.toFixed(2)),
+      frequency: Number(frequency.toFixed(2)),
+      headline: headline.slice(0, 120),
+      primary_text: primaryText.slice(0, 260),
+      fatigued: frequency >= 2.5 && spend > 0,
+    });
+  }
+
+  const topMetaAds = [...parsedMetaAds]
+    .sort((a, b) => {
+      if (b.leads !== a.leads) return b.leads - a.leads;
+      if (a.cpl !== null && b.cpl !== null) return a.cpl - b.cpl;
+      if (a.cpl !== null) return -1;
+      if (b.cpl !== null) return 1;
+      return b.spend - a.spend;
+    })
+    .slice(0, 5);
+
+  const fatiguedMetaAds = parsedMetaAds
+    .filter((a) => a.fatigued)
+    .sort((a, b) => b.frequency - a.frequency)
+    .slice(0, 3);
+
+  const avgTicket = wonCount > 0 ? Number((wonRevenue / wonCount).toFixed(2)) : 0;
+  const accountCpl = totalMetaLeads > 0 && totalMetaSpend > 0
+    ? Number((totalMetaSpend / totalMetaLeads).toFixed(2))
+    : null;
+  const avgCtr = totalMetaImpressions > 0
+    ? Number(((totalMetaClicks / totalMetaImpressions) * 100).toFixed(2))
+    : 0;
+
+  const profileParts: string[] = [];
+  if (seriousRoles.length > 0) profileParts.push(seriousRoles.slice(0, 2).join(' / '));
+  if (seriousPains.length > 0) profileParts.push(`busca resolver ${seriousPains.slice(0, 2).join(' y ')}`);
+  const displayProducts = topLeadProducts.length > 0 ? topLeadProducts : products.slice(0, 2);
+  if (displayProducts.length > 0) profileParts.push(`en ${displayProducts.slice(0, 2).join(', ')}`);
+  if (seriousVolumes.length > 0) profileParts.push(`volumen ${seriousVolumes[0]}`);
+  const seriousBuyerProfile =
+    profileParts.length > 0
+      ? `${pageName} (${countryName}): ${profileParts.join(' · ')}.`
+      : `${pageName} (${countryName}): ${wonCount} cierre(s) y ${seriousCount} prospecto(s) serios activos en seguimiento.`;
+
+  return {
+    brand_name: brandName,
+    page_name: pageName,
+    country_name: countryName,
+    products: products.length > 0 ? products : topLeadProducts,
+    total_leads: leads.length,
+    won_count: wonCount,
+    won_revenue: Number(wonRevenue.toFixed(2)),
+    avg_ticket: avgTicket,
+    serious_count: seriousCount,
+    erroneous_count: erroneousCount,
+    lost_count: lostCount,
+    serious_pains: seriousPains,
+    serious_roles: seriousRoles,
+    serious_methods: seriousMethods,
+    serious_volumes: seriousVolumes,
+    serious_urgencies: seriousUrgencies,
+    winning_crm_ads: winningCrmAds,
+    lost_reasons: lostReasons,
+    top_meta_ads: topMetaAds,
+    fatigued_meta_ads: fatiguedMetaAds,
+    account_cpl: accountCpl,
+    avg_ctr: avgCtr,
+    serious_buyer_profile: seriousBuyerProfile,
+  };
+}

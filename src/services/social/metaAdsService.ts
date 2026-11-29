@@ -399,6 +399,22 @@ export interface AiCampaignVariation {
     primary_text: string;
     description: string;
     cta: 'LEARN_MORE' | 'SIGN_UP' | string;
+    video_script?: string;
+    why_it_works?: string;
+}
+
+export interface AiCampaignAnalysisSummary {
+    page_name: string;
+    country_name: string;
+    leads_analyzed: number;
+    won_deals: number;
+    won_revenue: number;
+    serious_leads: number;
+    erroneous_leads: number;
+    meta_ads_analyzed: number;
+    top_ad_name: string | null;
+    top_pains: string[];
+    serious_buyer_profile: string;
 }
 
 export interface AiCampaignProposal {
@@ -409,6 +425,7 @@ export interface AiCampaignProposal {
     ad_variations: AiCampaignVariation[];
     video_script: string;
     anti_error_tips: string[];
+    analysis_summary?: AiCampaignAnalysisSummary;
 }
 
 export const metaAdsService = {
@@ -514,13 +531,26 @@ export const metaAdsService = {
 
     async generateAiCampaignProposal(
         companyId: string,
-        params?: { objective?: string; source_campaign_name?: string | null },
+        params?: {
+            objective?: string;
+            source_campaign_name?: string | null;
+            ad_account_id?: string | null;
+            page_id?: string | null;
+            page_name?: string | null;
+            country_code?: string | null;
+            lead_form_name?: string | null;
+        },
     ): Promise<{ ok: boolean; ai_powered: boolean; estimated_cost_usd?: number; proposal: AiCampaignProposal }> {
         return this.invoke({
             action: 'generate_ai_campaign_proposal',
             company_id: companyId,
             ...(params?.objective ? { objective: params.objective } : {}),
             ...(params?.source_campaign_name ? { source_campaign_name: params.source_campaign_name } : {}),
+            ...(params?.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params?.page_id ? { page_id: params.page_id } : {}),
+            ...(params?.page_name ? { page_name: params.page_name } : {}),
+            ...(params?.country_code ? { country_code: params.country_code } : {}),
+            ...(params?.lead_form_name ? { lead_form_name: params.lead_form_name } : {}),
         });
     },
 

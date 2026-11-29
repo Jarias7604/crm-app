@@ -855,3 +855,127 @@ test('17. extractLeadFormsFromAds distinguishes forms by ad name + ID tail, sums
   );
   assert.equal(fallbackAll[2].leads_count, undefined);
 });
+
+test('18. buildAiCampaignContext separates serious/won buyers from erroneous noise and flags fatigued Meta ads', () => {
+  const productMap = new Map([
+    ['prod-1', 'Sistema Contable + DTE'],
+    ['prod-2', 'Control de Inventario'],
+  ]);
+
+  const leads = [
+    {
+      status: 'Cerrado',
+      closing_amount: 450,
+      value: 450,
+      interested_product_id: 'prod-1',
+      meta_campaign_name: 'Video DTE Hacienda',
+      raw_meta_payload: {
+        fields: {
+          'PUNTO DE MEJORA': 'Facturación DTE lenta',
+          CARGO: 'Gerente General',
+          'METODO DE GESTION ACTUAL': 'Excel manual',
+          'FACTURAS ANUAL': '5,000 - 15,000',
+        },
+      },
+    },
+    {
+      status: 'En seguimiento',
+      value: 300,
+      interested_product_id: 'prod-1',
+      raw_meta_payload: {
+        fields: {
+          'PUNTO DE MEJORA': 'Control de inventarios y DTE',
+          CARGO: 'Dueño de empresa',
+        },
+      },
+    },
+    {
+      status: 'Erróneo',
+      lost_notes: 'Número equivocado / curioso',
+      raw_meta_payload: {
+        fields: {
+          'PUNTO DE MEJORA': 'Ruido de lead erróneo',
+          CARGO: 'Estudiante curioso',
+        },
+      },
+    },
+    {
+      status: 'Perdido',
+      lost_notes: 'Sin presupuesto este mes',
+      raw_meta_payload: {
+        fields: {
+          'PUNTO DE MEJORA': 'Solo cotizando barato',
+        },
+      },
+    },
+  ];
+
+  const metaAds = [
+    {
+      name: 'Video DTE Hacienda',
+      status: 'PAUSED',
+      campaign: { name: 'CAMPAÑA LEADS' },
+      insights: {
+        data: [
+          {
+            spend: '320.00',
+            impressions: '60000',
+            clicks: '1200',
+            frequency: '2.75',
+            actions: [{ action_type: 'lead', value: '40' }],
+          },
+        ],
+      },
+      creative: {
+        title: 'Controla tu facturación DTE al día',
+        body: 'Ordena tus inventarios y facturas sin hojas de cálculo.',
+      },
+    },
+    {
+      name: 'Imagen Inventario',
+      status: 'ACTIVE',
+      campaign: { name: 'CAMPAÑA LEADS' },
+      insights: {
+        data: [
+          {
+            spend: '100.00',
+            impressions: '20000',
+            clicks: '300',
+            frequency: '1.5',
+            actions: [{ action_type: 'lead', value: '8' }],
+          },
+        ],
+      },
+    },
+  ];
+
+  const ctx = mod.buildAiCampaignContext({
+    companyName: 'Arias Defense Components',
+    pageName: 'Arias Group',
+    countryCode: 'SV',
+    products: ['Sistema Contable + DTE', 'Control de Inventario'],
+    leads,
+    productMap,
+    metaAds,
+  });
+
+  assert.equal(ctx.page_name, 'Arias Group');
+  assert.equal(ctx.country_name, 'El Salvador');
+  assert.equal(ctx.won_count, 1);
+  assert.equal(ctx.won_revenue, 450);
+  assert.equal(ctx.serious_count, 1);
+  assert.equal(ctx.erroneous_count, 1);
+  assert.equal(ctx.lost_count, 1);
+  // Erroneous & lost lead noise must NOT pollute serious_pains or serious_roles
+  assert.equal(ctx.serious_pains.includes('Ruido de lead erróneo'), false);
+  assert.equal(ctx.serious_pains.includes('Solo cotizando barato'), false);
+  assert.equal(ctx.serious_roles.includes('Estudiante curioso'), false);
+  assert.equal(ctx.serious_pains[0], 'Facturación DTE lenta');
+  assert.equal(ctx.serious_roles[0], 'Gerente General');
+  assert.deepEqual(ctx.lost_reasons, ['Número equivocado / curioso', 'Sin presupuesto este mes']);
+  assert.equal(ctx.top_meta_ads[0].name, 'Video DTE Hacienda');
+  assert.equal(ctx.top_meta_ads[0].cpl, 8);
+  assert.equal(ctx.fatigued_meta_ads.length, 1);
+  assert.equal(ctx.fatigued_meta_ads[0].frequency, 2.75);
+  assert.match(ctx.serious_buyer_profile, /^Arias Group \(El Salvador\):/);
+});

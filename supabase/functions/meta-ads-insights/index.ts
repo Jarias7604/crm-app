@@ -1,6 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   aggregateMetaInsights,
+  buildAiCampaignContext,
+  buildStandardizedCampaignName,
   classifyLeadOrigin,
   classifyLeadPipelineStage,
   classifyWonCohort,
@@ -592,82 +594,147 @@ Deno.serve(async (req: Request) => {
 
     // ── ACTION: generate_ai_campaign_proposal ────────────────────────────────────
     if (action === 'generate_ai_campaign_proposal') {
-      const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000).toISOString();
-      const [{ data: companyRow }, { data: recentLeads }] = await Promise.all([
-        supabase.from('companies').select('name').eq('id', companyId).maybeSingle(),
-        supabase
-          .from('leads')
-          .select('status, value, closing_amount, next_action_notes, raw_meta_payload, source')
-          .eq('company_id', companyId)
-          .gte('created_at', sixtyDaysAgo)
-          .limit(200),
-      ]);
-
-      const companyName = String(companyRow?.name || 'Nuestra Empresa').trim();
-      const leadsList = recentLeads || [];
-      let wonCount = 0;
-      let errCount = 0;
-      const painCounter = new Map<string, number>();
-
-      for (const l of leadsList) {
-        const bucket = classifyLeadPipelineStage(l.status);
-        if (bucket === 'won') wonCount++;
-        if (bucket === 'erroneous') errCount++;
-        const fields = l.raw_meta_payload?.fields;
-        const painRaw =
-          (fields && typeof fields === 'object'
-            ? fields['¿Cuál es tu principal punto de mejora?'] ||
-              fields['PUNTO DE MEJORA'] ||
-              fields['Punto de mejora']
-            : null) || l.next_action_notes;
-        const pain = String(painRaw || '').trim();
-        if (pain && pain.length <= 60) {
-          painCounter.set(pain, (painCounter.get(pain) || 0) + 1);
-        }
-      }
-      const topPains = [...painCounter.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map(([k]) => k);
-
+      const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString();
       const objective = String(payload?.objective || 'OUTCOME_LEADS');
       const sourceCampaignName = String(payload?.source_campaign_name || '').trim();
+      const countryCode = String(payload?.country_code || 'SV').trim().toUpperCase();
+      const reqPageName = String(payload?.page_name || '').trim();
+      const leadFormName = String(payload?.lead_form_name || '').trim();
+
+      const [
+        { data: companyRow },
+        { data: productsRows },
+        { data: qualifierCfg },
+        { data: recentLeads },
+        activeAcc,
+      ] = await Promise.all([
+        supabase.from('companies').select('name').eq('id', companyId).maybeSingle(),
+        supabase
+          .from('lead_products')
+          .select('id, name')
+          .eq('company_id', companyId)
+          .eq('is_active', true)
+          .order('name', { ascending: true }),
+        supabase
+          .from('lead_qualifier_configs')
+          .select('pain_playbooks')
+          .eq('company_id', companyId)
+          .maybeSingle(),
+        supabase
+          .from('leads')
+          .select('status, value, closing_amount, next_action_notes, notes, lost_notes, meta_campaign_name, interested_product_id, raw_meta_payload, source')
+          .eq('company_id', companyId)
+          .gte('created_at', ninetyDaysAgo)
+          .order('created_at', { ascending: false })
+          .limit(400),
+        resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id),
+      ]);
+
+      let metaAdsRaw: any[] = [];
+      if (activeAcc?.access_token && activeAcc?.account_id) {
+        const adsRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/ads?fields=id,name,status,campaign{name,objective},creative{id,name,title,body,object_story_spec},insights.date_preset(last_90d){spend,impressions,reach,frequency,clicks,ctr,actions}&limit=35&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          12000,
+        );
+        if (adsRes.ok && Array.isArray(adsRes.data?.data)) {
+          metaAdsRaw = adsRes.data.data;
+        }
+      }
+
+      const productMap = new Map<string, string>();
+      const productNames: string[] = [];
+      for (const pr of productsRows || []) {
+        if (pr?.id && pr?.name) {
+          productMap.set(String(pr.id), String(pr.name));
+          productNames.push(String(pr.name));
+        }
+      }
+
+      const ctx = buildAiCampaignContext({
+        companyName: String(companyRow?.name || 'Nuestra Empresa').trim(),
+        pageName: reqPageName,
+        countryCode,
+        products: productNames,
+        leads: recentLeads || [],
+        productMap,
+        metaAds: metaAdsRaw,
+      });
+
+      const playbooksRaw = Array.isArray(qualifierCfg?.pain_playbooks) ? qualifierCfg.pain_playbooks : [];
+      const playbookNotes = playbooksRaw
+        .slice(0, 5)
+        .map((pb: any) => `- ${pb?.label || pb?.keyword || 'Dolor'}: ${pb?.angle || pb?.message || ''}`.trim())
+        .filter(Boolean);
+
+      const mainPain = ctx.serious_pains[0] || 'control de inventarios, ventas y facturación DTE';
+      const secondaryPain = ctx.serious_pains[1] || 'facturación electrónica DTE ante Hacienda y cobranza';
+      const mainProduct = ctx.products[0] || ctx.page_name;
+      const roleHook = ctx.serious_roles[0] ? `como ${ctx.serious_roles[0]}` : 'al frente de tu empresa';
+      const defaultCampName = buildStandardizedCampaignName(ctx.page_name, objective, 'always_on', countryCode);
+
+      const analysisSummary = {
+        page_name: ctx.page_name,
+        country_name: ctx.country_name,
+        leads_analyzed: ctx.total_leads,
+        won_deals: ctx.won_count,
+        won_revenue: ctx.won_revenue,
+        serious_leads: ctx.serious_count,
+        erroneous_leads: ctx.erroneous_count,
+        meta_ads_analyzed: ctx.top_meta_ads.length,
+        top_ad_name: ctx.top_meta_ads[0]?.name || ctx.winning_crm_ads[0] || null,
+        top_pains: ctx.serious_pains.slice(0, 3),
+        serious_buyer_profile: ctx.serious_buyer_profile,
+      };
+
+      const script1 = `[0–5s GANCHO]: "¿Sigues perdiendo horas cuadrando ${mainPain} en hojas separadas?"\n[5–18s SOLUCIÓN]: "Con ${ctx.page_name}, ves tus ventas, inventarios y facturación electrónica DTE en tiempo real desde un solo lugar, sin depender de archivos regados."\n[18–25s CIERRE]: "Toca aquí abajo, deja tu WhatsApp real y agenda una demostración de 30 minutos para verlo con los números de tu empresa."`;
+      const script2 = `[0–5s GANCHO]: "Si diriges una empresa en ${ctx.country_name} y ${secondaryPain} te está frenando, escucha esto."\n[5–18s SOLUCIÓN]: "En ${ctx.page_name} ordenamos tus compras, bodegas, facturación DTE y cuentas por cobrar para que decidas con datos al día."\n[18–25s CIERRE]: "Déjanos tu WhatsApp en el formulario y un asesor de nuestro equipo te muestra cómo aplicarlo esta semana."`;
+      const script3 = `[0–5s GANCHO]: "¿Sabes exactamente cuánto estás ganando hoy en cada sucursal o proyecto?"\n[5–18s SOLUCIÓN]: "Empresas en ${ctx.country_name} trabajan con ${mainProduct} de ${ctx.page_name} para dejar atrás reprocesos manuales y tener claridad financiera al instante."\n[18–25s CIERRE]: "Haz clic abajo, confirma tu número de WhatsApp y aparta tu demostración en vivo de 30 minutos."`;
+
       const fallbackProposal = {
-        campaign_name: `${companyName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 14) || 'CRM'}_${objective === 'OUTCOME_ENGAGEMENT' ? 'CRECIMIENTO' : 'LEADS'}_ALWAYS_ON_SV`,
+        campaign_name: defaultCampName,
         strategy_mode: 'always_on',
         daily_budget_usd: 15,
         recommended_angle:
-          topPains[0]
-            ? `Enfoque directo en "${topPains[0]}" (dolor principal en tus últimos ${leadsList.length} leads)`
-            : 'Propuesta directa enfocada en ahorro operativo, control en tiempo real y demo de 30 min',
+          ctx.top_meta_ads[0]
+            ? `Enfoque basado en ${ctx.total_leads} leads (${ctx.won_count} cierres) y tu mejor anuncio "${ctx.top_meta_ads[0].name}" ($${ctx.top_meta_ads[0].cpl ?? ctx.account_cpl ?? 'N/D'}/lead).`
+            : `Enfoque directo en "${mainPain}", respaldado por ${ctx.won_count} ventas cerradas y ${ctx.serious_count} prospectos serios.`,
         ad_variations: [
           {
-            label: 'Dolor principal (Directo)',
-            headline: `Control total para tu negocio sin hojas de Excel`,
-            primary_text: `¿Sigues perdiendo tiempo cuadrando inventarios, facturación y reportes a mano?\n\nEn ${companyName} ayudamos a empresas en El Salvador a controlar cada venta, bodega y factura DTE desde un solo sistema.\n\nSolicita una demo gratuita de 30 min y descúbrelo en vivo.`,
-            description: 'Demo personalizada por Google Meet · Implementación guiada',
+            label: 'Dolor #1 (Compradores reales)',
+            headline: `Ordena ${mainPain.slice(0, 26)} sin Excel`,
+            primary_text: `¿Sigues resolviendo ${mainPain} a mano o en hojas separadas?\n\nEn ${ctx.page_name} ayudamos a empresas en ${ctx.country_name} a controlar ventas, bodegas y facturación DTE en una sola pantalla.\n\nSolicita una demostración de 30 minutos por Google Meet y míralo funcionando.`,
+            description: 'Demostración personalizada · Implementación guiada',
             cta: 'LEARN_MORE',
+            video_script: script1,
+            why_it_works: `Ataca "${mainPain}", el dolor más repetido entre tus ventas cerradas y leads serios.`,
           },
           {
-            label: 'Facturación DTE y Rentabilidad',
-            headline: 'Cumple DTE y controla márgenes al centavo',
-            primary_text: `Factura electrónicamente directo a Hacienda sin reprocesos y conoce en segundos cuánto ganas en cada sucursal.\n\nDeja tus datos con tu número real de WhatsApp y te mostramos el sistema funcionando con tus propios flujos.`,
-            description: 'Respuesta en minutos por WhatsApp',
+            label: 'Filtro de leads serios',
+            headline: 'Control real para gerentes y dueños',
+            primary_text: `Si estás ${roleHook} en ${ctx.country_name} y necesitas dejar atrás reprocesos en ${secondaryPain}, esto es para ti.\n\nConfirmamos tu WhatsApp para mostrarte con casos reales cómo ordenamos tu operación diaria en ${ctx.page_name}.`,
+            description: 'Solo empresas listas para ordenar su operación',
             cta: 'SIGN_UP',
+            video_script: script2,
+            why_it_works: `Habla directo al perfil serio (${ctx.serious_roles[0] || 'dueños y gerentes'}) para filtrar curiosos y bajar erróneos.`,
           },
           {
-            label: 'Prueba Social / Demo Rápida',
-            headline: 'Agenda tu demo en 30 minutos hoy',
-            primary_text: `Empresas salvadoreñas ya automatizaron sus ventas, compras e inventarios con ${companyName}.\n\nHaz clic abajo y elige el horario que más te convenga para ver la plataforma sin compromiso.`,
-            description: 'Cupos limitados esta semana',
+            label: 'Relevo fresco anti-fatiga',
+            headline: 'Agenda tu demo en vivo de 30 min',
+            primary_text: `¿Tu operación creció y tus controles manuales ya no alcanzan?\n\nDescubre cómo ${ctx.page_name} centraliza compras, inventario, facturación DTE y cobranza sin complicaciones.\n\nToca abajo y elige el horario que más te convenga esta semana.`,
+            description: 'Respuesta en minutos por WhatsApp',
             cta: 'LEARN_MORE',
+            video_script: script3,
+            why_it_works: 'Renueva el gancho visual para evitar fatiga (>= 2.5x) y mantener estable el costo por lead.',
           },
         ],
-        video_script: `[0–5s GANCHO]: "¿Todavía manejas tu inventario, facturación DTE y reportes en Excel separados?"\n[5–18s SOLUCIÓN]: "Con ${companyName}, ves tus ventas, bodegas, DTE de Hacienda y cobranza en una sola pantalla en tiempo real."\n[18–25s CIERRE]: "Toca aquí abajo, deja tu WhatsApp y agenda una demo gratuita de 30 minutos esta semana."`,
+        video_script: script1,
         anti_error_tips: [
-          'Usa un formulario de Meta en modo "Mayor intención" (Higher Intent) con pantalla de confirmación.',
-          `Actualmente registras ${errCount} lead(s) erróneos recientes: agrega una pregunta manual pidiendo confirmar el WhatsApp (+503...).`,
+          'Usa el formulario ganador con confirmación manual de WhatsApp para reducir curiosos y erróneos.',
+          ctx.erroneous_count > 0
+            ? `Detectamos ${ctx.erroneous_count} lead(s) erróneos recientes: pide confirmar el código de país (+503...) antes de enviar.`
+            : 'Mantén 1 campaña siempre activa y releva el video cada vez que la frecuencia supere 2.5x.',
         ],
+        analysis_summary: analysisSummary,
       };
 
       const apiKey = await loadOpenAiKey(supabase, companyId);
@@ -676,29 +743,76 @@ Deno.serve(async (req: Request) => {
       }
 
       try {
-        const prompt = `Eres Director de Marketing Performance B2B SaaS. Analiza esta empresa y responde SOLO JSON válido:
-Empresa: ${companyName}
-Objetivo campaña: ${objective === 'OUTCOME_ENGAGEMENT' ? 'Crecimiento / Interacción' : 'Generación de Leads (Formulario)'}
-Campaña previa a relevar: ${sourceCampaignName || 'Nueva campaña'}
-Últimos 60 días CRM: ${leadsList.length} leads totales, ${wonCount} ventas cerradas, ${errCount} números erróneos.
-Principales dolores detectados en leads: ${topPains.join(', ') || 'Control integral, DTE, inventarios'}.
+        const metaTopBlock = ctx.top_meta_ads.length > 0
+          ? ctx.top_meta_ads
+              .map(
+                (a, i) =>
+                  `${i + 1}. "${a.name}" (Campaña: ${a.campaign_name || 'N/D'}) | ${a.leads} leads | $${a.spend} gastado | CPL ${a.cpl !== null ? `$${a.cpl}` : 'N/D'} | CTR ${a.ctr}% | Frec ${a.frequency}x${a.fatigued ? ' [FATIGADO >=2.5x]' : ''}${a.headline ? ` | Título: "${a.headline}"` : ''}${a.primary_text ? ` | Copy: "${a.primary_text}"` : ''}`,
+              )
+              .join('\n')
+          : 'Sin historial reciente de anuncios individuales en Meta.';
 
-Devuelve este JSON exacto en español claro y profesional:
+        const fatiguedBlock = ctx.fatigued_meta_ads.length > 0
+          ? ctx.fatigued_meta_ads.map((a) => `"${a.name}" (${a.frequency}x)`).join(', ')
+          : 'Ninguno por encima de 2.5x';
+
+        const prompt = `Eres Director de Campañas en Meta Ads y Guionista Comercial Senior en ${ctx.country_name}. Hablas en voz directa de "${ctx.page_name}" (empresa "${ctx.brand_name}").
+
+CONTEXTO DE ESTA CAMPAÑA:
+- Página que anuncia: ${ctx.page_name}
+- País objetivo: ${ctx.country_name} (${countryCode})
+- Objetivo: ${objective === 'OUTCOME_ENGAGEMENT' ? 'Crecimiento / Interacción en redes' : 'Generación de Leads (Formulario Instantáneo)'}
+- Formulario elegido: ${leadFormName || 'Formulario activo principal'}
+- Campaña previa a relevar: ${sourceCampaignName || 'Nueva campaña'}
+- Productos/servicios reales activos en CRM: ${ctx.products.join(', ') || 'Según historial de leads e identidad de marca'}
+${playbookNotes.length > 0 ? `- Playbooks configurados:\n${playbookNotes.join('\n')}` : ''}
+
+INTELIGENCIA REAL DEL CRM (últimos 90 días — ${ctx.total_leads} leads):
+- Ventas cerradas: ${ctx.won_count} cierres ($${ctx.won_revenue.toFixed(2)} USD total, ticket promedio $${ctx.avg_ticket.toFixed(2)})
+- Leads serios en seguimiento activo: ${ctx.serious_count}
+- Leads erróneos / curiosos: ${ctx.erroneous_count} | Perdidos: ${ctx.lost_count}
+- Dolores #1 de compradores y leads serios: ${ctx.serious_pains.join(' | ') || 'Control operativo, facturación, seguimiento'}
+- Cargos reales que compran o avanzan: ${ctx.serious_roles.join(', ') || 'Gerentes, dueños de negocio'}
+- Cómo gestionan hoy antes de comprar: ${ctx.serious_methods.join(', ') || 'Excel y controles manuales'}
+- Volumen reportado por leads serios: ${ctx.serious_volumes.join(', ') || 'No especificado'}
+- Urgencias reportadas: ${ctx.serious_urgencies.join(', ') || 'No especificada'}
+- Anuncios que trajeron ventas o leads serios en CRM: ${ctx.winning_crm_ads.join(' | ') || 'Sin etiqueta de anuncio'}
+- Motivos de pérdida/descarte recientes: ${ctx.lost_reasons.join(' | ') || 'Ninguno registrado'}
+- Perfil resumido del comprador serio: ${ctx.serious_buyer_profile}
+
+DESEMPEÑO REAL EN META ADS (últimos 90 días):
+- CPL promedio en anuncios: ${ctx.account_cpl !== null ? `$${ctx.account_cpl}` : 'Sin datos'} | CTR promedio: ${ctx.avg_ctr}%
+- Top anuncios reales:
+${metaTopBlock}
+- Anuncios con fatiga creativa (>= 2.5x): ${fatiguedBlock}
+
+REGLAS ESTRICTAS DE ESTILO Y COHERENCIA (INCUMPLIMIENTO = FALLO):
+1. PROHIBIDO usar palabras robóticas o jerga de agencia/tech: NUNCA digas "B2B", "SaaS", "plataforma B2B SaaS", "solución integral", "transforma tu gestión", "potencia tu negocio", "ecosistema digital", "optimiza tus procesos".
+2. Habla en español natural, cercano y empresarial de ${ctx.country_name}, como hablaría el director o asesor real de "${ctx.page_name}" frente a cámara.
+3. No inventes productos ni promesas fuera de los productos reales, dolores reales y textos ganadores arriba listados. Si "${ctx.page_name}" es Arias Group o Arias Defense Components, adapta tu tono al negocio real reflejado en sus leads y anuncios.
+4. Genera 3 ángulos CLARAMENTE DISTINTOS en "ad_variations":
+   - Ángulo 1 ("Dolor #1 (Compradores reales)"): ataca el problema exacto que más se repite en los cierres y leads serios.
+   - Ángulo 2 ("Filtro de leads serios"): filtra curiosos hablando directo al cargo/perfil serio real y pidiendo WhatsApp válido.
+   - Ángulo 3 ("Relevo fresco anti-fatiga"): gancho visual distinto para bajar la frecuencia y mejorar los textos anteriores que se fatigaron.
+5. Cada uno de los 3 ángulos DEBE traer su propio "video_script" listo para grabar o pasar a HeyGen (25 segundos exactos, con [0-5s Gancho], [5-18s Solución], [18-25s Cierre]) coherente al 100% con el título y texto de ese ángulo, y su "why_it_works" de 1 línea citando el dato real que lo respalda.
+6. "campaign_name": usa "${defaultCampName}" o un nombre corto en MAYUSCULAS sin mes que siga ese mismo formato.
+
+Responde SOLO JSON válido con esta estructura exacta:
 {
-  "campaign_name": "NOMBRE_CORTO_EN_MAYUSCULAS_SIN_MES",
+  "campaign_name": "${defaultCampName}",
   "strategy_mode": "always_on",
   "daily_budget_usd": 15,
-  "recommended_angle": "Frase de 1 línea explicando por qué este ángulo dará mejor ROI",
+  "recommended_angle": "1 frase directa citando el patrón ganador encontrado entre CRM y Meta Ads",
   "ad_variations": [
-    { "label": "Ángulo 1", "headline": "máx 45 caracteres", "primary_text": "texto persuasivo de 3 líneas con llamado a demo", "description": "subtítulo breve", "cta": "LEARN_MORE" },
-    { "label": "Ángulo 2", "headline": "máx 45 caracteres", "primary_text": "texto persuasivo de 3 líneas", "description": "subtítulo breve", "cta": "SIGN_UP" },
-    { "label": "Ángulo 3", "headline": "máx 45 caracteres", "primary_text": "texto persuasivo de 3 líneas", "description": "subtítulo breve", "cta": "LEARN_MORE" }
+    { "label": "Dolor #1 (Compradores reales)", "headline": "máx 42 chars sin jerga", "primary_text": "3 párrafos cortos naturales con llamado a demostración", "description": "subtítulo breve", "cta": "LEARN_MORE", "video_script": "[0-5s Gancho]...\\n[5-18s Solución]...\\n[18-25s Cierre]...", "why_it_works": "1 línea citando el dato real" },
+    { "label": "Filtro de leads serios", "headline": "máx 42 chars sin jerga", "primary_text": "3 párrafos cortos filtrando al cliente correcto", "description": "subtítulo breve", "cta": "SIGN_UP", "video_script": "[0-5s Gancho]...\\n[5-18s Solución]...\\n[18-25s Cierre]...", "why_it_works": "1 línea citando el dato real" },
+    { "label": "Relevo fresco anti-fatiga", "headline": "máx 42 chars sin jerga", "primary_text": "3 párrafos cortos con nuevo ángulo visual", "description": "subtítulo breve", "cta": "LEARN_MORE", "video_script": "[0-5s Gancho]...\\n[5-18s Solución]...\\n[18-25s Cierre]...", "why_it_works": "1 línea citando el dato real" }
   ],
-  "video_script": "Guión de 25 segundos separado en [0-5s Gancho], [5-18s Solución], [18-25s Cierre] listo para grabar o generar en HeyGen",
-  "anti_error_tips": ["consejo 1", "consejo 2"]
+  "video_script": "Mismo guión del Ángulo 1",
+  "anti_error_tips": ["consejo 1 específico para filtrar erróneos", "consejo 2 basado en frecuencia/fatiga"]
 }`;
 
-        const aiRes = await fetchJsonWithTimeout('https://api.openai.com/v1/chat/completions', 20000, {
+        const aiRes = await fetchJsonWithTimeout('https://api.openai.com/v1/chat/completions', 25000, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -707,7 +821,7 @@ Devuelve este JSON exacto en español claro y profesional:
           body: JSON.stringify({
             model: 'gpt-4o-mini',
             response_format: { type: 'json_object' },
-            temperature: 0.5,
+            temperature: 0.45,
             messages: [{ role: 'user', content: prompt }],
           }),
         });
@@ -729,8 +843,25 @@ Devuelve este JSON exacto en español claro y profesional:
             completion_tokens: completionTokens,
             total_tokens: totalTokens,
             estimated_cost_usd: estimatedCostUsd,
-            metadata: { objective, company_name: companyName },
+            metadata: {
+              objective,
+              company_name: ctx.brand_name,
+              page_name: ctx.page_name,
+              leads_analyzed: ctx.total_leads,
+              meta_ads_analyzed: ctx.top_meta_ads.length,
+            },
           });
+
+          const finalVariations =
+            Array.isArray(parsed.ad_variations) && parsed.ad_variations.length > 0
+              ? parsed.ad_variations.map((v: any, idx: number) => ({
+                  ...fallbackProposal.ad_variations[idx % fallbackProposal.ad_variations.length],
+                  ...v,
+                  video_script:
+                    String(v?.video_script || '').trim() ||
+                    fallbackProposal.ad_variations[idx % fallbackProposal.ad_variations.length].video_script,
+                }))
+              : fallbackProposal.ad_variations;
 
           return json({
             ok: true,
@@ -739,10 +870,12 @@ Devuelve este JSON exacto en español claro y profesional:
             proposal: {
               ...fallbackProposal,
               ...parsed,
-              ad_variations:
-                Array.isArray(parsed.ad_variations) && parsed.ad_variations.length > 0
-                  ? parsed.ad_variations
-                  : fallbackProposal.ad_variations,
+              ad_variations: finalVariations,
+              video_script:
+                finalVariations[0]?.video_script ||
+                String(parsed.video_script || '').trim() ||
+                fallbackProposal.video_script,
+              analysis_summary: analysisSummary,
             },
           });
         }
