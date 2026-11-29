@@ -434,7 +434,7 @@ Deno.serve(async (req: Request) => {
     ] = await Promise.all([
       supabase
         .from('leads')
-        .select('id, name, company_name, phone, source, status, value, closing_amount, created_at, lost_notes, meta_campaign_name, raw_meta_payload')
+        .select('id, name, company_name, phone, assigned_to, source, status, value, closing_amount, created_at, lost_notes, meta_campaign_name, raw_meta_payload')
         .eq('company_id', companyId)
         .gte('created_at', sinceTs)
         .lte('created_at', untilTs)
@@ -480,7 +480,13 @@ Deno.serve(async (req: Request) => {
         .limit(2000),
     ]);
 
-    const advisorIds = [...new Set((wonLeads || []).map((l: any) => l.assigned_to).filter(Boolean))];
+    const advisorIds = [
+      ...new Set(
+        [...(wonLeads || []), ...(crmLeads || [])]
+          .map((l: any) => l.assigned_to)
+          .filter(Boolean),
+      ),
+    ];
     const advisorMap = new Map<string, string>();
     if (advisorIds.length > 0) {
       const { data: advisorProfiles } = await supabase
@@ -539,6 +545,8 @@ Deno.serve(async (req: Request) => {
         name: l.name || 'Lead sin nombre',
         company_name: l.company_name || null,
         phone: l.phone || null,
+        assigned_to: l.assigned_to || null,
+        advisor_name: l.assigned_to ? advisorMap.get(l.assigned_to) || null : null,
         status: l.status || 'Nuevo',
         amount: dealAmount,
         value: potentialVal,

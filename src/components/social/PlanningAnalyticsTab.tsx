@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import {
     AlertCircle,
     AlertTriangle,
+    ArrowUpRight,
     Calendar,
     ChevronDown,
     ChevronUp,
+    Copy,
     ExternalLink,
     Loader2,
     Plus,
@@ -159,7 +161,7 @@ export function PlanningAnalyticsTab({
     const [until, setUntil] = useState(initialRange.until);
     const [sourceScope, setSourceScope] = useState<SourceScope>('meta_ads');
     const [cohortScope, setCohortScope] = useState<CohortScope>('all');
-    const [showErroneousList, setShowErroneousList] = useState(false);
+    const [expandedQualityPanel, setExpandedQualityPanel] = useState<'none' | 'uncontacted' | 'erroneous'>('none');
     const [dateMenuOpen, setDateMenuOpen] = useState(false);
     const dateMenuRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
@@ -268,6 +270,15 @@ export function PlanningAnalyticsTab({
                 estimated_erroneous_spend: 0,
                 erroneous_items: [],
                 status_counts: {},
+                bucket_lead_ids: {
+                    active_pipeline: [],
+                    uncontacted: [],
+                    erroneous: [],
+                    lost: [],
+                    won: [],
+                },
+                uncontacted_items: [],
+                uncontacted_by_advisor: [],
             },
         [crm.meta_lead_quality, crm.meta_ads_leads, crm.meta_sheet_leads],
     );
@@ -420,6 +431,39 @@ export function PlanningAnalyticsTab({
 
     const openLeadInCrm = (leadId: string) => {
         navigate('/leads', { state: { leadId } });
+    };
+
+    const openLeadBucketInCrm = (leadIds: string[] | undefined, label: string) => {
+        if (!leadIds || leadIds.length === 0) return;
+        navigate('/leads', {
+            state: {
+                leadIds,
+                marketingFilterLabel: `${label} · ${formatRangeLabelEs(since, until)}`,
+                _t: Date.now(),
+            },
+        });
+    };
+
+    const copyUncontactedPressureSummary = async () => {
+        const total = metaQuality.total_leads || 0;
+        const count = metaQuality.uncontacted_leads || 0;
+        const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+        const lines = [
+            `⚠️ Meta Ads (${formatRangeLabelEs(since, until)}): ${count} leads SIN CONTACTAR (${pct}% de ${total}).`,
+        ];
+        const advisors = metaQuality.uncontacted_by_advisor || [];
+        if (advisors.length > 0) {
+            lines.push('Pendientes por asesor:');
+            for (const adv of advisors) {
+                lines.push(`• ${adv.advisor_name}: ${adv.count} lead${adv.count === 1 ? '' : 's'}`);
+            }
+        }
+        try {
+            await navigator.clipboard.writeText(lines.join('\n'));
+            toast.success('Resumen copiado para enviar por WhatsApp al equipo');
+        } catch {
+            toast.error('No se pudo copiar al portapapeles');
+        }
     };
 
     const overviewSourcePills: Array<{ id: SourceScope; label: string }> = [
@@ -1021,7 +1065,7 @@ export function PlanningAnalyticsTab({
                                             subRight: null,
                                             onClick:
                                                 metaQuality.erroneous_leads > 0
-                                                    ? () => setShowErroneousList(true)
+                                                    ? () => setExpandedQualityPanel('erroneous')
                                                     : undefined,
                                         },
                                         {
@@ -1206,10 +1250,41 @@ export function PlanningAnalyticsTab({
                                 </div>
                             )}
 
-                            {/* 5 Compact Operational KPI Tiles */}
+                            {/* 5 Compact Operational KPI Tiles (all actionable -> 1-click redirect to /leads) */}
                             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                                <div className="rounded-xl bg-[#F4F7FC] border border-slate-200/70 p-3.5">
-                                    <div className="text-[11px] font-medium text-slate-600">Pipeline abierto</div>
+                                {/* Tile 1: Pipeline abierto */}
+                                <div
+                                    role={metaQuality.bucket_lead_ids?.active_pipeline?.length ? 'button' : undefined}
+                                    tabIndex={metaQuality.bucket_lead_ids?.active_pipeline?.length ? 0 : undefined}
+                                    onClick={() =>
+                                        openLeadBucketInCrm(
+                                            metaQuality.bucket_lead_ids?.active_pipeline,
+                                            'Meta Ads · Pipeline abierto',
+                                        )
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            openLeadBucketInCrm(
+                                                metaQuality.bucket_lead_ids?.active_pipeline,
+                                                'Meta Ads · Pipeline abierto',
+                                            );
+                                        }
+                                    }}
+                                    className={`rounded-xl bg-[#F4F7FC] border border-slate-200/70 p-3.5 transition text-left ${
+                                        metaQuality.bucket_lead_ids?.active_pipeline?.length
+                                            ? 'cursor-pointer hover:border-blue-300 hover:bg-blue-50/50'
+                                            : ''
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[11px] font-medium text-slate-600">Pipeline abierto</span>
+                                        {Boolean(metaQuality.bucket_lead_ids?.active_pipeline?.length) && (
+                                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#1D4ED8] shrink-0">
+                                                CRM <ArrowUpRight className="w-3 h-3" />
+                                            </span>
+                                        )}
+                                    </div>
                                     <div className="text-xl font-black text-slate-900 mt-1 tabular-nums">
                                         {metaQuality.active_pipeline_leads}
                                     </div>
@@ -1220,14 +1295,39 @@ export function PlanningAnalyticsTab({
                                     </div>
                                 </div>
 
+                                {/* Tile 2: Sin contactar (PRIORITY TEAM PRESSURE) */}
                                 <div
-                                    className={`rounded-xl border p-3.5 ${
+                                    role={metaQuality.bucket_lead_ids?.uncontacted?.length ? 'button' : undefined}
+                                    tabIndex={metaQuality.bucket_lead_ids?.uncontacted?.length ? 0 : undefined}
+                                    onClick={() =>
+                                        openLeadBucketInCrm(
+                                            metaQuality.bucket_lead_ids?.uncontacted,
+                                            'Meta Ads · Sin contactar',
+                                        )
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            openLeadBucketInCrm(
+                                                metaQuality.bucket_lead_ids?.uncontacted,
+                                                'Meta Ads · Sin contactar',
+                                            );
+                                        }
+                                    }}
+                                    className={`rounded-xl border p-3.5 transition text-left ${
                                         metaQuality.uncontacted_leads > 0
-                                            ? 'bg-amber-50/70 border-amber-200/80'
+                                            ? 'bg-amber-50/80 border-amber-300/80 hover:border-amber-400 hover:bg-amber-100/60 cursor-pointer'
                                             : 'bg-[#F4F7FC] border-slate-200/70'
                                     }`}
                                 >
-                                    <div className="text-[11px] font-medium text-slate-600">Sin contactar</div>
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[11px] font-semibold text-amber-900">Sin contactar</span>
+                                        {Boolean(metaQuality.bucket_lead_ids?.uncontacted?.length) && (
+                                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 shrink-0">
+                                                Ir a CRM <ArrowUpRight className="w-3 h-3" />
+                                            </span>
+                                        )}
+                                    </div>
                                     <div
                                         className={`text-xl font-black mt-1 tabular-nums ${
                                             metaQuality.uncontacted_leads > 0 ? 'text-amber-800' : 'text-slate-900'
@@ -1235,17 +1335,57 @@ export function PlanningAnalyticsTab({
                                     >
                                         {metaQuality.uncontacted_leads}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                    <div className="text-[11px] text-slate-600 mt-0.5">
                                         {metaQuality.total_leads > 0
                                             ? `${Math.round((metaQuality.uncontacted_leads / metaQuality.total_leads) * 100)}% etapa inicial`
                                             : '0% etapa inicial'}
                                     </div>
+                                    {metaQuality.uncontacted_leads > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setExpandedQualityPanel((p) =>
+                                                    p === 'uncontacted' ? 'none' : 'uncontacted',
+                                                );
+                                            }}
+                                            className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:text-amber-950 cursor-pointer"
+                                        >
+                                            {expandedQualityPanel === 'uncontacted' ? (
+                                                <>
+                                                    Ocultar asesores <ChevronUp className="w-3.5 h-3.5" />
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Ver por asesor <ChevronDown className="w-3.5 h-3.5" />
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
                                 </div>
 
+                                {/* Tile 3: Erróneos (llegaron mal) */}
                                 <div
-                                    className={`rounded-xl border p-3.5 ${
+                                    role={metaQuality.bucket_lead_ids?.erroneous?.length ? 'button' : undefined}
+                                    tabIndex={metaQuality.bucket_lead_ids?.erroneous?.length ? 0 : undefined}
+                                    onClick={() =>
+                                        openLeadBucketInCrm(
+                                            metaQuality.bucket_lead_ids?.erroneous,
+                                            'Meta Ads · Erróneos (llegaron mal)',
+                                        )
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            openLeadBucketInCrm(
+                                                metaQuality.bucket_lead_ids?.erroneous,
+                                                'Meta Ads · Erróneos (llegaron mal)',
+                                            );
+                                        }
+                                    }}
+                                    className={`rounded-xl border p-3.5 transition text-left ${
                                         metaQuality.erroneous_leads > 0
-                                            ? 'bg-rose-50/80 border-rose-200/90'
+                                            ? 'bg-rose-50/80 border-rose-200/90 hover:border-rose-300 hover:bg-rose-100/50 cursor-pointer'
                                             : 'bg-[#F4F7FC] border-slate-200/70'
                                     }`}
                                 >
@@ -1253,6 +1393,11 @@ export function PlanningAnalyticsTab({
                                         <span className="text-[11px] font-semibold text-rose-800">
                                             Erróneos (llegaron mal)
                                         </span>
+                                        {Boolean(metaQuality.bucket_lead_ids?.erroneous?.length) && (
+                                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-700 shrink-0">
+                                                CRM <ArrowUpRight className="w-3 h-3" />
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="flex items-baseline gap-2 mt-1">
                                         <span
@@ -1280,10 +1425,15 @@ export function PlanningAnalyticsTab({
                                     {metaQuality.erroneous_leads > 0 && (
                                         <button
                                             type="button"
-                                            onClick={() => setShowErroneousList((v) => !v)}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setExpandedQualityPanel((p) =>
+                                                    p === 'erroneous' ? 'none' : 'erroneous',
+                                                );
+                                            }}
                                             className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 hover:text-rose-900 cursor-pointer"
                                         >
-                                            {showErroneousList ? (
+                                            {expandedQualityPanel === 'erroneous' ? (
                                                 <>
                                                     Ocultar listado <ChevronUp className="w-3.5 h-3.5" />
                                                 </>
@@ -1296,8 +1446,39 @@ export function PlanningAnalyticsTab({
                                     )}
                                 </div>
 
-                                <div className="rounded-xl bg-[#F4F7FC] border border-slate-200/70 p-3.5">
-                                    <div className="text-[11px] font-medium text-slate-600">Perdidos</div>
+                                {/* Tile 4: Perdidos */}
+                                <div
+                                    role={metaQuality.bucket_lead_ids?.lost?.length ? 'button' : undefined}
+                                    tabIndex={metaQuality.bucket_lead_ids?.lost?.length ? 0 : undefined}
+                                    onClick={() =>
+                                        openLeadBucketInCrm(
+                                            metaQuality.bucket_lead_ids?.lost,
+                                            'Meta Ads · Perdidos',
+                                        )
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            openLeadBucketInCrm(
+                                                metaQuality.bucket_lead_ids?.lost,
+                                                'Meta Ads · Perdidos',
+                                            );
+                                        }
+                                    }}
+                                    className={`rounded-xl bg-[#F4F7FC] border border-slate-200/70 p-3.5 transition text-left ${
+                                        metaQuality.bucket_lead_ids?.lost?.length
+                                            ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-100/70'
+                                            : ''
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[11px] font-medium text-slate-600">Perdidos</span>
+                                        {Boolean(metaQuality.bucket_lead_ids?.lost?.length) && (
+                                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-600 shrink-0">
+                                                CRM <ArrowUpRight className="w-3 h-3" />
+                                            </span>
+                                        )}
+                                    </div>
                                     <div className="text-xl font-black text-slate-900 mt-1 tabular-nums">
                                         {metaQuality.lost_leads}
                                     </div>
@@ -1308,8 +1489,41 @@ export function PlanningAnalyticsTab({
                                     </div>
                                 </div>
 
-                                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 col-span-2 sm:col-span-1">
-                                    <div className="text-[11px] font-medium text-emerald-800">Cerrados (cohorte)</div>
+                                {/* Tile 5: Cerrados (cohorte) */}
+                                <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                        if (metaQuality.bucket_lead_ids?.won?.length) {
+                                            openLeadBucketInCrm(
+                                                metaQuality.bucket_lead_ids.won,
+                                                'Meta Ads · Cerrados (cohorte)',
+                                            );
+                                        } else {
+                                            setSubTab('sales');
+                                        }
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            if (metaQuality.bucket_lead_ids?.won?.length) {
+                                                openLeadBucketInCrm(
+                                                    metaQuality.bucket_lead_ids.won,
+                                                    'Meta Ads · Cerrados (cohorte)',
+                                                );
+                                            } else {
+                                                setSubTab('sales');
+                                            }
+                                        }
+                                    }}
+                                    className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 hover:border-emerald-300 hover:bg-emerald-100/50 transition p-3.5 col-span-2 sm:col-span-1 text-left cursor-pointer"
+                                >
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[11px] font-medium text-emerald-800">Cerrados (cohorte)</span>
+                                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 shrink-0">
+                                            CRM <ArrowUpRight className="w-3 h-3" />
+                                        </span>
+                                    </div>
                                     <div className="text-xl font-black text-emerald-700 mt-1 tabular-nums">
                                         {metaQuality.won_leads}
                                     </div>
@@ -1319,16 +1533,176 @@ export function PlanningAnalyticsTab({
                                 </div>
                             </div>
 
+                            {/* Expandable Team-Pressure List: Leads SIN CONTACTAR */}
+                            {expandedQualityPanel === 'uncontacted' &&
+                                (metaQuality.uncontacted_items?.length || 0) > 0 && (
+                                    <div className="rounded-xl border border-amber-300/80 bg-amber-50/30 overflow-hidden">
+                                        <div className="px-4 py-3 bg-amber-50/90 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                                            <div>
+                                                <div className="text-xs font-extrabold text-amber-950">
+                                                    Leads Meta Ads SIN CONTACTAR ({metaQuality.uncontacted_leads})
+                                                </div>
+                                                <div className="text-[11px] text-amber-800">
+                                                    Ordenados por mayor tiempo de espera · Haz clic en un asesor o lead para ir directo al CRM
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={copyUncontactedPressureSummary}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100/60 border border-amber-300 text-[11px] font-bold text-amber-900 transition cursor-pointer"
+                                                >
+                                                    <Copy className="w-3.5 h-3.5" />
+                                                    Copiar aviso WhatsApp
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        openLeadBucketInCrm(
+                                                            metaQuality.bucket_lead_ids?.uncontacted,
+                                                            'Meta Ads · Sin contactar',
+                                                        )
+                                                    }
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold transition cursor-pointer"
+                                                >
+                                                    Abrir todos en CRM ({metaQuality.uncontacted_leads})
+                                                    <ArrowUpRight className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {/* Advisor Accountability Chips */}
+                                        {(metaQuality.uncontacted_by_advisor?.length || 0) > 0 && (
+                                            <div className="px-4 py-2.5 bg-white/80 border-b border-amber-100 flex flex-wrap items-center gap-2">
+                                                <span className="text-[11px] font-bold text-slate-500 mr-1">
+                                                    Por asesor:
+                                                </span>
+                                                {metaQuality.uncontacted_by_advisor!.map((adv) => (
+                                                    <button
+                                                        key={adv.advisor_id || adv.advisor_name}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            openLeadBucketInCrm(
+                                                                adv.lead_ids,
+                                                                `Sin contactar · ${adv.advisor_name}`,
+                                                            )
+                                                        }
+                                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer border ${
+                                                            adv.advisor_id === null
+                                                                ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                                                                : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                                                        }`}
+                                                    >
+                                                        <span>{adv.advisor_name}</span>
+                                                        <span className="px-1.5 py-0.2 rounded-full bg-white/90 text-[10px] font-black">
+                                                            {adv.count}
+                                                        </span>
+                                                        <ArrowUpRight className="w-3 h-3" />
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
+                                            <table className="w-full text-left border-collapse text-xs">
+                                                <thead>
+                                                    <tr className="border-b border-amber-100 text-[10.5px] font-bold uppercase tracking-wider text-amber-900/80 bg-white/90 sticky top-0">
+                                                        <th className="py-2 px-4">Lead / Teléfono</th>
+                                                        <th className="py-2 px-3">Asesor</th>
+                                                        <th className="py-2 px-3">Esperando</th>
+                                                        <th className="py-2 px-3">Estado</th>
+                                                        <th className="py-2 px-3">Anuncio / Campaña</th>
+                                                        <th className="py-2 px-4 text-right">Ficha</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-amber-100/70 bg-white">
+                                                    {metaQuality.uncontacted_items!.map((item) => {
+                                                        const waitCls =
+                                                            item.days_waiting >= 4
+                                                                ? 'bg-rose-100 text-rose-800'
+                                                                : item.days_waiting >= 2
+                                                                  ? 'bg-amber-100 text-amber-900'
+                                                                  : 'bg-slate-100 text-slate-700';
+                                                        return (
+                                                            <tr
+                                                                key={item.id}
+                                                                onClick={() => openLeadInCrm(item.id)}
+                                                                className="hover:bg-amber-50/40 cursor-pointer transition-colors"
+                                                            >
+                                                                <td className="py-2.5 px-4">
+                                                                    <div className="font-semibold text-slate-900">{item.name}</div>
+                                                                    <div className="text-[11px] text-slate-500 font-mono">
+                                                                        {item.phone || 'Sin teléfono'}
+                                                                        {item.company_name ? ` · ${item.company_name}` : ''}
+                                                                    </div>
+                                                                </td>
+                                                                <td className="py-2.5 px-3 text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                                                                    {item.advisor_name || (
+                                                                        <span className="text-rose-700">Sin asignar</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="py-2.5 px-3 whitespace-nowrap">
+                                                                    <span
+                                                                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold tabular-nums ${waitCls}`}
+                                                                    >
+                                                                        {item.days_waiting === 0
+                                                                            ? 'Hoy'
+                                                                            : `${item.days_waiting}d`}
+                                                                    </span>
+                                                                    <span className="text-[10.5px] text-slate-400 font-mono ml-1.5">
+                                                                        {item.created_date}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="py-2.5 px-3 whitespace-nowrap">
+                                                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-semibold">
+                                                                        {item.status}
+                                                                    </span>
+                                                                </td>
+                                                                <td
+                                                                    className="py-2.5 px-3 text-[11px] text-slate-600 max-w-[220px] truncate"
+                                                                    title={item.campaign_label || ''}
+                                                                >
+                                                                    {item.campaign_label || 'Meta Ads'}
+                                                                </td>
+                                                                <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                                                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8]">
+                                                                        Abrir <ExternalLink className="w-3 h-3" />
+                                                                    </span>
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                )}
+
                             {/* Expandable Auditable List of Erroneous Leads */}
-                            {showErroneousList && metaQuality.erroneous_items.length > 0 && (
+                            {expandedQualityPanel === 'erroneous' && metaQuality.erroneous_items.length > 0 && (
                                 <div className="rounded-xl border border-rose-200/80 bg-rose-50/30 overflow-hidden">
                                     <div className="px-4 py-2.5 bg-rose-50/90 border-b border-rose-200/70 flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-xs font-bold text-rose-900">
-                                            Detalle de leads que llegaron erróneos ({metaQuality.erroneous_items.length})
-                                        </span>
-                                        <span className="text-[11px] text-rose-700">
-                                            Número inexistente / WhatsApp inválido / datos incorrectos · Clic para abrir ficha
-                                        </span>
+                                        <div>
+                                            <span className="text-xs font-bold text-rose-900">
+                                                Detalle de leads que llegaron erróneos ({metaQuality.erroneous_items.length})
+                                            </span>
+                                            <span className="text-[11px] text-rose-700 ml-2 hidden sm:inline">
+                                                Número inexistente / WhatsApp inválido / datos incorrectos
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                openLeadBucketInCrm(
+                                                    metaQuality.bucket_lead_ids?.erroneous,
+                                                    'Meta Ads · Erróneos (llegaron mal)',
+                                                )
+                                            }
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold transition cursor-pointer"
+                                        >
+                                            Abrir todos en CRM ({metaQuality.erroneous_leads})
+                                            <ArrowUpRight className="w-3.5 h-3.5" />
+                                        </button>
                                     </div>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left border-collapse text-xs">

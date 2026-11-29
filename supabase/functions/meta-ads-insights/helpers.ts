@@ -72,6 +72,8 @@ export interface LeadQualityLeadInput {
   name: string;
   company_name?: string | null;
   phone?: string | null;
+  assigned_to?: string | null;
+  advisor_name?: string | null;
   status: string;
   amount: number;
   value?: number;
@@ -90,6 +92,26 @@ export interface ErroneousLeadItem {
   created_date: string;
   campaign_label: string | null;
   lost_notes: string | null;
+}
+
+export interface UncontactedLeadItem {
+  id: string;
+  name: string;
+  company_name: string | null;
+  phone: string | null;
+  status: string;
+  created_date: string;
+  days_waiting: number;
+  assigned_to: string | null;
+  advisor_name: string | null;
+  campaign_label: string | null;
+}
+
+export interface AdvisorLeadBucketSummary {
+  advisor_id: string | null;
+  advisor_name: string;
+  count: number;
+  lead_ids: string[];
 }
 
 export interface LeadQualityBreakdown {
@@ -111,6 +133,15 @@ export interface LeadQualityBreakdown {
   estimated_erroneous_spend: number;
   erroneous_items: ErroneousLeadItem[];
   status_counts: Record<string, number>;
+  bucket_lead_ids: {
+    active_pipeline: string[];
+    uncontacted: string[];
+    erroneous: string[];
+    lost: string[];
+    won: string[];
+  };
+  uncontacted_items: UncontactedLeadItem[];
+  uncontacted_by_advisor: AdvisorLeadBucketSummary[];
 }
 
 export interface CampaignWinnerSummary {
@@ -667,6 +698,7 @@ export function classifyLeadPipelineStage(status?: string | null): LeadStageBuck
 export function computeLeadQualityBreakdown(
   leads: LeadQualityLeadInput[],
   spendInput?: { leadSpend?: number; baseCpl?: number },
+  now = new Date(),
 ): LeadQualityBreakdown {
   const totalLeads = (leads || []).length;
   let erroneousLeads = 0;
@@ -679,6 +711,18 @@ export function computeLeadQualityBreakdown(
   let wonAmount = 0;
   const statusCounts: Record<string, number> = {};
   const erroneousItems: ErroneousLeadItem[] = [];
+  const uncontactedItems: UncontactedLeadItem[] = [];
+  const bucketLeadIds: LeadQualityBreakdown['bucket_lead_ids'] = {
+    active_pipeline: [],
+    uncontacted: [],
+    erroneous: [],
+    lost: [],
+    won: [],
+  };
+  const advisorMap = new Map<string, AdvisorLeadBucketSummary>();
+
+  const todayYmd = toZonedYmd(now);
+  const nowDayMs = Date.parse(`${todayYmd}T12:00:00Z`);
 
   for (const lead of leads || []) {
     const statusLabel = String(lead?.status || 'Nuevo').trim() || 'Nuevo';
@@ -688,6 +732,10 @@ export function computeLeadQualityBreakdown(
     const safePotential = Number.isFinite(potentialVal) && potentialVal > 0 ? potentialVal : 0;
     const closedVal = Number(lead?.amount);
     const safeClosed = Number.isFinite(closedVal) && closedVal > 0 ? closedVal : 0;
+
+    if (lead?.id) {
+      bucketLeadIds[bucket].push(lead.id);
+    }
 
     if (bucket === 'won') {
       wonLeads++;
@@ -709,6 +757,38 @@ export function computeLeadQualityBreakdown(
     } else if (bucket === 'uncontacted') {
       uncontactedLeads++;
       uncontactedAmount += safePotential;
+      const createdDate = String(lead.created_date || '').slice(0, 10);
+      let daysWaiting = 0;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(createdDate) && Number.isFinite(nowDayMs)) {
+        const cMs = Date.parse(`${createdDate}T12:00:00Z`);
+        if (Number.isFinite(cMs)) {
+          daysWaiting = Math.max(0, Math.floor((nowDayMs - cMs) / 86_400_000));
+        }
+      }
+      const advisorId = lead.assigned_to ? String(lead.assigned_to) : null;
+      const advisorName = (lead.advisor_name && String(lead.advisor_name).trim()) || 'Sin asignar';
+      uncontactedItems.push({
+        id: lead.id,
+        name: lead.name || 'Lead sin nombre',
+        company_name: lead.company_name || null,
+        phone: lead.phone || null,
+        status: statusLabel,
+        created_date: createdDate,
+        days_waiting: daysWaiting,
+        assigned_to: advisorId,
+        advisor_name: lead.advisor_name || null,
+        campaign_label: lead.campaign_label || null,
+      });
+      const advKey = advisorId || '__unassigned__';
+      const existingAdv = advisorMap.get(advKey) || {
+        advisor_id: advisorId,
+        advisor_name: advisorName,
+        count: 0,
+        lead_ids: [],
+      };
+      existingAdv.count += 1;
+      if (lead?.id) existingAdv.lead_ids.push(lead.id);
+      advisorMap.set(advKey, existingAdv);
     } else {
       activePipelineLeads++;
       activePipelineAmount += safePotential;
@@ -716,6 +796,13 @@ export function computeLeadQualityBreakdown(
   }
 
   erroneousItems.sort((a, b) => b.created_date.localeCompare(a.created_date));
+  uncontactedItems.sort((a, b) => {
+    if (b.days_waiting !== a.days_waiting) return b.days_waiting - a.days_waiting;
+    return a.created_date.localeCompare(b.created_date);
+  });
+  const uncontactedByAdvisor = [...advisorMap.values()].sort(
+    (a, b) => b.count - a.count || a.advisor_name.localeCompare(b.advisor_name),
+  );
 
   const validLeads = Math.max(0, totalLeads - erroneousLeads);
   const openLeads = uncontactedLeads + activePipelineLeads;
@@ -753,6 +840,9 @@ export function computeLeadQualityBreakdown(
     estimated_erroneous_spend: estimatedErroneousSpend,
     erroneous_items: erroneousItems.slice(0, 40),
     status_counts: statusCounts,
+    bucket_lead_ids: bucketLeadIds,
+    uncontacted_items: uncontactedItems.slice(0, 60),
+    uncontacted_by_advisor: uncontactedByAdvisor,
   };
 }
 

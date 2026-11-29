@@ -489,6 +489,7 @@ export default function Leads() {
     const [filteredLeadIds, setFilteredLeadIds] = useState<string[] | null>(null);
     const [completedLeadIds, setCompletedLeadIds] = useState<string[] | null>(null);
     const [calendarDateLabel, setCalendarDateLabel] = useState<string | null>(null);
+    const [marketingFilterLabel, setMarketingFilterLabel] = useState<string | null>(null);
     const cameFromRef = useRef<string | null>(null);
     const [startDateFilter, setStartDateFilter] = useState<string | null>(null);
     const [endDateFilter, setEndDateFilter] = useState<string | null>(null);
@@ -552,7 +553,11 @@ export default function Leads() {
                 if (state.lostAtStage) setLostAtStageFilter(state.lostAtStage);
                 if (state.leadIds) {
                     setFilteredLeadIds(state.leadIds);
+                    if (!state.status) setStatusFilter('all');
                     if (viewMode === 'kanban') setViewMode('list');
+                }
+                if (state.marketingFilterLabel) {
+                    setMarketingFilterLabel(String(state.marketingFilterLabel));
                 }
                 if (state.completedLeadIds) setCompletedLeadIds(state.completedLeadIds);
                 if (state.calendarDate) setCalendarDateLabel(state.calendarDate);
@@ -1971,6 +1976,43 @@ export default function Leads() {
                 isAdmin={isAdmin}
                 workspaceProps={{ workspaces, canRollup, selectedWorkspace, setSelectedWorkspace }}
             />
+            {/* ── Marketing / Meta Ads Redirect Filter Banner ───────────────────────── */}
+            {marketingFilterLabel && filteredLeadIds && !uncontactedOnly && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 bg-blue-50/90 border border-blue-200/80 rounded-2xl px-4 py-2.5 shadow-sm animate-in fade-in">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Target className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                        <div className="min-w-0">
+                            <span className="text-xs font-black text-slate-900">
+                                {marketingFilterLabel}
+                            </span>
+                            <span className="text-[11px] font-semibold text-[#1D4ED8] ml-2">
+                                · {filteredLeadIds.length} lead{filteredLeadIds.length === 1 ? '' : 's'}
+                            </span>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => navigate('/marketing/planning?tab=analytics')}
+                            className="inline-flex items-center gap-1.5 bg-white hover:bg-blue-100/70 text-[#1D4ED8] text-[11px] font-bold px-3 py-1 rounded-xl transition-all border border-blue-200 shadow-xs cursor-pointer"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            Volver a Estadísticas &amp; Ads
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setFilteredLeadIds(null);
+                                setMarketingFilterLabel(null);
+                            }}
+                            className="inline-flex items-center gap-1 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold px-2.5 py-1 rounded-xl transition-all border border-slate-200 shadow-xs cursor-pointer"
+                        >
+                            <X className="w-3 h-3" />
+                            Quitar filtro
+                        </button>
+                    </div>
+                </div>
+            )}
             {/* ── Uncontacted Filter Banner ──────────────────────────── */}
             {uncontactedOnly && (
                 <div className="flex items-center justify-between bg-rose-50 border border-rose-200/80 rounded-2xl px-4 py-2.5 shadow-sm animate-in fade-in">

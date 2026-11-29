@@ -674,29 +674,51 @@ test('15. classifyLeadPipelineStage, computeLeadQualityBreakdown, and enrichAndR
   assert.equal(mod.classifyLeadPipelineStage('Perdido'), 'lost');
 
   const sampleLeads = [
-    { id: '1', name: 'Marvin', status: 'Cerrado', amount: 423.75, value: 423.75, created_date: '2026-11-26', is_won: true },
-    { id: '2', name: 'Carlos', status: 'Cotizado', amount: 0, value: 1200, created_date: '2026-11-20', is_won: false },
-    { id: '3', name: 'Luis', status: 'En seguimiento', amount: 0, value: 600, created_date: '2026-11-18', is_won: false },
-    { id: '4', name: 'Maria', status: 'Nuevo', amount: 0, value: 0, created_date: '2026-11-27', is_won: false },
+    { id: '1', name: 'Marvin', status: 'Cerrado', amount: 423.75, value: 423.75, created_date: '2026-11-26', assigned_to: 'adv-1', advisor_name: 'Patricia Martinez', is_won: true },
+    { id: '2', name: 'Carlos', status: 'Cotizado', amount: 0, value: 1200, created_date: '2026-11-20', assigned_to: 'adv-1', advisor_name: 'Patricia Martinez', is_won: false },
+    { id: '3', name: 'Luis', status: 'En seguimiento', amount: 0, value: 600, created_date: '2026-11-18', assigned_to: 'adv-2', advisor_name: 'Grecia Vasquez', is_won: false },
+    { id: '4', name: 'Maria', status: 'Nuevo', amount: 0, value: 0, created_date: '2026-11-27', assigned_to: 'adv-2', advisor_name: 'Grecia Vasquez', is_won: false },
+    { id: '4b', name: 'Pedro', status: 'Prospecto', amount: 0, value: 0, created_date: '2026-11-20', assigned_to: null, advisor_name: null, is_won: false },
+    { id: '4c', name: 'Sofia', status: 'En Nutrición', amount: 0, value: 0, created_date: '2026-11-24', assigned_to: null, advisor_name: null, is_won: false },
     { id: '5', name: 'Bad Num', phone: '00000000', status: 'Erróneo', amount: 0, value: 0, created_date: '2026-11-22', lost_notes: 'WhatsApp inexistente', is_won: false },
     { id: '6', name: 'Lost One', status: 'Perdido', amount: 0, value: 300, created_date: '2026-11-12', is_won: false },
   ];
 
-  const breakdown = mod.computeLeadQualityBreakdown(sampleLeads, { leadSpend: 60, baseCpl: 10 });
-  assert.equal(breakdown.total_leads, 6);
+  const breakdown = mod.computeLeadQualityBreakdown(sampleLeads, { leadSpend: 80, baseCpl: 10 }, new Date('2026-11-28T18:00:00Z'));
+  assert.equal(breakdown.total_leads, 8);
   assert.equal(breakdown.erroneous_leads, 1);
-  assert.equal(breakdown.valid_leads, 5);
-  assert.equal(breakdown.erroneous_rate_pct, 16.7);
+  assert.equal(breakdown.valid_leads, 7);
+  assert.equal(breakdown.erroneous_rate_pct, 12.5);
   assert.equal(breakdown.active_pipeline_leads, 2);
-  assert.equal(breakdown.uncontacted_leads, 1);
-  assert.equal(breakdown.open_leads, 3);
+  assert.equal(breakdown.uncontacted_leads, 3);
+  assert.equal(breakdown.open_leads, 5);
   assert.equal(breakdown.open_pipeline_amount, 1800);
   assert.equal(breakdown.lost_leads, 1);
   assert.equal(breakdown.won_leads, 1);
-  assert.equal(breakdown.close_rate_total_pct, 16.7);
-  assert.equal(breakdown.close_rate_valid_pct, 20);
-  assert.equal(breakdown.effective_valid_cpl, 12);
+  assert.equal(breakdown.close_rate_total_pct, 12.5);
+  assert.equal(breakdown.close_rate_valid_pct, 14.3);
+  assert.equal(breakdown.effective_valid_cpl, 11.43);
   assert.equal(breakdown.estimated_erroneous_spend, 10);
   assert.equal(breakdown.erroneous_items.length, 1);
   assert.equal(breakdown.erroneous_items[0].lost_notes, 'WhatsApp inexistente');
+  assert.deepEqual(breakdown.bucket_lead_ids, {
+    won: ['1'],
+    active_pipeline: ['2', '3'],
+    uncontacted: ['4', '4b', '4c'],
+    erroneous: ['5'],
+    lost: ['6'],
+  });
+  // Sorted oldest / longest waiting first (8d, then 4d, then 1d)
+  assert.deepEqual(
+    breakdown.uncontacted_items.map((i) => [i.id, i.days_waiting]),
+    [
+      ['4b', 8],
+      ['4c', 4],
+      ['4', 1],
+    ],
+  );
+  assert.deepEqual(breakdown.uncontacted_by_advisor, [
+    { advisor_id: null, advisor_name: 'Sin asignar', count: 2, lead_ids: ['4b', '4c'] },
+    { advisor_id: 'adv-2', advisor_name: 'Grecia Vasquez', count: 1, lead_ids: ['4'] },
+  ]);
 });

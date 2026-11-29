@@ -53,6 +53,26 @@ export interface ErroneousLeadItem {
     lost_notes: string | null;
 }
 
+export interface UncontactedLeadItem {
+    id: string;
+    name: string;
+    company_name: string | null;
+    phone: string | null;
+    status: string;
+    created_date: string;
+    days_waiting: number;
+    assigned_to: string | null;
+    advisor_name: string | null;
+    campaign_label: string | null;
+}
+
+export interface AdvisorLeadBucketSummary {
+    advisor_id: string | null;
+    advisor_name: string;
+    count: number;
+    lead_ids: string[];
+}
+
 export interface LeadQualityBreakdown {
     total_leads: number;
     valid_leads: number;
@@ -72,6 +92,15 @@ export interface LeadQualityBreakdown {
     estimated_erroneous_spend: number;
     erroneous_items: ErroneousLeadItem[];
     status_counts: Record<string, number>;
+    bucket_lead_ids?: {
+        active_pipeline: string[];
+        uncontacted: string[];
+        erroneous: string[];
+        lost: string[];
+        won: string[];
+    };
+    uncontacted_items?: UncontactedLeadItem[];
+    uncontacted_by_advisor?: AdvisorLeadBucketSummary[];
 }
 
 export interface MetaAdsComparisonSummary {
