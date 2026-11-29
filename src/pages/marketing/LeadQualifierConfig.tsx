@@ -26,6 +26,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
 import { AiUsageCostCard } from '../../components/AiUsageCostCard';
+import { InfoHint } from '../../components/InfoHint';
 import { Button } from '../../components/ui/Button';
 import {
     buildDefaultQualifierConfig,
@@ -176,6 +177,8 @@ export default function LeadQualifierConfig() {
     const [sendingDraftId, setSendingDraftId] = useState<string | null>(null);
 
     const [testAdvisorId, setTestAdvisorId] = useState<string>('');
+    const [quickPhone, setQuickPhone] = useState<string>('');
+    const [savingPhone, setSavingPhone] = useState(false);
     const [sendingTestWa, setSendingTestWa] = useState(false);
     const [runningSla, setRunningSla] = useState(false);
 
@@ -401,9 +404,35 @@ export default function LeadQualifierConfig() {
         }
     };
 
+    const selectedTestAdvisor = useMemo(
+        () => team.find((m) => m.id === testAdvisorId) || null,
+        [team, testAdvisorId],
+    );
+
+    const handleSaveQuickPhone = async () => {
+        if (!selectedTestAdvisor) return;
+        setSavingPhone(true);
+        try {
+            const savedPhone = await leadQualifierService.updateMemberPhone(selectedTestAdvisor.id, quickPhone);
+            setTeam((prev) =>
+                prev.map((m) => (m.id === selectedTestAdvisor.id ? { ...m, phone: savedPhone } : m)),
+            );
+            setQuickPhone('');
+            toast.success('WhatsApp guardado. Ya puedes enviar la alerta de prueba.');
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo guardar el teléfono');
+        } finally {
+            setSavingPhone(false);
+        }
+    };
+
     const handleSendTestAdvisorAlert = async () => {
         if (!companyId || !testAdvisorId) {
             toast.error('Selecciona un asesor primero');
+            return;
+        }
+        if (!selectedTestAdvisor?.phone) {
+            toast.error('Agrega primero el WhatsApp de este asesor abajo para enviarle la alerta de prueba');
             return;
         }
         setSendingTestWa(true);
@@ -1123,13 +1152,25 @@ export default function LeadQualifierConfig() {
 
                         <div className="pt-4 border-t border-slate-100 grid grid-cols-2 gap-4">
                             <div>
-                                <p className="text-[11px] text-slate-500">Escalados</p>
+                                <div className="inline-flex items-center gap-1">
+                                    <p className="text-[11px] text-slate-500">Escalados</p>
+                                    <InfoHint
+                                        align="right"
+                                        text="Prospectos que no respondieron tras agotar todos los toques automáticos y fueron avisados al asesor para llamada directa."
+                                    />
+                                </div>
                                 <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
                                     {followupStats.exhausted}
                                 </p>
                             </div>
                             <div className="border-l border-slate-100 pl-4">
-                                <p className="text-[11px] text-slate-500">Presupuesto</p>
+                                <div className="inline-flex items-center gap-1">
+                                    <p className="text-[11px] text-slate-500">Presupuesto</p>
+                                    <InfoHint
+                                        align="right"
+                                        text="Tope máximo mensual en USD que permites gastar en OpenAI antes de pausar el seguimiento automático."
+                                    />
+                                </div>
                                 <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
                                     ${config.ai_monthly_budget_usd}/mes
                                 </p>
@@ -1216,7 +1257,13 @@ export default function LeadQualifierConfig() {
 
                         <div className="p-6 space-y-3">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-slate-900">Cadencia de toques</span>
+                                <div className="inline-flex items-center gap-1">
+                                    <span className="text-xs font-semibold text-slate-900">Cadencia de toques</span>
+                                    <InfoHint
+                                        align="left"
+                                        text="Cuántos recordatorios envía la IA si el prospecto deja en visto y cuántas horas espera entre cada intento."
+                                    />
+                                </div>
                                 <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-1.5 py-1 text-xs">
                                     <button
                                         type="button"
@@ -1289,7 +1336,13 @@ export default function LeadQualifierConfig() {
 
                         <div className="p-6 space-y-2.5">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-slate-900">Instrucciones de seguimiento</span>
+                                <div className="inline-flex items-center gap-1">
+                                    <span className="text-xs font-semibold text-slate-900">Instrucciones de seguimiento</span>
+                                    <InfoHint
+                                        align="left"
+                                        text="Reglas en lenguaje normal que sigue la IA al redactar mensajes de rescate para lograr que agenden demo o confirmen inicio."
+                                    />
+                                </div>
                                 <button
                                     type="button"
                                     onClick={() => setConfig({ ...config, followup_prompt: DEFAULT_FOLLOWUP_PROMPT })}
@@ -1310,7 +1363,13 @@ export default function LeadQualifierConfig() {
                     {/* Right: Probar + Barrido */}
                     <div className="lg:col-span-5 bg-white border border-slate-200/75 rounded-2xl divide-y divide-slate-100">
                         <div className="p-6 space-y-3.5">
-                            <h2 className="text-sm font-semibold text-slate-900">Probar mensaje</h2>
+                            <div className="inline-flex items-center gap-1">
+                                <h2 className="text-sm font-semibold text-slate-900">Probar mensaje</h2>
+                                <InfoHint
+                                    align="right"
+                                    text="Genera un borrador de prueba usando tu configuración actual y muestra el costo exacto en OpenAI. No envía ningún WhatsApp real."
+                                />
+                            </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <select
@@ -1377,7 +1436,13 @@ export default function LeadQualifierConfig() {
                         </div>
 
                         <div className="p-6 space-y-3">
-                            <h3 className="text-xs font-semibold text-slate-900">Barrido manual</h3>
+                            <div className="inline-flex items-center gap-1">
+                                <h3 className="text-xs font-semibold text-slate-900">Barrido manual</h3>
+                                <InfoHint
+                                    align="right"
+                                    text="Revisa ahora mismo qué chats llevan horas en silencio. 'Ver pendientes' solo consulta sin enviar; 'Ejecutar ahora' sí envía a los que ya cumplen la espera."
+                                />
+                            </div>
                             <div className="flex flex-wrap gap-2">
                                 <Button
                                     type="button"
@@ -1900,7 +1965,11 @@ export default function LeadQualifierConfig() {
                             <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                                     <Calendar className="w-4 h-4 text-[#1D4ED8]" />
-                                    Calendario y prioridad
+                                    <span>Calendario y prioridad</span>
+                                    <InfoHint
+                                        align="left"
+                                        text="Solo bloquea horarios por citas reales de Demo o Reunión del asesor asignado. Llamadas o invitaciones sin aceptar no bloquean demos."
+                                    />
                                 </div>
                                 <span className="text-[11px] font-medium text-emerald-700">Prioridad Demos</span>
                             </div>
@@ -1936,6 +2005,10 @@ export default function LeadQualifierConfig() {
                             <div className="flex items-center gap-2">
                                 <Bell className="w-4 h-4 text-[#1D4ED8]" />
                                 <h2 className="text-sm font-semibold text-slate-900">Alertas al equipo</h2>
+                                <InfoHint
+                                    align="right"
+                                    text="Avisa por WhatsApp privado del asesor y campana del CRM cuando se agenda una demo o un prospecto pide hablar con una persona."
+                                />
                             </div>
 
                             <div className="space-y-2.5 text-xs">
@@ -1990,7 +2063,10 @@ export default function LeadQualifierConfig() {
                             <div className="pt-2 space-y-2">
                                 <select
                                     value={testAdvisorId}
-                                    onChange={(e) => setTestAdvisorId(e.target.value)}
+                                    onChange={(e) => {
+                                        setTestAdvisorId(e.target.value);
+                                        setQuickPhone('');
+                                    }}
                                     className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium"
                                 >
                                     {team.map((m) => (
@@ -1999,11 +2075,41 @@ export default function LeadQualifierConfig() {
                                         </option>
                                     ))}
                                 </select>
+
+                                {selectedTestAdvisor && !selectedTestAdvisor.phone && (
+                                    <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 p-3 space-y-2">
+                                        <p className="text-[11px] font-medium text-amber-900">
+                                            Falta el WhatsApp de {selectedTestAdvisor.full_name || selectedTestAdvisor.email} para enviarle alertas.
+                                        </p>
+                                        <div className="flex items-center gap-2">
+                                            <input
+                                                type="tel"
+                                                value={quickPhone}
+                                                onChange={(e) => setQuickPhone(e.target.value)}
+                                                placeholder="Ej. +503 7000-0000"
+                                                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-800"
+                                            />
+                                            <Button
+                                                type="button"
+                                                onClick={handleSaveQuickPhone}
+                                                disabled={savingPhone || !quickPhone.trim()}
+                                                className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-7 px-3 rounded-lg shrink-0"
+                                            >
+                                                {savingPhone ? (
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                ) : (
+                                                    'Guardar'
+                                                )}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+
                                 <Button
                                     type="button"
                                     variant="outline"
                                     onClick={handleSendTestAdvisorAlert}
-                                    disabled={sendingTestWa || !testAdvisorId}
+                                    disabled={sendingTestWa || !testAdvisorId || !selectedTestAdvisor?.phone}
                                     className="w-full text-xs font-medium h-8 rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50"
                                 >
                                     {sendingTestWa ? (
@@ -2017,7 +2123,13 @@ export default function LeadQualifierConfig() {
                         </div>
 
                         <div className="p-6 space-y-3">
-                            <h3 className="text-xs font-semibold text-slate-900">Escalamiento SLA</h3>
+                            <div className="inline-flex items-center gap-1">
+                                <h3 className="text-xs font-semibold text-slate-900">Escalamiento SLA</h3>
+                                <InfoHint
+                                    align="right"
+                                    text="Si un prospecto pide hablar con un asesor y nadie le contesta dentro de estos minutos, el sistema avisa automáticamente al respaldo."
+                                />
+                            </div>
                             <div className="grid grid-cols-2 gap-2.5">
                                 <div>
                                     <label className="block text-[11px] text-slate-500 mb-1">Espera máx. (min)</label>

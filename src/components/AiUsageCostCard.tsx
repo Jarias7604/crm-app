@@ -6,6 +6,7 @@ import {
     createEmptyAiUsageSummary,
     type AiUsageSummary,
 } from '../services/aiUsageService';
+import { InfoHint } from './InfoHint';
 
 export interface AiUsageHeroOpsMetrics {
     activeSilent: number;
@@ -72,7 +73,13 @@ export function AiUsageCostCard({
             <div className="bg-[#F5F8FD] border border-slate-200/70 rounded-2xl px-6 py-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x lg:divide-slate-200/75">
                     <div className="lg:pr-6">
-                        <span className="text-xs font-medium text-slate-500">Gasto mes</span>
+                        <div className="inline-flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-500">Gasto OpenAI (mes)</span>
+                            <InfoHint
+                                align="left"
+                                text="WhatsApp vía Evolution API es gratis ($0/msg). Aquí solo se mide lo que cobra OpenAI por redactar respuestas (Chat/Seguimientos) y transcribir notas de voz (Audios). El primer saludo usa plantilla y cuesta $0. Medición activa desde el 27 nov 2026."
+                            />
+                        </div>
                         <div className="mt-1 flex items-baseline gap-2">
                             <span className="text-[26px] leading-none font-bold tracking-tight text-[#1D4ED8] tabular-nums">
                                 {formatUsd(summary.totalCostUsd)}
@@ -89,12 +96,18 @@ export function AiUsageCostCard({
                         </div>
                         <p className="mt-2 text-[11px] text-slate-500">
                             Chat {formatUsd(summary.qualifierChatCostUsd)} · Seguim.{' '}
-                            {formatUsd(summary.followupCostUsd)} · Voz {formatUsd(summary.whisperCostUsd)}
+                            {formatUsd(summary.followupCostUsd)} · Audios {formatUsd(summary.whisperCostUsd)}
                         </p>
                     </div>
 
                     <div className="lg:px-6">
-                        <span className="text-xs font-medium text-slate-500">En vigilancia</span>
+                        <div className="inline-flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-500">En vigilancia</span>
+                            <InfoHint
+                                align="left"
+                                text="Chats activos donde la IA ya escribió al prospecto y vigila si queda en silencio para retomar seguimiento automático en horario laboral."
+                            />
+                        </div>
                         <div className="mt-1 text-[26px] leading-none font-bold tracking-tight text-slate-900 tabular-nums">
                             {activeSilent}
                         </div>
@@ -102,7 +115,13 @@ export function AiUsageCostCard({
                     </div>
 
                     <div className="lg:px-6">
-                        <span className="text-xs font-medium text-slate-500">Demos</span>
+                        <div className="inline-flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-500">Demos</span>
+                            <InfoHint
+                                align="center"
+                                text="Demos agendadas automáticamente por la IA con enlace de Google Meet. Abajo muestra cuántos prospectos en silencio fueron rescatados por seguimiento."
+                            />
+                        </div>
                         <div className="mt-1 text-[26px] leading-none font-bold tracking-tight text-slate-900 tabular-nums">
                             {demosBooked}
                         </div>
@@ -111,7 +130,13 @@ export function AiUsageCostCard({
 
                     <div className="lg:pl-6 relative">
                         <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-slate-500">Costo / lead</span>
+                            <div className="inline-flex items-center gap-1">
+                                <span className="text-xs font-medium text-slate-500">Costo / lead</span>
+                                <InfoHint
+                                    align="right"
+                                    text="Costo promedio de OpenAI dividido entre los prospectos únicos atendidos con IA en el mes. El envío de mensajes por WhatsApp es gratis ($0)."
+                                />
+                            </div>
                             <button
                                 type="button"
                                 onClick={loadSummary}

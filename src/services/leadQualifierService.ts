@@ -354,11 +354,35 @@ export const leadQualifierService = {
         return (data || []) as ProductOption[];
     },
 
+    async updateMemberPhone(userId: string, phone: string): Promise<string> {
+        const cleaned = phone.replace(/[^\d+]/g, '').trim();
+        const digits = cleaned.replace(/\D/g, '');
+        if (digits.length < 8) {
+            throw new Error('Ingresa un número de WhatsApp válido con código de país (ej. +503 7000-0000)');
+        }
+        const normalized = cleaned.startsWith('+') ? cleaned : `+${digits}`;
+        const { error } = await supabase
+            .from('profiles')
+            .update({ phone: normalized })
+            .eq('id', userId);
+        if (error) throw error;
+        return normalized;
+    },
+
     async invokeEngine<T = any>(body: Record<string, any>): Promise<T> {
         const { data, error } = await supabase.functions.invoke('lead-qualifier-engine', {
             body,
         });
-        if (error) throw new Error(error.message || 'Error al invocar Calificador IA');
+        if (error) {
+            let detailedMessage = '';
+            try {
+                const errJson = await (error as any).context?.json?.();
+                detailedMessage = String(errJson?.error || errJson?.message || '').trim();
+            } catch {
+                // Ignore response body parse failures and fall back to generic error
+            }
+            throw new Error(detailedMessage || error.message || 'Error al invocar Calificador IA');
+        }
         if (data && data.ok === false) {
             throw new Error(data.error || 'El motor Calificador IA reportó un error');
         }
