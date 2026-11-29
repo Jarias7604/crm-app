@@ -1026,3 +1026,26 @@ export function parseFollowupAiJson(rawContent: string): FollowupAiTurnOutput {
     };
   }
 }
+
+export function formatTime12h(hhmm?: string | null): string {
+  const raw = String(hhmm || '').trim();
+  const match = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return raw;
+  const hours = Number(match[1]);
+  const minutes = match[2];
+  if (Number.isNaN(hours) || hours < 0 || hours > 23) return raw;
+  const period = hours >= 12 ? 'PM' : 'AM';
+  const h12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${h12}:${minutes} ${period}`;
+}
+
+export function formatBusinessHoursRange(
+  bh?: BusinessHoursConfig | null,
+  includeSaturday = false,
+): string {
+  const weekday = `${formatTime12h(bh?.start || '08:00')}–${formatTime12h(bh?.end || '17:30')}`;
+  if (includeSaturday && bh?.sat_enabled) {
+    return `${weekday} · Sáb ${formatTime12h(bh.sat_start || '08:00')}–${formatTime12h(bh.sat_end || '12:00')}`;
+  }
+  return weekday;
+}

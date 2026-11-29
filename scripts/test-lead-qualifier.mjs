@@ -461,3 +461,22 @@ test('14. Evaluates silent follow-up eligibility respecting hours, human takeove
   assert.equal(exhaustedRes.eligible, true);
   assert.equal(exhaustedRes.action, 'escalate_exhausted');
 });
+
+test('15. Formats military HH:mm times and business hours ranges into 12-hour AM/PM labels', () => {
+  assert.equal(mod.formatTime12h('08:00'), '8:00 AM');
+  assert.equal(mod.formatTime12h('17:30'), '5:30 PM');
+  assert.equal(mod.formatTime12h('12:00'), '12:00 PM');
+  assert.equal(mod.formatTime12h('00:00'), '12:00 AM');
+  assert.equal(mod.formatTime12h('13:05'), '1:05 PM');
+  assert.equal(mod.formatTime12h('invalid'), 'invalid');
+
+  assert.equal(mod.formatBusinessHoursRange(mod.DEFAULT_BUSINESS_HOURS), '8:00 AM–5:30 PM');
+  assert.equal(
+    mod.formatBusinessHoursRange(mod.DEFAULT_BUSINESS_HOURS, true),
+    '8:00 AM–5:30 PM · Sáb 8:00 AM–12:00 PM',
+  );
+  assert.equal(
+    mod.formatBusinessHoursRange({ ...mod.DEFAULT_BUSINESS_HOURS, sat_enabled: false }, true),
+    '8:00 AM–5:30 PM',
+  );
+});

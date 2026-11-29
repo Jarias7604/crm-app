@@ -42,6 +42,7 @@ import type {
 } from '../../utils/leadQualifierDefaults';
 import {
     DEFAULT_FOLLOWUP_PROMPT,
+    formatBusinessHoursRange,
     normalizeFollowupDelays,
     renderFirstTouchMessage,
 } from '../../utils/leadQualifierDefaults';
@@ -624,12 +625,17 @@ export default function LeadQualifierConfig() {
         { id: 'sessions', label: 'Cola', badge: pendingDraftsCount > 0 ? pendingDraftsCount : undefined },
     ];
 
+    const openScheduleEditor = () => {
+        setActiveTab('overview');
+        setShowAdvancedSchedule(true);
+    };
+
     const flowSteps = [
         {
             id: 'overview' as ConfigTab,
             title: 'Motor y horario',
             detail: config.is_enabled
-                ? `${config.mode === 'auto' ? 'Automático 24/7' : 'Borrador'} · ${config.business_hours.start}–${config.business_hours.end}`
+                ? `${config.mode === 'auto' ? 'Automático 24/7' : 'Borrador'} · ${formatBusinessHoursRange(config.business_hours)}`
                 : 'Pausado',
             status: config.is_enabled ? ('ok' as const) : ('warn' as const),
         },
@@ -838,7 +844,7 @@ export default function LeadQualifierConfig() {
                                         Horario, citas y presupuesto
                                     </p>
                                     <p className="text-[11px] text-slate-500 mt-0.5">
-                                        L–V {config.business_hours.start}–{config.business_hours.end} ·{' '}
+                                        L–V {formatBusinessHoursRange(config.business_hours, true)} ·{' '}
                                         {config.demo_duration_minutes} min · Tope ${config.ai_monthly_budget_usd}/mes
                                     </p>
                                 </div>
@@ -1081,7 +1087,11 @@ export default function LeadQualifierConfig() {
                                     <button
                                         key={step.id}
                                         type="button"
-                                        onClick={() => setActiveTab(step.id)}
+                                        onClick={() =>
+                                            step.id === 'overview'
+                                                ? openScheduleEditor()
+                                                : setActiveTab(step.id)
+                                        }
                                         className={`w-full text-left group relative flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-xl transition ${
                                             step.status === 'warn'
                                                 ? 'bg-[#F5F8FD] hover:bg-[#EBF1FB]'
@@ -1150,9 +1160,18 @@ export default function LeadQualifierConfig() {
 
                             <div className="space-y-3 pt-1">
                                 <div className="flex items-center justify-between gap-4">
-                                    <span className="text-xs text-slate-700">
-                                        Solo en horario laboral ({config.business_hours.start}–{config.business_hours.end})
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700">
+                                        <span>
+                                            Solo en horario laboral ({formatBusinessHoursRange(config.business_hours, true)})
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={openScheduleEditor}
+                                            className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                                        >
+                                            Cambiar
+                                        </button>
+                                    </div>
                                     <ToggleSwitch
                                         checked={config.followup_only_business_hours}
                                         onChange={(val) =>
@@ -1174,9 +1193,18 @@ export default function LeadQualifierConfig() {
                                     />
                                 </div>
                                 <div className="flex items-center justify-between gap-4">
-                                    <span className="text-xs text-slate-700">
-                                        Detener si alcanza tope mensual (${config.ai_monthly_budget_usd} USD)
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700">
+                                        <span>
+                                            Detener si alcanza tope mensual (${config.ai_monthly_budget_usd} USD)
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={openScheduleEditor}
+                                            className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                                        >
+                                            Cambiar
+                                        </button>
+                                    </div>
                                     <ToggleSwitch
                                         checked={config.followup_enforce_budget}
                                         onChange={(val) => setConfig({ ...config, followup_enforce_budget: val })}
