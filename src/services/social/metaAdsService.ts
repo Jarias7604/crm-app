@@ -376,7 +376,8 @@ export interface MetaFlyerOption {
     id: string;
     label: string;
     url: string;
-    source: 'ai' | 'studio';
+    media_type?: 'image' | 'video';
+    source: 'chatgpt' | 'planning' | 'ai' | 'studio';
     created_at: string;
 }
 

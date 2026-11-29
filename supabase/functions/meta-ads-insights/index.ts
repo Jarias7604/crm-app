@@ -16,8 +16,12 @@ import {
   extractLeadFormsFromAds,
   extractMetaLeadCount,
   extractMetaLinkClicks,
+  filterCleanLibraryMedia,
+  formatMetaGraphError,
   normalizeAdAccountId,
+  parseDataUrlToBase64,
   resolveWonDealAmount,
+  type CleanLibraryMediaItem,
   type CrmAttributionLeadInput,
   type ExtractedLeadFormOption,
   type LeadQualityLeadInput,
@@ -382,7 +386,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads en Estadísticas o Conexiones.' }, 400);
       }
 
-      const [permRes, pagesRes, aiFlyersRes, studioFlyersRes] = await Promise.all([
+      const [permRes, pagesRes, socialPostsRes, aiFlyersRes, studioFlyersRes] = await Promise.all([
         fetchJsonWithTimeout(
           `https://graph.facebook.com/${META_API_VERSION}/me/permissions?access_token=${encodeURIComponent(activeAcc.access_token)}`,
         ),
@@ -394,6 +398,14 @@ Deno.serve(async (req: Request) => {
           .eq('is_active', true)
           .order('created_at', { ascending: true }),
         supabase
+          .from('social_posts')
+          .select('id, topic, content_url, content_type, source, created_at')
+          .eq('company_id', companyId)
+          .is('deleted_at', null)
+          .not('content_url', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(24),
+        supabase
           .from('ai_generated_flyers')
           .select('id, prompt_used, selected_url, image_urls, format, created_at')
           .eq('company_id', companyId)
@@ -401,7 +413,7 @@ Deno.serve(async (req: Request) => {
           .limit(12),
         supabase
           .from('marketing_flyers')
-          .select('id, name, thumbnail_url, bg_image_url, format, created_at')
+          .select('id, name, thumbnail_url, format, created_at')
           .eq('company_id', companyId)
           .order('created_at', { ascending: false })
           .limit(12),
@@ -552,31 +564,49 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const flyers: Array<{ id: string; label: string; url: string; source: 'ai' | 'studio'; created_at: string }> = [];
+      const rawMediaItems: CleanLibraryMediaItem[] = [];
+      for (const row of socialPostsRes.data || []) {
+        const url = String(row.content_url || '').trim();
+        if (!url) continue;
+        const mediaType =
+          row.content_type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(url) ? 'video' : 'image';
+        const src = row.source === 'chatgpt' ? 'chatgpt' : 'planning';
+        rawMediaItems.push({
+          id: `sp_${row.id}`,
+          label: String(row.topic || (src === 'chatgpt' ? 'Creado en ChatGPT' : 'Social Planning')).slice(0, 60),
+          url,
+          media_type: mediaType,
+          source: src,
+          created_at: row.created_at,
+        });
+      }
       for (const f of aiFlyersRes.data || []) {
         const url = String(f.selected_url || (Array.isArray(f.image_urls) ? f.image_urls[0] : '') || '').trim();
         if (url) {
-          flyers.push({
+          rawMediaItems.push({
             id: `ai_${f.id}`,
             label: String(f.prompt_used || 'Flyer IA').slice(0, 60),
             url,
+            media_type: 'image',
             source: 'ai',
             created_at: f.created_at,
           });
         }
       }
       for (const f of studioFlyersRes.data || []) {
-        const url = String(f.thumbnail_url || f.bg_image_url || '').trim();
+        const url = String(f.thumbnail_url || '').trim();
         if (url) {
-          flyers.push({
+          rawMediaItems.push({
             id: `st_${f.id}`,
             label: String(f.name || 'Flyer Studio').slice(0, 60),
             url,
+            media_type: 'image',
             source: 'studio',
             created_at: f.created_at,
           });
         }
       }
+      const flyers = filterCleanLibraryMedia(rawMediaItems);
 
       return json({
         ok: true,
@@ -588,7 +618,7 @@ Deno.serve(async (req: Request) => {
         },
         pages,
         lead_forms: leadForms,
-        flyers: flyers.slice(0, 16),
+        flyers,
       });
     }
 
@@ -918,8 +948,44 @@ Responde SOLO JSON válido con esta estructura exacta:
         }
         return json({
           ok: false,
-          error: errObj?.message || `Meta rechazó actualizar la campaña (HTTP ${updateRes.status})`,
+          error: formatMetaGraphError(errObj, `Meta rechazó actualizar la campaña (HTTP ${updateRes.status})`),
         }, 400);
+      }
+
+      // Also activate child AdSets & Ads when turning ON a paused campaign draft
+      if (nextStatus === 'ACTIVE') {
+        const [adSetsRes, adsRes] = await Promise.all([
+          fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/adsets?fields=id,status&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          ),
+          fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/ads?fields=id,status&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          ),
+        ]);
+        const childActivations: Promise<any>[] = [];
+        for (const row of adSetsRes.data?.data || []) {
+          if (row?.id && row?.status !== 'ACTIVE') {
+            childActivations.push(
+              postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${row.id}`, {
+                status: 'ACTIVE',
+                access_token: activeAcc.access_token,
+              }),
+            );
+          }
+        }
+        for (const row of adsRes.data?.data || []) {
+          if (row?.id && row?.status !== 'ACTIVE') {
+            childActivations.push(
+              postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${row.id}`, {
+                status: 'ACTIVE',
+                access_token: activeAcc.access_token,
+              }),
+            );
+          }
+        }
+        if (childActivations.length > 0) {
+          await Promise.all(childActivations);
+        }
       }
 
       return json({ ok: true, campaign_id: campaignId, status: nextStatus });
@@ -964,6 +1030,18 @@ Responde SOLO JSON válido con esta estructura exacta:
       const token = activeAcc.access_token;
       const adAccountId = activeAcc.account_id;
 
+      const rollbackOrphanCampaign = async (campId: string) => {
+        if (!campId) return;
+        try {
+          await fetch(
+            `https://graph.facebook.com/${META_API_VERSION}/${campId}?access_token=${encodeURIComponent(token)}`,
+            { method: 'DELETE' },
+          );
+        } catch {
+          // Best-effort cleanup of incomplete campaign draft
+        }
+      };
+
       // 1) Always create campaign PAUSED first for safe atomic setup
       const campRes = await postMetaForm(
         `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/campaigns`,
@@ -989,22 +1067,24 @@ Responde SOLO JSON válido con esta estructura exacta:
             403,
           );
         }
-        return json({ ok: false, error: errObj?.message || 'Meta rechazó crear la campaña.' }, 400);
+        return json({ ok: false, error: formatMetaGraphError(errObj, 'Meta rechazó crear la campaña.') }, 400);
       }
       const createdCampaignId = String(campRes.data.id);
 
-      // 2) Create AdSet
+      // 2) Create AdSet (with Marketing API v22.0 required fields)
       const adSetParams: Record<string, string> = {
         name: `${campaignName} - Conjunto 1`,
         campaign_id: createdCampaignId,
         daily_budget: String(Math.round(dailyBudgetUsd * 100)),
         billing_event: 'IMPRESSIONS',
         optimization_goal: objective === 'OUTCOME_LEADS' ? 'LEAD_GENERATION' : 'POST_ENGAGEMENT',
+        ...(objective === 'OUTCOME_LEADS' ? { destination_type: 'ON_AD' } : {}),
         bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
         targeting: JSON.stringify({
           geo_locations: { countries },
           age_min: ageMin,
           age_max: ageMax,
+          targeting_automation: { advantage_audience: 0 },
         }),
         promoted_object: JSON.stringify({ page_id: pageId }),
         status: 'PAUSED',
@@ -1018,15 +1098,16 @@ Responde SOLO JSON válido con esta estructura exacta:
         adSetParams,
       );
       if (!adSetRes.ok || !adSetRes.data?.id) {
+        await rollbackOrphanCampaign(createdCampaignId);
         return json({
           ok: false,
-          created_campaign_id: createdCampaignId,
-          error: `Campaña creada pausada (${createdCampaignId}), pero falló el Conjunto de Anuncios: ${adSetRes.data?.error?.message || 'Error en AdSet'}`,
+          error: `Error en Conjunto de Anuncios: ${formatMetaGraphError(adSetRes.data?.error, 'Error en AdSet')}`,
         }, 400);
       }
       const createdAdSetId = String(adSetRes.data.id);
 
-      // 3) Upload Media (Image bytes -> adimages OR Video URL -> advideos)
+      // 3) Upload Media (Image bytes -> adimages OR Video URL -> advideos + thumbnail poll)
+      const ctaLink = objective === 'OUTCOME_LEADS' && leadFormId ? 'https://fb.me/' : destinationUrl;
       let creativeStorySpec: Record<string, any> | null = null;
       if (mediaType === 'video') {
         const vidRes = await postMetaForm(
@@ -1035,16 +1116,31 @@ Responde SOLO JSON válido con esta estructura exacta:
           45000,
         );
         if (!vidRes.ok || !vidRes.data?.id) {
+          await rollbackOrphanCampaign(createdCampaignId);
           return json({
             ok: false,
-            created_campaign_id: createdCampaignId,
-            error: `Meta rechazó el video: ${vidRes.data?.error?.message || 'No se pudo procesar el URL de video'}`,
+            error: `Meta rechazó el video: ${formatMetaGraphError(vidRes.data?.error, 'No se pudo procesar el URL de video')}`,
           }, 400);
         }
+        const videoId = String(vidRes.data.id);
+        let thumbUrl = '';
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) await new Promise((r) => setTimeout(r, 1500));
+          const thumbRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${videoId}?fields=picture,thumbnails{uri}&access_token=${encodeURIComponent(token)}`,
+            6000,
+          );
+          if (thumbRes.ok) {
+            thumbUrl = String(thumbRes.data?.thumbnails?.data?.[0]?.uri || thumbRes.data?.picture || '').trim();
+            if (thumbUrl) break;
+          }
+        }
+
         creativeStorySpec = {
           page_id: pageId,
           video_data: {
-            video_id: String(vidRes.data.id),
+            video_id: videoId,
+            ...(thumbUrl ? { image_url: thumbUrl } : {}),
             message: primaryText,
             title: headline,
             ...(description ? { link_description: description } : {}),
@@ -1055,12 +1151,16 @@ Responde SOLO JSON válido con esta estructura exacta:
           },
         };
       } else {
-        const imgFetch = await fetch(mediaUrl);
-        if (!imgFetch.ok) {
-          return json({ ok: false, error: `No se pudo descargar la imagen seleccionada (${imgFetch.status}).` }, 400);
+        let b64 = parseDataUrlToBase64(mediaUrl);
+        if (!b64) {
+          const imgFetch = await fetch(mediaUrl);
+          if (!imgFetch.ok) {
+            await rollbackOrphanCampaign(createdCampaignId);
+            return json({ ok: false, error: `No se pudo descargar la imagen seleccionada (${imgFetch.status}).` }, 400);
+          }
+          const bytes = new Uint8Array(await imgFetch.arrayBuffer());
+          b64 = uint8ToBase64(bytes);
         }
-        const bytes = new Uint8Array(await imgFetch.arrayBuffer());
-        const b64 = uint8ToBase64(bytes);
         const upRes = await postMetaForm(
           `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adimages`,
           { bytes: b64, access_token: token },
@@ -1070,10 +1170,10 @@ Responde SOLO JSON válido con esta estructura exacta:
         const firstKey = Object.keys(imagesObj)[0];
         const imageHash = firstKey ? imagesObj[firstKey]?.hash : null;
         if (!upRes.ok || !imageHash) {
+          await rollbackOrphanCampaign(createdCampaignId);
           return json({
             ok: false,
-            created_campaign_id: createdCampaignId,
-            error: `Meta rechazó subir la imagen: ${upRes.data?.error?.message || 'Formato inválido'}`,
+            error: `Meta rechazó subir la imagen: ${formatMetaGraphError(upRes.data?.error, 'Formato inválido')}`,
           }, 400);
         }
         creativeStorySpec = {
@@ -1083,7 +1183,7 @@ Responde SOLO JSON válido con esta estructura exacta:
             image_hash: imageHash,
             name: headline,
             ...(description ? { description } : {}),
-            link: destinationUrl,
+            link: ctaLink,
             call_to_action: {
               type: ctaType,
               value: leadFormId ? { lead_gen_form_id: leadFormId } : { link: destinationUrl },
@@ -1102,10 +1202,10 @@ Responde SOLO JSON válido con esta estructura exacta:
         },
       );
       if (!creativeRes.ok || !creativeRes.data?.id) {
+        await rollbackOrphanCampaign(createdCampaignId);
         return json({
           ok: false,
-          created_campaign_id: createdCampaignId,
-          error: `Campaña creada pausada (${createdCampaignId}), pero falló el Creativo: ${creativeRes.data?.error?.message || 'Error en AdCreative'}`,
+          error: `Error al armar el Creativo en Meta: ${formatMetaGraphError(creativeRes.data?.error, 'Error en AdCreative')}`,
         }, 400);
       }
 
@@ -1120,10 +1220,10 @@ Responde SOLO JSON válido con esta estructura exacta:
         },
       );
       if (!adRes.ok || !adRes.data?.id) {
+        await rollbackOrphanCampaign(createdCampaignId);
         return json({
           ok: false,
-          created_campaign_id: createdCampaignId,
-          error: `Campaña creada pausada (${createdCampaignId}), pero falló el Anuncio: ${adRes.data?.error?.message || 'Error en Ad'}`,
+          error: `Error al publicar el Anuncio en Meta: ${formatMetaGraphError(adRes.data?.error, 'Error en Ad')}`,
         }, 400);
       }
       const createdAdId = String(adRes.data.id);

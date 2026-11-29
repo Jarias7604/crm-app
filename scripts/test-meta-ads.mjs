@@ -979,3 +979,56 @@ test('18. buildAiCampaignContext separates serious/won buyers from erroneous noi
   assert.equal(ctx.fatigued_meta_ads[0].frequency, 2.75);
   assert.match(ctx.serious_buyer_profile, /^Arias Group \(El Salvador\):/);
 });
+
+test('19. formatMetaGraphError, parseDataUrlToBase64, and filterCleanLibraryMedia sanitize errors and media', () => {
+  assert.equal(
+    mod.formatMetaGraphError({ error_user_msg: 'Presupuesto demasiado bajo', message: 'Invalid parameter' }, 'Fallback'),
+    'Presupuesto demasiado bajo',
+  );
+  const tosMsg = mod.formatMetaGraphError({ error_subcode: 1885183, message: 'LeadGen TOS required' }, 'Fallback');
+  assert.match(tosMsg, /facebook\.com\/ads\/leadgen\/tos/);
+
+  assert.equal(mod.parseDataUrlToBase64('https://cdn.example.com/img.png'), null);
+  assert.equal(mod.parseDataUrlToBase64('data:image/png;base64,iVBOR w0KG\ngo'), 'iVBORw0KGgo');
+
+  const cleaned = mod.filterCleanLibraryMedia([
+    {
+      id: 'bad-b64',
+      label: 'Wallpaper Base64',
+      url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg',
+      media_type: 'image',
+      source: 'studio',
+      created_at: '2026-11-29T10:00:00Z',
+    },
+    {
+      id: 'gpt-vid',
+      label: 'Video HeyGen vía ChatGPT',
+      url: 'https://cdn.example.com/video-heygen.mp4',
+      media_type: 'video',
+      source: 'chatgpt',
+      created_at: '2026-11-29T09:00:00Z',
+    },
+    {
+      id: 'dup-vid',
+      label: 'Video duplicado',
+      url: 'https://cdn.example.com/video-heygen.mp4',
+      media_type: 'video',
+      source: 'planning',
+      created_at: '2026-11-29T08:00:00Z',
+    },
+    {
+      id: 'ai-img',
+      label: 'Flyer DTE',
+      url: 'https://cdn.example.com/flyer-dte.png',
+      media_type: 'image',
+      source: 'ai',
+      created_at: '2026-11-29T07:00:00Z',
+    },
+  ]);
+
+  assert.equal(cleaned.length, 2);
+  assert.deepEqual(
+    cleaned.map((c) => c.id),
+    ['gpt-vid', 'ai-img'],
+  );
+});

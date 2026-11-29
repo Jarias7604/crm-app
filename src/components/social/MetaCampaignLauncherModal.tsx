@@ -6,7 +6,10 @@ import {
     ChevronRight,
     Copy,
     Image as ImageIcon,
+    Link2,
     Loader2,
+    Play,
+    RotateCcw,
     ShieldCheck,
     Sparkles,
     Upload,
@@ -37,6 +40,19 @@ interface MetaCampaignLauncherModalProps {
     onCreated: () => void;
     onOpenConnect?: () => void;
 }
+
+const DEFAULT_HEADLINE = 'Ordena tus ventas, inventarios y facturación';
+const DEFAULT_PRIMARY_TEXT =
+    '¿Sigues cuadrando inventarios, compras y facturas DTE en hojas separadas?\n\nSolicita una demostración de 30 minutos por Google Meet y míralo funcionando para tu empresa.';
+const DEFAULT_DESCRIPTION = 'Respuesta en minutos por WhatsApp';
+
+const getDraftStorageKey = (companyId: string) => `arias_meta_launcher_draft_${companyId}`;
+
+const CTA_LABELS: Record<string, string> = {
+    LEARN_MORE: 'Más información',
+    SIGN_UP: 'Registrarse',
+    GET_QUOTE: 'Cotizar',
+};
 
 type LauncherStep = 1 | 2 | 3;
 
@@ -78,14 +94,15 @@ export function MetaCampaignLauncherModal({
     const [showHeygenScript, setShowHeygenScript] = useState(false);
 
     // Step 2: Copy & Creative
-    const [headline, setHeadline] = useState('Control total y facturación DTE en un solo lugar');
-    const [primaryText, setPrimaryText] = useState(
-        '¿Sigues cuadrando inventarios, compras y facturas DTE en hojas separadas?\n\nSolicita una demo gratuita de 30 minutos por Google Meet y mira el sistema funcionando para tu empresa.',
-    );
-    const [description, setDescription] = useState('Respuesta en minutos por WhatsApp');
+    const [headline, setHeadline] = useState(DEFAULT_HEADLINE);
+    const [primaryText, setPrimaryText] = useState(DEFAULT_PRIMARY_TEXT);
+    const [description, setDescription] = useState(DEFAULT_DESCRIPTION);
     const [cta, setCta] = useState('LEARN_MORE');
     const [mediaUrl, setMediaUrl] = useState('');
     const [mediaType, setMediaType] = useState<'image' | 'video'>('image');
+    const [mediaLabel, setMediaLabel] = useState('');
+    const [showUrlInput, setShowUrlInput] = useState(false);
+    const [urlInput, setUrlInput] = useState('');
     const [uploadingMedia, setUploadingMedia] = useState(false);
 
     // Step 3: Safe Publish
@@ -93,12 +110,49 @@ export function MetaCampaignLauncherModal({
     const [creating, setCreating] = useState(false);
     const [needsWriteUpgrade, setNeedsWriteUpgrade] = useState(false);
 
+    const resetDraft = () => {
+        if (companyId) {
+            try {
+                localStorage.removeItem(getDraftStorageKey(companyId));
+            } catch {
+                // ignore storage errors
+            }
+        }
+        setStep(1);
+        setObjective('OUTCOME_LEADS');
+        setStrategyMode('always_on');
+        setCampaignName(buildStandardizedCampaignName(pages[0]?.name || 'CRM', 'OUTCOME_LEADS', 'always_on', 'SV'));
+        setDailyBudgetUsd('15');
+        setCountryCode('SV');
+        setAgeMin(24);
+        setAgeMax(60);
+        setStartDate('');
+        setStopDate('');
+        setProposal(null);
+        setSelectedVariationIdx(0);
+        setShowHeygenScript(false);
+        setHeadline(DEFAULT_HEADLINE);
+        setPrimaryText(DEFAULT_PRIMARY_TEXT);
+        setDescription(DEFAULT_DESCRIPTION);
+        setCta('LEARN_MORE');
+        setMediaUrl('');
+        setMediaType('image');
+        setMediaLabel('');
+        setShowUrlInput(false);
+        setUrlInput('');
+        setPublishStatus('PAUSED');
+        toast.success('Borrador reiniciado');
+    };
+
     useEffect(() => {
         if (!open || !companyId) return;
-        setStep(1);
         setNeedsWriteUpgrade(false);
 
+        let restoredPageId = '';
+        let restoredFormId = '';
+
         if (relaySourceCampaign) {
+            setStep(1);
             const isEng = String(relaySourceCampaign.objective || '').includes('ENGAGEMENT');
             setObjective(isEng ? 'OUTCOME_ENGAGEMENT' : 'OUTCOME_LEADS');
             setCampaignName(
@@ -112,8 +166,76 @@ export function MetaCampaignLauncherModal({
             if ((relaySourceCampaign.daily_budget || 0) > 0) {
                 setDailyBudgetUsd(String(Math.round(Number(relaySourceCampaign.daily_budget))));
             }
+            setMediaUrl('');
+            setMediaLabel('');
         } else {
-            setCampaignName(buildStandardizedCampaignName('ERP', 'OUTCOME_LEADS', 'always_on', countryCode));
+            let parsedDraft: Record<string, any> | null = null;
+            try {
+                const raw = localStorage.getItem(getDraftStorageKey(companyId));
+                if (raw) parsedDraft = JSON.parse(raw);
+            } catch {
+                parsedDraft = null;
+            }
+            if (parsedDraft && typeof parsedDraft === 'object') {
+                if (parsedDraft.step === 1 || parsedDraft.step === 2 || parsedDraft.step === 3) {
+                    setStep(parsedDraft.step);
+                } else {
+                    setStep(1);
+                }
+                if (parsedDraft.objective === 'OUTCOME_ENGAGEMENT' || parsedDraft.objective === 'OUTCOME_LEADS') {
+                    setObjective(parsedDraft.objective);
+                }
+                if (parsedDraft.strategyMode === 'scheduled_relay' || parsedDraft.strategyMode === 'always_on') {
+                    setStrategyMode(parsedDraft.strategyMode);
+                }
+                if (typeof parsedDraft.campaignName === 'string' && parsedDraft.campaignName.trim()) {
+                    setCampaignName(parsedDraft.campaignName);
+                }
+                if (typeof parsedDraft.dailyBudgetUsd === 'string' && parsedDraft.dailyBudgetUsd.trim()) {
+                    setDailyBudgetUsd(parsedDraft.dailyBudgetUsd);
+                }
+                if (typeof parsedDraft.countryCode === 'string' && parsedDraft.countryCode) {
+                    setCountryCode(parsedDraft.countryCode);
+                }
+                if (typeof parsedDraft.ageMin === 'number') setAgeMin(parsedDraft.ageMin);
+                if (typeof parsedDraft.ageMax === 'number') setAgeMax(parsedDraft.ageMax);
+                if (typeof parsedDraft.pageId === 'string') {
+                    restoredPageId = parsedDraft.pageId;
+                    setPageId(parsedDraft.pageId);
+                }
+                if (typeof parsedDraft.leadFormId === 'string') {
+                    restoredFormId = parsedDraft.leadFormId;
+                    setLeadFormId(parsedDraft.leadFormId);
+                }
+                if (typeof parsedDraft.startDate === 'string') setStartDate(parsedDraft.startDate);
+                if (typeof parsedDraft.stopDate === 'string') setStopDate(parsedDraft.stopDate);
+                if (typeof parsedDraft.headline === 'string' && parsedDraft.headline) setHeadline(parsedDraft.headline);
+                if (typeof parsedDraft.primaryText === 'string' && parsedDraft.primaryText) {
+                    setPrimaryText(parsedDraft.primaryText);
+                }
+                if (typeof parsedDraft.description === 'string') setDescription(parsedDraft.description);
+                if (typeof parsedDraft.cta === 'string' && parsedDraft.cta) setCta(parsedDraft.cta);
+                if (typeof parsedDraft.mediaUrl === 'string' && !parsedDraft.mediaUrl.startsWith('data:')) {
+                    setMediaUrl(parsedDraft.mediaUrl);
+                }
+                if (parsedDraft.mediaType === 'video' || parsedDraft.mediaType === 'image') {
+                    setMediaType(parsedDraft.mediaType);
+                }
+                if (typeof parsedDraft.mediaLabel === 'string') setMediaLabel(parsedDraft.mediaLabel);
+                if (parsedDraft.publishStatus === 'ACTIVE' || parsedDraft.publishStatus === 'PAUSED') {
+                    setPublishStatus(parsedDraft.publishStatus);
+                }
+                if (parsedDraft.proposal && typeof parsedDraft.proposal === 'object') {
+                    setProposal(parsedDraft.proposal);
+                    setShowHeygenScript(true);
+                }
+                if (typeof parsedDraft.selectedVariationIdx === 'number') {
+                    setSelectedVariationIdx(parsedDraft.selectedVariationIdx);
+                }
+            } else {
+                setStep(1);
+                setCampaignName(buildStandardizedCampaignName('ERP', 'OUTCOME_LEADS', 'always_on', countryCode));
+            }
         }
 
         const load = async () => {
@@ -121,6 +243,7 @@ export function MetaCampaignLauncherModal({
             try {
                 const res = await metaAdsService.getLaunchResources(companyId, {
                     ad_account_id: selectedAdAccountId,
+                    ...(restoredPageId ? { page_id: restoredPageId } : {}),
                 });
                 setHasWritePermission(Boolean(res.has_write_permission));
                 setNeedsWriteUpgrade(!res.has_write_permission);
@@ -128,11 +251,13 @@ export function MetaCampaignLauncherModal({
                 setPages(res.pages || []);
                 setLeadForms(res.lead_forms || []);
                 setFlyers(res.flyers || []);
-                if (res.pages?.[0]?.id) setPageId(res.pages[0].id);
-                if (res.lead_forms?.[0]?.id) setLeadFormId(res.lead_forms[0].id);
-                if (!mediaUrl && res.flyers?.[0]?.url) {
-                    setMediaUrl(res.flyers[0].url);
-                    setMediaType('image');
+                const hasRestoredPage = restoredPageId && res.pages?.some((p) => p.id === restoredPageId);
+                if (!hasRestoredPage && res.pages?.[0]?.id) {
+                    setPageId(res.pages[0].id);
+                }
+                const hasRestoredForm = restoredFormId && res.lead_forms?.some((f) => f.id === restoredFormId);
+                if (!hasRestoredForm && res.lead_forms?.[0]?.id) {
+                    setLeadFormId(res.lead_forms[0].id);
                 }
             } catch (err: any) {
                 toast.error(err?.message || 'No se pudieron cargar los recursos de Meta');
@@ -142,6 +267,66 @@ export function MetaCampaignLauncherModal({
         };
         load();
     }, [open, companyId, selectedAdAccountId, relaySourceCampaign]);
+
+    // Auto-save draft so switching tabs to ChatGPT/HeyGen or reloading never loses work
+    useEffect(() => {
+        if (!open || !companyId || relaySourceCampaign) return;
+        try {
+            const payload = {
+                step,
+                objective,
+                strategyMode,
+                campaignName,
+                dailyBudgetUsd,
+                countryCode,
+                ageMin,
+                ageMax,
+                pageId,
+                leadFormId,
+                startDate,
+                stopDate,
+                headline,
+                primaryText,
+                description,
+                cta,
+                mediaUrl: mediaUrl.startsWith('data:') ? '' : mediaUrl,
+                mediaType,
+                mediaLabel,
+                publishStatus,
+                proposal,
+                selectedVariationIdx,
+            };
+            localStorage.setItem(getDraftStorageKey(companyId), JSON.stringify(payload));
+        } catch {
+            // ignore storage quota errors
+        }
+    }, [
+        open,
+        companyId,
+        relaySourceCampaign,
+        step,
+        objective,
+        strategyMode,
+        campaignName,
+        dailyBudgetUsd,
+        countryCode,
+        ageMin,
+        ageMax,
+        pageId,
+        leadFormId,
+        startDate,
+        stopDate,
+        headline,
+        primaryText,
+        description,
+        cta,
+        mediaUrl,
+        mediaType,
+        mediaLabel,
+        publishStatus,
+        proposal,
+        selectedVariationIdx,
+    ]);
 
     const handlePageChange = async (nextPageId: string) => {
         setPageId(nextPageId);
@@ -204,6 +389,7 @@ export function MetaCampaignLauncherModal({
             const { url, isVideo } = await socialPlanningService.uploadPlanningMedia(companyId, file);
             setMediaUrl(url);
             setMediaType(isVideo ? 'video' : 'image');
+            setMediaLabel(file.name);
             toast.success(isVideo ? 'Video listo para el anuncio' : 'Imagen lista para el anuncio');
         } catch (err: any) {
             toast.error(err?.message || 'Error subiendo archivo');
@@ -212,19 +398,81 @@ export function MetaCampaignLauncherModal({
         }
     };
 
+    const handleApplyMediaUrl = () => {
+        const trimmed = urlInput.trim();
+        if (!/^https?:\/\//i.test(trimmed)) {
+            toast.error('Pega una URL válida que comience con https://');
+            return;
+        }
+        const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(trimmed) || /heygen|video/i.test(trimmed);
+        setMediaUrl(trimmed);
+        setMediaType(isVideo ? 'video' : 'image');
+        setMediaLabel(isVideo ? 'Video desde URL' : 'Imagen desde URL');
+        setShowUrlInput(false);
+        setUrlInput('');
+        toast.success(isVideo ? 'Video enlazado al anuncio' : 'Imagen enlazada al anuncio');
+    };
+
+    const validateStep = (fromStep: LauncherStep): boolean => {
+        if (fromStep === 1) {
+            if (!campaignName.trim()) {
+                toast.error('Escribe el nombre de la campaña');
+                return false;
+            }
+            if (!(Number(dailyBudgetUsd) >= 2)) {
+                toast.error('El presupuesto mínimo diario es de $2 USD');
+                return false;
+            }
+            if (!pageId) {
+                toast.error('Selecciona la página de Facebook que anuncia');
+                return false;
+            }
+            if (objective === 'OUTCOME_LEADS' && !leadFormId.trim()) {
+                toast.error('Selecciona un Formulario Instantáneo en el Paso 1');
+                return false;
+            }
+            return true;
+        }
+        if (fromStep === 2) {
+            if (!headline.trim()) {
+                toast.error('Escribe el título del anuncio');
+                return false;
+            }
+            if (!primaryText.trim()) {
+                toast.error('Escribe el texto principal del anuncio');
+                return false;
+            }
+            if (!mediaUrl.trim()) {
+                toast.error('Sube o selecciona una imagen o video de HeyGen para tu anuncio');
+                return false;
+            }
+            return true;
+        }
+        return true;
+    };
+
+    const handleNextStep = () => {
+        if (!validateStep(step)) return;
+        setStep((s) => Math.min(3, s + 1) as LauncherStep);
+    };
+
+    const handleStepTabClick = (target: LauncherStep) => {
+        if (target <= step) {
+            setStep(target);
+            return;
+        }
+        for (let s = step; s < target; s++) {
+            if (!validateStep(s as LauncherStep)) return;
+        }
+        setStep(target);
+    };
+
     const handleLaunch = async () => {
-        if (!pageId) {
-            toast.error('Selecciona una página de Facebook en el Paso 1');
+        if (!validateStep(1)) {
             setStep(1);
             return;
         }
-        if (objective === 'OUTCOME_LEADS' && !leadFormId) {
-            toast.error('Selecciona un Formulario de Meta en el Paso 1');
-            setStep(1);
-            return;
-        }
-        if (!mediaUrl || !headline.trim() || !primaryText.trim()) {
-            toast.error('Agrega un creativo (imagen o video) y textos en el Paso 2');
+        if (!validateStep(2)) {
             setStep(2);
             return;
         }
@@ -257,6 +505,11 @@ export function MetaCampaignLauncherModal({
                 media_type: mediaType,
             });
 
+            try {
+                localStorage.removeItem(getDraftStorageKey(companyId));
+            } catch {
+                // ignore
+            }
             toast.success(
                 res.status === 'ACTIVE'
                     ? `Campaña "${res.campaign_name}" creada y activada en Meta`
@@ -293,6 +546,14 @@ export function MetaCampaignLauncherModal({
     const activeVideoScript =
         String(activeVariation?.video_script || '').trim() || String(proposal?.video_script || '').trim();
     const activeWhyItWorks = String(activeVariation?.why_it_works || '').trim();
+    const selectedPageName = pages.find((p) => p.id === pageId)?.name || 'Tu Página';
+    const selectedFormName = leadForms.find((f) => f.id === leadFormId)?.name || (leadFormId ? `ID ${leadFormId}` : '');
+    const pageInitials = selectedPageName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() || '')
+        .join('') || 'AR';
 
     return (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
@@ -307,13 +568,25 @@ export function MetaCampaignLauncherModal({
                             {accountName || 'Cuenta publicitaria'} · Sin salir del CRM y con trazabilidad automática de ROI
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {(proposal || mediaUrl || step > 1) && (
+                            <button
+                                type="button"
+                                onClick={resetDraft}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+                                title="Limpiar borrador y empezar de cero"
+                            >
+                                <RotateCcw className="w-3 h-3" /> Reiniciar
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
                 </div>
 
                 {/* Minimalist 3-Step Strip */}
@@ -329,7 +602,7 @@ export function MetaCampaignLauncherModal({
                             <button
                                 key={s.id}
                                 type="button"
-                                onClick={() => setStep(s.id)}
+                                onClick={() => handleStepTabClick(s.id)}
                                 className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
                                     step === s.id
                                         ? 'bg-[#EFF6FF] text-[#1D4ED8] font-bold'
@@ -757,71 +1030,139 @@ export function MetaCampaignLauncherModal({
                                 </div>
                             )}
 
-                            {/* Creative Picker: Upload OR Flyer Studio */}
+                            {/* Creative Picker: Upload, URL Paste, OR ChatGPT / Planning / Flyers Library */}
                             <div className="space-y-2.5 pt-1">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-semibold text-slate-700">
                                         Creativo del anuncio (video HeyGen o flyer)
                                     </span>
-                                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] font-semibold text-[11px] cursor-pointer">
-                                        {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                                        Subir video (.mp4) o imagen
-                                        <input
-                                            type="file"
-                                            accept="image/*,video/mp4,video/quicktime,video/webm"
-                                            className="hidden"
-                                            disabled={uploadingMedia}
-                                            onChange={(e) => handleUploadCreative(e.target.files?.[0] || null)}
-                                        />
-                                    </label>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] font-semibold text-[11px] cursor-pointer">
+                                            {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                                            Subir video (.mp4) o imagen
+                                            <input
+                                                type="file"
+                                                accept="image/*,video/mp4,video/quicktime,video/webm"
+                                                className="hidden"
+                                                disabled={uploadingMedia}
+                                                onChange={(e) => handleUploadCreative(e.target.files?.[0] || null)}
+                                            />
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowUrlInput((v) => !v)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-semibold text-[11px] cursor-pointer"
+                                        >
+                                            <Link2 className="w-3.5 h-3.5" />
+                                            Pegar URL
+                                        </button>
+                                    </div>
                                 </div>
+
+                                {showUrlInput && (
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="url"
+                                            value={urlInput}
+                                            onChange={(e) => setUrlInput(e.target.value)}
+                                            placeholder="Pega enlace directo de video (.mp4) o imagen https://..."
+                                            className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-800"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={handleApplyMediaUrl}
+                                            className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                                        >
+                                            Usar URL
+                                        </button>
+                                    </div>
+                                )}
 
                                 {mediaUrl && (
                                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 flex items-center gap-3">
                                         {mediaType === 'video' ? (
-                                            <video src={mediaUrl} className="w-20 h-14 object-cover rounded-lg bg-slate-900" controls />
+                                            <video src={mediaUrl} className="w-20 h-14 object-cover rounded-lg bg-slate-900 shrink-0" controls />
                                         ) : (
-                                            <img src={mediaUrl} alt="Creativo seleccionado" className="w-16 h-14 object-cover rounded-lg border border-slate-200" />
+                                            <img src={mediaUrl} alt="Creativo seleccionado" className="w-16 h-14 object-cover rounded-lg border border-slate-200 shrink-0" />
                                         )}
                                         <div className="min-w-0 flex-1">
-                                            <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1">
-                                                <Check className="w-3.5 h-3.5" />
-                                                {mediaType === 'video' ? 'Video seleccionado' : 'Imagen seleccionada'}
+                                            <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1 truncate">
+                                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                                <span className="truncate">
+                                                    {mediaLabel || (mediaType === 'video' ? 'Video seleccionado (.mp4)' : 'Imagen seleccionada')}
+                                                </span>
                                             </p>
-                                            <p className="text-[10.5px] text-slate-500 truncate">{mediaUrl}</p>
+                                            <p className="text-[10.5px] text-slate-500">
+                                                {mediaType === 'video' ? 'Video listo para publicar en Meta' : 'Imagen lista para publicar en Meta'}
+                                            </p>
                                         </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setMediaUrl('');
+                                                setMediaLabel('');
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0"
+                                        >
+                                            Quitar
+                                        </button>
                                     </div>
                                 )}
 
-                                {flyers.length > 0 && (
+                                {flyers.length > 0 ? (
                                     <div className="space-y-1.5">
                                         <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                                            <ImageIcon className="w-3 h-3" /> O elige un diseño reciente de Flyer Studio:
+                                            <ImageIcon className="w-3 h-3" /> Biblioteca (ChatGPT / Planning / Flyers):
                                         </span>
-                                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-32 overflow-y-auto pr-1">
+                                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-36 overflow-y-auto pr-1">
                                             {flyers.map((f) => {
                                                 const active = mediaUrl === f.url;
+                                                const isVid = f.media_type === 'video';
                                                 return (
                                                     <button
                                                         key={f.id}
                                                         type="button"
                                                         onClick={() => {
                                                             setMediaUrl(f.url);
-                                                            setMediaType('image');
+                                                            setMediaType(isVid ? 'video' : 'image');
+                                                            setMediaLabel(f.label);
                                                         }}
                                                         title={f.label}
-                                                        className={`relative rounded-xl overflow-hidden border aspect-square cursor-pointer transition ${
+                                                        className={`relative rounded-xl overflow-hidden border aspect-square cursor-pointer transition bg-slate-100 ${
                                                             active
                                                                 ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/30'
                                                                 : 'border-slate-200 hover:border-slate-400'
                                                         }`}
                                                     >
-                                                        <img src={f.url} alt={f.label} className="w-full h-full object-cover" />
+                                                        {isVid ? (
+                                                            <video
+                                                                src={f.url}
+                                                                muted
+                                                                preload="metadata"
+                                                                className="w-full h-full object-cover bg-slate-900"
+                                                            />
+                                                        ) : (
+                                                            <img src={f.url} alt={f.label} className="w-full h-full object-cover" />
+                                                        )}
+                                                        {isVid && (
+                                                            <span className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[9px] font-bold">
+                                                                <Play className="w-2.5 h-2.5 fill-white" /> Video
+                                                            </span>
+                                                        )}
+                                                        {f.source === 'chatgpt' && (
+                                                            <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[8.5px] font-bold">
+                                                                ChatGPT
+                                                            </span>
+                                                        )}
                                                     </button>
                                                 );
                                             })}
                                         </div>
                                     </div>
+                                ) : (
+                                    <p className="text-[11px] text-slate-400">
+                                        Sube tu video de HeyGen (.mp4) o imagen aquí, o envía un diseño desde ChatGPT para que aparezca automáticamente.
+                                    </p>
                                 )}
                             </div>
                         </div>
@@ -853,6 +1194,55 @@ export function MetaCampaignLauncherModal({
                                 <div>
                                     <span className="text-[10.5px] text-slate-500">Público</span>
                                     <p className="font-bold text-slate-900 mt-0.5">{countryCode} · {ageMin}–{ageMax} años</p>
+                                </div>
+                            </div>
+
+                            {/* Visual Facebook Ad Preview */}
+                            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                                <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold text-slate-700">Vista previa del anuncio</span>
+                                    {objective === 'OUTCOME_LEADS' && selectedFormName && (
+                                        <span className="text-[10.5px] text-slate-500 truncate max-w-[60%]">
+                                            Formulario: <strong className="text-slate-700">{selectedFormName}</strong>
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="p-4 space-y-2.5">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-full bg-[#1877F2] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                                            {pageInitials}
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-slate-900 leading-tight">{selectedPageName}</p>
+                                            <p className="text-[10px] text-slate-400">Publicidad · Facebook / Instagram</p>
+                                        </div>
+                                    </div>
+
+                                    <p className="text-xs text-slate-700 whitespace-pre-line line-clamp-4 leading-relaxed">
+                                        {primaryText}
+                                    </p>
+
+                                    {mediaUrl && (
+                                        <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950">
+                                            {mediaType === 'video' ? (
+                                                <video src={mediaUrl} controls className="w-full max-h-56 object-contain mx-auto" />
+                                            ) : (
+                                                <img src={mediaUrl} alt="Vista previa del anuncio" className="w-full max-h-56 object-cover" />
+                                            )}
+                                        </div>
+                                    )}
+
+                                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-slate-900 truncate">{headline}</p>
+                                            {description && (
+                                                <p className="text-[11px] text-slate-500 truncate">{description}</p>
+                                            )}
+                                        </div>
+                                        <span className="px-3 py-1.5 rounded-lg bg-slate-200/80 text-slate-800 text-[11px] font-semibold shrink-0">
+                                            {CTA_LABELS[cta] || 'Más información'}
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
 
@@ -918,7 +1308,7 @@ export function MetaCampaignLauncherModal({
                     {step < 3 ? (
                         <button
                             type="button"
-                            onClick={() => setStep((s) => (s + 1) as LauncherStep)}
+                            onClick={handleNextStep}
                             className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
                         >
                             Siguiente <ChevronRight className="w-3.5 h-3.5" />

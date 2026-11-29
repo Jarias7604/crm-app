@@ -2063,3 +2063,52 @@ export function buildAiCampaignContext(input: {
     serious_buyer_profile: seriousBuyerProfile,
   };
 }
+
+export function formatMetaGraphError(errObj: any, fallback: string): string {
+  const baseMsg = String(
+    errObj?.error_user_msg || errObj?.error_user_title || errObj?.message || fallback,
+  ).trim() || fallback;
+  if (errObj?.error_subcode === 1885183 || /leadgen.*tos|terms of service/i.test(baseMsg)) {
+    return `${baseMsg} Acepta los términos de formularios de Meta para esta página en https://www.facebook.com/ads/leadgen/tos`;
+  }
+  return baseMsg;
+}
+
+export function parseDataUrlToBase64(url: string): string | null {
+  const trimmed = String(url || '').trim();
+  if (!/^data:image\/[^;]+;base64,/i.test(trimmed)) return null;
+  const idx = trimmed.indexOf(',');
+  if (idx === -1) return null;
+  const payload = trimmed.slice(idx + 1).replace(/\s+/g, '');
+  return payload.length > 0 ? payload : null;
+}
+
+export interface CleanLibraryMediaItem {
+  id: string;
+  label: string;
+  url: string;
+  media_type: 'image' | 'video';
+  source: 'chatgpt' | 'planning' | 'ai' | 'studio';
+  created_at: string;
+}
+
+export function filterCleanLibraryMedia(items: CleanLibraryMediaItem[]): CleanLibraryMediaItem[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const seenUrls = new Set<string>();
+  const out: CleanLibraryMediaItem[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const url = String(item.url || '').trim();
+    if (!url || /^data:/i.test(url)) continue;
+    if (!/^https?:\/\//i.test(url)) continue;
+    if (seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    out.push({
+      ...item,
+      url,
+      label: String(item.label || 'Creativo').trim().slice(0, 60) || 'Creativo',
+    });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
