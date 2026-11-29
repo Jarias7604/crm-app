@@ -32,7 +32,7 @@ function loadShot(name) {
 const m1 = loadShot('f23_01_control_maestro_v19.png');
 const m2 = loadShot('f23_02_prompts_handoff.png');
 const m3 = loadShot('f23_03_playbooks_dolor.png');
-const m4 = loadShot('f23_04_enrutamiento_sla_v19.png');
+const m4 = loadShot('f23_04_enrutamiento_sla_v110.png');
 const m5 = loadShot('f23_05_cola_y_simulador.png');
 const m6 = loadShot('f23_06_chat_whatsapp_control.png');
 const mSyncLead = loadShot('sync_01_lead_erroneo.png');
@@ -203,7 +203,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.9 · Calificador Comercial (Ayudas ?, OpenAI vs WhatsApp Gratis y Prueba Alerta)</span>
+    <span>Gestión comercial / Versión 1.10 · Calificador Comercial (Edición/Borrado WhatsApp Inline y Equipo)</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -221,7 +221,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.9 · Ayudas context. ?, Claridad OpenAI vs WhatsApp Gratis y WhatsApp Inline en Equipo</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.10 · Edición / borrado inline de WhatsApp de asesores y acceso directo a Equipo</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
@@ -439,15 +439,15 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 3. Matriz de playbooks conectada al campo Punto de Mejora ingresado desde Google Sheets.</div>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">04 ·</span> Configurar reglas dinámicas, WhatsApp directo, SLA y alerta de prueba</div>
-    <p class="body-p" style="margin-bottom:4px;">En <strong>Equipo</strong>, defina reglas por producto, agregue en línea el número de WhatsApp si algún asesor aún aparece sin teléfono y presione <strong>Enviar alerta de prueba</strong>.</p>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">04 ·</span> Configurar reglas, editar/quitar WhatsApp y enviar alerta de prueba</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Equipo</strong>, agregue, edite o quite el WhatsApp de cualquier asesor con <strong>Editar</strong> / <strong>Quitar</strong>, pruebe <strong>Enviar alerta de prueba</strong> o abra <strong>Ir a Equipo</strong> para cambiar nombres.</p>
     <div class="shot-frame compact" style="overflow:visible;">
-      <img src="${m4}" alt="Pestaña Equipo con registro WhatsApp inline y SLA" />
+      <img src="${m4}" alt="Pestaña Equipo con Editar y Quitar WhatsApp inline y enlace a Equipo" />
       <div class="callout-box" style="left:21.8%;top:39.2%;width:42.6%;height:19.2%;"><span class="callout-tag">1. Reglas de asignación</span></div>
-      <div class="callout-box" style="left:66.4%;top:68.4%;width:28.6%;height:14.2%;"><span class="callout-tag">2. WhatsApp inline + Alerta prueba</span></div>
-      <div class="callout-box" style="left:66.4%;top:85.4%;width:28.6%;height:13.8%;"><span class="callout-tag">3. Escalamiento SLA (?)</span></div>
+      <div class="callout-box" style="left:66.4%;top:64.2%;width:28.6%;height:14.2%;"><span class="callout-tag">2. Editar / Quitar WhatsApp + Prueba</span></div>
+      <div class="callout-box" style="left:66.4%;top:82.2%;width:28.6%;height:15.4%;"><span class="callout-tag">3. Escalamiento SLA (?)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 4. Pestaña <code>Equipo</code> con ayudas <code>?</code>, registro instantáneo de WhatsApp del asesor, prueba directa y SLA anti-fuga.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 4. Pestaña <code>Equipo</code> con edición/borrado rápido de WhatsApp por correo de usuario, enlace <code>Ir a Equipo</code> y SLA anti-fuga.</div>
   </div>
   ${ftr(6, 12)}
 </section>
@@ -631,17 +631,18 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <thead>
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
-      <tbody style="font-size:8.2px;line-height:1.25;">
-        <tr><td style="padding:4.5px 8px;">1.9 / 28 Nov. 2026</td><td style="padding:4.5px 8px;">Tooltips de ayuda <code>?</code> en toda la pantalla, etiqueta clara <strong>Gasto OpenAI (mes)</strong> vs WhatsApp gratis (<code>$0</code>) y registro rápido de WhatsApp del asesor en <strong>Equipo</strong> antes de la alerta de prueba.</td><td style="padding:4.5px 8px;">Vigente en producción</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.8 / 28 Nov. 2026</td><td style="padding:4.5px 8px;">Formato horario estándar 12h AM/PM (<code>8:00 AM–5:30 PM</code>, sábados incluidos) y enlaces directos <strong>Cambiar</strong> hacia jornada y presupuesto.</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.7 / 28 Nov. 2026</td><td style="padding:4.5px 8px;">Refinamiento minimalista: pestañas de 1 palabra, switches iOS y tarjeta <strong>Estado del flujo</strong> sin ruido.</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.6 / 28 Nov. 2026</td><td style="padding:4.5px 8px;">Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia y Banda Hero.</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.5 / 28 Nov. 2026</td><td style="padding:4.5px 8px;"><strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> 15 min), cadencia editable, prompt entrenable y simulador dry-run USD.</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.4 / 27 Nov. 2026</td><td style="padding:4.5px 8px;">Agenda Google Calendar inteligente por asesor, prioridad de Demos y registro real OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.3 / 27 Nov. 2026</td><td style="padding:4.5px 8px;">Continuidad Turnos 2–6: Watchdog (&lt;15m), notas de voz Whisper, autorespuestas y traza <code>ai_qualifier_last_diag</code>.</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.2 / Nov. 2026</td><td style="padding:4.5px 8px;">Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (trigger SSOT PostgreSQL y pausa IA).</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.1 / Nov. 2026</td><td style="padding:4.5px 8px;">Cola por Lote de Google Sheets (Hoy/7d/Todos) y activación masiva en 1 clic.</td><td style="padding:4.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:4.5px 8px;">1.0 / Nov. 2026</td><td style="padding:4.5px 8px;">SOP oficial Fases 2 y 3 con capturas reales del entorno CRM y trazabilidad visual.</td><td style="padding:4.5px 8px;">Versión base</td></tr>
+      <tbody style="font-size:8.0px;line-height:1.2;">
+        <tr><td style="padding:3.8px 8px;">1.10 / 28 Nov. 2026</td><td style="padding:3.8px 8px;">Controles inline <strong>Editar</strong> y <strong>Quitar</strong> teléfono WhatsApp en <strong>Equipo</strong> (mostrando correo del asesor) + enlace directo <strong>Ir a Equipo</strong> (<code>/company/team</code>) para editar nombres.</td><td style="padding:3.8px 8px;">Vigente en producción</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.9 / 28 Nov. 2026</td><td style="padding:3.8px 8px;">Tooltips <code>?</code> en toda la pantalla, etiqueta clara <strong>Gasto OpenAI (mes)</strong> vs WhatsApp gratis (<code>$0</code>) y registro rápido de WhatsApp en <strong>Equipo</strong>.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.8 / 28 Nov. 2026</td><td style="padding:3.8px 8px;">Formato horario estándar 12h AM/PM (<code>8:00 AM–5:30 PM</code>, sábados incluidos) y enlaces directos <strong>Cambiar</strong> hacia jornada y presupuesto.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.7 / 28 Nov. 2026</td><td style="padding:3.8px 8px;">Refinamiento minimalista: pestañas de 1 palabra, switches iOS y tarjeta <strong>Estado del flujo</strong> sin ruido.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.6 / 28 Nov. 2026</td><td style="padding:3.8px 8px;">Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia y Banda Hero.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.5 / 28 Nov. 2026</td><td style="padding:3.8px 8px;"><strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> 15 min), cadencia editable, prompt entrenable y simulador dry-run USD.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.4 / 27 Nov. 2026</td><td style="padding:3.8px 8px;">Agenda Google Calendar inteligente por asesor, prioridad de Demos y registro real OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.3 / 27 Nov. 2026</td><td style="padding:3.8px 8px;">Continuidad Turnos 2–6: Watchdog (&lt;15m), notas de voz Whisper, autorespuestas y traza <code>ai_qualifier_last_diag</code>.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.2 / Nov. 2026</td><td style="padding:3.8px 8px;">Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (trigger SSOT PostgreSQL y pausa IA).</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.1 / Nov. 2026</td><td style="padding:3.8px 8px;">Cola por Lote de Google Sheets (Hoy/7d/Todos) y activación masiva en 1 clic.</td><td style="padding:3.8px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:3.8px 8px;">1.0 / Nov. 2026</td><td style="padding:3.8px 8px;">SOP oficial Fases 2 y 3 con capturas reales del entorno CRM y trazabilidad visual.</td><td style="padding:3.8px 8px;">Versión base</td></tr>
       </tbody>
     </table>
 
