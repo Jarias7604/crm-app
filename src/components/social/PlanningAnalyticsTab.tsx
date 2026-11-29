@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     AlertCircle,
-    ArrowUpRight,
     Calendar,
+    ChevronDown,
     ExternalLink,
     Loader2,
     Plus,
@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import {
     Area,
-    AreaChart,
     Bar,
     CartesianGrid,
     ComposedChart,
@@ -56,6 +55,33 @@ function fmtUsd(n: number, decimals = 2): string {
     const val = Number(n) || 0;
     if (val > 0 && val < 0.01) return `$${val.toFixed(4)}`;
     return `$${val.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+}
+
+const SHORT_MONTHS_ES = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
+const AXIS_MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function formatRangeLabelEs(since: string, until: string): string {
+    const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(since);
+    const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(until);
+    if (!m1 || !m2) return `${since} → ${until}`;
+    const [y1, mo1, d1] = [Number(m1[1]), Number(m1[2]), Number(m1[3])];
+    const [y2, mo2, d2] = [Number(m2[1]), Number(m2[2]), Number(m2[3])];
+    const mon1 = SHORT_MONTHS_ES[mo1 - 1] || '';
+    const mon2 = SHORT_MONTHS_ES[mo2 - 1] || '';
+    if (y1 === y2 && mo1 === mo2) {
+        return d1 === d2 ? `${d1} ${mon1} ${y1}` : `${d1}–${d2} ${mon1} ${y1}`;
+    }
+    if (y1 === y2) {
+        return `${d1} ${mon1}–${d2} ${mon2} ${y1}`;
+    }
+    return `${d1} ${mon1} ${y1}–${d2} ${mon2} ${y2}`;
+}
+
+function formatShortAxisDateEs(ymd: string): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').slice(0, 10));
+    if (!m) return String(ymd || '').slice(5);
+    const mon = AXIS_MONTHS_ES[Number(m[2]) - 1] || m[2];
+    return `${m[3]} ${mon}`;
 }
 
 function matchesSourceScope(item: MetaAdsWonDealItem, scope: SourceScope): boolean {
@@ -130,9 +156,28 @@ export function PlanningAnalyticsTab({
     const [until, setUntil] = useState(initialRange.until);
     const [sourceScope, setSourceScope] = useState<SourceScope>('all');
     const [cohortScope, setCohortScope] = useState<CohortScope>('all');
-    const [chartMode, setChartMode] = useState<'roi' | 'leads'>('roi');
+    const [dateMenuOpen, setDateMenuOpen] = useState(false);
+    const dateMenuRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
     const [data, setData] = useState<MetaAdsInsightsResponse | null>(null);
+
+    useEffect(() => {
+        if (!dateMenuOpen) return;
+        const onClick = (e: MouseEvent) => {
+            if (dateMenuRef.current && !dateMenuRef.current.contains(e.target as Node)) {
+                setDateMenuOpen(false);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setDateMenuOpen(false);
+        };
+        window.addEventListener('mousedown', onClick);
+        window.addEventListener('keydown', onKey);
+        return () => {
+            window.removeEventListener('mousedown', onClick);
+            window.removeEventListener('keydown', onKey);
+        };
+    }, [dateMenuOpen]);
 
     const handleSelectPreset = (next: MetaAdsDatePreset) => {
         setPreset(next);
@@ -140,6 +185,7 @@ export function PlanningAnalyticsTab({
             const range = getMetaAdsPresetRange(next);
             setSince(range.since);
             setUntil(range.until);
+            setDateMenuOpen(false);
         }
     };
 
@@ -304,59 +350,124 @@ export function PlanningAnalyticsTab({
         });
     }, [isFiltered, rawDaily, filteredWonItems]);
 
-    const funnelRows = [
-        { label: 'Impresiones Meta', value: summary.impressions, color: 'bg-sky-500', pct: 100 },
-        {
-            label: 'Clics en Anuncios',
-            value: summary.clicks,
-            color: 'bg-indigo-500',
-            pct: summary.impressions > 0 ? Math.min(100, Math.max(4, (summary.clicks / summary.impressions) * 100 * 12)) : 0,
-        },
-        {
-            label: 'Formularios Llenados (Meta)',
-            value: summary.meta_leads,
-            color: 'bg-violet-500',
-            pct: summary.clicks > 0 ? Math.min(100, Math.max(6, (summary.meta_leads / summary.clicks) * 100)) : 0,
-        },
-        {
-            label: 'Leads Ingresados al CRM',
-            value: crm.meta_sheet_leads || crm.total_leads,
-            color: 'bg-emerald-500',
-            pct: crm.total_leads > 0 ? Math.min(100, Math.max(12, ((crm.meta_sheet_leads || crm.total_leads) / Math.max(summary.meta_leads || crm.total_leads, 1)) * 65)) : 0,
-        },
-        {
-            label: 'Ventas Ganadas (Cerrado / Cliente)',
-            value: roiMetrics.deals,
-            color: 'bg-amber-500',
-            pct: crm.total_leads > 0 ? Math.min(100, Math.max(6, (roiMetrics.deals / crm.total_leads) * 100)) : 0,
-        },
-    ];
-
     const openLeadInCrm = (leadId: string) => {
         navigate('/leads', { state: { leadId } });
     };
 
-    const overviewSourcePills: Array<{ id: SourceScope; label: string; count: number }> = [
-        { id: 'all', label: 'Todas las ventas CRM', count: crm.won_deals },
-        { id: 'meta_social', label: 'Meta y Redes Sociales', count: cohortSummary.meta_ads_deals + cohortSummary.social_deals },
-        { id: 'meta_ads', label: 'Solo Meta Ads', count: cohortSummary.meta_ads_deals },
+    const overviewSourcePills: Array<{ id: SourceScope; label: string }> = [
+        { id: 'all', label: 'Todas las ventas CRM' },
+        { id: 'meta_social', label: 'Meta y Redes Sociales' },
+        { id: 'meta_ads', label: 'Solo Meta Ads' },
     ];
 
-    const cohortPills: Array<{ id: CohortScope; label: string; count: number }> = [
-        { id: 'all', label: 'Todos', count: crm.won_deals },
-        { id: 'same_period', label: 'Mismo período', count: cohortSummary.same_period_deals },
-        { id: 'previous_period', label: 'Período anterior', count: cohortSummary.previous_period_deals },
+    const cohortPills: Array<{ id: CohortScope; label: string }> = [
+        { id: 'all', label: 'Todos' },
+        { id: 'same_period', label: 'Mismo período' },
+        { id: 'previous_period', label: 'Período anterior' },
     ];
+
+    const crmEnteredCount = crm.meta_sheet_leads || crm.total_leads;
 
     return (
         <div className="space-y-5 pb-24 md:pb-4">
-            {/* TOP METRICOOL-STYLE SUBNAV & PERIOD BAR */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl px-5 pt-3 pb-2.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* TOP FOTO-4 HEADER: RENDIMIENTO COMERCIAL + DATE POPOVER */}
+            <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-xl sm:text-[22px] font-black tracking-tight text-slate-900">
+                        Rendimiento comercial
+                    </h2>
+
+                    <div className="flex items-center gap-2 relative" ref={dateMenuRef}>
+                        <button
+                            type="button"
+                            onClick={() => setDateMenuOpen((o) => !o)}
+                            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs cursor-pointer transition"
+                        >
+                            <Calendar className="w-4 h-4 text-slate-500" />
+                            <span>{formatRangeLabelEs(since, until)}</span>
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={loadInsights}
+                            disabled={loading}
+                            title="Actualizar datos"
+                            className="p-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 shadow-2xs cursor-pointer transition"
+                        >
+                            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                        </button>
+
+                        {dateMenuOpen && (
+                            <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-30 space-y-3">
+                                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                    Rango de fechas
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {PRESET_OPTIONS.map((opt) => {
+                                        const active = preset === opt.id;
+                                        return (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() => handleSelectPreset(opt.id)}
+                                                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                                                    active
+                                                        ? 'bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-blue-200'
+                                                        : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/60'
+                                                }`}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                                    <label className="block space-y-1">
+                                        <span className="text-[10.5px] font-semibold text-slate-500">Desde</span>
+                                        <input
+                                            type="date"
+                                            value={since}
+                                            onChange={(e) => {
+                                                setPreset('custom');
+                                                setSince(e.target.value);
+                                            }}
+                                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
+                                        />
+                                    </label>
+                                    <label className="block space-y-1">
+                                        <span className="text-[10.5px] font-semibold text-slate-500">Hasta</span>
+                                        <input
+                                            type="date"
+                                            value={until}
+                                            onChange={(e) => {
+                                                setPreset('custom');
+                                                setUntil(e.target.value);
+                                            }}
+                                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
+                                        />
+                                    </label>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setDateMenuOpen(false)}
+                                    className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer transition"
+                                >
+                                    Aplicar período
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* CLEAN FOTO-4 SUB-TAB BAR */}
+                <div className="border-b border-slate-200/80 flex items-center gap-7 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {[
-                        { id: 'overview' as AnalyticsSubTab, label: 'Resumen & ROI' },
-                        { id: 'campaigns' as AnalyticsSubTab, label: `Campañas Meta (${campaigns.length})` },
-                        { id: 'sales' as AnalyticsSubTab, label: `Ventas & Cohorte (${crm.won_deals})` },
+                        { id: 'overview' as AnalyticsSubTab, label: 'Resumen y ROI' },
+                        { id: 'campaigns' as AnalyticsSubTab, label: 'Campañas Meta', count: campaigns.length },
+                        { id: 'sales' as AnalyticsSubTab, label: 'Ventas y cohortes', count: crm.won_deals },
                     ].map((tab) => {
                         const active = subTab === tab.id;
                         return (
@@ -364,71 +475,25 @@ export function PlanningAnalyticsTab({
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setSubTab(tab.id)}
-                                className={`pb-2 text-[11px] uppercase tracking-wider font-bold whitespace-nowrap border-b-2 transition cursor-pointer ${
+                                className={`pb-2.5 text-[13px] whitespace-nowrap border-b-2 transition cursor-pointer inline-flex items-center gap-1.5 ${
                                     active
-                                        ? 'text-slate-900 border-zinc-900'
-                                        : 'text-slate-400 hover:text-slate-700 border-transparent'
+                                        ? 'text-[#1D4ED8] border-[#1D4ED8] font-bold'
+                                        : 'text-slate-500 hover:text-slate-800 border-transparent font-medium'
                                 }`}
                             >
-                                {tab.label}
+                                <span>{tab.label}</span>
+                                {typeof tab.count === 'number' && tab.count > 0 && (
+                                    <span
+                                        className={`text-[11px] font-semibold ${
+                                            active ? 'text-[#1D4ED8]/80' : 'text-slate-400'
+                                        }`}
+                                    >
+                                        ({tab.count})
+                                    </span>
+                                )}
                             </button>
                         );
                     })}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pb-1">
-                    <div className="inline-flex items-center rounded-lg bg-slate-100/80 p-0.5">
-                        {PRESET_OPTIONS.map((opt) => {
-                            const active = preset === opt.id;
-                            return (
-                                <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() => handleSelectPreset(opt.id)}
-                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-                                        active
-                                            ? 'bg-white text-slate-900 shadow-2xs'
-                                            : 'text-slate-500 hover:text-slate-800'
-                                    }`}
-                                >
-                                    {opt.label}
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs text-slate-600">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        <input
-                            type="date"
-                            value={since}
-                            onChange={(e) => {
-                                setPreset('custom');
-                                setSince(e.target.value);
-                            }}
-                            className="text-[11px] font-medium text-slate-700 bg-transparent focus:outline-none"
-                        />
-                        <span className="text-slate-300">→</span>
-                        <input
-                            type="date"
-                            value={until}
-                            onChange={(e) => {
-                                setPreset('custom');
-                                setUntil(e.target.value);
-                            }}
-                            className="text-[11px] font-medium text-slate-700 bg-transparent focus:outline-none"
-                        />
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={loadInsights}
-                        disabled={loading}
-                        title="Actualizar datos"
-                        className="p-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 shadow-2xs cursor-pointer transition"
-                    >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                    </button>
                 </div>
             </div>
 
@@ -476,442 +541,325 @@ export function PlanningAnalyticsTab({
                 </div>
             )}
 
-            {/* ══ SUB-VIEW 1: RESUMEN & ROI ═════════════════════════════════════════ */}
+            {/* ══ SUB-VIEW 1: RESUMEN Y ROI (EXACT FOTO 4) ═══════════════════════════ */}
             {subTab === 'overview' && (
-                <div className="space-y-5">
-                    {/* CALM INLINE FILTER STRIP */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                <div className="space-y-4">
+                    {/* FILTER STRIP: ORIGEN DROPDOWN + COHORTE PILLS */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                            <label htmlFor="overview-source-select" className="text-xs font-medium text-slate-500">
                                 Origen:
-                            </span>
-                            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100">
-                                {overviewSourcePills.map((opt) => (
-                                    <button
-                                        key={opt.id}
-                                        type="button"
-                                        onClick={() => setSourceScope(opt.id)}
-                                        className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                                            sourceScope === opt.id
-                                                ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                                                : 'text-slate-500 hover:text-slate-800'
-                                        }`}
-                                    >
-                                        {opt.label} <span className="text-[11px] opacity-70">({opt.count})</span>
-                                    </button>
-                                ))}
+                            </label>
+                            <div className="relative">
+                                <select
+                                    id="overview-source-select"
+                                    value={sourceScope}
+                                    onChange={(e) => setSourceScope(e.target.value as SourceScope)}
+                                    className="appearance-none pl-3.5 pr-8 py-1.5 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 shadow-2xs focus:outline-none focus:border-blue-400 cursor-pointer"
+                                >
+                                    {overviewSourcePills.map((opt) => (
+                                        <option key={opt.id} value={opt.id}>
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                                Cohorte:
-                            </span>
-                            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100">
-                                {cohortPills.map((opt) => (
-                                    <button
-                                        key={opt.id}
-                                        type="button"
-                                        onClick={() => setCohortScope(opt.id)}
-                                        className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                                            cohortScope === opt.id
-                                                ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                                                : 'text-slate-500 hover:text-slate-800'
-                                        }`}
-                                    >
-                                        {opt.label} <span className="text-[11px] opacity-70">({opt.count})</span>
-                                    </button>
-                                ))}
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="text-xs font-medium text-slate-500">Cohorte:</span>
+                            <div className="inline-flex items-center rounded-xl border border-slate-200/90 bg-white p-0.5 shadow-2xs overflow-x-auto max-w-full">
+                                {cohortPills.map((opt) => {
+                                    const active = cohortScope === opt.id;
+                                    return (
+                                        <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() => setCohortScope(opt.id)}
+                                            className={`px-3 py-1 rounded-lg text-xs whitespace-nowrap transition cursor-pointer ${
+                                                active
+                                                    ? 'bg-[#EFF6FF] text-[#1D4ED8] font-semibold ring-1 ring-inset ring-blue-200/80'
+                                                    : 'text-slate-600 hover:text-slate-900 font-medium'
+                                            }`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
                     </div>
 
-                    {/* 4 METRICOOL PASTEL KPI TILES (SINGLE CLEAN ROW, NO DUPLICATES) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="rounded-2xl bg-[#EFF6FF] p-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700/80">
-                                Inversión Total
+                    {/* UNIFIED SOFT FOTO-4 KPI STRIP */}
+                    <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 px-5 sm:px-6 py-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
+                            <div className="lg:pr-6">
+                                <div className="text-xs font-medium text-slate-600">
+                                    Resultado después de inversión
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2.5 mt-1.5">
+                                    <span
+                                        className={`text-3xl font-black tracking-tight tabular-nums ${
+                                            roiMetrics.roiPct === null
+                                                ? 'text-slate-800'
+                                                : roiMetrics.netProfit >= 0
+                                                  ? 'text-[#1D4ED8]'
+                                                  : 'text-rose-600'
+                                        }`}
+                                    >
+                                        {loading
+                                            ? '…'
+                                            : `${roiMetrics.netProfit >= 0 ? '+' : '-'}${fmtUsd(Math.abs(roiMetrics.netProfit))}`}
+                                    </span>
+                                    <span
+                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                                            roiMetrics.roiPct === null
+                                                ? 'bg-slate-200/80 text-slate-700'
+                                                : roiMetrics.netProfit >= 0
+                                                  ? 'bg-[#DBEAFE] text-[#1D4ED8]'
+                                                  : 'bg-rose-100 text-rose-700'
+                                        }`}
+                                    >
+                                        {roiMetrics.roiPct === null
+                                            ? 'Sin gasto'
+                                            : `${roiMetrics.roiPct >= 0 ? '+' : ''}${roiMetrics.roiPct}% ROI`}
+                                    </span>
+                                </div>
                             </div>
-                            <p className="text-3xl font-black text-slate-900 mt-2 tracking-tight">
-                                {loading ? '…' : fmtUsd(totalInvestment)}
-                            </p>
-                            <p className="text-xs text-blue-900/70 mt-1.5">
-                                Meta Ads {fmtUsd(summary.spend)} · IA {fmtUsd(crm.ai_cost_usd, 4)}
-                            </p>
-                        </div>
 
-                        <div className="rounded-2xl bg-[#ECFDF5] p-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700/80">
-                                Ventas Ganadas CRM
+                            <div className="lg:px-6">
+                                <div className="text-xs font-medium text-slate-600">Ventas ganadas</div>
+                                <div className="flex items-baseline gap-2.5 mt-1.5">
+                                    <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
+                                        {loading ? '…' : fmtUsd(roiMetrics.revenue)}
+                                    </span>
+                                    <span className="text-xs font-medium text-slate-500">
+                                        {roiMetrics.deals} cierre{roiMetrics.deals === 1 ? '' : 's'}
+                                    </span>
+                                </div>
                             </div>
-                            <p className="text-3xl font-black text-emerald-700 mt-2 tracking-tight">
-                                {loading ? '…' : fmtUsd(roiMetrics.revenue)}
-                            </p>
-                            <p className="text-xs text-emerald-900/70 mt-1.5">
-                                {roiMetrics.deals} cierre(s) · {roiMetrics.closedCount} Cerrado · {roiMetrics.clientCount} Cliente
-                            </p>
-                        </div>
 
-                        <div
-                            className={`rounded-2xl p-5 ${
-                                roiMetrics.roiPct === null
-                                    ? 'bg-slate-100'
-                                    : roiMetrics.netProfit >= 0
-                                      ? 'bg-[#F0FDF4]'
-                                      : 'bg-[#FFF1F2]'
-                            }`}
-                        >
-                            <div className="flex items-center justify-between">
-                                <span
-                                    className={`text-[11px] font-bold uppercase tracking-wider ${
-                                        roiMetrics.roiPct === null
-                                            ? 'text-slate-600'
-                                            : roiMetrics.netProfit >= 0
-                                              ? 'text-emerald-700/80'
-                                              : 'text-rose-700/80'
-                                    }`}
-                                >
-                                    Utilidad Neta &amp; ROI
-                                </span>
-                                <span
-                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                        roiMetrics.roiPct === null
-                                            ? 'bg-slate-200/70 text-slate-700'
-                                            : roiMetrics.netProfit >= 0
-                                              ? 'bg-emerald-200/70 text-emerald-800'
-                                              : 'bg-rose-200/70 text-rose-800'
-                                    }`}
-                                >
-                                    {roiMetrics.roiPct === null
-                                        ? 'Sin gasto'
-                                        : `${roiMetrics.roiPct >= 0 ? '+' : ''}${roiMetrics.roiPct}% ROI`}
-                                </span>
+                            <div className="lg:px-6">
+                                <div className="text-xs font-medium text-slate-600">Inversión total</div>
+                                <div className="text-3xl font-black text-slate-900 tracking-tight tabular-nums mt-1.5">
+                                    {loading ? '…' : fmtUsd(totalInvestment)}
+                                </div>
                             </div>
-                            <p
-                                className={`text-3xl font-black mt-2 tracking-tight ${
-                                    roiMetrics.roiPct === null
-                                        ? 'text-slate-800'
-                                        : roiMetrics.netProfit >= 0
-                                          ? 'text-emerald-700'
-                                          : 'text-rose-600'
-                                }`}
-                            >
-                                {loading
-                                    ? '…'
-                                    : `${roiMetrics.netProfit >= 0 ? '+' : '-'}${fmtUsd(Math.abs(roiMetrics.netProfit))}`}
-                            </p>
-                            <p className="text-xs text-slate-600 mt-1.5">
-                                {roiMetrics.roas !== null ? `ROAS ${roiMetrics.roas}x` : 'ROAS —'} ·{' '}
-                                {roiMetrics.cac !== null ? `CAC ${fmtUsd(roiMetrics.cac)}` : 'CAC —'}
-                            </p>
-                        </div>
 
-                        <div className="rounded-2xl bg-[#FEF3C7]/75 p-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800/80">
-                                Formularios &amp; Leads
+                            <div className="lg:pl-6">
+                                <div className="text-xs font-medium text-slate-600">Formularios Meta</div>
+                                <div className="text-3xl font-black text-slate-900 tracking-tight tabular-nums mt-1.5">
+                                    {loading ? '…' : summary.meta_leads.toLocaleString('en-US')}
+                                </div>
                             </div>
-                            <p className="text-3xl font-black text-slate-900 mt-2 tracking-tight">
-                                {loading ? '…' : summary.meta_leads.toLocaleString()}
-                            </p>
-                            <p className="text-xs text-amber-900/75 mt-1.5">
-                                CPL {fmtUsd(summary.cpl)} · {crm.total_leads} Leads en CRM
-                            </p>
                         </div>
                     </div>
 
-                    {/* UNIFIED SINGLE-ROW EXECUTIVE ANALYTICS: CHART + COHORTE + EMBUDO */}
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                        <div className="lg:col-span-12 xl:col-span-6 bg-white border border-slate-200/80 rounded-2xl p-5 flex flex-col">
-                            <div className="flex flex-wrap items-start justify-between gap-2.5 mb-4">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <h3 className="text-sm font-bold text-slate-900">
-                                        {chartMode === 'roi'
-                                            ? 'Inversión Meta Ads vs Ventas Ganadas'
-                                            : 'Inversión diaria vs Formularios y Leads CRM'}
-                                    </h3>
-                                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100">
-                                        <button
-                                            type="button"
-                                            onClick={() => setChartMode('roi')}
-                                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-                                                chartMode === 'roi'
-                                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                                    : 'text-slate-500 hover:text-slate-800'
-                                            }`}
-                                        >
-                                            Inversión vs Ganado ($)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setChartMode('leads')}
-                                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-                                                chartMode === 'leads'
-                                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                                    : 'text-slate-500 hover:text-slate-800'
-                                            }`}
-                                        >
-                                            Leads &amp; Formularios
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* METRICOOL-STYLE TOP-RIGHT PASTEL BADGES */}
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <div className="px-2.5 py-1 rounded-lg bg-[#DBEAFE]/70 text-center">
-                                        <div className="text-xs font-black text-blue-800 leading-tight">
-                                            {fmtUsd(summary.spend)}
-                                        </div>
-                                        <div className="text-[9.5px] font-semibold text-blue-700/80">Inversión Ads</div>
-                                    </div>
-                                    <div className="px-2.5 py-1 rounded-lg bg-[#D1FAE5]/75 text-center">
-                                        <div className="text-xs font-black text-emerald-800 leading-tight">
-                                            {fmtUsd(roiMetrics.revenue)}
-                                        </div>
-                                        <div className="text-[9.5px] font-semibold text-emerald-700/80">Ganado CRM</div>
-                                    </div>
-                                    <div className="px-2.5 py-1 rounded-lg bg-[#FEF3C7]/85 text-center">
-                                        <div className="text-xs font-black text-amber-900 leading-tight">
-                                            {cohortSummary.same_period_deals} / {cohortSummary.previous_period_deals}
-                                        </div>
-                                        <div className="text-[9.5px] font-semibold text-amber-800/80">Mismo mes / Ant.</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {loading ? (
-                                <div className="flex-1 min-h-[248px] flex items-center justify-center text-xs text-slate-400 gap-2">
-                                    <Loader2 className="w-4 h-4 animate-spin" /> Cargando serie diaria…
-                                </div>
-                            ) : dailyChartData.length === 0 ? (
-                                <div className="flex-1 min-h-[248px] flex items-center justify-center text-xs text-slate-400">
-                                    Sin actividad registrada entre {since} y {until}.
-                                </div>
-                            ) : chartMode === 'roi' ? (
-                                <div className="flex-1 min-h-[248px]">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <ComposedChart data={dailyChartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                                            <defs>
-                                                <linearGradient id="spendCalmGrad" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="5%" stopColor="#0081FB" stopOpacity={0.18} />
-                                                    <stop offset="95%" stopColor="#0081FB" stopOpacity={0} />
-                                                </linearGradient>
-                                            </defs>
-                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                                            <XAxis
-                                                dataKey="date"
-                                                minTickGap={24}
-                                                tick={{ fontSize: 10.5, fill: '#94a3b8' }}
-                                                tickFormatter={(v) => String(v).slice(5)}
-                                                axisLine={false}
-                                                tickLine={false}
-                                            />
-                                            <YAxis
-                                                tick={{ fontSize: 10.5, fill: '#94a3b8' }}
-                                                tickFormatter={(v) => `$${v}`}
-                                                axisLine={false}
-                                                tickLine={false}
-                                            />
-                                            <Tooltip
-                                                formatter={(value: any, name: any) => [
-                                                    fmtUsd(Number(value) || 0),
-                                                    name,
-                                                ]}
-                                            />
-                                            <Bar
-                                                dataKey="won_amount"
-                                                name="Ganado CRM ($)"
-                                                fill="#10B981"
-                                                radius={[5, 5, 0, 0]}
-                                                maxBarSize={20}
-                                            />
-                                            <Area
-                                                type="monotone"
-                                                dataKey="spend"
-                                                name="Inversión Meta ($)"
-                                                stroke="#0081FB"
-                                                fill="url(#spendCalmGrad)"
-                                                strokeWidth={2}
-                                            />
-                                        </ComposedChart>
-                                    </ResponsiveContainer>
-                                </div>
-                            ) : (
-                                <div className="flex-1 min-h-[248px]">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <AreaChart data={dailyChartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                                            <defs>
-                                                <linearGradient id="spendLeadsGrad" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="5%" stopColor="#0081FB" stopOpacity={0.18} />
-                                                    <stop offset="95%" stopColor="#0081FB" stopOpacity={0} />
-                                                </linearGradient>
-                                                <linearGradient id="crmLeadsGrad" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.2} />
-                                                    <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                                                </linearGradient>
-                                            </defs>
-                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                                            <XAxis
-                                                dataKey="date"
-                                                minTickGap={24}
-                                                tick={{ fontSize: 10.5, fill: '#94a3b8' }}
-                                                tickFormatter={(v) => String(v).slice(5)}
-                                                axisLine={false}
-                                                tickLine={false}
-                                            />
-                                            <YAxis yAxisId="left" tick={{ fontSize: 10.5, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                                            <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10.5, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                                            <Tooltip />
-                                            <Area
-                                                yAxisId="left"
-                                                type="monotone"
-                                                dataKey="spend"
-                                                name="Inversión ($)"
-                                                stroke="#0081FB"
-                                                fill="url(#spendLeadsGrad)"
-                                                strokeWidth={2}
-                                            />
-                                            <Area
-                                                yAxisId="right"
-                                                type="monotone"
-                                                dataKey="crm_leads"
-                                                name="Leads CRM"
-                                                stroke="#10B981"
-                                                fill="url(#crmLeadsGrad)"
-                                                strokeWidth={2}
-                                            />
-                                            <Area
-                                                yAxisId="right"
-                                                type="monotone"
-                                                dataKey="meta_leads"
-                                                name="Formularios Meta"
-                                                stroke="#8B5CF6"
-                                                fill="none"
-                                                strokeWidth={2}
-                                            />
-                                        </AreaChart>
-                                    </ResponsiveContainer>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="lg:col-span-6 xl:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-5 flex flex-col justify-between gap-4">
-                            <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                    <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                                        Cohorte &amp; Alcance Meta Ads
-                                    </h3>
-                                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                                        Este mes vs leads anteriores cerrados hoy
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setSubTab('sales')}
-                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0081FB] hover:underline cursor-pointer shrink-0 pt-0.5"
-                                >
-                                    Auditar <ArrowUpRight className="w-3.5 h-3.5" />
-                                </button>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setCohortScope('same_period');
-                                        setSubTab('sales');
-                                    }}
-                                    className="text-left rounded-xl bg-emerald-50/70 hover:bg-emerald-50 p-3 transition cursor-pointer"
-                                >
-                                    <div className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
-                                        Ingresaron y cerraron aquí
-                                    </div>
-                                    <div className="flex items-baseline justify-between gap-2 mt-1">
-                                        <span className="text-xl font-black text-slate-900">
-                                            {fmtUsd(cohortSummary.same_period_amount)}
-                                        </span>
-                                        <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
-                                            {cohortSummary.same_period_deals} trato(s)
-                                        </span>
-                                    </div>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setCohortScope('previous_period');
-                                        setSubTab('sales');
-                                    }}
-                                    className="text-left rounded-xl bg-amber-50/70 hover:bg-amber-50 p-3 transition cursor-pointer"
-                                >
-                                    <div className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">
-                                        De mes anterior · cerrados aquí
-                                    </div>
-                                    <div className="flex items-baseline justify-between gap-2 mt-1">
-                                        <span className="text-xl font-black text-slate-900">
-                                            {fmtUsd(cohortSummary.previous_period_amount)}
-                                        </span>
-                                        <span className="text-[11px] font-semibold text-amber-800 shrink-0">
-                                            {cohortSummary.previous_period_deals} trato(s)
-                                        </span>
-                                    </div>
-                                </button>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 pt-3 border-t border-slate-100">
-                                <div>
-                                    <div className="text-[10.5px] text-slate-400 font-medium">Impresiones</div>
-                                    <div className="text-[13px] font-bold text-slate-900 mt-0.5 tabular-nums">
-                                        {summary.impressions.toLocaleString()}
-                                    </div>
-                                </div>
-                                <div>
-                                    <div className="text-[10.5px] text-slate-400 font-medium">Alcance único</div>
-                                    <div className="text-[13px] font-bold text-slate-900 mt-0.5 tabular-nums">
-                                        {summary.reach.toLocaleString()}
-                                    </div>
-                                </div>
-                                <div>
-                                    <div className="text-[10.5px] text-slate-400 font-medium">Clics · CTR</div>
-                                    <div className="text-[13px] font-bold text-slate-900 mt-0.5 tabular-nums">
-                                        {summary.clicks.toLocaleString()} · {summary.ctr}%
-                                    </div>
-                                </div>
-                                <div>
-                                    <div className="text-[10.5px] text-slate-400 font-medium">CPC · Consumo IA</div>
-                                    <div className="text-[13px] font-bold text-slate-900 mt-0.5 tabular-nums">
-                                        {fmtUsd(summary.cpc)} ·{' '}
-                                        <Link to="/leads/calificador-ia" className="text-[#4449AA] hover:underline">
-                                            {fmtUsd(crm.ai_cost_usd, 4)}
-                                        </Link>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="lg:col-span-6 xl:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    {/* 2-COLUMN FOTO-4 EXECUTIVE ROW: CHART + ORIGEN DE CIERRES | DE META ADS AL CRM */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                        {/* LEFT CARD: CHART + ORIGEN DE LOS CIERRES */}
+                        <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5">
                             <div>
-                                <h3 className="text-sm font-bold text-slate-900">Embudo Ads → CRM</h3>
-                                <p className="text-[11px] text-slate-500 mt-0.5">
-                                    {since} → {until}
-                                </p>
+                                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                    <h3 className="text-base font-extrabold text-slate-900">
+                                        Inversión y ventas ganadas
+                                    </h3>
+
+                                    <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600">
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="w-3 h-3 rounded-xs bg-[#22C55E]" />
+                                            Ventas ganadas
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span className="w-4 h-0.5 bg-[#1D4ED8] rounded-full" />
+                                            Inversión Meta Ads
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {loading ? (
+                                    <div className="h-[225px] flex items-center justify-center text-xs text-slate-400 gap-2">
+                                        <Loader2 className="w-4 h-4 animate-spin" /> Cargando serie diaria…
+                                    </div>
+                                ) : dailyChartData.length === 0 ? (
+                                    <div className="h-[225px] flex items-center justify-center text-xs text-slate-400">
+                                        Sin actividad registrada entre {since} y {until}.
+                                    </div>
+                                ) : (
+                                    <div className="h-[225px]">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <ComposedChart
+                                                data={dailyChartData}
+                                                margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
+                                            >
+                                                <defs>
+                                                    <linearGradient id="spendCalmGrad" x1="0" y1="0" x2="0" y2="1">
+                                                        <stop offset="5%" stopColor="#1D4ED8" stopOpacity={0.14} />
+                                                        <stop offset="95%" stopColor="#1D4ED8" stopOpacity={0} />
+                                                    </linearGradient>
+                                                </defs>
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef2f6" />
+                                                <XAxis
+                                                    dataKey="date"
+                                                    minTickGap={22}
+                                                    tick={{ fontSize: 11, fill: '#64748b' }}
+                                                    tickFormatter={formatShortAxisDateEs}
+                                                    axisLine={false}
+                                                    tickLine={false}
+                                                />
+                                                <YAxis
+                                                    tick={{ fontSize: 11, fill: '#64748b' }}
+                                                    tickFormatter={(v) => `$${v}`}
+                                                    axisLine={false}
+                                                    tickLine={false}
+                                                />
+                                                <Tooltip
+                                                    formatter={(value: any, name: any) => [
+                                                        fmtUsd(Number(value) || 0),
+                                                        name,
+                                                    ]}
+                                                />
+                                                <Bar
+                                                    dataKey="won_amount"
+                                                    name="Ventas ganadas"
+                                                    fill="#22C55E"
+                                                    radius={[5, 5, 0, 0]}
+                                                    maxBarSize={22}
+                                                />
+                                                <Area
+                                                    type="monotone"
+                                                    dataKey="spend"
+                                                    name="Inversión Meta Ads"
+                                                    stroke="#1D4ED8"
+                                                    fill="url(#spendCalmGrad)"
+                                                    strokeWidth={2}
+                                                />
+                                            </ComposedChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                )}
                             </div>
-                            <div className="space-y-3.5 flex-1 flex flex-col justify-center">
-                                {funnelRows.map((row) => (
-                                    <div key={row.label} className="space-y-1">
-                                        <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                                            <span className="font-medium text-slate-600 truncate">{row.label}</span>
-                                            <span className="font-bold text-slate-900 shrink-0 tabular-nums">
-                                                {row.value.toLocaleString()}
+
+                            {/* ORIGEN DE LOS CIERRES */}
+                            <div className="pt-4 border-t border-slate-100">
+                                <h4 className="text-sm font-extrabold text-slate-900 mb-2">Origen de los cierres</h4>
+                                <div className="space-y-1">
+                                    {[
+                                        {
+                                            id: 'same_period' as CohortScope,
+                                            label: 'Mismo período',
+                                            amount: cohortSummary.same_period_amount,
+                                            deals: cohortSummary.same_period_deals,
+                                        },
+                                        {
+                                            id: 'previous_period' as CohortScope,
+                                            label: 'Período anterior',
+                                            amount: cohortSummary.previous_period_amount,
+                                            deals: cohortSummary.previous_period_deals,
+                                        },
+                                    ].map((row) => {
+                                        const active = cohortScope === row.id;
+                                        return (
+                                            <button
+                                                key={row.id}
+                                                type="button"
+                                                onClick={() => setCohortScope(active ? 'all' : row.id)}
+                                                className={`w-full px-3.5 py-2.5 rounded-xl grid grid-cols-12 items-center gap-2 text-left transition cursor-pointer ${
+                                                    active
+                                                        ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                                        : 'hover:bg-slate-50 text-slate-700'
+                                                }`}
+                                            >
+                                                <span className={`col-span-5 text-xs ${active ? 'font-bold' : 'font-medium'}`}>
+                                                    {row.label}
+                                                </span>
+                                                <span
+                                                    className={`col-span-4 text-right text-sm font-extrabold tabular-nums ${
+                                                        active ? 'text-[#1D4ED8]' : 'text-slate-900'
+                                                    }`}
+                                                >
+                                                    {fmtUsd(row.amount)}
+                                                </span>
+                                                <span
+                                                    className={`col-span-3 text-right text-xs ${
+                                                        active ? 'text-[#1D4ED8] font-semibold' : 'text-slate-400'
+                                                    }`}
+                                                >
+                                                    {row.deals} cierre{row.deals === 1 ? '' : 's'}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* RIGHT CARD: DE META ADS AL CRM */}
+                        <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+                            <div>
+                                <h3 className="text-base font-extrabold text-slate-900 mb-5">De Meta Ads al CRM</h3>
+
+                                <div className="relative pl-7 space-y-3.5">
+                                    <div className="absolute left-[7px] top-2.5 bottom-3 w-px bg-slate-300/90" />
+
+                                    {[
+                                        { label: 'Impresiones', value: summary.impressions, highlight: false },
+                                        { label: 'Clics', value: summary.clicks, highlight: false },
+                                        { label: 'Formularios', value: summary.meta_leads, highlight: false },
+                                        { label: 'Leads ingresados al CRM', value: crmEnteredCount, highlight: false },
+                                        { label: 'Ventas ganadas', value: roiMetrics.deals, highlight: true },
+                                    ].map((step, idx, arr) => (
+                                        <div
+                                            key={step.label}
+                                            onClick={step.highlight ? () => setSubTab('sales') : undefined}
+                                            className={`relative flex items-center justify-between gap-3 ${
+                                                idx < arr.length - 1 ? 'pb-3 border-b border-slate-100' : 'pt-0.5'
+                                            } ${step.highlight ? 'cursor-pointer hover:opacity-85 transition' : ''}`}
+                                        >
+                                            <span
+                                                className={`absolute -left-7 w-3.5 h-3.5 rounded-full border-2 ${
+                                                    step.highlight
+                                                        ? 'bg-[#1D4ED8] border-[#1D4ED8]'
+                                                        : 'bg-white border-slate-400/80'
+                                                }`}
+                                            />
+                                            <span
+                                                className={`text-[13px] ${
+                                                    step.highlight
+                                                        ? 'font-bold text-[#1D4ED8]'
+                                                        : 'font-medium text-slate-700'
+                                                }`}
+                                            >
+                                                {step.label}
+                                            </span>
+                                            <span
+                                                className={`text-sm tabular-nums ${
+                                                    step.highlight
+                                                        ? 'font-black text-[#1D4ED8]'
+                                                        : 'font-extrabold text-slate-900'
+                                                }`}
+                                            >
+                                                {step.value.toLocaleString('en-US')}
                                             </span>
                                         </div>
-                                        <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                                            <div
-                                                className={`h-full rounded-full transition-all ${row.color}`}
-                                                style={{ width: `${row.value > 0 ? Math.max(4, row.pct) : 0}%` }}
-                                            />
-                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+                                <div>
+                                    <div className="text-xs font-medium text-slate-500">Alcance único</div>
+                                    <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                                        {summary.reach.toLocaleString('en-US')}
                                     </div>
-                                ))}
+                                </div>
+                                <div className="pl-4 border-l border-slate-100">
+                                    <div className="text-xs font-medium text-slate-500">CTR</div>
+                                    <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                                        {summary.ctr}%
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -938,45 +886,51 @@ export function PlanningAnalyticsTab({
                 />
             )}
 
-            {/* ══ SUB-VIEW 3: VENTAS & COHORTE CRM ═══════════════════════════════════ */}
+            {/* ══ SUB-VIEW 3: VENTAS Y COHORTES CRM ════════════════════════════════ */}
             {subTab === 'sales' && (
                 <div className="space-y-5">
-                    {/* 3 METRICOOL PASTEL COHORT TILES */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div className="rounded-2xl bg-[#ECFDF5] p-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700/80">
-                                Ingresaron y cerraron en este período
+                    {/* UNIFIED SOFT FOTO-4 COHORT STRIP */}
+                    <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 px-5 sm:px-6 py-5">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-0 md:divide-x md:divide-slate-200/80">
+                            <div className="md:pr-6">
+                                <div className="text-xs font-medium text-slate-600">
+                                    Ingresaron y cerraron en este período
+                                </div>
+                                <div className="flex items-baseline gap-2.5 mt-1.5">
+                                    <span className="text-3xl font-black text-[#1D4ED8] tracking-tight tabular-nums">
+                                        {fmtUsd(cohortSummary.same_period_amount)}
+                                    </span>
+                                    <span className="text-xs font-medium text-slate-500">
+                                        {cohortSummary.same_period_deals} cierre(s)
+                                    </span>
+                                </div>
                             </div>
-                            <p className="text-2xl font-black text-emerald-700 mt-2">
-                                {fmtUsd(cohortSummary.same_period_amount)}
-                            </p>
-                            <p className="text-xs text-emerald-900/75 mt-1">
-                                {cohortSummary.same_period_deals} cierre(s) con ingreso desde {since}
-                            </p>
-                        </div>
 
-                        <div className="rounded-2xl bg-[#FEF3C7]/75 p-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800/80">
-                                De mes anterior · cerrados aquí
+                            <div className="md:px-6">
+                                <div className="text-xs font-medium text-slate-600">
+                                    De período anterior · cerrados aquí
+                                </div>
+                                <div className="flex items-baseline gap-2.5 mt-1.5">
+                                    <span className="text-3xl font-black text-slate-900 tracking-tight tabular-nums">
+                                        {fmtUsd(cohortSummary.previous_period_amount)}
+                                    </span>
+                                    <span className="text-xs font-medium text-slate-500">
+                                        {cohortSummary.previous_period_deals} cierre(s)
+                                    </span>
+                                </div>
                             </div>
-                            <p className="text-2xl font-black text-slate-900 mt-2">
-                                {fmtUsd(cohortSummary.previous_period_amount)}
-                            </p>
-                            <p className="text-xs text-amber-900/75 mt-1">
-                                {cohortSummary.previous_period_deals} cierre(s) que entraron antes de {since}
-                            </p>
-                        </div>
 
-                        <div className="rounded-2xl bg-[#EFF6FF] p-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700/80">
-                                Atribución por Origen CRM
+                            <div className="md:pl-6">
+                                <div className="text-xs font-medium text-slate-600">
+                                    Atribución Meta Ads y Redes
+                                </div>
+                                <div className="text-3xl font-black text-slate-900 tracking-tight tabular-nums mt-1.5">
+                                    {fmtUsd(cohortSummary.meta_ads_amount + cohortSummary.social_amount)}
+                                </div>
+                                <div className="text-[11px] text-slate-500 mt-0.5">
+                                    Meta Ads: {cohortSummary.meta_ads_deals} · Redes: {cohortSummary.social_deals} · Otros: {cohortSummary.other_deals}
+                                </div>
                             </div>
-                            <p className="text-2xl font-black text-slate-900 mt-2">
-                                {fmtUsd(cohortSummary.meta_ads_amount + cohortSummary.social_amount)}
-                            </p>
-                            <p className="text-xs text-blue-900/75 mt-1">
-                                Meta Ads: {cohortSummary.meta_ads_deals} · Redes Sociales: {cohortSummary.social_deals} · Otros CRM: {cohortSummary.other_deals}
-                            </p>
                         </div>
                     </div>
 

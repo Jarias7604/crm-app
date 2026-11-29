@@ -180,7 +180,7 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 1.9 · Planning + Campañas Meta Móvil/Desktop + Meta Ads ROI + MCP</span>
+    <span>Marketing y Redes Sociales / Versión 2.0 · Rendimiento Comercial Limpio + Campañas Meta Móvil/Desktop + ROI + MCP</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -198,7 +198,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.9 · Campañas Meta Rediseñadas (Móvil + Desktop), Mejor Campaña y Detalle con Embudo CRM</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.0 · Rendimiento Comercial Ejecutivo Limpio (Resumen y ROI, Campañas Meta Móvil/Desktop y Cohortes)</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
@@ -454,7 +454,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td>1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con estado/objetivo real, tarjeta <strong>Mejor campaña del período</strong> con motivo (ROAS o CPL), filtros/ordenamiento, atribución de leads/ventas CRM por campaña y panel <strong>Detalle de Campaña</strong> (gráfico diario, embudo, frecuencia y leads).</td><td>Vigente en producción</td></tr>
+        <tr><td>2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo limpio de <strong>Rendimiento comercial</strong> en <strong>Resumen y ROI</strong> (franja única con ROI%, gráfica <em>Inversión y ventas ganadas</em> + <em>Origen de los cierres</em> + embudo vertical <em>De Meta Ads al CRM</em> con Alcance y CTR) y unificación visual en <strong>Ventas y cohortes</strong>.</td><td>Vigente en producción</td></tr>
+        <tr><td>1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con estado/objetivo real, tarjeta <strong>Mejor campaña del período</strong> con motivo (ROAS o CPL), filtros/ordenamiento, atribución de leads/ventas CRM por campaña y panel <strong>Detalle de Campaña</strong> (gráfico diario, embudo, frecuencia y leads).</td><td>Superada por v2.0</td></tr>
         <tr><td>1.8 / 27 Nov. 2026</td><td>Unifica el <strong>Selector Moderno de Marca y Páginas Estilo Metricool</strong> como único selector en la barra superior de <strong>Calendario, Lista y Estadísticas &amp; Ads</strong> (sin duplicado), alinea en <strong>una sola línea ejecutiva</strong> la gráfica <em>Inversión vs Ganado</em> + <em>Cohorte</em> + <em>Embudo Ads → CRM</em> (<code>6 + 3 + 3</code> cols.), moderniza <em>Filtros</em> y añade Bottom Sheet iOS en celular (393×852).</td><td>Superada por v1.9</td></tr>
         <tr><td>1.7 / 27 Nov. 2026</td><td>Reemplaza el menú desplegable nativo en <em>Estadísticas &amp; Ads</em> por un <strong>Selector Moderno de Marca y Cuentas Estilo Metricool</strong> con avatar de marca, íconos vectoriales (Meta Ads, Facebook, Instagram, YouTube), listado de páginas conectadas y píldora superior multi-red diferenciada.</td><td>Superada por v1.8</td></tr>
         <tr><td>1.6 / 27 Nov. 2026</td><td>Rediseño limpio estilo Metricool en 3 sub-vistas (<em>Resumen &amp; ROI</em>, <em>Campañas Meta</em>, <em>Ventas &amp; Cohorte</em>), atribución exacta <code>Redes Sociales</code> vs <code>Meta Ads</code> vs <code>Otros</code> y detalle de fecha de ingreso CRM, fecha de cierre, cohorte y días en cerrar.</td><td>Superada por v1.7</td></tr>
@@ -645,18 +646,18 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
     <div class="kicker">10 / PROCEDIMIENTO VISUAL</div>
-    <h1 class="sec-h1" style="font-size:18.5px;">Analítica Estilo Metricool: Resumen ROI y Cohorte de Ventas CRM</h1>
-    <p class="lead-p" style="margin-bottom:5px;">Evaluación ordenada por rango de fechas, origen exacto (<em>Meta Ads</em>, <em>Redes Sociales</em>, <em>Otros</em>) y maduración del prospecto.</p>
+    <h1 class="sec-h1" style="font-size:18.5px;">Rendimiento Comercial: Resumen y ROI y Cohorte de Ventas CRM</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Evaluación ejecutiva limpia por rango de fechas, origen exacto (<em>Meta Ads</em>, <em>Redes Sociales</em>, <em>Otros</em>) y maduración del prospecto.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Operar en una línea: Selector único, Gráfica ROI, Cohorte y Embudo Ads → CRM</div>
-    <p class="body-p" style="margin-bottom:3px;">En <strong>Planning → Estadísticas &amp; Ads</strong>, use el selector único superior y revise en la misma línea <strong>Inversión Meta Ads vs Ventas Ganadas</strong>, <strong>Cohorte &amp; Alcance</strong> y <strong>Embudo Ads → CRM</strong>.</p>
-    <div class="shot-frame compact" style="width:76%;">
-      <img src="${pAnalytics}" alt="Estadísticas y Ads en una sola línea ejecutiva con Gráfica, Cohorte y Embudo" />
-      <div class="callout-box" style="left:35.8%;top:13.4%;width:11.8%;height:4.8%;"><span class="callout-tag bottom">1. Selector Único Superior</span></div>
-      <div class="callout-box" style="left:21.6%;top:50.8%;width:36.3%;height:45.8%;"><span class="callout-tag bottom">2. Gráfica Inversión vs Ganado</span></div>
-      <div class="callout-box" style="left:58.8%;top:50.8%;width:36.4%;height:45.8%;"><span class="callout-tag bottom right">3. Cohorte &amp; Embudo Ads → CRM en la misma línea</span></div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Leer de un vistazo: Resultado neto, Gráfica + Cierres y Embudo Meta Ads → CRM</div>
+    <p class="body-p" style="margin-bottom:3px;">En <strong>Estadísticas &amp; Ads → Resumen y ROI</strong>, filtre por <strong>Origen</strong> o <strong>Cohorte</strong> y revise la franja de resultado neto, la gráfica con <strong>Origen de los cierres</strong> y el embudo vertical <strong>De Meta Ads al CRM</strong>.</p>
+    <div class="shot-frame compact" style="width:74%;">
+      <img src="${pAnalytics}" alt="Rendimiento comercial Resumen y ROI con gráfica, origen de cierres y embudo vertical" />
+      <div class="callout-box" style="left:7.8%;top:25.2%;width:84.4%;height:11.2%;"><span class="callout-tag">1. Resultado después de inversión + ROI%</span></div>
+      <div class="callout-box" style="left:7.8%;top:38.8%;width:48.5%;height:50.8%;"><span class="callout-tag bottom">2. Inversión vs Ventas + Origen de los cierres</span></div>
+      <div class="callout-box" style="left:57.5%;top:38.8%;width:34.7%;height:50.8%;"><span class="callout-tag bottom right">3. Embudo vertical + Alcance y CTR</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 11. Vista ejecutiva unificada en una sola línea (Gráfica + Cohorte + Embudo Ads → CRM) controlada desde el selector único superior.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 11. Vista ejecutiva limpia de Resumen y ROI con franja unificada, gráfica con origen de cierres y embudo vertical Meta Ads → CRM.</div>
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">12 ·</span> Auditar fecha de ingreso CRM, fecha de cierre, días y origen en Ventas &amp; Cohorte</div>
     <p class="body-p" style="margin-bottom:3px;">En la sub-pestaña <strong>Ventas &amp; Cohorte</strong>, verifique qué cierres ingresaron en el mismo mes frente a meses anteriores, su origen real y ábralos directo en el CRM.</p>
