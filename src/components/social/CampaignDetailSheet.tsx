@@ -1,0 +1,480 @@
+import { useEffect, useState } from 'react';
+import { Clock, ExternalLink, Loader2, X } from 'lucide-react';
+import {
+    Area,
+    Bar,
+    CartesianGrid,
+    ComposedChart,
+    ResponsiveContainer,
+    Tooltip,
+    XAxis,
+    YAxis,
+} from 'recharts';
+import {
+    metaAdsService,
+    type MetaAdsCampaignPoint,
+    type MetaCampaignDailyPoint,
+} from '../../services/social/metaAdsService';
+import { MetaAdsIcon } from './SocialBrandKit';
+import { fmtCompactMetric, fmtUsd, formatShortDateEs, getStatusMeta } from './campaignDisplayUtils';
+
+interface CampaignDetailSheetProps {
+    campaign: MetaAdsCampaignPoint | null;
+    companyId: string;
+    since: string;
+    until: string;
+    selectedAdAccountId?: string;
+    onClose: () => void;
+    onOpenLead: (leadId: string) => void;
+}
+
+export function CampaignThumbnail({
+    thumbnailUrl,
+    name,
+    statusDotClass,
+    sizeClass = 'w-11 h-11',
+}: {
+    thumbnailUrl?: string | null;
+    name: string;
+    statusDotClass: string;
+    sizeClass?: string;
+}) {
+    const [imgError, setImgError] = useState(false);
+
+    useEffect(() => {
+        setImgError(false);
+    }, [thumbnailUrl]);
+
+    const initials = name
+        .replace(/campa[nñ]a/gi, '')
+        .trim()
+        .split(/[\s\-_]+/)
+        .filter((w) => /[a-z0-9]/i.test(w))
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() || '')
+        .join('') || 'MA';
+
+    return (
+        <div className={`relative ${sizeClass} shrink-0`}>
+            {thumbnailUrl && !imgError ? (
+                <img
+                    src={thumbnailUrl}
+                    alt={name}
+                    onError={() => setImgError(true)}
+                    className="w-full h-full rounded-xl object-cover border border-slate-200/80 bg-slate-100"
+                />
+            ) : (
+                <div className="w-full h-full rounded-xl bg-gradient-to-br from-slate-100 to-blue-50 border border-slate-200/80 flex items-center justify-center">
+                    <span className="text-[11px] font-extrabold text-slate-600 tracking-tight">{initials}</span>
+                </div>
+            )}
+            <span
+                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white ${statusDotClass}`}
+            />
+        </div>
+    );
+}
+
+export function CampaignDetailSheet({
+    campaign,
+    companyId,
+    since,
+    until,
+    selectedAdAccountId,
+    onClose,
+    onOpenLead,
+}: CampaignDetailSheetProps) {
+    const [daily, setDaily] = useState<MetaCampaignDailyPoint[]>([]);
+    const [loadingDaily, setLoadingDaily] = useState(false);
+    const [detailError, setDetailError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!campaign) return;
+        let cancelled = false;
+        const canQueryMeta = /^\d+$/.test(campaign.campaign_id) && Boolean(companyId);
+        if (!canQueryMeta) {
+            setDaily([]);
+            setDetailError(null);
+            return;
+        }
+        setLoadingDaily(true);
+        setDetailError(null);
+        metaAdsService
+            .getCampaignDetail(companyId, {
+                campaign_id: campaign.campaign_id,
+                since,
+                until,
+                objective: campaign.objective,
+                ad_account_id: selectedAdAccountId || undefined,
+            })
+            .then((res) => {
+                if (cancelled) return;
+                setDaily(res.daily || []);
+                if (res.meta_error) setDetailError(res.meta_error);
+            })
+            .catch((err: any) => {
+                if (cancelled) return;
+                setDetailError(err?.message || 'No se pudo cargar la serie diaria');
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingDaily(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [campaign, companyId, since, until, selectedAdAccountId]);
+
+    useEffect(() => {
+        if (!campaign) return;
+        const handleEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', handleEsc);
+        return () => window.removeEventListener('keydown', handleEsc);
+    }, [campaign, onClose]);
+
+    if (!campaign) return null;
+
+    const statusMeta = getStatusMeta(campaign.normalized_status);
+    const resultsCount = campaign.results ?? campaign.meta_leads;
+    const resultLabel = campaign.result_label || 'Leads (Form)';
+    const costPerResult = campaign.cost_per_result ?? campaign.cpl;
+    const costPerResultLabel = campaign.cost_per_result_label || 'Costo / res.';
+    const crmLeadsCount = campaign.crm_leads ?? 0;
+    const crmWonDeals = campaign.crm_won_deals ?? 0;
+    const crmWonAmount = campaign.crm_won_amount ?? 0;
+    const crmSample = campaign.crm_leads_sample || [];
+    const freq = campaign.frequency ?? 0;
+    const cpm = campaign.cpm ?? 0;
+
+    const funnelSteps = [
+        { label: 'Impresiones', value: campaign.impressions.toLocaleString('en-US'), active: false },
+        { label: 'Alcance único', value: campaign.reach.toLocaleString('en-US'), active: false },
+        { label: 'Clics', value: campaign.clicks.toLocaleString('en-US'), active: false },
+        { label: resultLabel, value: resultsCount.toLocaleString('en-US'), active: false },
+        { label: 'Leads en CRM', value: crmLeadsCount.toLocaleString('en-US'), active: false },
+        {
+            label: 'Ventas ganadas',
+            value: crmWonDeals > 0 ? `${crmWonDeals} (${fmtUsd(crmWonAmount)})` : '0',
+            active: crmWonDeals > 0,
+        },
+    ];
+
+    return (
+        <div
+            className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end bg-slate-900/40 backdrop-blur-[2px]"
+            onClick={onClose}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detalle de ${campaign.campaign_name}`}
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full md:max-w-[540px] max-h-[90vh] md:max-h-none md:h-full bg-white rounded-t-3xl md:rounded-none md:border-l border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+            >
+                {/* Mobile drag handle */}
+                <div className="flex justify-center pt-2.5 pb-1 md:hidden">
+                    <span className="w-10 h-1 rounded-full bg-slate-300" />
+                </div>
+
+                {/* Sticky Header */}
+                <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 bg-white">
+                    <div className="flex items-start gap-3 min-w-0">
+                        <CampaignThumbnail
+                            thumbnailUrl={campaign.thumbnail_url}
+                            name={campaign.campaign_name}
+                            statusDotClass={statusMeta.dotClass}
+                            sizeClass="w-12 h-12"
+                        />
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusMeta.pillClass}`}
+                                >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
+                                    {statusMeta.label}
+                                </span>
+                                <span className="text-[11px] font-medium text-slate-500">
+                                    · {campaign.objective_label || 'Campaña Meta'}
+                                </span>
+                                {campaign.normalized_status === 'active' && typeof campaign.days_left === 'number' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800">
+                                        <Clock className="w-3 h-3" />
+                                        Quedan {campaign.days_left}d
+                                    </span>
+                                )}
+                            </div>
+                            <h3 className="text-base font-extrabold text-slate-900 leading-snug break-words">
+                                {campaign.campaign_name}
+                            </h3>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                                {campaign.start_time
+                                    ? `Inicio ${formatShortDateEs(campaign.start_time)}${campaign.stop_time ? ` → Fin ${formatShortDateEs(campaign.stop_time)}` : ''}`
+                                    : `Período consultado: ${since} → ${until}`}
+                                {campaign.daily_budget ? ` · Presupuesto ${fmtUsd(campaign.daily_budget)}/día` : ''}
+                            </p>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Cerrar detalle"
+                        className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                {/* Scrollable Body */}
+                <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5 pb-28 md:pb-8">
+                    {campaign.insight_note && (
+                        <div
+                            className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 ${
+                                campaign.performance_badge === 'attention'
+                                    ? 'bg-amber-50 text-amber-900 border border-amber-200/80'
+                                    : 'bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/70'
+                            }`}
+                        >
+                            <MetaAdsIcon className="w-4 h-4 shrink-0" />
+                            <span>{campaign.insight_note}</span>
+                        </div>
+                    )}
+
+                    {/* Foto 4 Soft Summary Band */}
+                    <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                        <div>
+                            <div className="text-[11px] font-medium text-slate-500">Gastado</div>
+                            <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                                {fmtUsd(campaign.spend)}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-[11px] font-medium text-slate-500 truncate">{resultLabel}</div>
+                            <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                                {fmtCompactMetric(resultsCount)}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-[11px] font-medium text-slate-500 truncate">{costPerResultLabel}</div>
+                            <div className="text-lg font-black text-[#1D4ED8] mt-0.5 tabular-nums">
+                                {resultsCount > 0 ? fmtUsd(costPerResult) : '—'}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-[11px] font-medium text-slate-500">Ventas CRM</div>
+                            <div className="text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
+                                {crmWonAmount > 0 ? fmtUsd(crmWonAmount) : `${crmWonDeals}`}
+                            </div>
+                            {campaign.roas !== null && campaign.roas !== undefined && (
+                                <div className="text-[10.5px] font-bold text-emerald-700">
+                                    ROAS {campaign.roas}x
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Daily Spend vs Results Chart */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                            <div>
+                                <h4 className="text-xs font-bold text-slate-900">Inversión y resultados diarios</h4>
+                                <p className="text-[11px] text-slate-400">
+                                    {since} → {until}
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-600">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
+                                    {resultLabel}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-3 h-0.5 bg-[#1D4ED8]" />
+                                    Gasto ($)
+                                </span>
+                            </div>
+                        </div>
+
+                        {loadingDaily ? (
+                            <div className="h-[190px] flex items-center justify-center text-xs text-slate-400 gap-2">
+                                <Loader2 className="w-4 h-4 animate-spin" /> Cargando rendimiento diario…
+                            </div>
+                        ) : daily.length === 0 ? (
+                            <div className="h-[150px] flex items-center justify-center text-xs text-slate-400 text-center px-4">
+                                {detailError || 'Sin desglose diario disponible para este rango.'}
+                            </div>
+                        ) : (
+                            <div className="h-[190px]">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <ComposedChart data={daily} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
+                                        <defs>
+                                            <linearGradient id="campDetailSpendGrad" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="5%" stopColor="#1D4ED8" stopOpacity={0.18} />
+                                                <stop offset="95%" stopColor="#1D4ED8" stopOpacity={0} />
+                                            </linearGradient>
+                                        </defs>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                                        <XAxis
+                                            dataKey="date"
+                                            minTickGap={20}
+                                            tick={{ fontSize: 10.5, fill: '#94a3b8' }}
+                                            tickFormatter={(v) => String(v).slice(5)}
+                                            axisLine={false}
+                                            tickLine={false}
+                                        />
+                                        <YAxis
+                                            yAxisId="left"
+                                            tick={{ fontSize: 10.5, fill: '#94a3b8' }}
+                                            tickFormatter={(v) => `$${v}`}
+                                            axisLine={false}
+                                            tickLine={false}
+                                        />
+                                        <YAxis
+                                            yAxisId="right"
+                                            orientation="right"
+                                            tick={{ fontSize: 10.5, fill: '#94a3b8' }}
+                                            axisLine={false}
+                                            tickLine={false}
+                                        />
+                                        <Tooltip />
+                                        <Bar
+                                            yAxisId="right"
+                                            dataKey="results"
+                                            name={resultLabel}
+                                            fill="#10B981"
+                                            radius={[4, 4, 0, 0]}
+                                            maxBarSize={18}
+                                        />
+                                        <Area
+                                            yAxisId="left"
+                                            type="monotone"
+                                            dataKey="spend"
+                                            name="Gasto ($)"
+                                            stroke="#1D4ED8"
+                                            fill="url(#campDetailSpendGrad)"
+                                            strokeWidth={2}
+                                        />
+                                    </ComposedChart>
+                                </ResponsiveContainer>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Foto 4 Vertical Funnel Card + Secondary Metrics */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                        <h4 className="text-xs font-bold text-slate-900 mb-3">De Meta Ads al CRM</h4>
+                        <div className="relative space-y-2.5 pl-5">
+                            <div className="absolute left-[6.5px] top-2 bottom-2 w-px bg-slate-200" />
+                            {funnelSteps.map((step) => (
+                                <div key={step.label} className="relative flex items-center justify-between gap-2 text-xs">
+                                    <span
+                                        className={`absolute -left-5 w-3.5 h-3.5 rounded-full border-2 bg-white ${
+                                            step.active
+                                                ? 'border-[#1D4ED8] bg-[#1D4ED8]'
+                                                : 'border-slate-300'
+                                        }`}
+                                    />
+                                    <span className={step.active ? 'font-bold text-[#1D4ED8]' : 'text-slate-600 font-medium'}>
+                                        {step.label}
+                                    </span>
+                                    <span
+                                        className={`tabular-nums font-bold ${
+                                            step.active ? 'text-[#1D4ED8]' : 'text-slate-900'
+                                        }`}
+                                    >
+                                        {step.value}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-2 mt-4 pt-3.5 border-t border-slate-100">
+                            <div>
+                                <div className="text-[10.5px] text-slate-400 font-medium">CTR</div>
+                                <div className="text-xs font-bold text-slate-900 mt-0.5 tabular-nums">
+                                    {campaign.ctr}%
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10.5px] text-slate-400 font-medium">CPC</div>
+                                <div className="text-xs font-bold text-slate-900 mt-0.5 tabular-nums">
+                                    {fmtUsd(campaign.cpc)}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10.5px] text-slate-400 font-medium">CPM</div>
+                                <div className="text-xs font-bold text-slate-900 mt-0.5 tabular-nums">
+                                    {fmtUsd(cpm)}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10.5px] text-slate-400 font-medium">Frecuencia</div>
+                                <div
+                                    className={`text-xs font-bold mt-0.5 tabular-nums ${
+                                        freq >= 3.0 ? 'text-amber-700' : 'text-slate-900'
+                                    }`}
+                                >
+                                    {freq > 0 ? `${freq}x` : '—'}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Attributed CRM Leads & Sales */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                            <div>
+                                <h4 className="text-xs font-bold text-slate-900">Leads y ventas CRM atribuidas</h4>
+                                <p className="text-[11px] text-slate-400">
+                                    Coincidencia por nombre de campaña desde Google Sheet / Meta
+                                </p>
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-500">
+                                {crmLeadsCount} lead(s) · {crmWonDeals} venta(s)
+                            </span>
+                        </div>
+
+                        {crmSample.length === 0 ? (
+                            <div className="px-4 py-6 text-center text-xs text-slate-400">
+                                Ningún lead o cierre del período tiene registrada esta campaña en su origen.
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-slate-100">
+                                {crmSample.map((lead) => (
+                                    <button
+                                        key={lead.id}
+                                        type="button"
+                                        onClick={() => onOpenLead(lead.id)}
+                                        className="w-full px-4 py-3 text-left hover:bg-slate-50/80 transition flex items-center justify-between gap-3 cursor-pointer"
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="text-xs font-semibold text-slate-900 truncate">
+                                                {lead.name}
+                                            </div>
+                                            <div className="text-[11px] text-slate-400 truncate">
+                                                {lead.company_name || 'Sin empresa'} · {lead.created_date || '—'}
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2.5 shrink-0">
+                                            <span
+                                                className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                                                    lead.is_won
+                                                        ? 'bg-emerald-50 text-emerald-700'
+                                                        : 'bg-slate-100 text-slate-600'
+                                                }`}
+                                            >
+                                                {lead.status}
+                                                {lead.amount > 0 ? ` · ${fmtUsd(lead.amount)}` : ''}
+                                            </span>
+                                            <ExternalLink className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}

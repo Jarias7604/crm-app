@@ -29,6 +29,7 @@ import {
     type MetaAdsWonDealItem,
 } from '../../services/social/metaAdsService';
 import type { SocialAccount } from '../../services/social/socialPublishService';
+import { MetaCampaignsView } from './MetaCampaignsView';
 import { MetaAdsIcon } from './SocialBrandKit';
 
 interface PlanningAnalyticsTabProps {
@@ -348,7 +349,7 @@ export function PlanningAnalyticsTab({
     ];
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-5 pb-24 md:pb-4">
             {/* TOP METRICOOL-STYLE SUBNAV & PERIOD BAR */}
             <div className="bg-white border border-slate-200/80 rounded-2xl px-5 pt-3 pb-2.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -919,77 +920,22 @@ export function PlanningAnalyticsTab({
 
             {/* ══ SUB-VIEW 2: CAMPAÑAS META ══════════════════════════════════════════ */}
             {subTab === 'campaigns' && (
-                <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-                    <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h3 className="text-sm font-bold text-slate-900">Rendimiento por Campaña (Meta Ads)</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                                Período {since} al {until} · Cuenta {data?.active_account?.account_name || 'Arias Group'}
-                            </p>
-                        </div>
-                        <span className="text-xs font-semibold text-slate-500">
-                            {campaigns.length} campaña(s) · Total {fmtUsd(summary.spend)}
-                        </span>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                            <thead>
-                                <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                    <th className="py-3 px-6">Campaña</th>
-                                    <th className="py-3 px-4 text-right">Inversión</th>
-                                    <th className="py-3 px-4 text-right">Impresiones</th>
-                                    <th className="py-3 px-4 text-right">Clics</th>
-                                    <th className="py-3 px-4 text-right">CTR</th>
-                                    <th className="py-3 px-4 text-right">CPC</th>
-                                    <th className="py-3 px-4 text-right">Formularios</th>
-                                    <th className="py-3 px-6 text-right">CPL</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 text-xs">
-                                {campaigns.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={8} className="py-12 text-center text-slate-400">
-                                            {connected
-                                                ? 'No hubo campañas con gasto en este rango de fechas.'
-                                                : 'Conecta tu cuenta Meta Ads para consultar tus campañas.'}
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    campaigns.map((c) => (
-                                        <tr key={c.campaign_id} className="hover:bg-slate-50/60">
-                                            <td className="py-3.5 px-6 font-semibold text-slate-900 max-w-[300px] truncate">
-                                                {c.campaign_name}
-                                            </td>
-                                            <td className="py-3.5 px-4 text-right font-bold text-slate-900">{fmtUsd(c.spend)}</td>
-                                            <td className="py-3.5 px-4 text-right text-slate-600">{c.impressions.toLocaleString()}</td>
-                                            <td className="py-3.5 px-4 text-right text-slate-600">{c.clicks.toLocaleString()}</td>
-                                            <td className="py-3.5 px-4 text-right text-slate-600">{c.ctr}%</td>
-                                            <td className="py-3.5 px-4 text-right text-slate-600">{fmtUsd(c.cpc)}</td>
-                                            <td className="py-3.5 px-4 text-right font-bold text-violet-700">{c.meta_leads}</td>
-                                            <td className="py-3.5 px-6 text-right font-semibold text-emerald-700">
-                                                {c.meta_leads > 0 ? fmtUsd(c.cpl) : '—'}
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                            {campaigns.length > 0 && (
-                                <tfoot>
-                                    <tr className="bg-slate-50/80 border-t border-slate-200 text-xs font-bold text-slate-900">
-                                        <td className="py-3 px-6">Total del período</td>
-                                        <td className="py-3 px-4 text-right">{fmtUsd(summary.spend)}</td>
-                                        <td className="py-3 px-4 text-right">{summary.impressions.toLocaleString()}</td>
-                                        <td className="py-3 px-4 text-right">{summary.clicks.toLocaleString()}</td>
-                                        <td className="py-3 px-4 text-right">{summary.ctr}%</td>
-                                        <td className="py-3 px-4 text-right">{fmtUsd(summary.cpc)}</td>
-                                        <td className="py-3 px-4 text-right text-violet-700">{summary.meta_leads}</td>
-                                        <td className="py-3 px-6 text-right text-emerald-700">{fmtUsd(summary.cpl)}</td>
-                                    </tr>
-                                </tfoot>
-                            )}
-                        </table>
-                    </div>
-                </div>
+                <MetaCampaignsView
+                    companyId={companyId}
+                    campaigns={campaigns}
+                    summary={summary}
+                    winner={data?.campaign_winner}
+                    unattributedCrm={data?.unattributed_crm}
+                    wonItems={allWonItems}
+                    connected={connected}
+                    loading={loading}
+                    since={since}
+                    until={until}
+                    accountName={data?.active_account?.account_name}
+                    selectedAdAccountId={selectedAdAccountId}
+                    onOpenConnect={onOpenConnect}
+                    onOpenLead={openLeadInCrm}
+                />
             )}
 
             {/* ══ SUB-VIEW 3: VENTAS & COHORTE CRM ═══════════════════════════════════ */}

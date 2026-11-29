@@ -10,16 +10,60 @@ export interface MetaInsightRowLike {
   date_stop?: string | null;
   campaign_id?: string | null;
   campaign_name?: string | null;
+  objective?: string | null;
   spend?: string | number | null;
   impressions?: string | number | null;
   reach?: string | number | null;
+  frequency?: string | number | null;
   clicks?: string | number | null;
   inline_link_clicks?: string | number | null;
   ctr?: string | number | null;
   cpc?: string | number | null;
   cpm?: string | number | null;
   actions?: MetaActionEntry[] | null;
+  cost_per_action_type?: MetaActionEntry[] | null;
 }
+
+export interface MetaCampaignMetadataLike {
+  id?: string | null;
+  name?: string | null;
+  status?: string | null;
+  effective_status?: string | null;
+  objective?: string | null;
+  start_time?: string | null;
+  stop_time?: string | null;
+  daily_budget?: string | number | null;
+  lifetime_budget?: string | number | null;
+  ads?: {
+    data?: Array<{
+      creative?: {
+        thumbnail_url?: string | null;
+        image_url?: string | null;
+      } | null;
+    }>;
+  } | null;
+}
+
+export interface CampaignCrmLeadSummary {
+  id: string;
+  name: string;
+  company_name: string | null;
+  status: string;
+  amount: number;
+  created_date: string;
+  is_won: boolean;
+}
+
+export interface CampaignWinnerSummary {
+  campaign_id: string;
+  campaign_name: string;
+  headline_metric: string;
+  reason: string;
+  secondary_note?: string;
+}
+
+export type CampaignNormalizedStatus = 'active' | 'paused' | 'completed' | 'other';
+export type CampaignResultType = 'leads' | 'messages' | 'visits' | 'reach' | 'clicks' | 'engagement';
 
 export interface MetaAdsDailyPoint {
   date: string;
@@ -47,6 +91,31 @@ export interface MetaAdsCampaignPoint {
   cpc: number;
   meta_leads: number;
   cpl: number;
+  status?: string | null;
+  effective_status?: string | null;
+  normalized_status?: CampaignNormalizedStatus;
+  objective?: string | null;
+  objective_label?: string | null;
+  start_time?: string | null;
+  stop_time?: string | null;
+  days_left?: number | null;
+  daily_budget?: number | null;
+  lifetime_budget?: number | null;
+  thumbnail_url?: string | null;
+  frequency?: number;
+  cpm?: number;
+  result_type?: CampaignResultType;
+  result_label?: string;
+  results?: number;
+  cost_per_result?: number;
+  cost_per_result_label?: string;
+  crm_leads?: number;
+  crm_won_deals?: number;
+  crm_won_amount?: number;
+  roas?: number | null;
+  crm_leads_sample?: CampaignCrmLeadSummary[];
+  performance_badge?: 'top' | 'efficient' | 'attention' | null;
+  insight_note?: string | null;
 }
 
 export interface MetaAdsSummary {
@@ -249,6 +318,21 @@ export function aggregateMetaInsights(
       const clicks = Math.round(Number(r?.clicks) || 0);
       const linkClicks = extractMetaLinkClicks(r);
       const metaLeads = extractMetaLeadCount(r?.actions);
+      const rawFreq = Number(r?.frequency);
+      const frequency =
+        Number.isFinite(rawFreq) && rawFreq > 0
+          ? Number(rawFreq.toFixed(2))
+          : reach > 0
+            ? Number((impressions / reach).toFixed(2))
+            : 0;
+      const rawCpm = Number(r?.cpm);
+      const cpm =
+        Number.isFinite(rawCpm) && rawCpm > 0
+          ? Number(rawCpm.toFixed(2))
+          : impressions > 0
+            ? Number(((spend / impressions) * 1000).toFixed(2))
+            : 0;
+      const primary = extractCampaignPrimaryResult(r, r?.objective, r?.campaign_name);
       return {
         campaign_id: String(r?.campaign_id || r?.campaign_name || 'unknown'),
         campaign_name: String(r?.campaign_name || 'Campaña sin nombre'),
@@ -261,6 +345,11 @@ export function aggregateMetaInsights(
         cpc: clicks > 0 ? Number((spend / clicks).toFixed(2)) : 0,
         meta_leads: metaLeads,
         cpl: metaLeads > 0 ? Number((spend / metaLeads).toFixed(2)) : 0,
+        objective: r?.objective || null,
+        objective_label: r?.objective ? formatCampaignObjectiveLabel(r.objective) : null,
+        frequency,
+        cpm,
+        ...primary,
       };
     })
     .sort((a, b) => b.spend - a.spend);
@@ -411,4 +500,522 @@ export function computeDateRangePreset(
   const daysBack = preset === '7d' ? 6 : 29;
   const startRef = new Date(Date.UTC(y, m - 1, d - daysBack, 12, 0, 0));
   return { since: toZonedYmd(startRef, timeZone), until: todayYmd };
+}
+
+function round2(n: number): number {
+  return Number((Number(n) || 0).toFixed(2));
+}
+
+function sumActionsByTypes(actions: MetaActionEntry[] | null | undefined, types: string[]): number {
+  if (!Array.isArray(actions) || actions.length === 0) return 0;
+  for (const targetType of types) {
+    let total = 0;
+    let found = false;
+    for (const act of actions) {
+      if (String(act?.action_type || '').trim() === targetType) {
+        const val = Number(act?.value);
+        if (Number.isFinite(val) && val > 0) {
+          total += val;
+          found = true;
+        }
+      }
+    }
+    if (found && total > 0) return Math.round(total);
+  }
+  return 0;
+}
+
+export function normalizeCampaignStatus(
+  effectiveStatus?: string | null,
+  status?: string | null,
+  stopTime?: string | null,
+  now = new Date(),
+): { normalized_status: CampaignNormalizedStatus; days_left: number | null } {
+  const eff = String(effectiveStatus || '').trim().toUpperCase();
+  const st = String(status || '').trim().toUpperCase();
+  const primary = eff || st;
+
+  const stopMs = stopTime ? Date.parse(String(stopTime)) : NaN;
+  const hasValidStop = Number.isFinite(stopMs);
+
+  if (primary === 'COMPLETED' || primary === 'ARCHIVED') {
+    return { normalized_status: 'completed', days_left: null };
+  }
+  if (primary.includes('PAUSED')) {
+    if (hasValidStop && stopMs < now.getTime()) {
+      return { normalized_status: 'completed', days_left: null };
+    }
+    return { normalized_status: 'paused', days_left: null };
+  }
+  if (hasValidStop && stopMs < now.getTime() && (primary === 'ACTIVE' || primary === '' || primary === 'IN_PROCESS')) {
+    return { normalized_status: 'completed', days_left: null };
+  }
+  if (primary === 'ACTIVE') {
+    const daysLeft =
+      hasValidStop && stopMs > now.getTime()
+        ? Math.max(1, Math.ceil((stopMs - now.getTime()) / 86_400_000))
+        : null;
+    return { normalized_status: 'active', days_left: daysLeft };
+  }
+  return { normalized_status: 'other', days_left: null };
+}
+
+export function formatCampaignObjectiveLabel(objective?: string | null): string {
+  const obj = String(objective || '').trim().toUpperCase();
+  if (!obj) return 'Campaña Meta';
+  if (obj === 'OUTCOME_LEADS' || obj === 'LEAD_GENERATION') return 'Clientes potenciales';
+  if (obj === 'OUTCOME_ENGAGEMENT' || obj === 'POST_ENGAGEMENT' || obj === 'MESSAGES' || obj === 'PAGE_LIKES') {
+    return 'Interacción';
+  }
+  if (obj === 'OUTCOME_AWARENESS' || obj === 'REACH' || obj === 'BRAND_AWARENESS' || obj === 'VIDEO_VIEWS') {
+    return 'Alcance';
+  }
+  if (obj === 'OUTCOME_TRAFFIC' || obj === 'LINK_CLICKS') return 'Tráfico';
+  if (obj === 'OUTCOME_SALES' || obj === 'CONVERSIONS' || obj === 'PRODUCT_CATALOG_SALES') return 'Ventas';
+  return 'Campaña Meta';
+}
+
+export function extractCampaignPrimaryResult(
+  row: MetaInsightRowLike | null | undefined,
+  objective?: string | null,
+  campaignName?: string | null,
+): {
+  result_type: CampaignResultType;
+  result_label: string;
+  results: number;
+  cost_per_result: number;
+  cost_per_result_label: string;
+} {
+  const spend = Number(row?.spend) || 0;
+  const impressions = Math.round(Number(row?.impressions) || 0);
+  const reach = Math.round(Number(row?.reach) || 0);
+  const clicks = Math.round(Number(row?.clicks) || 0);
+  const linkClicks = extractMetaLinkClicks(row);
+  const metaLeads = extractMetaLeadCount(row?.actions);
+  const obj = String(objective || row?.objective || '').trim().toUpperCase();
+  const nameStr = String(campaignName || row?.campaign_name || '');
+
+  // 1. Leads (Form)
+  if (metaLeads > 0 || obj === 'OUTCOME_LEADS' || obj === 'LEAD_GENERATION') {
+    return {
+      result_type: 'leads',
+      result_label: 'Leads (Form)',
+      results: metaLeads,
+      cost_per_result: metaLeads > 0 ? round2(spend / metaLeads) : 0,
+      cost_per_result_label: 'Costo por lead',
+    };
+  }
+
+  // 2. Messaging conversations
+  const msgCount = sumActionsByTypes(row?.actions, [
+    'onsite_conversion.messaging_conversation_started_7d',
+    'messaging_conversation_started_7d',
+    'onsite_conversion.messaging_first_reply',
+  ]);
+  if (msgCount > 0 || obj === 'MESSAGES') {
+    return {
+      result_type: 'messages',
+      result_label: 'Conversaciones',
+      results: msgCount,
+      cost_per_result: msgCount > 0 ? round2(spend / msgCount) : 0,
+      cost_per_result_label: 'Costo por conv.',
+    };
+  }
+
+  // 3. Awareness / Reach
+  const isAwareness =
+    obj === 'OUTCOME_AWARENESS' ||
+    obj === 'REACH' ||
+    obj === 'BRAND_AWARENESS' ||
+    /\balcance\b|\bawareness\b|\breach\b/i.test(nameStr);
+  if (isAwareness) {
+    const reachVal = reach > 0 ? reach : impressions;
+    return {
+      result_type: 'reach',
+      result_label: 'Alcance',
+      results: reachVal,
+      cost_per_result: reachVal > 0 ? round2((spend / reachVal) * 1000) : 0,
+      cost_per_result_label: 'Costo por 1,000',
+    };
+  }
+
+  // 4. Profile / Page visits or Engagement / Traffic
+  const profileVisits = sumActionsByTypes(row?.actions, [
+    'instagram_profile_visit',
+    'onsite_conversion.profile_visit',
+    'page_engagement',
+    'post_engagement',
+    'landing_page_view',
+  ]);
+  if (profileVisits > 0) {
+    return {
+      result_type: 'visits',
+      result_label: 'Visitas / Interacc.',
+      results: profileVisits,
+      cost_per_result: round2(spend / profileVisits),
+      cost_per_result_label: 'Costo por visita',
+    };
+  }
+
+  if (linkClicks > 0) {
+    return {
+      result_type: 'clicks',
+      result_label: 'Clics en enlace',
+      results: linkClicks,
+      cost_per_result: round2(spend / linkClicks),
+      cost_per_result_label: 'Costo por clic',
+    };
+  }
+
+  return {
+    result_type: 'clicks',
+    result_label: 'Clics',
+    results: clicks,
+    cost_per_result: clicks > 0 ? round2(spend / clicks) : 0,
+    cost_per_result_label: 'Costo por clic',
+  };
+}
+
+export function normalizeCampaignKey(raw?: string | null): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function matchCampaignLabel(leadLabel?: string | null, campaignName?: string | null): boolean {
+  const a = normalizeCampaignKey(leadLabel);
+  const b = normalizeCampaignKey(campaignName);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 6 && b.length >= 6) {
+    return a.includes(b) || b.includes(a);
+  }
+  return false;
+}
+
+export interface CrmAttributionLeadInput {
+  id: string;
+  name: string;
+  company_name?: string | null;
+  status: string;
+  amount: number;
+  created_date: string;
+  campaign_label?: string | null;
+  is_won: boolean;
+  is_meta_or_social?: boolean;
+}
+
+export interface CrmAttributionWonInput {
+  id: string;
+  name: string;
+  company_name?: string | null;
+  status: string;
+  amount: number;
+  created_date?: string;
+  won_date: string;
+  campaign_label?: string | null;
+  is_meta_source?: boolean;
+}
+
+export function enrichAndRankCampaigns(
+  campaigns: MetaAdsCampaignPoint[],
+  metadataList: MetaCampaignMetadataLike[] = [],
+  crmLeadsList: CrmAttributionLeadInput[] = [],
+  wonItemsList: CrmAttributionWonInput[] = [],
+  now = new Date(),
+  rawInsightRows: MetaInsightRowLike[] = [],
+): {
+  campaigns: MetaAdsCampaignPoint[];
+  winner: CampaignWinnerSummary | null;
+  unattributed_crm: { leads: number; won_deals: number; won_amount: number };
+} {
+  const metaById = new Map<string, MetaCampaignMetadataLike>();
+  const metaByName = new Map<string, MetaCampaignMetadataLike>();
+  for (const m of metadataList || []) {
+    if (m?.id) metaById.set(String(m.id), m);
+    const key = normalizeCampaignKey(m?.name);
+    if (key) metaByName.set(key, m);
+  }
+
+  const insightById = new Map<string, MetaInsightRowLike>();
+  for (const r of rawInsightRows || []) {
+    if (r?.campaign_id) insightById.set(String(r.campaign_id), r);
+  }
+
+  const enriched: MetaAdsCampaignPoint[] = (campaigns || []).map((c) => {
+    const meta = metaById.get(c.campaign_id) || metaByName.get(normalizeCampaignKey(c.campaign_name));
+    const rawInsight = insightById.get(c.campaign_id);
+    const effectiveStatus = meta?.effective_status ?? c.effective_status ?? null;
+    const status = meta?.status ?? c.status ?? null;
+    const stopTime = meta?.stop_time ?? c.stop_time ?? null;
+    const startTime = meta?.start_time ?? c.start_time ?? null;
+    const { normalized_status, days_left } = normalizeCampaignStatus(effectiveStatus, status, stopTime, now);
+
+    const objective = meta?.objective ?? c.objective ?? rawInsight?.objective ?? null;
+    const objective_label = formatCampaignObjectiveLabel(objective);
+
+    const parseBudget = (val: string | number | null | undefined): number | null => {
+      const n = Number(val);
+      return Number.isFinite(n) && n > 0 ? round2(n / 100) : null;
+    };
+    const daily_budget = meta ? parseBudget(meta.daily_budget) : c.daily_budget ?? null;
+    const lifetime_budget = meta ? parseBudget(meta.lifetime_budget) : c.lifetime_budget ?? null;
+
+    const firstCreative = meta?.ads?.data?.[0]?.creative;
+    const thumbnail_url =
+      firstCreative?.thumbnail_url || firstCreative?.image_url || c.thumbnail_url || null;
+
+    const primary = rawInsight
+      ? extractCampaignPrimaryResult(rawInsight, objective, c.campaign_name)
+      : objective && !c.result_type
+        ? extractCampaignPrimaryResult(
+            {
+              campaign_id: c.campaign_id,
+              campaign_name: c.campaign_name,
+              spend: c.spend,
+              impressions: c.impressions,
+              reach: c.reach,
+              clicks: c.clicks,
+              inline_link_clicks: c.link_clicks,
+              actions: c.meta_leads > 0 ? [{ action_type: 'lead', value: c.meta_leads }] : [],
+            },
+            objective,
+            c.campaign_name,
+          )
+        : objective &&
+            (objective.toUpperCase() === 'OUTCOME_AWARENESS' || objective.toUpperCase() === 'REACH') &&
+            c.meta_leads === 0 &&
+            c.result_type !== 'messages'
+          ? {
+              result_type: 'reach' as CampaignResultType,
+              result_label: 'Alcance',
+              results: c.reach > 0 ? c.reach : c.impressions,
+              cost_per_result:
+                (c.reach > 0 ? c.reach : c.impressions) > 0
+                  ? round2((c.spend / (c.reach > 0 ? c.reach : c.impressions)) * 1000)
+                  : 0,
+              cost_per_result_label: 'Costo por 1,000',
+            }
+          : {
+              result_type: c.result_type || (c.meta_leads > 0 ? 'leads' : 'clicks'),
+              result_label: c.result_label || (c.meta_leads > 0 ? 'Leads (Form)' : 'Clics'),
+              results: typeof c.results === 'number' ? c.results : c.meta_leads > 0 ? c.meta_leads : c.clicks,
+              cost_per_result:
+                typeof c.cost_per_result === 'number'
+                  ? c.cost_per_result
+                  : c.meta_leads > 0
+                    ? c.cpl
+                    : c.cpc,
+              cost_per_result_label:
+                c.cost_per_result_label || (c.meta_leads > 0 ? 'Costo por lead' : 'Costo por clic'),
+            };
+
+    const frequency =
+      typeof c.frequency === 'number' && c.frequency > 0
+        ? c.frequency
+        : c.reach > 0
+          ? round2(c.impressions / c.reach)
+          : 0;
+    const cpm =
+      typeof c.cpm === 'number' && c.cpm > 0
+        ? c.cpm
+        : c.impressions > 0
+          ? round2((c.spend / c.impressions) * 1000)
+          : 0;
+
+    return {
+      ...c,
+      status,
+      effective_status: effectiveStatus,
+      normalized_status,
+      objective,
+      objective_label,
+      start_time: startTime,
+      stop_time: stopTime,
+      days_left,
+      daily_budget,
+      lifetime_budget,
+      thumbnail_url,
+      frequency,
+      cpm,
+      ...primary,
+      crm_leads: 0,
+      crm_won_deals: 0,
+      crm_won_amount: 0,
+      roas: null,
+      crm_leads_sample: [],
+      performance_badge: null,
+      insight_note: null,
+    };
+  });
+
+  // Attribute CRM leads and won deals per campaign
+  let unattributedLeads = 0;
+  let unattributedWonDeals = 0;
+  let unattributedWonAmount = 0;
+
+  const sampleMap = new Map<string, CampaignCrmLeadSummary[]>();
+  const matchedWonLeadIds = new Map<string, Set<string>>();
+  for (const camp of enriched) {
+    sampleMap.set(camp.campaign_id, []);
+    matchedWonLeadIds.set(camp.campaign_id, new Set<string>());
+  }
+
+  for (const lead of crmLeadsList || []) {
+    const match = enriched.find((camp) => matchCampaignLabel(lead.campaign_label, camp.campaign_name));
+    if (match) {
+      match.crm_leads = (match.crm_leads || 0) + 1;
+      const list = sampleMap.get(match.campaign_id)!;
+      list.push({
+        id: lead.id,
+        name: lead.name || 'Lead sin nombre',
+        company_name: lead.company_name || null,
+        status: lead.status,
+        amount: round2(lead.amount),
+        created_date: lead.created_date,
+        is_won: Boolean(lead.is_won),
+      });
+    } else if (lead.is_meta_or_social || lead.campaign_label) {
+      unattributedLeads++;
+    }
+  }
+
+  for (const won of wonItemsList || []) {
+    const match = enriched.find((camp) => matchCampaignLabel(won.campaign_label, camp.campaign_name));
+    if (match) {
+      match.crm_won_deals = (match.crm_won_deals || 0) + 1;
+      match.crm_won_amount = round2((match.crm_won_amount || 0) + (Number(won.amount) || 0));
+      const wonIds = matchedWonLeadIds.get(match.campaign_id)!;
+      if (!wonIds.has(won.id)) {
+        wonIds.add(won.id);
+        const list = sampleMap.get(match.campaign_id)!;
+        const existingIdx = list.findIndex((item) => item.id === won.id);
+        if (existingIdx >= 0) {
+          list[existingIdx].is_won = true;
+          list[existingIdx].amount = round2(won.amount);
+        } else {
+          list.push({
+            id: won.id,
+            name: won.name || 'Lead sin nombre',
+            company_name: won.company_name || null,
+            status: won.status,
+            amount: round2(won.amount),
+            created_date: won.won_date || won.created_date || '',
+            is_won: true,
+          });
+        }
+      }
+    } else if (won.is_meta_source || won.campaign_label) {
+      unattributedWonDeals++;
+      unattributedWonAmount = round2(unattributedWonAmount + (Number(won.amount) || 0));
+    }
+  }
+
+  for (const camp of enriched) {
+    if (camp.spend > 0 && (camp.crm_won_amount || 0) > 0) {
+      camp.roas = round2((camp.crm_won_amount || 0) / camp.spend);
+    }
+    const list = sampleMap.get(camp.campaign_id) || [];
+    list.sort((a, b) => {
+      if (a.is_won !== b.is_won) return a.is_won ? -1 : 1;
+      return String(b.created_date).localeCompare(String(a.created_date));
+    });
+    camp.crm_leads_sample = list.slice(0, 25);
+  }
+
+  // Average CPL across lead campaigns for benchmarking
+  const leadCamps = enriched.filter((c) => c.meta_leads > 0 && c.spend > 0);
+  const totalLeadSpend = leadCamps.reduce((acc, c) => acc + c.spend, 0);
+  const totalMetaLeads = leadCamps.reduce((acc, c) => acc + c.meta_leads, 0);
+  const avgCpl = totalMetaLeads > 0 ? totalLeadSpend / totalMetaLeads : 0;
+
+  // Deterministic performance notes
+  for (const camp of enriched) {
+    if ((camp.frequency || 0) >= 3.0) {
+      camp.performance_badge = 'attention';
+      camp.insight_note = `Frecuencia alta (${camp.frequency}x) — conviene rotar creativo`;
+    } else if (camp.spend >= 30 && (camp.results || 0) === 0) {
+      camp.performance_badge = 'attention';
+      camp.insight_note = 'Gasto sin resultados registrados en el período';
+    } else if (camp.meta_leads > 0 && avgCpl > 0 && camp.cpl <= avgCpl * 0.85 && leadCamps.length >= 2) {
+      const pctCheaper = Math.round(((avgCpl - camp.cpl) / avgCpl) * 100);
+      camp.performance_badge = 'efficient';
+      camp.insight_note = `CPL ${pctCheaper}% más barato que el promedio`;
+    }
+  }
+
+  // Select Winner Campaign
+  let winner: CampaignWinnerSummary | null = null;
+  const campsWithSales = enriched.filter((c) => (c.crm_won_amount || 0) > 0 && c.spend > 0);
+
+  if (campsWithSales.length > 0) {
+    const best = [...campsWithSales].sort((a, b) => {
+      const roasDiff = (b.roas || 0) - (a.roas || 0);
+      if (Math.abs(roasDiff) > 0.05) return roasDiff;
+      return (b.crm_won_amount || 0) - (a.crm_won_amount || 0);
+    })[0];
+    const parts = [
+      `ROAS ${best.roas}x con ${best.crm_won_deals} venta(s) CRM ($${(best.crm_won_amount || 0).toFixed(2)})`,
+    ];
+    if (best.meta_leads > 0) parts.push(`CPL $${best.cpl.toFixed(2)}`);
+    winner = {
+      campaign_id: best.campaign_id,
+      campaign_name: best.campaign_name,
+      headline_metric: `${best.roas}x ROAS`,
+      reason: parts.join(' · '),
+      secondary_note: best.meta_leads > 0 ? `${best.meta_leads} leads Meta · $${best.spend.toFixed(2)} gastado` : undefined,
+    };
+    best.performance_badge = 'top';
+    best.insight_note = winner.reason;
+  } else if (leadCamps.length > 0) {
+    const multiLead = leadCamps.filter((c) => c.meta_leads >= 2);
+    const pool = multiLead.length > 0 ? multiLead : leadCamps;
+    const best = [...pool].sort((a, b) => a.cpl - b.cpl || b.meta_leads - a.meta_leads)[0];
+    let reason = `${best.meta_leads} leads a $${best.cpl.toFixed(2)} por lead`;
+    if (leadCamps.length >= 2 && avgCpl > 0 && best.cpl < avgCpl) {
+      const pctCheaper = Math.round(((avgCpl - best.cpl) / avgCpl) * 100);
+      reason = `CPL $${best.cpl.toFixed(2)}, ${pctCheaper}% más barato que el promedio · ${best.meta_leads} leads`;
+    } else if ((best.crm_leads || 0) > 0) {
+      reason += ` · ${best.crm_leads} en el CRM`;
+    }
+    winner = {
+      campaign_id: best.campaign_id,
+      campaign_name: best.campaign_name,
+      headline_metric: `$${best.cpl.toFixed(2)} / lead`,
+      reason,
+      secondary_note: `$${best.spend.toFixed(2)} invertidos`,
+    };
+    best.performance_badge = 'top';
+    best.insight_note = reason;
+  } else {
+    const withResults = enriched.filter((c) => (c.results || 0) > 0 && c.spend > 0);
+    if (withResults.length > 0) {
+      const best = [...withResults].sort(
+        (a, b) => (a.cost_per_result || Infinity) - (b.cost_per_result || Infinity) || (b.results || 0) - (a.results || 0),
+      )[0];
+      const costStr = `$${(best.cost_per_result || 0).toFixed(2)}`;
+      const unitLabel = best.result_type === 'reach' ? 'por 1,000 alcance' : 'por resultado';
+      winner = {
+        campaign_id: best.campaign_id,
+        campaign_name: best.campaign_name,
+        headline_metric: `${costStr} ${unitLabel}`,
+        reason: `${(best.results || 0).toLocaleString()} ${best.result_label || 'resultados'} al mejor costo unitario ($${best.spend.toFixed(2)} gastado)`,
+      };
+      best.performance_badge = 'top';
+      best.insight_note = winner.reason;
+    }
+  }
+
+  return {
+    campaigns: enriched,
+    winner,
+    unattributed_crm: {
+      leads: unattributedLeads,
+      won_deals: unattributedWonDeals,
+      won_amount: round2(unattributedWonAmount),
+    },
+  };
 }

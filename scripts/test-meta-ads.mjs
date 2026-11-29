@@ -287,3 +287,165 @@ test('9. groupSocialBrands clusters FB/IG/YT/Meta Ads per brand and matches spac
   assert.ok(iclesia);
   assert.deepEqual(iclesia.publishableAccountIds.sort(), ['fb_ic', 'yt_ic']);
 });
+
+test('10. extractCampaignPrimaryResult classifies Leads, Messages, Visits, and Reach accurately', () => {
+  const leadsRes = mod.extractCampaignPrimaryResult(
+    {
+      campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - NOV 2026',
+      spend: '433.46',
+      impressions: '50000',
+      reach: '40000',
+      clicks: '900',
+      actions: [{ action_type: 'lead', value: '49' }],
+    },
+    'OUTCOME_LEADS',
+  );
+  assert.equal(leadsRes.result_type, 'leads');
+  assert.equal(leadsRes.result_label, 'Leads (Form)');
+  assert.equal(leadsRes.results, 49);
+  assert.equal(leadsRes.cost_per_result, 8.85);
+
+  const msgRes = mod.extractCampaignPrimaryResult(
+    {
+      campaign_name: 'CAMPAÑA MENSAJES - OCT 2026',
+      spend: '117.97',
+      impressions: '20000',
+      reach: '16000',
+      clicks: '300',
+      actions: [{ action_type: 'onsite_conversion.messaging_conversation_started_7d', value: '65' }],
+    },
+    'OUTCOME_ENGAGEMENT',
+  );
+  assert.equal(msgRes.result_type, 'messages');
+  assert.equal(msgRes.results, 65);
+  assert.equal(msgRes.cost_per_result, 1.81);
+
+  const visitRes = mod.extractCampaignPrimaryResult(
+    {
+      campaign_name: 'CAMPAÑA CRECIMIENTO - NOV 2026',
+      spend: '36.37',
+      impressions: '25000',
+      reach: '20000',
+      clicks: '400',
+      actions: [{ action_type: 'instagram_profile_visit', value: '1300' }],
+    },
+    'OUTCOME_ENGAGEMENT',
+  );
+  assert.equal(visitRes.result_type, 'visits');
+  assert.equal(visitRes.results, 1300);
+  assert.equal(visitRes.cost_per_result, 0.03);
+
+  const reachRes = mod.extractCampaignPrimaryResult(
+    {
+      campaign_name: 'CAMPAÑA ALCANCE - OCT 2026',
+      spend: '99.98',
+      impressions: '210000',
+      reach: '171800',
+      clicks: '250',
+      actions: [],
+    },
+    'OUTCOME_AWARENESS',
+  );
+  assert.equal(reachRes.result_type, 'reach');
+  assert.equal(reachRes.results, 171800);
+  assert.equal(reachRes.cost_per_result, 0.58);
+});
+
+test('11. enrichAndRankCampaigns merges metadata, attributes CRM sales, picks winner, and flags high frequency', () => {
+  const now = new Date('2026-11-28T18:00:00Z');
+  const rawInsightRows = [
+    {
+      campaign_id: '101',
+      campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026',
+      spend: '433.46',
+      impressions: '60000',
+      reach: '45000',
+      clicks: '1100',
+      actions: [{ action_type: 'lead', value: '49' }],
+    },
+    {
+      campaign_id: '102',
+      campaign_name: 'CAMPAÑA REMARKETING - NOVIEMBRE 2026',
+      spend: '120.00',
+      impressions: '36000',
+      reach: '10000',
+      clicks: '180',
+      actions: [{ action_type: 'lead', value: '5' }],
+    },
+  ];
+  const base = mod.aggregateMetaInsights([], rawInsightRows);
+  const metadata = [
+    {
+      id: '101',
+      status: 'ACTIVE',
+      effective_status: 'ACTIVE',
+      objective: 'OUTCOME_LEADS',
+      start_time: '2026-11-01T00:00:00Z',
+      stop_time: '2026-11-30T18:00:00Z',
+      daily_budget: '2500',
+      ads: { data: [{ creative: { thumbnail_url: 'https://cdn.example/thumb101.jpg' } }] },
+    },
+    {
+      id: '102',
+      status: 'PAUSED',
+      effective_status: 'PAUSED',
+      objective: 'OUTCOME_LEADS',
+    },
+  ];
+  const crmLeads = [
+    {
+      id: 'lead-1',
+      name: 'Carlos Méndez',
+      company_name: 'Ferretería Central',
+      status: 'Cliente',
+      amount: 774.5,
+      created_date: '2026-11-10',
+      campaign_label: 'Campaña Clientes Potenciales - Noviembre 2026',
+      is_won: true,
+      is_meta_or_social: true,
+    },
+    {
+      id: 'lead-2',
+      name: 'Ana López',
+      company_name: null,
+      status: 'Nuevo',
+      amount: 0,
+      created_date: '2026-11-25',
+      campaign_label: null,
+      is_won: false,
+      is_meta_or_social: true,
+    },
+  ];
+  const wonItems = [
+    {
+      id: 'lead-1',
+      name: 'Carlos Méndez',
+      company_name: 'Ferretería Central',
+      status: 'Cliente',
+      amount: 774.5,
+      won_date: '2026-11-13',
+      campaign_label: 'Campaña Clientes Potenciales - Noviembre 2026',
+      is_meta_source: true,
+    },
+  ];
+
+  const out = mod.enrichAndRankCampaigns(base.campaigns, metadata, crmLeads, wonItems, now, rawInsightRows);
+  assert.equal(out.campaigns.length, 2);
+  assert.equal(out.campaigns[0].normalized_status, 'active');
+  assert.equal(out.campaigns[0].days_left, 2);
+  assert.equal(out.campaigns[0].daily_budget, 25);
+  assert.equal(out.campaigns[0].thumbnail_url, 'https://cdn.example/thumb101.jpg');
+  assert.equal(out.campaigns[0].crm_won_deals, 1);
+  assert.equal(out.campaigns[0].crm_won_amount, 774.5);
+  assert.equal(out.campaigns[0].roas, 1.79);
+  assert.equal(out.campaigns[0].performance_badge, 'top');
+
+  assert.equal(out.campaigns[1].normalized_status, 'paused');
+  assert.equal(out.campaigns[1].frequency, 3.6);
+  assert.equal(out.campaigns[1].performance_badge, 'attention');
+
+  assert.ok(out.winner);
+  assert.equal(out.winner.campaign_id, '101');
+  assert.equal(out.winner.headline_metric, '1.79x ROAS');
+  assert.equal(out.unattributed_crm.leads, 1);
+});

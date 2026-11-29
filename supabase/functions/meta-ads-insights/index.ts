@@ -5,8 +5,13 @@ import {
   classifyWonCohort,
   computeDateRangePreset,
   computeRoiMetrics,
+  enrichAndRankCampaigns,
+  extractCampaignPrimaryResult,
+  extractMetaLeadCount,
+  extractMetaLinkClicks,
   normalizeAdAccountId,
   resolveWonDealAmount,
+  type CrmAttributionLeadInput,
 } from './helpers.ts';
 
 const META_API_VERSION = 'v22.0';
@@ -300,6 +305,105 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true });
     }
 
+    // ── ACTION: get_campaign_detail (Daily breakdown for single campaign) ────────
+    if (action === 'get_campaign_detail') {
+      const campaignId = String(payload?.campaign_id || '').trim();
+      if (!/^\d+$/.test(campaignId)) {
+        return json({ ok: false, error: 'campaign_id inválido' }, 400);
+      }
+
+      const fallbackRange = computeDateRangePreset('mtd');
+      const since = /^\d{4}-\d{2}-\d{2}$/.test(String(payload?.since || ''))
+        ? String(payload.since)
+        : fallbackRange.since;
+      const until = /^\d{4}-\d{2}-\d{2}$/.test(String(payload?.until || ''))
+        ? String(payload.until)
+        : fallbackRange.until;
+      const objective = payload?.objective ? String(payload.objective) : null;
+
+      const { data: adAccounts } = await supabase
+        .from('social_accounts')
+        .select('id, account_id, access_token, is_default')
+        .eq('company_id', companyId)
+        .eq('platform', 'meta_ads')
+        .eq('is_active', true)
+        .order('is_default', { ascending: false })
+        .order('created_at', { ascending: true });
+
+      if (!adAccounts || adAccounts.length === 0) {
+        return json({ ok: true, campaign_id: campaignId, since, until, daily: [] });
+      }
+
+      const requestedAccId = normalizeAdAccountId(payload?.ad_account_id);
+      const activeAcc =
+        (requestedAccId && adAccounts.find((a: any) => a.account_id === requestedAccId)) ||
+        adAccounts[0];
+
+      const timeRangeParam = encodeURIComponent(JSON.stringify({ since, until }));
+      const tokenParam = encodeURIComponent(activeAcc.access_token || '');
+      const detailUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/insights` +
+        `?fields=date_start,date_stop,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions` +
+        `&time_range=${timeRangeParam}&time_increment=1&limit=120&access_token=${tokenParam}`;
+
+      const detailRes = await fetchJsonWithTimeout(detailUrl);
+      let metaError: string | null = null;
+      if (!detailRes.ok || detailRes.data?.error) {
+        metaError = detailRes.data?.error?.message || `Meta API HTTP ${detailRes.status}`;
+      }
+
+      const rows = Array.isArray(detailRes.data?.data) ? detailRes.data.data : [];
+      const daily = rows
+        .map((r: any) => {
+          const date = String(r?.date_start || '').slice(0, 10);
+          if (!date) return null;
+          const spend = Number((Number(r?.spend) || 0).toFixed(2));
+          const impressions = Math.round(Number(r?.impressions) || 0);
+          const reach = Math.round(Number(r?.reach) || 0);
+          const clicks = Math.round(Number(r?.clicks) || 0);
+          const linkClicks = extractMetaLinkClicks(r);
+          const metaLeads = extractMetaLeadCount(r?.actions);
+          const primary = extractCampaignPrimaryResult(r, objective, r?.campaign_name);
+          const rawFreq = Number(r?.frequency);
+          const frequency =
+            Number.isFinite(rawFreq) && rawFreq > 0
+              ? Number(rawFreq.toFixed(2))
+              : reach > 0
+                ? Number((impressions / reach).toFixed(2))
+                : 0;
+          const rawCpm = Number(r?.cpm);
+          const cpm =
+            Number.isFinite(rawCpm) && rawCpm > 0
+              ? Number(rawCpm.toFixed(2))
+              : impressions > 0
+                ? Number(((spend / impressions) * 1000).toFixed(2))
+                : 0;
+          return {
+            date,
+            spend,
+            impressions,
+            reach,
+            clicks,
+            link_clicks: linkClicks,
+            meta_leads: metaLeads,
+            results: primary.results,
+            frequency,
+            cpm,
+          };
+        })
+        .filter(Boolean)
+        .sort((a: any, b: any) => a.date.localeCompare(b.date));
+
+      return json({
+        ok: true,
+        campaign_id: campaignId,
+        since,
+        until,
+        daily,
+        ...(metaError ? { meta_error: metaError } : {}),
+      });
+    }
+
     // ── ACTION: get_insights (Default) ───────────────────────────────────────────
     const fallbackRange = computeDateRangePreset('mtd');
     const since = /^\d{4}-\d{2}-\d{2}$/.test(String(payload?.since || ''))
@@ -315,7 +419,7 @@ Deno.serve(async (req: Request) => {
     const [{ data: crmLeads }, { data: aiLogs }, { data: adAccounts }, { data: wonLeads }] = await Promise.all([
       supabase
         .from('leads')
-        .select('id, source, status, value, created_at, raw_meta_payload')
+        .select('id, name, company_name, source, status, value, closing_amount, created_at, meta_campaign_name, raw_meta_payload')
         .eq('company_id', companyId)
         .gte('created_at', sinceTs)
         .lte('created_at', untilTs)
@@ -359,14 +463,27 @@ Deno.serve(async (req: Request) => {
     }
 
     const crmLeadsByDay = new Map<string, number>();
+    const crmLeadsForAttribution: CrmAttributionLeadInput[] = [];
     let totalCrmLeads = 0;
     let metaSheetLeads = 0;
 
     for (const l of crmLeads || []) {
       totalCrmLeads++;
-      if (classifyLeadOrigin(l).is_meta_or_social || isMetaOrSheetsLead(l)) metaSheetLeads++;
+      const origin = classifyLeadOrigin(l);
+      if (origin.is_meta_or_social || isMetaOrSheetsLead(l)) metaSheetLeads++;
       const dayKey = toSvYmd(l.created_at);
       if (dayKey) crmLeadsByDay.set(dayKey, (crmLeadsByDay.get(dayKey) || 0) + 1);
+      crmLeadsForAttribution.push({
+        id: l.id,
+        name: l.name || 'Lead sin nombre',
+        company_name: l.company_name || null,
+        status: l.status || 'Nuevo',
+        amount: resolveWonDealAmount(l),
+        created_date: dayKey,
+        campaign_label: origin.campaign_label,
+        is_won: l.status === 'Cerrado' || l.status === 'Cliente',
+        is_meta_or_social: origin.is_meta_or_social || isMetaOrSheetsLead(l),
+      });
     }
 
     const wonAmountByDay = new Map<string, number>();
@@ -562,13 +679,36 @@ Deno.serve(async (req: Request) => {
 
     const campUrl =
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
-      `?level=campaign&fields=campaign_id,campaign_name,spend,impressions,reach,clicks,inline_link_clicks,ctr,cpc,actions` +
+      `?level=campaign&fields=campaign_id,campaign_name,objective,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions,cost_per_action_type` +
       `&time_range=${timeRangeParam}&limit=60&access_token=${tokenParam}`;
 
-    const [dailyRes, campRes] = await Promise.all([
+    const campMetaFieldsFull =
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(1){creative{thumbnail_url,image_url}}';
+    const campMetaFieldsBase =
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget';
+
+    const campMetaUrl =
+      `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
+      `?fields=${encodeURIComponent(campMetaFieldsFull)}&limit=100&access_token=${tokenParam}`;
+
+    const [dailyRes, campRes, campMetaRes] = await Promise.all([
       fetchJsonWithTimeout(dailyUrl),
       fetchJsonWithTimeout(campUrl),
+      fetchJsonWithTimeout(campMetaUrl),
     ]);
+
+    let metaCampaignRows: any[] = [];
+    if (campMetaRes.ok && !campMetaRes.data?.error && Array.isArray(campMetaRes.data?.data)) {
+      metaCampaignRows = campMetaRes.data.data;
+    } else {
+      const fallbackMetaUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
+        `?fields=${encodeURIComponent(campMetaFieldsBase)}&limit=100&access_token=${tokenParam}`;
+      const fallbackMetaRes = await fetchJsonWithTimeout(fallbackMetaUrl).catch(() => null);
+      if (fallbackMetaRes?.ok && !fallbackMetaRes.data?.error && Array.isArray(fallbackMetaRes.data?.data)) {
+        metaCampaignRows = fallbackMetaRes.data.data;
+      }
+    }
 
     let metaError: string | null = null;
     if (!dailyRes.ok || dailyRes.data?.error) {
@@ -577,9 +717,18 @@ Deno.serve(async (req: Request) => {
       metaError = campRes.data?.error?.message || `Meta API HTTP ${campRes.status}`;
     }
 
+    const rawCampRows = Array.isArray(campRes.data?.data) ? campRes.data.data : [];
     const agg = aggregateMetaInsights(
       Array.isArray(dailyRes.data?.data) ? dailyRes.data.data : [],
-      Array.isArray(campRes.data?.data) ? campRes.data.data : [],
+      rawCampRows,
+    );
+    const enrichedCampaignData = enrichAndRankCampaigns(
+      agg.campaigns,
+      metaCampaignRows,
+      crmLeadsForAttribution,
+      wonItems,
+      new Date(),
+      rawCampRows,
     );
 
     // Merge CRM leads and won deals per day into daily series
@@ -636,7 +785,9 @@ Deno.serve(async (req: Request) => {
       ad_accounts: safeAccounts,
       summary: agg.summary,
       daily: mergedDaily,
-      campaigns: agg.campaigns,
+      campaigns: enrichedCampaignData.campaigns,
+      campaign_winner: enrichedCampaignData.winner,
+      unattributed_crm: enrichedCampaignData.unattributed_crm,
       crm: crmStats,
       roi,
       ...(metaError ? { meta_error: metaError } : {}),

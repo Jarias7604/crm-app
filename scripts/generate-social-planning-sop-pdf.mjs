@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const WORKSPACE = process.cwd();
-const SOCIAL_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch/screenshots_social';
+const SOCIAL_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/screenshots_sop';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Social_Planning_Conector_ChatGPT_CRM.pdf');
-const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch/scratch_sop_social_planning.html';
+const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/scratch_sop_social_planning.html';
 
 function resolveChromePath() {
   const candidates = [
@@ -38,6 +38,9 @@ const pModal = loadShot(SOCIAL_SHOTS, 'p_06_modal_conectar_chatgpt.png');
 const pAnalytics = loadShot(SOCIAL_SHOTS, 'p_07_planning_estadisticas_ads.png');
 const pReportsMtd = loadShot(SOCIAL_SHOTS, 'p_08_reports_mtd.png');
 const pRoiCierres = loadShot(SOCIAL_SHOTS, 'p_09_planning_roi_cierres.png');
+const pCampDesktop = loadShot(SOCIAL_SHOTS, 'p_10_campanas_meta_desktop.png');
+const pCampDetalle = loadShot(SOCIAL_SHOTS, 'p_11_campanas_meta_detalle.png');
+const pCampMovil = loadShot(SOCIAL_SHOTS, 'p_12_campanas_meta_movil.png');
 
 const cAddMcp = loadShot(SOCIAL_SHOTS, 'c_01_chatgpt_plugins_add_mcp.png');
 const cOauth = loadShot(SOCIAL_SHOTS, 'c_02_crm_oauth_autorizar.png');
@@ -177,7 +180,7 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 1.8 · Planning + Selector Marca Calendario/Analytics + Meta Ads ROI + MCP</span>
+    <span>Marketing y Redes Sociales / Versión 1.9 · Planning + Campañas Meta Móvil/Desktop + Meta Ads ROI + MCP</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -195,8 +198,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.8 · Selector Moderno de Marca/Páginas Estilo Metricool en Calendario, Lista y Estadísticas + ROI</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">27 de noviembre de 2026</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.9 · Campañas Meta Rediseñadas (Móvil + Desktop), Mejor Campaña y Detalle con Embudo CRM</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
         <tr><td class="kv-key">Relación operativa</td><td class="kv-val">Extiende Social Media Hub y Reportes BI sin alterar conexiones actuales</td></tr>
@@ -216,7 +219,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <p class="body-p" style="color:#475569;">Distribución prevista: Dirección, Marketing y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 12)}
+  ${ftr(1, 13)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO -->
@@ -279,7 +282,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <p class="body-p"><strong>Resultado esperado:</strong> flujo completo desde la creación en ChatGPT hasta publicación o programación visual en Calendario por Horas, con vista previa real antes de publicar.</p>
     <p class="body-p"><strong>Aislamiento SaaS:</strong> cualquier empresa con <code>ai_content_studio_enabled = false</code> no visualiza el módulo ni puede autorizar ChatGPT (HTTP 403 en servidor).</p>
   </div>
-  ${ftr(2, 12)}
+  ${ftr(2, 13)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -330,9 +333,9 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
           <td>Permite publicar o mover varios posts a Eliminados en lote, conservando auditoría de fecha/usuario y botón <em>Restaurar</em> en 1 clic.</td>
         </tr>
         <tr>
-          <td><strong>Estadísticas, ROI &amp; Cohorte</strong></td>
-          <td><code>meta-ads-insights</code> (solo lectura) + UI estilo Metricool</td>
-          <td>Interfaz limpia en 3 sub-vistas (<em>Resumen &amp; ROI</em>, <em>Campañas Meta</em>, <em>Ventas &amp; Cohorte</em>). Separa origen (<code>Meta Ads</code>, <code>Redes Sociales</code>, <code>Otros</code>) y cohorte (<code>Mismo período</code> vs <code>Mes anterior</code>) con fecha ingreso CRM, fecha cierre, días y acceso directo al lead.</td>
+          <td><strong>Estadísticas, Campañas &amp; ROI</strong></td>
+          <td><code>meta-ads-insights</code> (solo lectura) + UI limpia</td>
+          <td>Incluye <em>Resumen &amp; ROI</em>, <strong>Campañas Meta</strong> (tarjetas móviles estilo Meta, tabla desktop ordenable, <em>Mejor campaña del período</em> con motivo y panel detalle con embudo y leads CRM) y <em>Ventas &amp; Cohorte</em>.</td>
         </tr>
         <tr>
           <td><strong>Filtro Este Mes (MTD)</strong></td>
@@ -345,7 +348,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h3 class="sub-h">Criterio multi-empresa y costo \$0 API</h3>
     <p class="body-p">La generación visual se ejecuta con el motor nativo de <strong>ChatGPT Plus (\$20/mes)</strong> conectado mediante <em>Plugins → Custom MCP server</em> (<code>https://www.ariascrm.com/mcp</code>), sin gasto adicional de API de imágenes y preservando intacto el módulo clásico <strong>Social Media Hub</strong> (<code>/marketing/social</code>).</p>
   </div>
-  ${ftr(3, 12)}
+  ${ftr(3, 13)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN -->
@@ -377,7 +380,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="step-hdr"><span class="num">01 ·</span> Vincular todos los canales necesarios (Iclesia, Arias Defense o clientes SaaS)</div>
     <p class="body-p">En <strong>Planning → Conexiones</strong>, pulsar <strong>+ Conectar canal de YouTube</strong>, elegir la cuenta Google y seleccionar el canal (ej. <em>Iclesia</em>). Repetir 1 vez para agregar otro canal (ej. <em>Arias Defense Components</em>) sin configurar llaves ni APIs manuales.</p>
   </div>
-  ${ftr(4, 12)}
+  ${ftr(4, 13)}
 </section>
 
 <!-- PAGE 5: 04 / CONTROL OPERATIVO Y SUPERVISIÓN -->
@@ -451,7 +454,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td>1.8 / 27 Nov. 2026</td><td>Unifica el <strong>Selector Moderno de Marca y Páginas Estilo Metricool</strong> como único selector en la barra superior de <strong>Calendario, Lista y Estadísticas &amp; Ads</strong> (sin duplicado), alinea en <strong>una sola línea ejecutiva</strong> la gráfica <em>Inversión vs Ganado</em> + <em>Cohorte</em> + <em>Embudo Ads → CRM</em> (<code>6 + 3 + 3</code> cols.), moderniza <em>Filtros</em> y añade Bottom Sheet iOS en celular (393×852).</td><td>Vigente en producción</td></tr>
+        <tr><td>1.9 / 28 Nov. 2026</td><td>Rediseña <strong>Campañas Meta</strong> (Móvil + Desktop) con estado/objetivo real, tarjeta <strong>Mejor campaña del período</strong> con motivo (ROAS o CPL), filtros/ordenamiento, atribución de leads/ventas CRM por campaña y panel <strong>Detalle de Campaña</strong> (gráfico diario, embudo, frecuencia y leads).</td><td>Vigente en producción</td></tr>
+        <tr><td>1.8 / 27 Nov. 2026</td><td>Unifica el <strong>Selector Moderno de Marca y Páginas Estilo Metricool</strong> como único selector en la barra superior de <strong>Calendario, Lista y Estadísticas &amp; Ads</strong> (sin duplicado), alinea en <strong>una sola línea ejecutiva</strong> la gráfica <em>Inversión vs Ganado</em> + <em>Cohorte</em> + <em>Embudo Ads → CRM</em> (<code>6 + 3 + 3</code> cols.), moderniza <em>Filtros</em> y añade Bottom Sheet iOS en celular (393×852).</td><td>Superada por v1.9</td></tr>
         <tr><td>1.7 / 27 Nov. 2026</td><td>Reemplaza el menú desplegable nativo en <em>Estadísticas &amp; Ads</em> por un <strong>Selector Moderno de Marca y Cuentas Estilo Metricool</strong> con avatar de marca, íconos vectoriales (Meta Ads, Facebook, Instagram, YouTube), listado de páginas conectadas y píldora superior multi-red diferenciada.</td><td>Superada por v1.8</td></tr>
         <tr><td>1.6 / 27 Nov. 2026</td><td>Rediseño limpio estilo Metricool en 3 sub-vistas (<em>Resumen &amp; ROI</em>, <em>Campañas Meta</em>, <em>Ventas &amp; Cohorte</em>), atribución exacta <code>Redes Sociales</code> vs <code>Meta Ads</code> vs <code>Otros</code> y detalle de fecha de ingreso CRM, fecha de cierre, cohorte y días en cerrar.</td><td>Superada por v1.7</td></tr>
         <tr><td>1.5 / 27 Nov. 2026</td><td>Agrega <strong>Panel de Retorno de Inversión (ROI)</strong> en <strong>Estadísticas &amp; Ads</strong> (Inversión Ads + IA vs Ventas Ganadas <code>Cerrado</code>/<code>Cliente</code> por fecha de cierre real) y gráfica diaria <em>Inversión vs Ganado (\$USD)</em>.</td><td>Superada por v1.6</td></tr>
@@ -459,7 +463,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(5, 12)}
+  ${ftr(5, 13)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Calendario Horario + Lista) -->
@@ -494,7 +498,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 2. Tabla comercial con íconos oficiales por red, origen ChatGPT, indicador de estado y menú contextual.</div>
   </div>
-  ${ftr(6, 12)}
+  ${ftr(6, 13)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Editor 2 Columnas + Conexiones) -->
@@ -529,7 +533,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 4. Panel de Conexiones actualizado con Facebook, Instagram, YouTube Multi-Canal y tarjeta activa Meta Ads.</div>
   </div>
-  ${ftr(7, 12)}
+  ${ftr(7, 13)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Eliminados + Modal ChatGPT MCP) -->
@@ -563,7 +567,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 6. Modal comercial del Conector ChatGPT Plus con enlace MCP único y control de permisos por integrante.</div>
   </div>
-  ${ftr(8, 12)}
+  ${ftr(8, 13)}
 </section>
 
 <!-- PAGE 9: 08 / PROCEDIMIENTO VISUAL (Configurar Plugin MCP y Autorizar OAuth en 1 clic) -->
@@ -598,7 +602,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 8. Pantalla oficial de consentimiento OAuth 2.1 garantizando aislamiento estricto multi-empresa.</div>
   </div>
-  ${ftr(9, 12)}
+  ${ftr(9, 13)}
 </section>
 
 <!-- PAGE 10: 09 / PROCEDIMIENTO VISUAL (Plugin Conectado, Prueba Real & Privacidad) -->
@@ -630,7 +634,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 10. Consulta real ejecutada desde ChatGPT Plus devolviendo las páginas conectadas de Arias Defense.</div>
   </div>
-  ${ftr(10, 12)}
+  ${ftr(10, 13)}
 </section>
 
 <!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Ventas & Cohorte CRM) -->
@@ -664,28 +668,68 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de ventas ganadas separando ingreso CRM vs cierre, días de maduración y origen exacto.</div>
   </div>
-  ${ftr(11, 12)}
+  ${ftr(11, 13)}
 </section>
 
-<!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Reportes BI MTD + Reglas ROI + Privacidad) -->
+<!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Campañas Meta Desktop + Detalle + Móvil) -->
 <section class="page">
   <div>
     <div class="top-rule" style="margin-bottom:10px;">
       <span class="brand">ARIAS GROUP</span>
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
-    <div class="kicker">11 / REPORTES BI Y FÓRMULAS ROI</div>
+    <div class="kicker">11 / PROCEDIMIENTO VISUAL</div>
+    <h1 class="sec-h1" style="font-size:18.5px;">Campañas Meta: Comparativa, Mejor Campaña y Detalle (Desktop + Móvil)</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Identifique al instante qué campaña rinde mejor, por qué gana (ROAS o CPL) y qué leads/ventas del CRM generó.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">13 ·</span> Evaluar campañas por estado, objetivo, resultado y ventas CRM en Desktop</div>
+    <p class="body-p" style="margin-bottom:3px;">En <strong>Estadísticas &amp; Ads → Campañas Meta</strong>, revise la franja de resumen, la tarjeta <strong>Mejor campaña del período</strong> con el motivo, filtre por <em>Activas / Pausadas / Completadas</em> y haga clic en cualquier fila.</p>
+    <div class="shot-frame compact" style="width:74%;">
+      <img src="${pCampDesktop}" alt="Vista Desktop de Campañas Meta con mejor campaña y tabla comparativa" />
+      <div class="callout-box" style="left:7.8%;top:22.4%;width:84.4%;height:11.8%;"><span class="callout-tag">1. Resumen período y ROAS CRM</span></div>
+      <div class="callout-box" style="left:7.8%;top:36.2%;width:84.4%;height:9.8%;"><span class="callout-tag right">2. Mejor campaña con motivo</span></div>
+      <div class="callout-box" style="left:7.8%;top:55.5%;width:84.4%;height:42.5%;"><span class="callout-tag right" style="top:3px;right:4px;left:auto;">3. Tabla ordenable: Resultado, Costo/Res., Alcance y Ventas CRM</span></div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 13. Comparativa desktop limpia de Campañas Meta con ganador automático, filtros y atribución directa al CRM.</div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">14 ·</span> Auditar el Detalle de Campaña (gráfico, embudo y leads) y tarjetas en Móvil</div>
+    <p class="body-p" style="margin-bottom:3px;">Al tocar una campaña se abre su <strong>Detalle</strong> (panel lateral en PC / hoja inferior en celular) con inversión diaria, embudo completo, frecuencia y leads CRM; en celular muestra tarjetas estilo Meta Ads.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:63%;margin:0;">
+        <img src="${pCampDetalle}" alt="Panel Detalle de Campaña con gráfico diario y embudo Meta a CRM" />
+        <div class="callout-box" style="left:62.8%;top:1.5%;width:35.0%;height:31.2%;"><span class="callout-tag right" style="top:3px;right:24px;left:auto;">1. Estado, días y resumen</span></div>
+        <div class="callout-box" style="left:62.8%;top:35.2%;width:35.0%;height:30.2%;"><span class="callout-tag right">2. Gráfico diario</span></div>
+        <div class="callout-box" style="left:62.8%;top:67.8%;width:35.0%;height:29.8%;"><span class="callout-tag right">3. Embudo y CRM</span></div>
+      </div>
+      <div class="shot-frame" style="width:20%;margin:0;">
+        <img src="${pCampMovil}" alt="Tarjetas móviles estilo Meta Ads en CRM" />
+        <div class="callout-box" style="left:3.5%;top:44.4%;width:93.0%;height:29.0%;"><span class="callout-tag bottom right">4. Tarjeta móvil</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Panel Detalle de Campaña (izquierda) y tarjetas móviles nativas estilo Meta Ads con métricas en 3 columnas (derecha).</div>
+  </div>
+  ${ftr(12, 13)}
+</section>
+
+<!-- PAGE 13: 12 / REPORTES BI Y FÓRMULAS ROI -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:10px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">12 / REPORTES BI Y FÓRMULAS ROI</div>
     <h1 class="sec-h1" style="font-size:18.5px;">Reportes BI (MTD), Fórmulas ROI y Control de Privacidad</h1>
     <p class="lead-p" style="margin-bottom:6px;">Criterios contables del cálculo ROI sincronizado con Dashboard CRM y seguimiento acumulado mensual en /reports.</p>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">13 ·</span> Auditar desempeño mensual acumulado con Este Mes (MTD) en /reports</div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">15 ·</span> Auditar desempeño mensual acumulado con Este Mes (MTD) en /reports</div>
     <p class="body-p" style="margin-bottom:4px;">En <strong>Reportes BI → Gráficos e Insights</strong>, el filtro <strong>Este Mes (MTD)</strong> carga por defecto el rango del día 1 al día actual junto al consumo real de OpenAI IA.</p>
     <div class="shot-frame compact" style="width:76%;">
       <img src="${pReportsMtd}" alt="Reportes BI con filtro Este Mes MTD" />
       <div class="callout-box" style="left:65.4%;top:20.8%;width:31.4%;height:4.8%;"><span class="callout-tag">1. Filtro Este Mes (MTD) por defecto</span></div>
       <div class="callout-box" style="left:20.0%;top:41.2%;width:76.8%;height:24.0%;"><span class="callout-tag">2. Card Consumo Estimado OpenAI (MTD)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:8px;">Figura 13. Reportes BI en modo Este Mes (MTD) mostrando totales acumulados del mes actual y gasto OpenAI IA.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:8px;">Figura 15. Reportes BI en modo Este Mes (MTD) mostrando totales acumulados del mes actual y gasto OpenAI IA.</div>
 
     <h3 class="sub-h" style="margin:6px 0 4px 0;">Criterios de cálculo ROI y sincronización con Dashboard CRM</h3>
     <table class="inst" style="margin-bottom:8px;">
@@ -703,7 +747,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="privacy-title" style="margin-top:4px;">Control de privacidad</div>
     <p class="body-p" style="color:#475569;margin-bottom:0;">Las capturas fueron tomadas sin exponer credenciales ni tokens publicitarios. La conexión Meta Ads usa permiso <code>ads_read</code> de solo lectura y no altera Metricool ni campañas activas. Uso exclusivo de Arias Defense Components LLC.</p>
   </div>
-  ${ftr(12, 12)}
+  ${ftr(13, 13)}
 </section>
 
 </body>

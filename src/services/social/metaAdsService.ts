@@ -69,6 +69,27 @@ export interface MetaAdsRoiSummary {
     meta_roas: number | null;
 }
 
+export type CampaignNormalizedStatus = 'active' | 'paused' | 'completed' | 'other';
+export type CampaignResultType = 'leads' | 'messages' | 'visits' | 'reach' | 'clicks' | 'engagement';
+
+export interface CampaignCrmLeadSummary {
+    id: string;
+    name: string;
+    company_name: string | null;
+    status: string;
+    amount: number;
+    created_date: string;
+    is_won: boolean;
+}
+
+export interface CampaignWinnerSummary {
+    campaign_id: string;
+    campaign_name: string;
+    headline_metric: string;
+    reason: string;
+    secondary_note?: string;
+}
+
 export interface MetaAdsCampaignPoint {
     campaign_id: string;
     campaign_name: string;
@@ -81,6 +102,53 @@ export interface MetaAdsCampaignPoint {
     cpc: number;
     meta_leads: number;
     cpl: number;
+    status?: string | null;
+    effective_status?: string | null;
+    normalized_status?: CampaignNormalizedStatus;
+    objective?: string | null;
+    objective_label?: string | null;
+    start_time?: string | null;
+    stop_time?: string | null;
+    days_left?: number | null;
+    daily_budget?: number | null;
+    lifetime_budget?: number | null;
+    thumbnail_url?: string | null;
+    frequency?: number;
+    cpm?: number;
+    result_type?: CampaignResultType;
+    result_label?: string;
+    results?: number;
+    cost_per_result?: number;
+    cost_per_result_label?: string;
+    crm_leads?: number;
+    crm_won_deals?: number;
+    crm_won_amount?: number;
+    roas?: number | null;
+    crm_leads_sample?: CampaignCrmLeadSummary[];
+    performance_badge?: 'top' | 'efficient' | 'attention' | null;
+    insight_note?: string | null;
+}
+
+export interface MetaCampaignDailyPoint {
+    date: string;
+    spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    link_clicks: number;
+    meta_leads: number;
+    results: number;
+    frequency: number;
+    cpm: number;
+}
+
+export interface MetaCampaignDetailResponse {
+    ok: boolean;
+    campaign_id: string;
+    since: string;
+    until: string;
+    daily: MetaCampaignDailyPoint[];
+    meta_error?: string | null;
 }
 
 export interface MetaAdsAccountSummary {
@@ -113,6 +181,12 @@ export interface MetaAdsInsightsResponse {
     };
     daily: MetaAdsDailyPoint[];
     campaigns: MetaAdsCampaignPoint[];
+    campaign_winner?: CampaignWinnerSummary | null;
+    unattributed_crm?: {
+        leads: number;
+        won_deals: number;
+        won_amount: number;
+    };
     crm: {
         total_leads: number;
         meta_sheet_leads: number;
@@ -204,6 +278,27 @@ export const metaAdsService = {
             company_id: companyId,
             since: params.since,
             until: params.until,
+            ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+        });
+    },
+
+    async getCampaignDetail(
+        companyId: string,
+        params: {
+            campaign_id: string;
+            since: string;
+            until: string;
+            objective?: string | null;
+            ad_account_id?: string | null;
+        },
+    ): Promise<MetaCampaignDetailResponse> {
+        return this.invoke<MetaCampaignDetailResponse>({
+            action: 'get_campaign_detail',
+            company_id: companyId,
+            campaign_id: params.campaign_id,
+            since: params.since,
+            until: params.until,
+            ...(params.objective ? { objective: params.objective } : {}),
             ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
         });
     },
