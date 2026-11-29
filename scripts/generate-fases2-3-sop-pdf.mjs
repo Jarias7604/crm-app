@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const WORKSPACE = process.cwd();
-const SCRATCH_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch/screenshots_f23';
+const SCRATCH_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/screenshots_f23';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Fase2_y_3_Calificador_IA_Demos_Notificaciones_CRM.pdf');
 const TMP_HTML = path.join(
-  'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch',
+  'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch',
   'sop_fases2_3.html'
 );
 
@@ -38,6 +38,8 @@ const m6 = loadShot('f23_06_chat_whatsapp_control.png');
 const mSyncLead = loadShot('sync_01_lead_erroneo.png');
 const mSyncChat = loadShot('sync_02_chat_erroneo.png');
 const mReportsCost = loadShot('f23_07_reportes_consumo_ia.png');
+const m8 = loadShot('f23_08_auto_seguimiento_top.png');
+const m9 = loadShot('f23_09_auto_seguimiento_sim.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -202,7 +204,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.4 · Calificador IA (Agenda Inteligente, Prioridad Demos y Control Costos IA)</span>
+    <span>Gestión comercial / Versión 1.5 · Calificador IA (Auto-Seguimiento Anti-Silencio, Agenda Google y Control Costos IA)</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -220,8 +222,8 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.4 · Agenda Google Inteligente por Asesor, Prioridad Demos y Control de Costos IA (USD)</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">27 de noviembre de 2026</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.5 · Auto-Seguimiento IA Anti-Silencio (Cron 15m), Entrenamiento Dinámico y Desglose de Costos OpenAI</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
       </table>
@@ -240,7 +242,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <p class="body-p" style="color:#475569;">Distribución prevista: Comercial, Supervisión operativa y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 11)}
+  ${ftr(1, 12)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO & FLOW -->
@@ -253,8 +255,8 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
 
     <p class="body-p"><strong>Objetivo.</strong> Atender al prospecto inmediatamente tras su ingreso por Google Sheets / Meta Ads atacando su dolor específico con Evolution API (sin bloqueo de plantillas 24h de Meta), responder incluso de noche (ej. 10:00 PM), agendar Demos con Google Meet solo en jornada laboral real y notificar directo al WhatsApp del asesor.</p>
 
-    <div style="margin:10px 0 10px 0;">
-      <svg viewBox="0 0 680 285" width="100%" height="266" xmlns="http://www.w3.org/2000/svg">
+    <div style="margin:8px 0 8px 0;">
+      <svg viewBox="0 0 680 285" width="100%" height="240" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
@@ -308,10 +310,11 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><td><strong>Continuidad Turnos 2–6 y Voz</strong></td><td>Atiende también mensajes recientes recuperados por Watchdog (&lt; 15 min), notas de voz transcritas con Whisper y autorespuestas de WhatsApp Business (timeout 22s + deduplicación <code>wa_message_id</code>).</td></tr>
         <tr><td><strong>Human Takeover automático</strong></td><td>Si un asesor contesta desde el CRM o desde el teléfono conectado, el bot se pausa al instante (<code>human_takeover</code>).</td></tr>
         <tr><td><strong>Agenda Inteligente y Prioridad Demos</strong></td><td>Solo bloquean citas <code>meeting/demo</code> del asesor y su Google Calendar <code>primary</code> (sin invitaciones &quot;en la lupa&quot;, calendarios compartidos ni llamadas de seguimiento).</td></tr>
+        <tr><td><strong>Auto-Seguimiento Anti-Silencio</strong></td><td>Cada 15 min (solo en horario laboral), si el prospecto deja en visto, la IA retoma con horarios frescos hasta agendar Demo o detectar <em>&quot;listo para iniciar&quot;</em>, respetando tope mensual USD.</td></tr>
       </tbody>
     </table>
   </div>
-  ${ftr(2, 11)}
+  ${ftr(2, 12)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -348,7 +351,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(3, 11)}
+  ${ftr(3, 12)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN Y ACTIVACIÓN GRADUAL -->
@@ -380,7 +383,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <li><strong>04.</strong> Si el asesor interviene manualmente en cualquier chat, la IA se pausa sola; solo reactivarla con <em>Reactivar IA aquí</em> si se requiere retomar calificación.</li>
     </ul>
   </div>
-  ${ftr(4, 11)}
+  ${ftr(4, 12)}
 </section>
 
 <!-- PAGE 5: 04 / PROCEDIMIENTO VISUAL (Control Maestro & Prompts) -->
@@ -414,7 +417,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 2. Edición de prompts consultivos y respuestas diferenciadas en horario laboral vs nocturno (10:00 PM).</div>
   </div>
-  ${ftr(5, 11)}
+  ${ftr(5, 12)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Playbooks & Enrutamiento) -->
@@ -447,7 +450,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 4. Reglas activas por producto, prueba directa al celular del asesor y respaldo SLA anti-fuga.</div>
   </div>
-  ${ftr(6, 11)}
+  ${ftr(6, 12)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Cola Sheets, Borradores & Simulador) -->
@@ -477,7 +480,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <strong>Abrir ficha completa en CRM:</strong> <code>https://ariascrm.com/leads?lead=&lt;UUID&gt;</code>
     </div>
   </div>
-  ${ftr(7, 11)}
+  ${ftr(7, 12)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Chat WhatsApp CRM) -->
@@ -500,7 +503,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <h3 class="sub-h">Comportamiento ante intervención humana y continuidad garantizada (v1.3)</h3>
     <p class="body-p">Al hacer clic en <strong>Pausar IA aquí</strong> o enviar cualquier texto/archivo manual, el ticket cambia internamente a <code>human_takeover</code> o <code>paused</code>, protegiendo al cliente contra respuestas cruzadas entre el bot y el vendedor. Mientras la IA siga activa, procesa respuestas de texto, mensajes recientes rescatados por Watchdog (&lt; 15 min), saludos automáticos de WhatsApp Business y notas de voz transcritas por Whisper, registrando su última traza en <code>ai_qualifier_last_diag</code>.</p>
   </div>
-  ${ftr(8, 11)}
+  ${ftr(8, 12)}
 </section>
 
 <!-- PAGE 9: 08 / SINCRONIZACIÓN BIDIRECCIONAL CHAT <-> LEAD -->
@@ -531,7 +534,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 7b. Vista en <code>/support/chat</code> coincidiendo al 100% con Ficha Lead y con el bot detenido.</div>
   </div>
-  ${ftr(9, 11)}
+  ${ftr(9, 12)}
 </section>
 
 <!-- PAGE 10: 09 / AGENDA INTELIGENTE Y CONTROL DE COSTOS IA -->
@@ -550,12 +553,12 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><td><strong>Prioridad Demos en CRM</strong></td><td>En <code>follow_ups</code> solo bloquean citas <code>meeting</code> / <code>demo</code> y reservas de <code>booking_appointments</code> del asesor asignado. Llamadas, WhatsApp, Emails y Cotizaciones NO bloquean Demos.</td></tr>
         <tr><td><strong>Google Calendar por asesor</strong></td><td><code>fetch_primary_events</code> consulta estrictamente la integración Google del <code>advisorId</code> asignado y solo su calendario <code>primary</code> (nunca calendarios compartidos ni de otro colega).</td></tr>
         <tr><td><strong>Filtro &quot;En la lupa&quot;</strong></td><td>Excluye invitaciones de terceros (ej. Patricia) sin confirmar (<code>needsAction</code>), opcionales (<code>optional: true</code>) o rechazadas, así como eventos marcados <em>Disponible</em> o de todo el día.</td></tr>
-        <tr><td><strong>Control de costos (<code>ai_usage_logs</code>)</strong></td><td>Registra tokens reales de <code>gpt-4o-mini</code> y segundos exactos de <code>whisper-1</code> (<code>verbose_json</code>) en USD, visible en <code>/leads/calificador-ia</code> y en Estadísticas BI (<code>/reports</code>).</td></tr>
+        <tr><td><strong>Control de costos (<code>ai_usage_logs</code>)</strong></td><td>Registra tokens reales de <code>gpt-4o-mini</code> (<code>lead_qualifier</code> y <code>lead_qualifier_followup</code>, ~\$0.0002/seguimiento) y <code>whisper-1</code> en USD. WhatsApp Evolution API cuesta \$0.00/msg.</td></tr>
       </tbody>
     </table>
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">07 ·</span> Supervisar gasto OpenAI (USD), costo por lead y desglose en Reportes (/reports)</div>
-    <p class="body-p" style="margin-bottom:4px;">En el módulo <strong>Reports → Gráficos e Insights</strong>, filtre por <strong>Últimos 30 Días / 90 Días / Este Año</strong> para auditar gasto total, consumo del día, promedio por lead y desglose entre Calificador, Audios Whisper y Soporte IA.</p>
+    <p class="body-p" style="margin-bottom:4px;">En el módulo <strong>Reports → Gráficos e Insights</strong>, filtre por <strong>Últimos 30 Días / 90 Días / Este Año</strong> para auditar gasto total, consumo del día, promedio por lead y desglose entre Chat Calificador, Seguimientos IA, Audios Whisper y Soporte IA.</p>
     <div class="shot-frame" style="width:86%;margin:5px auto 3px auto;">
       <img src="${mReportsCost}" alt="Consumo Estimado OpenAI en Estadísticas BI /reports" />
       <div class="callout-box" style="left:73.2%;top:20.8%;width:23.6%;height:5.0%;"><span class="callout-tag">1. Rango de fechas (30d / 90d / Año)</span></div>
@@ -563,14 +566,49 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 8. Vista real de <code>/reports</code> mostrando métricas de embudo y el Card de Consumo Estimado OpenAI (USD) conectado a <code>ai_usage_logs</code>.</div>
   </div>
-  ${ftr(10, 11)}
+  ${ftr(10, 12)}
 </section>
 
-<!-- PAGE 11: 10 / SUPERVISIÓN & PRIVACIDAD -->
+<!-- PAGE 11: 10 / AUTO-SEGUIMIENTO IA ANTI-SILENCIO & COSTOS -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:12px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-03 | Uso interno</span>
+    </div>
+    <div class="kicker">10 / AUTO-SEGUIMIENTO IA ANTI-SILENCIO (v1.5)</div>
+    <h1 class="sec-h1" style="font-size:19px;">Rescate automático, entrenamiento dinámico y contador USD</h1>
+    <p class="lead-p" style="margin-bottom:7px;">Barrido automático cada 15 min (<code>pg_cron</code>) en horario laboral para retomar prospectos en silencio hasta agendar Demo o inicio.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">08 ·</span> Monitorear Contador OpenAI desglosado y KPIs de recuperación en Auto-Seguimiento IA</div>
+    <p class="body-p" style="margin-bottom:4px;">El panel superior separa <strong>Chat IA</strong> vs <strong>Seguimientos</strong> (WhatsApp Evolution = <code>$0.00/msg</code>). Al abrir la pestaña <strong>Auto-Seguimiento IA</strong> visualiza chats vigilados, toques enviados, leads rescatados y escalados.</p>
+    <div class="shot-frame compact" style="overflow:visible;">
+      <img src="${m8}" alt="Contador Consumo OpenAI desglosado y KPIs Auto-Seguimiento IA" />
+      <div class="callout-box" style="left:20.6%;top:29.8%;width:76.2%;height:17.8%;"><span class="callout-tag">1. Contador OpenAI (Chat + Seguimientos + Evolution $0/msg)</span></div>
+      <div class="callout-box" style="left:52.8%;top:50.2%;width:13.5%;height:4.2%;"><span class="callout-tag">2. Pestaña Auto-Seguimiento IA</span></div>
+      <div class="callout-box" style="left:20.6%;top:57.8%;width:76.2%;height:10.4%;"><span class="callout-tag right">3. KPIs: Vigilados · Enviados · Rescatados · Escalados</span></div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 9a. Contador de consumo real en USD con desglose de Seguimientos IA y métricas de recuperación en vivo.</div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">09 ·</span> Configurar cadencia dinámica, entrenar prompt y simular antes de enviar</div>
+    <p class="body-p" style="margin-bottom:4px;">Ajuste intentos (1–6), horas de silencio por toque (ej. <code>3h → 24h → 48h</code>), edite el prompt comercial y use <strong>Simular Seguimiento IA con Prompt Actual</strong> (0 WhatsApps reales) para validar tono, horarios y costo exacto.</p>
+    <div class="shot-frame compact" style="overflow:visible;">
+      <img src="${m9}" alt="Cadencia Dinámica, Entrenador Prompt y Simulador Seguimiento IA" />
+      <div class="callout-box" style="left:20.6%;top:6.2%;width:37.5%;height:38.4%;"><span class="callout-tag">1. Interruptor + Horario Laboral + Freno Presupuesto</span></div>
+      <div class="callout-box" style="left:20.6%;top:46.8%;width:37.5%;height:24.4%;"><span class="callout-tag right">2. Cadencia (3h · 24h · 48h)</span></div>
+      <div class="callout-box" style="left:59.3%;top:6.2%;width:37.5%;height:44.2%;"><span class="callout-tag">3. Simulador + Costo ($0.00020 USD)</span></div>
+      <div class="callout-box" style="left:59.3%;top:52.6%;width:37.5%;height:16.5%;"><span class="callout-tag bottom">4. Vista Previa / Barrido manual</span></div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 9b. Configuración dinámica de toques, frenos de seguridad automáticos y simulador con horarios reales del asesor.</div>
+  </div>
+  ${ftr(11, 12)}
+</section>
+
+<!-- PAGE 12: 11 / SUPERVISIÓN & PRIVACIDAD -->
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">10 / SUPERVISIÓN Y CONTROL DE CAMBIOS</div>
+    <div class="kicker">11 / SUPERVISIÓN Y CONTROL DE CAMBIOS</div>
     <h1 class="sec-h1">Lista de verificación, SLA y control documental</h1>
     <p class="lead-p">Auditoría semanal recomendada para gerencia y líderes comerciales.</p>
 
@@ -580,14 +618,15 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </thead>
       <tbody>
         <tr><td><strong>Integridad de borradores</strong></td><td>Sin leads retenidos en <code>draft_pending</code> más de 2 horas hábiles sin revisión.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
+        <tr><td><strong>Auto-Seguimiento IA</strong></td><td>Confirmar <code>followup_enabled</code> activo en horario laboral y escalados agotados atendidos por llamada.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
         <tr><td><strong>Cumplimiento SLA traspasos</strong></td><td>Ejecutivos atienden traspasos <code>handed_off</code> antes de disparar alerta de respaldo.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
         <tr><td><strong>Agenda Google y Prioridad</strong></td><td>Google Calendar activo por asesor respetando prioridad Demos y excluyendo invitaciones sin aceptar.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
-        <tr><td><strong>Consumo OpenAI (USD)</strong></td><td>Validar gasto mensual en <code>/reports</code> y <code>/leads/calificador-ia</code> dentro del presupuesto configurado.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
+        <tr><td><strong>Consumo OpenAI (USD)</strong></td><td>Validar gasto mensual (Chat + Seguimientos) en <code>/reports</code> y <code>/leads/calificador-ia</code> dentro del presupuesto.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
         <tr><td><strong>Aislamiento de Soporte</strong></td><td>Confirmar 0 activaciones comerciales en grupos o tickets de clientes de soporte.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
       </tbody>
     </table>
 
-    <p class="body-p" style="color:#475569;margin-bottom:14px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
+    <p class="body-p" style="color:#475569;margin-bottom:12px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
 
     <h3 class="sub-h">Historial documental</h3>
     <table class="inst">
@@ -595,10 +634,11 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td>1.4 / 27 Nov. 2026</td><td>Agenda Google Calendar inteligente por asesor (<code>primary</code> + exclusión invitaciones &quot;en la lupa&quot; y compartidos), prioridad de Demos sobre llamadas/seguimientos y control real de costos OpenAI/Whisper (<code>ai_usage_logs</code>) en <code>/leads/calificador-ia</code> y <code>/reports</code>.</td><td>Vigente en producción</td></tr>
-        <tr><td>1.3 / 27 Nov. 2026</td><td>Continuidad garantizada Turnos 2–6: soporte a mensajes recientes rescatados por Watchdog (&lt;15m), notas de voz vía Whisper, manejo de autorespuestas WhatsApp Business, timeout 22s, deduplicación por <code>wa_message_id</code> y traza <code>ai_qualifier_last_diag</code>.</td><td>Versión previa</td></tr>
-        <tr><td>1.2 / Nov. 2026</td><td>Agrega sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (SSOT trigger PostgreSQL, marcado automático Erróneo y pausa automática IA) con capturas reales.</td><td>Versión previa</td></tr>
-        <tr><td>1.1 / Nov. 2026</td><td>Incorpora Cola por Lote de Google Sheets (filtro Hoy/7d/Todos y botón Activar IA para Seleccionados) con captura real actualizada.</td><td>Versión previa</td></tr>
+        <tr><td>1.5 / 28 Nov. 2026</td><td>Incorpora <strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> cada 15 min en horario laboral, cadencia dinámica editable, prompt entrenable, frenos automáticos por respuesta/asesor/etapa/presupuesto, escalado al asesor y simulador dry-run) + desglose dedicado de costos de Seguimientos IA en <code>AiUsageCostCard</code>.</td><td>Vigente en producción</td></tr>
+        <tr><td>1.4 / 27 Nov. 2026</td><td>Agenda Google Calendar inteligente por asesor (<code>primary</code> + exclusión invitaciones &quot;en la lupa&quot; y compartidos), prioridad de Demos sobre llamadas/seguimientos y control real de costos OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td>Versión previa</td></tr>
+        <tr><td>1.3 / 27 Nov. 2026</td><td>Continuidad garantizada Turnos 2–6: Watchdog (&lt;15m), notas de voz vía Whisper, autorespuestas WhatsApp Business y traza <code>ai_qualifier_last_diag</code>.</td><td>Versión previa</td></tr>
+        <tr><td>1.2 / Nov. 2026</td><td>Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (SSOT trigger PostgreSQL, Erróneo y pausa automática IA).</td><td>Versión previa</td></tr>
+        <tr><td>1.1 / Nov. 2026</td><td>Cola por Lote de Google Sheets (filtro Hoy/7d/Todos y botón Activar IA para Seleccionados).</td><td>Versión previa</td></tr>
         <tr><td>1.0 / Nov. 2026</td><td>SOP oficial Fases 2 y 3 con capturas reales del entorno CRM y trazabilidad visual.</td><td>Versión base</td></tr>
       </tbody>
     </table>
@@ -606,7 +646,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <div class="privacy-title">Control de privacidad</div>
     <p class="body-p" style="color:#475569;">Las capturas incorporadas son evidencia ilustrativa generada con datos demostrativos sanitizados. No se deben distribuir hojas ni registros reales de prospectos fuera de los canales autorizados de Arias Group.</p>
   </div>
-  ${ftr(11, 11)}
+  ${ftr(12, 12)}
 </section>
 
 </body>
