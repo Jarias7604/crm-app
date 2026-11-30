@@ -1032,3 +1032,35 @@ test('19. formatMetaGraphError, parseDataUrlToBase64, and filterCleanLibraryMedi
     ['gpt-vid', 'ai-img'],
   );
 });
+
+test('20. buildCarouselChildAttachments maps up to 5 hashes with lead_gen_form_id or destinationUrl fallback', () => {
+  const withForm = mod.buildCarouselChildAttachments({
+    imageHashes: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6_extra'],
+    headline: 'Controla tu operación',
+    description: 'Respuesta por WhatsApp',
+    ctaType: 'LEARN_MORE',
+    ctaLink: 'https://fb.me/',
+    leadFormId: '991100223344',
+    destinationUrl: 'https://ariascrm.com',
+  });
+  assert.equal(withForm.length, 5);
+  assert.equal(withForm[0].image_hash, 'h1');
+  assert.equal(withForm[4].image_hash, 'h5');
+  assert.deepEqual(withForm[0].call_to_action, {
+    type: 'LEARN_MORE',
+    value: { lead_gen_form_id: '991100223344' },
+  });
+
+  const withoutForm = mod.buildCarouselChildAttachments({
+    imageHashes: ['h1', '', 'h2'],
+    headline: 'Crecimiento',
+    ctaType: 'SIGN_UP',
+    ctaLink: 'https://ariascrm.com',
+    destinationUrl: 'https://ariascrm.com',
+  });
+  assert.equal(withoutForm.length, 2);
+  assert.deepEqual(withoutForm[1].call_to_action, {
+    type: 'SIGN_UP',
+    value: { link: 'https://ariascrm.com' },
+  });
+});

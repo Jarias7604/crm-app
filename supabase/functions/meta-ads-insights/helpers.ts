@@ -2112,3 +2112,28 @@ export function filterCleanLibraryMedia(items: CleanLibraryMediaItem[]): CleanLi
   }
   return out;
 }
+
+export function buildCarouselChildAttachments(input: {
+  imageHashes: string[];
+  headline: string;
+  description?: string;
+  ctaType: string;
+  ctaLink: string;
+  leadFormId?: string;
+  destinationUrl: string;
+}): Array<Record<string, any>> {
+  const hashes = (input.imageHashes || [])
+    .map((h) => String(h || '').trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  return hashes.map((image_hash) => ({
+    link: input.ctaLink,
+    image_hash,
+    name: input.headline,
+    ...(input.description ? { description: input.description } : {}),
+    call_to_action: {
+      type: input.ctaType,
+      value: input.leadFormId ? { lead_gen_form_id: input.leadFormId } : { link: input.destinationUrl },
+    },
+  }));
+}

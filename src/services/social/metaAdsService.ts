@@ -576,7 +576,8 @@ export const metaAdsService = {
             description?: string;
             cta: string;
             media_url: string;
-            media_type: 'image' | 'video';
+            media_type: 'image' | 'video' | 'carousel';
+            carousel_urls?: string[];
             destination_url?: string;
         },
     ): Promise<{

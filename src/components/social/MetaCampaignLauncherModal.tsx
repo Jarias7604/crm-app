@@ -3,9 +3,12 @@ import {
     AlertTriangle,
     Check,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
     Copy,
+    Eye,
     Image as ImageIcon,
+    Layers,
     Link2,
     Loader2,
     Play,
@@ -98,9 +101,14 @@ export function MetaCampaignLauncherModal({
     const [primaryText, setPrimaryText] = useState(DEFAULT_PRIMARY_TEXT);
     const [description, setDescription] = useState(DEFAULT_DESCRIPTION);
     const [cta, setCta] = useState('LEARN_MORE');
+    const [creativeMode, setCreativeMode] = useState<'single' | 'carousel'>('single');
     const [mediaUrl, setMediaUrl] = useState('');
     const [mediaType, setMediaType] = useState<'image' | 'video'>('image');
     const [mediaLabel, setMediaLabel] = useState('');
+    const [carouselItems, setCarouselItems] = useState<Array<{ url: string; label: string }>>([]);
+    const [carouselPreviewIdx, setCarouselPreviewIdx] = useState(0);
+    const [galleryFilter, setGalleryFilter] = useState<'all' | 'chatgpt' | 'video'>('all');
+    const [zoomMedia, setZoomMedia] = useState<{ url: string; mediaType: 'image' | 'video'; label: string } | null>(null);
     const [showUrlInput, setShowUrlInput] = useState(false);
     const [urlInput, setUrlInput] = useState('');
     const [uploadingMedia, setUploadingMedia] = useState(false);
@@ -135,9 +143,12 @@ export function MetaCampaignLauncherModal({
         setPrimaryText(DEFAULT_PRIMARY_TEXT);
         setDescription(DEFAULT_DESCRIPTION);
         setCta('LEARN_MORE');
+        setCreativeMode('single');
         setMediaUrl('');
         setMediaType('image');
         setMediaLabel('');
+        setCarouselItems([]);
+        setCarouselPreviewIdx(0);
         setShowUrlInput(false);
         setUrlInput('');
         setPublishStatus('PAUSED');
@@ -218,6 +229,16 @@ export function MetaCampaignLauncherModal({
                 if (typeof parsedDraft.mediaUrl === 'string' && !parsedDraft.mediaUrl.startsWith('data:')) {
                     setMediaUrl(parsedDraft.mediaUrl);
                 }
+                if (parsedDraft.creativeMode === 'carousel' || parsedDraft.creativeMode === 'single') {
+                    setCreativeMode(parsedDraft.creativeMode);
+                }
+                if (Array.isArray(parsedDraft.carouselItems)) {
+                    setCarouselItems(
+                        parsedDraft.carouselItems
+                            .filter((c: any) => c?.url && !String(c.url).startsWith('data:'))
+                            .slice(0, 5),
+                    );
+                }
                 if (parsedDraft.mediaType === 'video' || parsedDraft.mediaType === 'image') {
                     setMediaType(parsedDraft.mediaType);
                 }
@@ -289,6 +310,8 @@ export function MetaCampaignLauncherModal({
                 primaryText,
                 description,
                 cta,
+                creativeMode,
+                carouselItems,
                 mediaUrl: mediaUrl.startsWith('data:') ? '' : mediaUrl,
                 mediaType,
                 mediaLabel,
@@ -320,6 +343,8 @@ export function MetaCampaignLauncherModal({
         primaryText,
         description,
         cta,
+        creativeMode,
+        carouselItems,
         mediaUrl,
         mediaType,
         mediaLabel,
@@ -387,10 +412,23 @@ export function MetaCampaignLauncherModal({
         setUploadingMedia(true);
         try {
             const { url, isVideo } = await socialPlanningService.uploadPlanningMedia(companyId, file);
-            setMediaUrl(url);
-            setMediaType(isVideo ? 'video' : 'image');
-            setMediaLabel(file.name);
-            toast.success(isVideo ? 'Video listo para el anuncio' : 'Imagen lista para el anuncio');
+            if (creativeMode === 'carousel' && !isVideo) {
+                setCarouselItems((prev) => {
+                    if (prev.some((p) => p.url === url)) return prev;
+                    if (prev.length >= 5) {
+                        toast.error('Un carrusel admite hasta 5 imágenes');
+                        return prev;
+                    }
+                    return [...prev, { url, label: file.name }];
+                });
+                toast.success('Imagen agregada al carrusel');
+            } else {
+                if (isVideo) setCreativeMode('single');
+                setMediaUrl(url);
+                setMediaType(isVideo ? 'video' : 'image');
+                setMediaLabel(file.name);
+                toast.success(isVideo ? 'Video listo para el anuncio' : 'Imagen lista para el anuncio');
+            }
         } catch (err: any) {
             toast.error(err?.message || 'Error subiendo archivo');
         } finally {
@@ -405,12 +443,48 @@ export function MetaCampaignLauncherModal({
             return;
         }
         const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(trimmed) || /heygen|video/i.test(trimmed);
-        setMediaUrl(trimmed);
-        setMediaType(isVideo ? 'video' : 'image');
-        setMediaLabel(isVideo ? 'Video desde URL' : 'Imagen desde URL');
+        if (creativeMode === 'carousel' && !isVideo) {
+            setCarouselItems((prev) => {
+                if (prev.some((p) => p.url === trimmed)) return prev;
+                if (prev.length >= 5) {
+                    toast.error('Un carrusel admite hasta 5 imágenes');
+                    return prev;
+                }
+                return [...prev, { url: trimmed, label: 'Imagen desde URL' }];
+            });
+            toast.success('Imagen agregada al carrusel');
+        } else {
+            if (isVideo) setCreativeMode('single');
+            setMediaUrl(trimmed);
+            setMediaType(isVideo ? 'video' : 'image');
+            setMediaLabel(isVideo ? 'Video desde URL' : 'Imagen desde URL');
+            toast.success(isVideo ? 'Video enlazado al anuncio' : 'Imagen enlazada al anuncio');
+        }
         setShowUrlInput(false);
         setUrlInput('');
-        toast.success(isVideo ? 'Video enlazado al anuncio' : 'Imagen enlazada al anuncio');
+    };
+
+    const toggleLibraryItem = (f: MetaFlyerOption) => {
+        const isVid = f.media_type === 'video';
+        if (creativeMode === 'carousel') {
+            if (isVid) {
+                toast.error('El carrusel es de 2 a 5 fotos; para video cambia a "1 foto o video"');
+                return;
+            }
+            setCarouselItems((prev) => {
+                const exists = prev.some((c) => c.url === f.url);
+                if (exists) return prev.filter((c) => c.url !== f.url);
+                if (prev.length >= 5) {
+                    toast.error('Máximo 5 imágenes en el carrusel');
+                    return prev;
+                }
+                return [...prev, { url: f.url, label: f.label }];
+            });
+            return;
+        }
+        setMediaUrl(f.url);
+        setMediaType(isVid ? 'video' : 'image');
+        setMediaLabel(f.label);
     };
 
     const validateStep = (fromStep: LauncherStep): boolean => {
@@ -442,7 +516,12 @@ export function MetaCampaignLauncherModal({
                 toast.error('Escribe el texto principal del anuncio');
                 return false;
             }
-            if (!mediaUrl.trim()) {
+            if (creativeMode === 'carousel') {
+                if (carouselItems.length < 2) {
+                    toast.error('Selecciona entre 2 y 5 imágenes para armar tu carrusel');
+                    return false;
+                }
+            } else if (!mediaUrl.trim()) {
                 toast.error('Sube o selecciona una imagen o video de HeyGen para tu anuncio');
                 return false;
             }
@@ -479,6 +558,7 @@ export function MetaCampaignLauncherModal({
 
         setCreating(true);
         try {
+            const isCarousel = creativeMode === 'carousel';
             const res = await metaAdsService.createMetaCampaign(companyId, {
                 ad_account_id: selectedAdAccountId,
                 page_id: pageId,
@@ -501,8 +581,9 @@ export function MetaCampaignLauncherModal({
                 primary_text: primaryText.trim(),
                 description: description.trim(),
                 cta,
-                media_url: mediaUrl,
-                media_type: mediaType,
+                media_url: isCarousel ? carouselItems[0].url : mediaUrl,
+                media_type: isCarousel ? 'carousel' : mediaType,
+                ...(isCarousel ? { carousel_urls: carouselItems.map((c) => c.url) } : {}),
             });
 
             try {
@@ -555,9 +636,33 @@ export function MetaCampaignLauncherModal({
         .map((w) => w[0]?.toUpperCase() || '')
         .join('') || 'AR';
 
+    const step1Complete = Boolean(
+        campaignName.trim() &&
+            Number(dailyBudgetUsd) >= 2 &&
+            pageId &&
+            (objective !== 'OUTCOME_LEADS' || leadFormId.trim()),
+    );
+    const step2Complete = Boolean(
+        headline.trim() &&
+            primaryText.trim() &&
+            (creativeMode === 'carousel' ? carouselItems.length >= 2 : Boolean(mediaUrl.trim())),
+    );
+    const stepDoneMap: Record<LauncherStep, boolean> = {
+        1: step1Complete,
+        2: step2Complete,
+        3: step1Complete && step2Complete && step === 3,
+    };
+
+    const safeCarouselIdx = carouselItems.length > 0 ? carouselPreviewIdx % carouselItems.length : 0;
+    const filteredLibrary = flyers.filter((f) => {
+        if (galleryFilter === 'chatgpt') return f.source === 'chatgpt';
+        if (galleryFilter === 'video') return f.media_type === 'video';
+        return true;
+    });
+
     return (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[95vh] flex flex-col overflow-hidden">
                 {/* Clean Header */}
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
                     <div>
@@ -569,7 +674,7 @@ export function MetaCampaignLauncherModal({
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
-                        {(proposal || mediaUrl || step > 1) && (
+                        {(proposal || mediaUrl || carouselItems.length > 0 || step > 1) && (
                             <button
                                 type="button"
                                 onClick={resetDraft}
@@ -589,29 +694,48 @@ export function MetaCampaignLauncherModal({
                     </div>
                 </div>
 
-                {/* Minimalist 3-Step Strip */}
+                {/* Friendly 3-Step Strip with Green Checkmarks */}
                 <div className="px-6 py-2.5 bg-[#F8FAFC] border-b border-slate-100 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 sm:gap-5 text-xs">
+                    <div className="flex items-center gap-2 sm:gap-4 text-xs">
                         {(
                             [
-                                { id: 1 as LauncherStep, label: '1. Estrategia' },
-                                { id: 2 as LauncherStep, label: '2. Anuncio' },
-                                { id: 3 as LauncherStep, label: '3. Revisar' },
+                                { id: 1 as LauncherStep, label: 'Estrategia' },
+                                { id: 2 as LauncherStep, label: 'Anuncio' },
+                                { id: 3 as LauncherStep, label: 'Revisar' },
                             ] as const
-                        ).map((s) => (
-                            <button
-                                key={s.id}
-                                type="button"
-                                onClick={() => handleStepTabClick(s.id)}
-                                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                                    step === s.id
-                                        ? 'bg-[#EFF6FF] text-[#1D4ED8] font-bold'
-                                        : 'text-slate-500 hover:text-slate-800 font-medium'
-                                }`}
-                            >
-                                {s.label}
-                            </button>
-                        ))}
+                        ).map((s) => {
+                            const isActive = step === s.id;
+                            const isDone = stepDoneMap[s.id];
+                            return (
+                                <button
+                                    key={s.id}
+                                    type="button"
+                                    onClick={() => handleStepTabClick(s.id)}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition cursor-pointer ${
+                                        isActive
+                                            ? 'bg-[#EFF6FF] text-[#1D4ED8] font-bold'
+                                            : isDone
+                                            ? 'bg-emerald-50/80 text-emerald-700 font-semibold hover:bg-emerald-100/70'
+                                            : 'text-slate-500 hover:text-slate-800 font-medium'
+                                    }`}
+                                >
+                                    <span
+                                        className={`w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                            isActive
+                                                ? isDone
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-[#1D4ED8] text-white'
+                                                : isDone
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-slate-200 text-slate-600'
+                                        }`}
+                                    >
+                                        {isDone ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : s.id}
+                                    </span>
+                                    <span>{s.label}</span>
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <button
@@ -695,7 +819,13 @@ export function MetaCampaignLauncherModal({
                         <div className="space-y-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block font-semibold text-slate-700 mb-1.5">Objetivo</label>
+                                    <div className="flex items-center gap-1 mb-1.5">
+                                        <label className="font-semibold text-slate-700">Objetivo</label>
+                                        <InfoHint
+                                            align="left"
+                                            text="Clientes Potenciales abre un formulario rápido para que te dejen nombre y WhatsApp. Crecimiento sirve para conseguir visitas y seguidores en tus redes."
+                                        />
+                                    </div>
                                     <div className="grid grid-cols-2 gap-2">
                                         {[
                                             { id: 'OUTCOME_LEADS' as const, label: 'Clientes Potenciales' },
@@ -826,7 +956,13 @@ export function MetaCampaignLauncherModal({
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <div>
-                                    <label className="block font-semibold text-slate-700 mb-1">Página que anuncia</label>
+                                    <div className="flex items-center gap-1 mb-1">
+                                        <label className="font-semibold text-slate-700">Página que anuncia</label>
+                                        <InfoHint
+                                            align="left"
+                                            text="Es la página de Facebook (e Instagram vinculado) que verán tus clientes arriba del anuncio y desde donde llegan los leads."
+                                        />
+                                    </div>
                                     <select
                                         value={pageId}
                                         onChange={(e) => handlePageChange(e.target.value)}
@@ -843,7 +979,13 @@ export function MetaCampaignLauncherModal({
                                 </div>
 
                                 <div>
-                                    <label className="block font-semibold text-slate-700 mb-1">País</label>
+                                    <div className="flex items-center gap-1 mb-1">
+                                        <label className="font-semibold text-slate-700">País</label>
+                                        <InfoHint
+                                            align="center"
+                                            text="El país donde Meta mostrará tu anuncio y buscará compradores o clientes potenciales."
+                                        />
+                                    </div>
                                     <select
                                         value={countryCode}
                                         onChange={(e) => setCountryCode(e.target.value)}
@@ -858,7 +1000,13 @@ export function MetaCampaignLauncherModal({
                                 </div>
 
                                 <div>
-                                    <label className="block font-semibold text-slate-700 mb-1">Edad objetivo</label>
+                                    <div className="flex items-center gap-1 mb-1">
+                                        <label className="font-semibold text-slate-700">Edad objetivo</label>
+                                        <InfoHint
+                                            align="right"
+                                            text="Rango de edad de las personas que verán tu anuncio (ej. 24 a 60 años para dueños y gerentes)."
+                                        />
+                                    </div>
                                     <div className="flex items-center gap-1.5">
                                         <input
                                             type="number"
@@ -965,7 +1113,13 @@ export function MetaCampaignLauncherModal({
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <div className="sm:col-span-2">
-                                    <label className="block font-semibold text-slate-700 mb-1">Título del anuncio</label>
+                                    <div className="flex items-center gap-1 mb-1">
+                                        <label className="font-semibold text-slate-700">Título del anuncio</label>
+                                        <InfoHint
+                                            align="left"
+                                            text="Frase corta en negrita que aparece debajo de la foto o video, justo al lado del botón de acción."
+                                        />
+                                    </div>
                                     <input
                                         type="text"
                                         value={headline}
@@ -974,7 +1128,13 @@ export function MetaCampaignLauncherModal({
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-700 mb-1">Botón</label>
+                                    <div className="flex items-center gap-1 mb-1">
+                                        <label className="font-semibold text-slate-700">Botón</label>
+                                        <InfoHint
+                                            align="right"
+                                            text="Texto del botón que toca el cliente para abrir el formulario y dejar sus datos."
+                                        />
+                                    </div>
                                     <select
                                         value={cta}
                                         onChange={(e) => setCta(e.target.value)}
@@ -988,7 +1148,13 @@ export function MetaCampaignLauncherModal({
                             </div>
 
                             <div>
-                                <label className="block font-semibold text-slate-700 mb-1">Texto principal</label>
+                                <div className="flex items-center gap-1 mb-1">
+                                    <label className="font-semibold text-slate-700">Texto principal</label>
+                                    <InfoHint
+                                        align="left"
+                                        text="El texto que aparece arriba de tu imagen o video en Facebook e Instagram. Las primeras 2 líneas son las que enganchan."
+                                    />
+                                </div>
                                 <textarea
                                     rows={4}
                                     value={primaryText}
@@ -1007,6 +1173,10 @@ export function MetaCampaignLauncherModal({
                                         <span className="inline-flex items-center gap-1.5">
                                             <Video className="w-3.5 h-3.5 text-[#1D4ED8]" />
                                             Guión listo para video en HeyGen / ChatGPT (25s)
+                                            <InfoHint
+                                                align="left"
+                                                text="Texto dividido en Gancho, Solución y Cierre de 25 segundos para que tú o tu avatar en HeyGen lo lean tal cual."
+                                            />
                                         </span>
                                         <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${showHeygenScript ? 'rotate-180' : ''}`} />
                                     </button>
@@ -1030,19 +1200,50 @@ export function MetaCampaignLauncherModal({
                                 </div>
                             )}
 
-                            {/* Creative Picker: Upload, URL Paste, OR ChatGPT / Planning / Flyers Library */}
-                            <div className="space-y-2.5 pt-1">
+                            {/* Creative Picker: Single Photo/Video OR Carousel (2-5 Photos) */}
+                            <div className="space-y-3 pt-1">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="font-semibold text-slate-700">
-                                        Creativo del anuncio (video HeyGen o flyer)
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                                            Creativo del anuncio
+                                            <InfoHint
+                                                align="left"
+                                                text="Elige 1 foto, 1 video de HeyGen (.mp4) o un Carrusel deslizante de 2 a 5 fotos para mostrar varios beneficios."
+                                            />
+                                        </span>
+                                        <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200/70">
+                                            <button
+                                                type="button"
+                                                onClick={() => setCreativeMode('single')}
+                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                                    creativeMode === 'single'
+                                                        ? 'bg-white text-slate-900 shadow-2xs'
+                                                        : 'text-slate-500 hover:text-slate-800'
+                                                }`}
+                                            >
+                                                1 foto o video
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setCreativeMode('carousel')}
+                                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                                    creativeMode === 'carousel'
+                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
+                                                        : 'text-slate-500 hover:text-slate-800'
+                                                }`}
+                                            >
+                                                <Layers className="w-3 h-3" />
+                                                Carrusel ({carouselItems.length}/5)
+                                            </button>
+                                        </div>
+                                    </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
                                         <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] font-semibold text-[11px] cursor-pointer">
                                             {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                                             Subir video (.mp4) o imagen
                                             <input
                                                 type="file"
-                                                accept="image/*,video/mp4,video/quicktime,video/webm"
+                                                accept={creativeMode === 'carousel' ? 'image/*' : 'image/*,video/mp4,video/quicktime,video/webm'}
                                                 className="hidden"
                                                 disabled={uploadingMedia}
                                                 onChange={(e) => handleUploadCreative(e.target.files?.[0] || null)}
@@ -1078,86 +1279,200 @@ export function MetaCampaignLauncherModal({
                                     </div>
                                 )}
 
-                                {mediaUrl && (
-                                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 flex items-center gap-3">
-                                        {mediaType === 'video' ? (
-                                            <video src={mediaUrl} className="w-20 h-14 object-cover rounded-lg bg-slate-900 shrink-0" controls />
-                                        ) : (
-                                            <img src={mediaUrl} alt="Creativo seleccionado" className="w-16 h-14 object-cover rounded-lg border border-slate-200 shrink-0" />
-                                        )}
-                                        <div className="min-w-0 flex-1">
-                                            <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1 truncate">
-                                                <Check className="w-3.5 h-3.5 shrink-0" />
-                                                <span className="truncate">
-                                                    {mediaLabel || (mediaType === 'video' ? 'Video seleccionado (.mp4)' : 'Imagen seleccionada')}
-                                                </span>
-                                            </p>
-                                            <p className="text-[10.5px] text-slate-500">
-                                                {mediaType === 'video' ? 'Video listo para publicar en Meta' : 'Imagen lista para publicar en Meta'}
-                                            </p>
+                                {creativeMode === 'carousel' ? (
+                                    <div className="rounded-xl border border-blue-200/80 bg-[#F4F7FC] p-3 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-semibold text-slate-700">
+                                                Carrusel seleccionado ({carouselItems.length} de 5 fotos · mínimo 2):
+                                            </span>
+                                            {carouselItems.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCarouselItems([])}
+                                                    className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                                                >
+                                                    Vaciar carrusel
+                                                </button>
+                                            )}
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setMediaUrl('');
-                                                setMediaLabel('');
-                                            }}
-                                            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0"
-                                        >
-                                            Quitar
-                                        </button>
+                                        {carouselItems.length > 0 ? (
+                                            <div className="flex flex-wrap gap-2.5">
+                                                {carouselItems.map((item, idx) => (
+                                                    <div
+                                                        key={item.url}
+                                                        className="relative w-20 h-20 rounded-xl overflow-hidden border border-blue-300 bg-white shrink-0"
+                                                    >
+                                                        <img src={item.url} alt={item.label} className="w-full h-full object-contain" />
+                                                        <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[#1D4ED8] text-white text-[9.5px] font-bold flex items-center justify-center">
+                                                            {idx + 1}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setCarouselItems((prev) => prev.filter((c) => c.url !== item.url))
+                                                            }
+                                                            className="absolute top-1 right-1 w-4 h-4 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                                                            title="Quitar del carrusel"
+                                                        >
+                                                            <X className="w-2.5 h-2.5" />
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <p className="text-[11px] text-slate-500">
+                                                Haz clic abajo en 2 a 5 diseños para armar tu carrusel deslizante en Meta Ads.
+                                            </p>
+                                        )}
                                     </div>
+                                ) : (
+                                    mediaUrl && (
+                                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 flex items-center gap-3">
+                                            {mediaType === 'video' ? (
+                                                <video src={mediaUrl} className="w-24 h-16 object-contain rounded-lg bg-slate-900 shrink-0" controls />
+                                            ) : (
+                                                <img src={mediaUrl} alt="Creativo seleccionado" className="w-20 h-16 object-contain rounded-lg border border-slate-200 bg-white shrink-0" />
+                                            )}
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1 truncate">
+                                                    <Check className="w-3.5 h-3.5 shrink-0" />
+                                                    <span className="truncate">
+                                                        {mediaLabel || (mediaType === 'video' ? 'Video seleccionado (.mp4)' : 'Imagen seleccionada')}
+                                                    </span>
+                                                </p>
+                                                <p className="text-[10.5px] text-slate-500">
+                                                    {mediaType === 'video' ? 'Video listo para publicar en Meta' : 'Imagen lista para publicar en Meta'}
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setZoomMedia({ url: mediaUrl, mediaType, label: mediaLabel || 'Creativo seleccionado' })}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                                            >
+                                                <Eye className="w-3 h-3" /> Ver grande
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setMediaUrl('');
+                                                    setMediaLabel('');
+                                                }}
+                                                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0"
+                                            >
+                                                Quitar
+                                            </button>
+                                        </div>
+                                    )
                                 )}
 
                                 {flyers.length > 0 ? (
-                                    <div className="space-y-1.5">
-                                        <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                                            <ImageIcon className="w-3 h-3" /> Biblioteca (ChatGPT / Planning / Flyers):
-                                        </span>
-                                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-36 overflow-y-auto pr-1">
-                                            {flyers.map((f) => {
-                                                const active = mediaUrl === f.url;
-                                                const isVid = f.media_type === 'video';
-                                                return (
+                                    <div className="space-y-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-[11px] font-medium text-slate-500 inline-flex items-center gap-1">
+                                                <ImageIcon className="w-3.5 h-3.5" /> Biblioteca (ChatGPT / Planning / Flyers):
+                                            </span>
+                                            <div className="flex items-center gap-1">
+                                                {(
+                                                    [
+                                                        { id: 'all' as const, label: `Todos (${flyers.length})` },
+                                                        { id: 'chatgpt' as const, label: 'ChatGPT' },
+                                                        { id: 'video' as const, label: 'Videos' },
+                                                    ] as const
+                                                ).map((gf) => (
                                                     <button
-                                                        key={f.id}
+                                                        key={gf.id}
                                                         type="button"
-                                                        onClick={() => {
-                                                            setMediaUrl(f.url);
-                                                            setMediaType(isVid ? 'video' : 'image');
-                                                            setMediaLabel(f.label);
+                                                        onClick={() => setGalleryFilter(gf.id)}
+                                                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition ${
+                                                            galleryFilter === gf.id
+                                                                ? 'bg-slate-900 text-white'
+                                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                                        }`}
+                                                    >
+                                                        {gf.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-80 overflow-y-auto pr-1">
+                                            {filteredLibrary.map((f) => {
+                                                const isVid = f.media_type === 'video';
+                                                const carouselIdx = carouselItems.findIndex((c) => c.url === f.url);
+                                                const active =
+                                                    creativeMode === 'carousel' ? carouselIdx >= 0 : mediaUrl === f.url;
+                                                return (
+                                                    <div
+                                                        key={f.id}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        onClick={() => toggleLibraryItem(f)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter' || e.key === ' ') {
+                                                                e.preventDefault();
+                                                                toggleLibraryItem(f);
+                                                            }
                                                         }}
                                                         title={f.label}
-                                                        className={`relative rounded-xl overflow-hidden border aspect-square cursor-pointer transition bg-slate-100 ${
+                                                        className={`group relative rounded-xl overflow-hidden border cursor-pointer transition flex flex-col bg-white ${
                                                             active
                                                                 ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/30'
                                                                 : 'border-slate-200 hover:border-slate-400'
                                                         }`}
                                                     >
-                                                        {isVid ? (
-                                                            <video
-                                                                src={f.url}
-                                                                muted
-                                                                preload="metadata"
-                                                                className="w-full h-full object-cover bg-slate-900"
-                                                            />
-                                                        ) : (
-                                                            <img src={f.url} alt={f.label} className="w-full h-full object-cover" />
-                                                        )}
-                                                        {isVid && (
-                                                            <span className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[9px] font-bold">
-                                                                <Play className="w-2.5 h-2.5 fill-white" /> Video
-                                                            </span>
-                                                        )}
-                                                        {f.source === 'chatgpt' && (
-                                                            <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[8.5px] font-bold">
-                                                                ChatGPT
-                                                            </span>
-                                                        )}
-                                                    </button>
+                                                        <div className="relative h-40 w-full bg-slate-50 flex items-center justify-center overflow-hidden">
+                                                            {isVid ? (
+                                                                <video
+                                                                    src={f.url}
+                                                                    muted
+                                                                    preload="metadata"
+                                                                    className="w-full h-full object-contain bg-black"
+                                                                />
+                                                            ) : (
+                                                                <img src={f.url} alt={f.label} className="w-full h-full object-contain" />
+                                                            )}
+                                                            {isVid && (
+                                                                <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white text-[9.5px] font-bold">
+                                                                    <Play className="w-2.5 h-2.5 fill-white" /> Video
+                                                                </span>
+                                                            )}
+                                                            {f.source === 'chatgpt' && (
+                                                                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[9px] font-bold">
+                                                                    ChatGPT
+                                                                </span>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setZoomMedia({
+                                                                        url: f.url,
+                                                                        mediaType: isVid ? 'video' : 'image',
+                                                                        label: f.label,
+                                                                    });
+                                                                }}
+                                                                className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 hover:bg-white border border-slate-200 text-slate-700 text-[9.5px] font-bold shadow-xs cursor-pointer"
+                                                                title="Ver completo o reproducir"
+                                                            >
+                                                                <Eye className="w-2.5 h-2.5" /> Ver
+                                                            </button>
+                                                            {active && (
+                                                                <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#1D4ED8] text-white text-[10px] font-bold flex items-center justify-center shadow">
+                                                                    {creativeMode === 'carousel' ? carouselIdx + 1 : <Check className="w-3 h-3 stroke-[3]" />}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="px-2 py-1.5 border-t border-slate-100 bg-white text-[10.5px] font-medium text-slate-600 truncate">
+                                                            {f.label}
+                                                        </div>
+                                                    </div>
                                                 );
                                             })}
                                         </div>
+                                        {filteredLibrary.length === 0 && (
+                                            <p className="text-[11px] text-slate-400 py-2">
+                                                No hay archivos en este filtro todavía. Cambia a "Todos" o sube uno arriba.
+                                            </p>
+                                        )}
                                     </div>
                                 ) : (
                                     <p className="text-[11px] text-slate-400">
@@ -1197,10 +1512,16 @@ export function MetaCampaignLauncherModal({
                                 </div>
                             </div>
 
-                            {/* Visual Facebook Ad Preview */}
+                            {/* Visual Facebook Ad Preview (Full Uncropped Image, Playable Video, or Interactive Carousel) */}
                             <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
                                 <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-bold text-slate-700">Vista previa del anuncio</span>
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                                        Vista previa del anuncio
+                                        <InfoHint
+                                            align="left"
+                                            text="Así verá tu anuncio el cliente en Facebook e Instagram. Si es carrusel puedes pasar las fotos con las flechas, y si es video puedes darle Play aquí mismo."
+                                        />
+                                    </span>
                                     {objective === 'OUTCOME_LEADS' && selectedFormName && (
                                         <span className="text-[10.5px] text-slate-500 truncate max-w-[60%]">
                                             Formulario: <strong className="text-slate-700">{selectedFormName}</strong>
@@ -1218,19 +1539,67 @@ export function MetaCampaignLauncherModal({
                                         </div>
                                     </div>
 
-                                    <p className="text-xs text-slate-700 whitespace-pre-line line-clamp-4 leading-relaxed">
+                                    <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
                                         {primaryText}
                                     </p>
 
-                                    {mediaUrl && (
-                                        <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950">
-                                            {mediaType === 'video' ? (
-                                                <video src={mediaUrl} controls className="w-full max-h-56 object-contain mx-auto" />
-                                            ) : (
-                                                <img src={mediaUrl} alt="Vista previa del anuncio" className="w-full max-h-56 object-cover" />
+                                    {creativeMode === 'carousel' && carouselItems.length > 0 ? (
+                                        <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100/80">
+                                            <img
+                                                src={carouselItems[safeCarouselIdx]?.url}
+                                                alt={carouselItems[safeCarouselIdx]?.label || 'Slide del carrusel'}
+                                                className="w-full max-h-[440px] object-contain mx-auto"
+                                            />
+                                            {carouselItems.length > 1 && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setCarouselPreviewIdx((i) => (i - 1 + carouselItems.length) % carouselItems.length)
+                                                        }
+                                                        className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-slate-200 text-slate-800 flex items-center justify-center shadow cursor-pointer"
+                                                        aria-label="Foto anterior"
+                                                    >
+                                                        <ChevronLeft className="w-4 h-4" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setCarouselPreviewIdx((i) => (i + 1) % carouselItems.length)
+                                                        }
+                                                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-slate-200 text-slate-800 flex items-center justify-center shadow cursor-pointer"
+                                                        aria-label="Siguiente foto"
+                                                    >
+                                                        <ChevronRight className="w-4 h-4" />
+                                                    </button>
+                                                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-slate-900/75 text-white text-[10px] font-bold">
+                                                        {safeCarouselIdx + 1} / {carouselItems.length}
+                                                    </span>
+                                                    <div className="py-2 flex items-center justify-center gap-1.5 bg-white border-t border-slate-100">
+                                                        {carouselItems.map((_, idx) => (
+                                                            <button
+                                                                key={idx}
+                                                                type="button"
+                                                                onClick={() => setCarouselPreviewIdx(idx)}
+                                                                className={`h-2 rounded-full transition cursor-pointer ${
+                                                                    safeCarouselIdx === idx ? 'w-5 bg-[#1D4ED8]' : 'w-2 bg-slate-300'
+                                                                }`}
+                                                                aria-label={`Ver slide ${idx + 1}`}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                </>
                                             )}
                                         </div>
-                                    )}
+                                    ) : mediaUrl ? (
+                                        <div className={`rounded-xl overflow-hidden border border-slate-200 ${mediaType === 'video' ? 'bg-black' : 'bg-slate-100/80'}`}>
+                                            {mediaType === 'video' ? (
+                                                <video src={mediaUrl} controls playsInline className="w-full max-h-[440px] object-contain mx-auto" />
+                                            ) : (
+                                                <img src={mediaUrl} alt="Vista previa del anuncio" className="w-full max-h-[440px] object-contain mx-auto" />
+                                            )}
+                                        </div>
+                                    ) : null}
 
                                     <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-3">
                                         <div className="min-w-0">
@@ -1326,6 +1695,73 @@ export function MetaCampaignLauncherModal({
                     )}
                 </div>
             </div>
+
+            {/* Full-size Lightbox Preview for Images & Playable Videos */}
+            {zoomMedia && (
+                <div
+                    className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+                    onClick={() => setZoomMedia(null)}
+                >
+                    <div
+                        className="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl border border-slate-200"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+                            <p className="text-xs font-bold text-slate-900 truncate">{zoomMedia.label}</p>
+                            <button
+                                type="button"
+                                onClick={() => setZoomMedia(null)}
+                                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="bg-slate-950 flex items-center justify-center max-h-[75vh]">
+                            {zoomMedia.mediaType === 'video' ? (
+                                <video
+                                    src={zoomMedia.url}
+                                    controls
+                                    autoPlay
+                                    playsInline
+                                    className="max-h-[75vh] w-full object-contain"
+                                />
+                            ) : (
+                                <img
+                                    src={zoomMedia.url}
+                                    alt={zoomMedia.label}
+                                    className="max-h-[75vh] w-full object-contain bg-slate-100"
+                                />
+                            )}
+                        </div>
+                        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50">
+                            <button
+                                type="button"
+                                onClick={() => setZoomMedia(null)}
+                                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            >
+                                Cerrar
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    toggleLibraryItem({
+                                        id: zoomMedia.url,
+                                        label: zoomMedia.label,
+                                        url: zoomMedia.url,
+                                        media_type: zoomMedia.mediaType,
+                                        source: 'planning',
+                                        created_at: '',
+                                    });
+                                    setZoomMedia(null);
+                                }}
+                                className="px-4 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
+                            >
+                                Usar este creativo
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

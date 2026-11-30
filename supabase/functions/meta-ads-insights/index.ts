@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   aggregateMetaInsights,
   buildAiCampaignContext,
+  buildCarouselChildAttachments,
   buildStandardizedCampaignName,
   classifyLeadOrigin,
   classifyLeadPipelineStage,
@@ -1015,7 +1016,15 @@ Responde SOLO JSON válido con esta estructura exacta:
       const description = String(payload?.description || '').trim();
       const ctaType = String(payload?.cta || 'LEARN_MORE').trim() || 'LEARN_MORE';
       const mediaUrl = String(payload?.media_url || '').trim();
-      const mediaType = payload?.media_type === 'video' ? 'video' : 'image';
+      const carouselUrls: string[] = Array.isArray(payload?.carousel_urls)
+        ? payload.carousel_urls.map((u: any) => String(u || '').trim()).filter(Boolean).slice(0, 5)
+        : [];
+      const mediaType: 'video' | 'carousel' | 'image' =
+        payload?.media_type === 'video'
+          ? 'video'
+          : payload?.media_type === 'carousel'
+          ? 'carousel'
+          : 'image';
       const destinationUrl = String(payload?.destination_url || 'https://ariascrm.com').trim();
 
       if (!campaignName) return json({ ok: false, error: 'Escribe el nombre de la campaña.' }, 400);
@@ -1023,8 +1032,14 @@ Responde SOLO JSON válido con esta estructura exacta:
       if (objective === 'OUTCOME_LEADS' && !leadFormId) {
         return json({ ok: false, error: 'Selecciona el Formulario Instantáneo de Meta para recibir los leads.' }, 400);
       }
-      if (!mediaUrl || !primaryText || !headline) {
-        return json({ ok: false, error: 'Completa el creativo (imagen o video), título y texto del anuncio.' }, 400);
+      if (!primaryText || !headline) {
+        return json({ ok: false, error: 'Completa el título y texto del anuncio.' }, 400);
+      }
+      if (mediaType === 'carousel' && carouselUrls.length < 2) {
+        return json({ ok: false, error: 'Selecciona entre 2 y 5 imágenes para crear un carrusel.' }, 400);
+      }
+      if (mediaType !== 'carousel' && !mediaUrl) {
+        return json({ ok: false, error: 'Completa el creativo (imagen o video) del anuncio.' }, 400);
       }
 
       const token = activeAcc.access_token;
@@ -1106,8 +1121,33 @@ Responde SOLO JSON válido con esta estructura exacta:
       }
       const createdAdSetId = String(adSetRes.data.id);
 
-      // 3) Upload Media (Image bytes -> adimages OR Video URL -> advideos + thumbnail poll)
+      // 3) Upload Media (Video URL -> advideos OR Carousel/Image -> adimages)
       const ctaLink = objective === 'OUTCOME_LEADS' && leadFormId ? 'https://fb.me/' : destinationUrl;
+
+      const uploadImageToMetaHash = async (url: string): Promise<string> => {
+        let b64 = parseDataUrlToBase64(url);
+        if (!b64) {
+          const imgFetch = await fetch(url);
+          if (!imgFetch.ok) {
+            throw new Error(`No se pudo descargar la imagen seleccionada (${imgFetch.status}).`);
+          }
+          const bytes = new Uint8Array(await imgFetch.arrayBuffer());
+          b64 = uint8ToBase64(bytes);
+        }
+        const upRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adimages`,
+          { bytes: b64, access_token: token },
+          30000,
+        );
+        const imagesObj = upRes.data?.images || {};
+        const firstKey = Object.keys(imagesObj)[0];
+        const imageHash = firstKey ? imagesObj[firstKey]?.hash : null;
+        if (!upRes.ok || !imageHash) {
+          throw new Error(`Meta rechazó subir la imagen: ${formatMetaGraphError(upRes.data?.error, 'Formato inválido')}`);
+        }
+        return String(imageHash);
+      };
+
       let creativeStorySpec: Record<string, any> | null = null;
       if (mediaType === 'video') {
         const vidRes = await postMetaForm(
@@ -1150,30 +1190,43 @@ Responde SOLO JSON válido con esta estructura exacta:
             },
           },
         };
-      } else {
-        let b64 = parseDataUrlToBase64(mediaUrl);
-        if (!b64) {
-          const imgFetch = await fetch(mediaUrl);
-          if (!imgFetch.ok) {
-            await rollbackOrphanCampaign(createdCampaignId);
-            return json({ ok: false, error: `No se pudo descargar la imagen seleccionada (${imgFetch.status}).` }, 400);
-          }
-          const bytes = new Uint8Array(await imgFetch.arrayBuffer());
-          b64 = uint8ToBase64(bytes);
-        }
-        const upRes = await postMetaForm(
-          `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adimages`,
-          { bytes: b64, access_token: token },
-          30000,
-        );
-        const imagesObj = upRes.data?.images || {};
-        const firstKey = Object.keys(imagesObj)[0];
-        const imageHash = firstKey ? imagesObj[firstKey]?.hash : null;
-        if (!upRes.ok || !imageHash) {
+      } else if (mediaType === 'carousel') {
+        let imageHashes: string[] = [];
+        try {
+          imageHashes = await Promise.all(carouselUrls.map((u) => uploadImageToMetaHash(u)));
+        } catch (imgErr: any) {
           await rollbackOrphanCampaign(createdCampaignId);
           return json({
             ok: false,
-            error: `Meta rechazó subir la imagen: ${formatMetaGraphError(upRes.data?.error, 'Formato inválido')}`,
+            error: imgErr?.message || 'Error subiendo una imagen del carrusel a Meta.',
+          }, 400);
+        }
+        creativeStorySpec = {
+          page_id: pageId,
+          link_data: {
+            message: primaryText,
+            link: ctaLink,
+            child_attachments: buildCarouselChildAttachments({
+              imageHashes,
+              headline,
+              description,
+              ctaType,
+              ctaLink,
+              leadFormId,
+              destinationUrl,
+            }),
+            multi_share_optimized: true,
+          },
+        };
+      } else {
+        let imageHash = '';
+        try {
+          imageHash = await uploadImageToMetaHash(mediaUrl);
+        } catch (imgErr: any) {
+          await rollbackOrphanCampaign(createdCampaignId);
+          return json({
+            ok: false,
+            error: imgErr?.message || 'Error subiendo la imagen a Meta.',
           }, 400);
         }
         creativeStorySpec = {
