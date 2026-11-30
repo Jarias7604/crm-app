@@ -921,7 +921,17 @@ Deno.serve(async (req: Request) => {
           };
         })
         .filter((c: any) => c.adsets.length > 0)
-        .sort((a: any, b: any) => Number(b.effective_status === 'ACTIVE') - Number(a.effective_status === 'ACTIVE'));
+        .sort((a: any, b: any) => {
+          const aScore =
+            (a.effective_status === 'ACTIVE' ? 4 : 0) +
+            (a.objective === 'OUTCOME_LEADS' ? 2 : 0) +
+            (a.adsets.some((as: any) => as.optimization_goal === 'LEAD_GENERATION') ? 1 : 0);
+          const bScore =
+            (b.effective_status === 'ACTIVE' ? 4 : 0) +
+            (b.objective === 'OUTCOME_LEADS' ? 2 : 0) +
+            (b.adsets.some((as: any) => as.optimization_goal === 'LEAD_GENERATION') ? 1 : 0);
+          return bScore - aScore;
+        });
 
       return json({
         ok: true,
@@ -1390,7 +1400,7 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       if (isExistingBudget) {
         const adSetCheckRes = await fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,name,end_time,status,effective_status&access_token=${encodeURIComponent(token)}`,
+          `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,name,end_time,status,effective_status,optimization_goal,destination_type&access_token=${encodeURIComponent(token)}`,
           5000,
         );
         if (
@@ -1406,6 +1416,21 @@ Responde SOLO JSON válido con esta estructura exacta:
               expired_adset: true,
               error:
                 'El conjunto de anuncios seleccionado ya venció en Meta. Cambia a "Campaña nueva" para publicar ahora mismo sin errores de fecha.',
+            },
+            400,
+          );
+        }
+        const adSetGoal = String(adSetCheckRes.data?.optimization_goal || '').toUpperCase().trim();
+        if (
+          adSetCheckRes.ok &&
+          objective === 'OUTCOME_LEADS' &&
+          adSetGoal &&
+          adSetGoal !== 'LEAD_GENERATION'
+        ) {
+          return json(
+            {
+              ok: false,
+              error: `El conjunto "${adSetCheckRes.data?.name || existingAdSetId}" está configurado para ${adSetGoal} y no para Formularios de Clientes Potenciales. Selecciona un conjunto de tu campaña de Clientes Potenciales.`,
             },
             400,
           );
@@ -1565,6 +1590,12 @@ Responde SOLO JSON válido con esta estructura exacta:
           link_data: {
             message: primaryText,
             link: ctaLink,
+            multi_share_end_card: false,
+            multi_share_optimized: true,
+            call_to_action: {
+              type: ctaType,
+              value: leadFormId ? { lead_gen_form_id: leadFormId } : { link: destinationUrl },
+            },
             child_attachments: buildCarouselChildAttachments({
               imageHashes,
               headline,
@@ -1574,7 +1605,6 @@ Responde SOLO JSON válido con esta estructura exacta:
               leadFormId,
               destinationUrl,
             }),
-            multi_share_optimized: true,
           },
         };
       } else {
