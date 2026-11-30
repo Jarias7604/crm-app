@@ -41,14 +41,19 @@ import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import { MetaCampaignsView } from './MetaCampaignsView';
 import { MetaGuardrailModal } from './MetaGuardrailModal';
 import {
+    buildInvestmentBreakdown,
+    buildToggleResultMessage,
+    canManageMetaAdsRole,
     computeCampaignHealthAlerts,
     fmtCompactMetric,
     formatCampaignBudgetSummary,
     formatDeltaPill,
+    formatMonitorHeartbeat,
     getStatusMeta,
 } from './campaignDisplayUtils';
 import { MetaAdsIcon } from './SocialBrandKit';
 import { InfoHint } from '../InfoHint';
+import { useAuth } from '../../auth/AuthProvider';
 
 interface PlanningAnalyticsTabProps {
     companyId: string;
@@ -171,6 +176,7 @@ export function PlanningAnalyticsTab({
     onOpenConnect,
 }: PlanningAnalyticsTabProps) {
     const navigate = useNavigate();
+    const { profile } = useAuth();
     const initialRange = getMetaAdsPresetRange('mtd');
 
     const [subTab, setSubTab] = useState<AnalyticsSubTab>(initialSubTab || 'overview');
@@ -539,6 +545,25 @@ export function PlanningAnalyticsTab({
     const guardrailRule = data?.guardrail_rule || null;
     const guardrailEvents = data?.guardrail_events || [];
     const unackedGuardrailEvents = guardrailEvents.filter((e) => !e.acknowledged_at);
+    const canManageMetaAds =
+        typeof data?.can_manage_meta_ads === 'boolean'
+            ? data.can_manage_meta_ads
+            : canManageMetaAdsRole(profile?.role, profile?.is_platform_owner);
+
+    // Re-render every minute so "hace X min" stays truthful without refetching.
+    const [heartbeatNow, setHeartbeatNow] = useState(() => Date.now());
+    useEffect(() => {
+        const t = window.setInterval(() => setHeartbeatNow(Date.now()), 60_000);
+        return () => window.clearInterval(t);
+    }, []);
+    const monitorStatus = formatMonitorHeartbeat(data?.monitor_heartbeat, heartbeatNow);
+    const investmentBreakdown = buildInvestmentBreakdown({
+        totalInvestment,
+        metaSpend: summary.spend,
+        leadSpend: summary.lead_campaigns_spend || summary.spend,
+        otherSpend: summary.other_campaigns_spend || 0,
+        aiCost: crm.ai_cost_usd,
+    });
     const overviewHealthAlerts = useMemo(
         () =>
             connected
@@ -550,7 +575,9 @@ export function PlanningAnalyticsTab({
                       (a) =>
                           a.type === 'lifetime_end_rush' ||
                           a.type === 'daily_overspend' ||
-                          a.type === 'high_cpl_spike',
+                          a.type === 'high_cpl_spike' ||
+                          a.type === 'delivery_issue' ||
+                          a.type === 'active_no_delivery',
                   )
                 : [],
         [campaigns, connected, guardrailRule],
@@ -568,6 +595,10 @@ export function PlanningAnalyticsTab({
         forceStatus?: 'ACTIVE' | 'PAUSED',
     ) => {
         if (!companyId || !/^\d+$/.test(c.campaign_id)) return;
+        if (!canManageMetaAds) {
+            toast.error('Solo un administrador puede pausar o activar campañas en Meta.');
+            return;
+        }
         const nextStatus = forceStatus || (c.normalized_status === 'active' ? 'PAUSED' : 'ACTIVE');
         setOverviewTogglingId(c.campaign_id);
         try {
@@ -576,12 +607,9 @@ export function PlanningAnalyticsTab({
                 status: nextStatus,
                 ad_account_id: selectedAdAccountId,
             });
-            const verifiedLabel = res.verified_status || nextStatus;
-            toast.success(
-                nextStatus === 'ACTIVE'
-                    ? `Campaña "${c.campaign_name}" activada y verificada en Meta (${verifiedLabel})`
-                    : `Campaña "${c.campaign_name}" pausada y verificada en Meta (${verifiedLabel})`,
-            );
+            const msg = buildToggleResultMessage(c.campaign_name, nextStatus, res);
+            if (msg.warn) toast(msg.text, { icon: '⚠️', duration: 8000 });
+            else toast.success(msg.text);
             await loadInsights();
         } catch (err: any) {
             toast.error(err?.message || 'No se pudo cambiar el estado en Meta');
@@ -627,6 +655,32 @@ export function PlanningAnalyticsTab({
                                         {unackedGuardrailEvents.length}
                                     </span>
                                 )}
+                            </button>
+                        )}
+                        {connected && guardrailRule?.enabled !== false && (
+                            <button
+                                type="button"
+                                onClick={() => setGuardrailModalOpen(true)}
+                                title={monitorStatus.detail}
+                                data-testid="monitor-heartbeat-chip"
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[11px] font-semibold shadow-2xs cursor-pointer transition ${
+                                    monitorStatus.tone === 'ok'
+                                        ? 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
+                                        : monitorStatus.tone === 'late'
+                                          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70'
+                                          : 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100/70'
+                                }`}
+                            >
+                                <span
+                                    className={`w-2 h-2 rounded-full ${
+                                        monitorStatus.tone === 'ok'
+                                            ? 'bg-emerald-500 animate-pulse'
+                                            : monitorStatus.tone === 'late'
+                                              ? 'bg-amber-500'
+                                              : 'bg-rose-600'
+                                    }`}
+                                />
+                                <span>{monitorStatus.label}</span>
                             </button>
                         )}
                         <button
@@ -798,22 +852,40 @@ export function PlanningAnalyticsTab({
                     {/* GUARDRAIL & BUDGET SPIKE ALERTS RIGHT INSIDE RESUMEN Y ROI */}
                     {!loading && (overviewHealthAlerts.length > 0 || unackedGuardrailEvents.length > 0) && (
                         <div className="space-y-2">
-                            {overviewHealthAlerts.slice(0, 2).map((al) => {
+                            {overviewHealthAlerts.slice(0, 3).map((al) => {
                                 const matchedCamp = campaigns.find((c) => c.campaign_id === al.campaign_id) || null;
+                                const isSpendAlert =
+                                    al.type === 'lifetime_end_rush' || al.type === 'daily_overspend' || al.type === 'high_cpl_spike';
+                                const isCritical = al.severity === 'critical';
                                 return (
                                     <div
                                         key={al.id}
-                                        className="rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-rose-950"
+                                        className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                                            isCritical
+                                                ? 'border-rose-200 bg-rose-50/80 text-rose-950'
+                                                : 'border-amber-200 bg-amber-50/80 text-amber-950'
+                                        }`}
                                     >
                                         <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                            <AlertTriangle
+                                                className={`w-4 h-4 shrink-0 mt-0.5 ${isCritical ? 'text-rose-600' : 'text-amber-600'}`}
+                                            />
                                             <div className="min-w-0">
                                                 <p className="text-xs font-bold">{al.title}</p>
-                                                <p className="text-[11px] text-rose-900/85 mt-0.5">{al.description}</p>
+                                                <p className="text-[11px] opacity-85 mt-0.5">{al.description}</p>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2 shrink-0">
-                                            {matchedCamp && matchedCamp.normalized_status === 'active' && (
+                                            {!isSpendAlert && matchedCamp && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setOverviewSelectedCampaign(matchedCamp)}
+                                                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                                                >
+                                                    Ver detalle
+                                                </button>
+                                            )}
+                                            {matchedCamp && matchedCamp.normalized_status === 'active' && canManageMetaAds && (
                                                 <button
                                                     type="button"
                                                     disabled={overviewTogglingId === matchedCamp.campaign_id}
@@ -1020,7 +1092,7 @@ export function PlanningAnalyticsTab({
                                     <span>Inversión total</span>
                                     <InfoHint
                                         align="center"
-                                        text="Suma real cobrada por Meta Ads en el rango seleccionado (separa campañas de Leads y campañas de Crecimiento/Interacción)."
+                                        text="Suma real cobrada por Meta Ads en el rango seleccionado (separa campañas de Leads y de Crecimiento/Interacción) más el costo de IA del CRM. El desglose de abajo siempre suma el total."
                                     />
                                 </div>
                                 <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
@@ -1034,10 +1106,8 @@ export function PlanningAnalyticsTab({
                                     )}
                                 </div>
                                 {!loading && summary.spend > 0 && (
-                                    <div className="text-[11px] text-slate-500 mt-1.5">
-                                        {otherCampaignSpend > 0
-                                            ? `${fmtUsd(leadCampaignSpend)} Leads · ${fmtUsd(otherCampaignSpend)} Crecimiento`
-                                            : `Meta Ads ${fmtUsd(summary.spend)}${crm.ai_cost_usd > 0 ? ` · IA ${fmtUsd(crm.ai_cost_usd)}` : ''}`}
+                                    <div className="text-[11px] text-slate-500 mt-1.5" data-testid="investment-breakdown">
+                                        {investmentBreakdown}
                                     </div>
                                 )}
                             </div>
@@ -1487,6 +1557,26 @@ export function PlanningAnalyticsTab({
                                                                         ? ` · ${c.days_left}d restantes`
                                                                         : ''}
                                                                 </div>
+                                                                {(c.delivery_issues?.length || 0) > 0 && (
+                                                                    <div
+                                                                        className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                                                            c.delivery_issues!.some((i) => i.severity === 'critical')
+                                                                                ? 'bg-rose-50 text-rose-700'
+                                                                                : 'bg-amber-50 text-amber-800'
+                                                                        }`}
+                                                                        title={c.delivery_issues!.map((i) => `${i.name}: ${i.message}`).join('\n')}
+                                                                    >
+                                                                        <AlertTriangle className="w-3 h-3" />
+                                                                        {c.delivery_issues!.length} problema(s) en Meta
+                                                                    </div>
+                                                                )}
+                                                                {(c.delivery_issues?.length || 0) === 0 &&
+                                                                    c.normalized_status === 'active' &&
+                                                                    c.spend === 0 && (
+                                                                        <div className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800">
+                                                                            Activa · $0 en el período
+                                                                        </div>
+                                                                    )}
                                                             </div>
                                                         </div>
                                                     </td>
@@ -1498,10 +1588,15 @@ export function PlanningAnalyticsTab({
                                                     </td>
                                                     <td className="py-3 px-3 text-right whitespace-nowrap">
                                                         <div className="font-bold text-slate-900 tabular-nums">{bud.primary}</div>
-                                                        {bud.secondary && (
-                                                            <div className={`text-[10px] ${c.lifetime_rush_risk ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>
-                                                                {c.lifetime_rush_risk ? 'Riesgo último día' : bud.secondary}
+                                                        {c.lifetime_rush_risk ? (
+                                                            <div className="text-[10px] text-rose-600 font-bold">Riesgo último día</div>
+                                                        ) : typeof c.lifetime_remaining_usd === 'number' && (c.lifetime_budget || 0) > 0 ? (
+                                                            <div className="text-[10px] text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
+                                                                Quedan {fmtUsd(c.lifetime_remaining_usd)}
+                                                                {typeof c.lifetime_spend_usd === 'number' ? ` · gastado ${fmtUsd(c.lifetime_spend_usd)}` : ''}
                                                             </div>
+                                                        ) : (
+                                                            bud.secondary && <div className="text-[10px] text-slate-400">{bud.secondary}</div>
                                                         )}
                                                     </td>
                                                     <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
@@ -1527,7 +1622,7 @@ export function PlanningAnalyticsTab({
                                                     </td>
                                                     <td className="py-3 px-5 text-right whitespace-nowrap">
                                                         <div className="inline-flex items-center gap-1.5">
-                                                            {connected && /^\d+$/.test(c.campaign_id) && c.normalized_status !== 'completed' && (
+                                                            {connected && canManageMetaAds && /^\d+$/.test(c.campaign_id) && c.normalized_status !== 'completed' && (
                                                                 <button
                                                                     type="button"
                                                                     disabled={overviewTogglingId === c.campaign_id}
@@ -2176,6 +2271,7 @@ export function PlanningAnalyticsTab({
                     onRefresh={loadInsights}
                     guardrailRule={guardrailRule}
                     onOpenGuardrails={() => setGuardrailModalOpen(true)}
+                    canManageMetaAds={canManageMetaAds}
                 />
             )}
 
@@ -2427,6 +2523,8 @@ export function PlanningAnalyticsTab({
                 selectedAdAccountId={selectedAdAccountId}
                 initialRule={guardrailRule}
                 initialEvents={guardrailEvents}
+                initialHeartbeat={data?.monitor_heartbeat || null}
+                canManage={canManageMetaAds}
                 onClose={() => setGuardrailModalOpen(false)}
                 onUpdated={loadInsights}
             />

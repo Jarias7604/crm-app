@@ -3,8 +3,11 @@ import {
   aggregateMetaInsights,
   buildAiCampaignContext,
   buildCarouselChildAttachments,
+  buildGuardrailWhatsAppText,
   buildMetaLeadFormQuestions,
   buildStandardizedCampaignName,
+  buildZeroSpendCampaignPoints,
+  canManageMetaAdsRole,
   classifyLeadOrigin,
   classifyLeadPipelineStage,
   classifyWonCohort,
@@ -14,6 +17,7 @@ import {
   computePreviousDateRange,
   computeRoiMetrics,
   enrichAndRankCampaigns,
+  escapeHtml,
   evaluateCampaignGuardrails,
   extractCampaignPrimaryResult,
   extractLeadFormsFromAds,
@@ -22,11 +26,13 @@ import {
   filterLibraryMediaByPage,
   formatMetaGraphError,
   isMetaLeadgenTosError,
+  isMetaObjectSpendCapable,
   isMetaScheduleExpired,
   isSharedBudgetCampaignRisky,
   normalizeAdAccountId,
   normalizeCampaignStatus,
   normalizeMetaFormQuestions,
+  normalizeWhatsAppDigits,
   parseDataUrlToBase64,
   resolveEffectiveCampaignBudget,
   resolveWonDealAmount,
@@ -59,6 +65,8 @@ interface AuthContext {
   userId: string;
   companyId: string | null;
   isPlatformAdmin: boolean;
+  role: string;
+  canManageMetaAds: boolean;
 }
 
 async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | null> {
@@ -80,7 +88,69 @@ async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | n
     userId: profile.id,
     companyId: profile.company_id || null,
     isPlatformAdmin: profile.role === 'super_admin' || profile.is_platform_owner === true,
+    role: String(profile.role || ''),
+    canManageMetaAds: canManageMetaAdsRole(profile.role, profile.is_platform_owner),
   };
+}
+
+function forbiddenNonAdmin() {
+  return json(
+    {
+      ok: false,
+      needs_admin: true,
+      error: 'Solo un administrador de la empresa puede cambiar campañas o reglas de protección de Meta Ads.',
+    },
+    403,
+  );
+}
+
+// ── Cron shared-secret verification (x-cron-secret) ──────────────────────────
+// The secret lives only inside Postgres (private schema) and is verified via a
+// service_role-only RPC — it never appears in git or in client code.
+let cachedValidCronSecret: string | null = null;
+
+async function isValidCronRequest(req: Request, supabase: any): Promise<boolean> {
+  const provided = String(req.headers.get('x-cron-secret') || '').trim();
+  if (!provided || provided.length < 32) return false;
+  if (cachedValidCronSecret && cachedValidCronSecret === provided) return true;
+  const { data, error } = await supabase.rpc('verify_meta_ads_cron_secret', { p_secret: provided });
+  if (error) {
+    console.error('[meta-ads-insights] cron secret verify error:', error.message);
+    return false;
+  }
+  if (data === true) {
+    cachedValidCronSecret = provided;
+    return true;
+  }
+  return false;
+}
+
+async function recordMonitorHeartbeat(
+  supabase: any,
+  companyId: string,
+  source: 'cron' | 'manual',
+  result: { ok: boolean; checked_campaigns?: number; triggered_count?: number; paused_count?: number; error?: string | null },
+) {
+  const nowIso = new Date().toISOString();
+  try {
+    await supabase.from('meta_ads_monitor_heartbeats').upsert(
+      {
+        company_id: companyId,
+        ...(source === 'cron' ? { last_cron_run_at: nowIso } : { last_manual_run_at: nowIso }),
+        last_run_at: nowIso,
+        last_source: source,
+        last_status: result.ok ? 'ok' : 'error',
+        last_error: result.ok ? null : String(result.error || 'Error desconocido').slice(0, 500),
+        checked_campaigns: Number(result.checked_campaigns) || 0,
+        triggered_count: Number(result.triggered_count) || 0,
+        paused_count: Number(result.paused_count) || 0,
+        updated_at: nowIso,
+      },
+      { onConflict: 'company_id' },
+    );
+  } catch (err: any) {
+    console.error('[meta-ads-insights] heartbeat upsert failed:', err?.message || err);
+  }
 }
 
 function canAccessCompany(auth: AuthContext, targetCompanyId: string | null | undefined): boolean {
@@ -518,17 +588,23 @@ async function sendGuardrailEmailAlert(
     const statusLabel =
       eventPayload.actionTaken === 'auto_paused'
         ? `Auto-pausada en Meta (estado verificado: ${eventPayload.verifiedStatus || 'PAUSED'})`
-        : 'Alerta registrada (auto-pausa desactivada)';
+        : eventPayload.actionTaken === 'pause_failed'
+          ? 'NO se pudo pausar en Meta — revisa manualmente'
+          : 'Alerta registrada (auto-pausa desactivada)';
+    const safeStatus = escapeHtml(statusLabel);
+    const safeCampaign = escapeHtml(eventPayload.campaignName);
+    const safeReason = escapeHtml(eventPayload.reason);
+    const safeSubjectCampaign = String(eventPayload.campaignName || '').replace(/[\r\n]+/g, ' ').slice(0, 120);
 
     const html = `<!DOCTYPE html><html lang="es"><body style="font-family:Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
       <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
         <div style="background:#991B2B;color:#ffffff;padding:18px 24px;">
           <div style="font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;opacity:0.85;">ARIAS CRM · PROTECCIÓN META ADS</div>
-          <h2 style="margin:6px 0 0;font-size:18px;">${statusLabel}</h2>
+          <h2 style="margin:6px 0 0;font-size:18px;">${safeStatus}</h2>
         </div>
         <div style="padding:22px 24px;font-size:14px;line-height:1.5;">
-          <p style="margin:0 0 12px;"><strong>Campaña:</strong> ${eventPayload.campaignName}</p>
-          <p style="margin:0 0 12px;"><strong>Motivo:</strong> ${eventPayload.reason}</p>
+          <p style="margin:0 0 12px;"><strong>Campaña:</strong> ${safeCampaign}</p>
+          <p style="margin:0 0 12px;"><strong>Motivo:</strong> ${safeReason}</p>
           <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;">
             <tr><td style="padding:6px 0;color:#475569;">Gasto hoy</td><td style="padding:6px 0;text-align:right;font-weight:700;">$${eventPayload.todaySpend.toFixed(2)} USD</td></tr>
             <tr><td style="padding:6px 0;color:#475569;">Leads hoy</td><td style="padding:6px 0;text-align:right;font-weight:700;">${eventPayload.todayLeads}</td></tr>
@@ -548,13 +624,88 @@ async function sendGuardrailEmailAlert(
       body: JSON.stringify({
         from: `${fromName} <${fromEmail}>`,
         to: [recipient],
-        subject: `[Arias CRM] ${eventPayload.actionTaken === 'auto_paused' ? 'Campaña auto-pausada' : 'Alerta presupuesto Meta'}: ${eventPayload.campaignName}`,
+        subject: `[Arias CRM] ${eventPayload.actionTaken === 'auto_paused' ? 'Campaña auto-pausada' : 'Alerta presupuesto Meta'}: ${safeSubjectCampaign}`,
         html,
       }),
     });
     return mailRes.ok;
   } catch {
     return false;
+  }
+}
+
+async function resolveGuardrailWhatsAppNumber(
+  supabase: any,
+  companyId: string,
+  preferredPhone: string | null | undefined,
+): Promise<string> {
+  const direct = normalizeWhatsAppDigits(preferredPhone);
+  if (direct) return direct;
+  const { data: adminProfiles } = await supabase
+    .from('profiles')
+    .select('phone, role, is_platform_owner')
+    .eq('company_id', companyId)
+    .eq('is_active', true)
+    .in('role', ['super_admin', 'company_admin', 'admin'])
+    .limit(10);
+  for (const p of adminProfiles || []) {
+    const d = normalizeWhatsAppDigits(p?.phone);
+    if (d) return d;
+  }
+  return '';
+}
+
+async function resolveEvolutionInstanceName(supabase: any): Promise<string> {
+  try {
+    const { data } = await supabase
+      .from('whatsapp_bridge_state')
+      .select('value')
+      .eq('key', 'evolution')
+      .maybeSingle();
+    const inst = String(data?.value?.instance || '').trim();
+    if (inst && inst !== 'arias') return inst;
+  } catch {
+    // fallback below
+  }
+  return 'soporte';
+}
+
+/**
+ * Queues a WhatsApp alert in whatsapp_outbox (delivered by the Evolution bridge).
+ * Returns the outbox id when queued, or null with a reason.
+ */
+async function sendGuardrailWhatsAppAlert(
+  supabase: any,
+  companyId: string,
+  preferredPhone: string | null | undefined,
+  text: string,
+): Promise<{ queued: boolean; outbox_id: string | null; number: string | null; reason: string | null }> {
+  try {
+    const digits = await resolveGuardrailWhatsAppNumber(supabase, companyId, preferredPhone);
+    if (!digits) {
+      return { queued: false, outbox_id: null, number: null, reason: 'Sin número de WhatsApp configurado (regla ni perfil admin).' };
+    }
+    const instance = await resolveEvolutionInstanceName(supabase);
+    const { data, error } = await supabase
+      .from('whatsapp_outbox')
+      .insert({
+        company_id: companyId,
+        ticket_id: null,
+        comment_id: null,
+        instance,
+        number: `${digits}@s.whatsapp.net`,
+        kind: 'text',
+        payload: { text: String(text || '').slice(0, 1500), source: 'meta_ads_guardrail' },
+        status: 'pending',
+      })
+      .select('id')
+      .single();
+    if (error || !data?.id) {
+      return { queued: false, outbox_id: null, number: digits, reason: error?.message || 'No se pudo encolar el WhatsApp.' };
+    }
+    return { queued: true, outbox_id: String(data.id), number: digits, reason: null };
+  } catch (err: any) {
+    return { queued: false, outbox_id: null, number: null, reason: err?.message || 'Error encolando WhatsApp.' };
   }
 }
 
@@ -581,6 +732,7 @@ async function runGuardrailMonitorForCompany(params: {
     lifetime_rush_daily_cap_usd: 35,
     auto_pause_enabled: true,
     notify_email: null,
+    notify_whatsapp_phone: null,
   };
 
   const ruleByCampaign = new Map<string, any>();
@@ -625,8 +777,6 @@ async function runGuardrailMonitorForCompany(params: {
     }
   }
 
-  const svToday = toSvYmd(new Date().toISOString());
-  const todayRangeParam = encodeURIComponent(JSON.stringify({ since: svToday, until: svToday }));
   const cooldownCutoffIso = new Date(Date.now() - 4 * 3600_000).toISOString();
 
   const { data: recentEvents } = await supabase
@@ -643,24 +793,48 @@ async function runGuardrailMonitorForCompany(params: {
   let triggeredCount = 0;
   let pausedCount = 0;
   const results: any[] = [];
+  const metaErrors: string[] = [];
+  let accountsChecked = 0;
 
   for (const acc of adAccounts) {
-    if (!acc?.access_token) continue;
+    if (!acc?.access_token) {
+      metaErrors.push(`${acc?.account_id || 'cuenta'}: sin token de acceso`);
+      continue;
+    }
     const token = acc.access_token;
     const tokenParam = encodeURIComponent(token);
 
     const metaFields =
       'id,name,status,effective_status,objective,stop_time,daily_budget,lifetime_budget,adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time,optimization_goal}';
-    const [campsRes, todayInsRes] = await Promise.all([
+    // Only campaigns that can spend money (scales to accounts with hundreds of old campaigns).
+    const liveFilter = encodeURIComponent(JSON.stringify(['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES']));
+    // date_preset=today uses the Ad Account's own timezone (exactly how Meta bills the day).
+    const [campsResFiltered, todayInsRes] = await Promise.all([
       fetchJsonWithTimeout(
-        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/campaigns?fields=${encodeURIComponent(metaFields)}&limit=60&access_token=${tokenParam}`,
+        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/campaigns?fields=${encodeURIComponent(metaFields)}&effective_status=${liveFilter}&limit=100&access_token=${tokenParam}`,
         10000,
       ),
       fetchJsonWithTimeout(
-        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/insights?level=campaign&fields=campaign_id,campaign_name,objective,spend,actions&time_range=${todayRangeParam}&limit=60&access_token=${tokenParam}`,
+        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/insights?level=campaign&fields=campaign_id,campaign_name,objective,spend,actions&date_preset=today&limit=200&access_token=${tokenParam}`,
         10000,
       ),
     ]);
+    let campsRes = campsResFiltered;
+    if (!campsRes.ok || campsRes.data?.error) {
+      campsRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/campaigns?fields=${encodeURIComponent(metaFields)}&limit=100&access_token=${tokenParam}`,
+        10000,
+      );
+    }
+    if (!campsRes.ok || campsRes.data?.error) {
+      metaErrors.push(`${acc.account_id}: ${campsRes.data?.error?.message || `Meta API HTTP ${campsRes.status}`}`);
+      continue;
+    }
+    if (!todayInsRes.ok || todayInsRes.data?.error) {
+      metaErrors.push(`${acc.account_id}: gasto de hoy no disponible (${todayInsRes.data?.error?.message || `HTTP ${todayInsRes.status}`})`);
+      continue;
+    }
+    accountsChecked++;
 
     const rawCamps = Array.isArray(campsRes.data?.data) ? campsRes.data.data : [];
     const todayRows = Array.isArray(todayInsRes.data?.data) ? todayInsRes.data.data : [];
@@ -676,8 +850,9 @@ async function runGuardrailMonitorForCompany(params: {
     for (const camp of rawCamps) {
       const campId = String(camp?.campaign_id || camp?.id || '').trim();
       const campName = String(camp?.name || 'Campaña Meta').trim();
-      const eff = String(camp?.effective_status || camp?.status || 'PAUSED').toUpperCase();
-      if (!campId || eff !== 'ACTIVE') continue;
+      // WITH_ISSUES / IN_PROCESS campaigns configured ON can still spend → monitor them as ACTIVE.
+      if (!campId || !isMetaObjectSpendCapable(camp?.status, camp?.effective_status)) continue;
+      const eff = 'ACTIVE';
 
       checkedCampaigns++;
       const rule = ruleByCampaign.get(campId) || defaultRule;
@@ -742,9 +917,11 @@ async function runGuardrailMonitorForCompany(params: {
           const verifyRes = await fetchJsonWithTimeout(
             `https://graph.facebook.com/${META_API_VERSION}/${campId}?fields=status,effective_status&access_token=${tokenParam}`,
             6000,
-          );
-          verifiedMetaStatus = String(verifyRes.data?.status || verifyRes.data?.effective_status || 'PAUSED').toUpperCase();
-          if (verifiedMetaStatus === 'PAUSED') {
+          ).catch(() => null);
+          const verifiedOk = Boolean(verifyRes?.ok && !verifyRes?.data?.error && verifyRes?.data?.status);
+          verifiedMetaStatus = verifiedOk ? String(verifyRes!.data.status).toUpperCase() : 'UNVERIFIED';
+          if (verifiedMetaStatus === 'PAUSED' || verifiedMetaStatus === 'UNVERIFIED') {
+            // UNVERIFIED = Meta accepted the pause (HTTP 200) but the read-back timed out.
             actionTaken = 'auto_paused';
             pausedCount++;
           } else {
@@ -756,7 +933,7 @@ async function runGuardrailMonitorForCompany(params: {
       }
 
       if (!dryRun) {
-        const notifiedEmail = await sendGuardrailEmailAlert(supabase, companyId, rule.notify_email, {
+        const alertPayload = {
           campaignName: campName,
           ruleTriggered: evalOut.rule_triggered,
           reason: evalOut.reason || '',
@@ -765,7 +942,16 @@ async function runGuardrailMonitorForCompany(params: {
           todaySpend: todayStats.spend,
           todayLeads: todayStats.leads,
           todayCpl: evalOut.today_cpl,
-        });
+        };
+        const [notifiedEmail, waOut] = await Promise.all([
+          sendGuardrailEmailAlert(supabase, companyId, rule.notify_email, alertPayload),
+          sendGuardrailWhatsAppAlert(
+            supabase,
+            companyId,
+            rule.notify_whatsapp_phone,
+            buildGuardrailWhatsAppText(alertPayload),
+          ),
+        ]);
 
         await supabase.from('meta_ads_guardrail_events').insert({
           company_id: companyId,
@@ -786,8 +972,11 @@ async function runGuardrailMonitorForCompany(params: {
             reason: evalOut.reason,
             budget_type: budgetInfo.budget_type,
             crm_promised_daily_budget: promisedDaily,
+            whatsapp_outbox_id: waOut.outbox_id,
+            whatsapp_error: waOut.reason,
           },
           notified_email: notifiedEmail,
+          notified_whatsapp: waOut.queued,
         });
         cooldownKeys.add(cooldownKey);
       }
@@ -806,11 +995,15 @@ async function runGuardrailMonitorForCompany(params: {
     }
   }
 
+  const allAccountsFailed = adAccounts.length > 0 && accountsChecked === 0;
   return {
-    ok: true,
+    ok: !allAccountsFailed,
     checked_campaigns: checkedCampaigns,
     triggered_count: triggeredCount,
     paused_count: pausedCount,
+    accounts_checked: accountsChecked,
+    meta_errors: metaErrors,
+    error: allAccountsFailed ? metaErrors.join(' | ').slice(0, 480) || 'No se pudo leer Meta Ads' : null,
     results,
   };
 }
@@ -830,6 +1023,13 @@ Deno.serve(async (req: Request) => {
     const payload = await req.json().catch(() => ({}));
     const action = String(payload?.action || 'get_insights').trim();
 
+    // ── CRON endpoints are protected by the x-cron-secret shared secret ─────────
+    if (action === 'cron_sync_crm_direct_leads' || action === 'cron_monitor_meta_guardrails') {
+      if (!(await isValidCronRequest(req, supabase))) {
+        return json({ ok: false, error: 'Cron no autorizado' }, 401);
+      }
+    }
+
     // ── CRON: 5-minute safety-net direct leads sync for CRM-created campaigns ──
     if (action === 'cron_sync_crm_direct_leads') {
       const { data: activeRows } = await supabase
@@ -842,25 +1042,31 @@ Deno.serve(async (req: Request) => {
       let totalCreated = 0;
       let totalExisting = 0;
       let totalChecked = 0;
+      const failures: string[] = [];
 
       for (const cid of companyIds) {
-        const res = await syncCompanyCrmDirectLeads({
-          supabase,
-          supabaseUrl,
-          serviceKey,
-          companyId: cid,
-        });
-        totalCreated += res.created;
-        totalExisting += res.existing;
-        totalChecked += res.campaigns_checked;
+        try {
+          const res = await syncCompanyCrmDirectLeads({
+            supabase,
+            supabaseUrl,
+            serviceKey,
+            companyId: cid,
+          });
+          totalCreated += res.created;
+          totalExisting += res.existing;
+          totalChecked += res.campaigns_checked;
+        } catch (err: any) {
+          failures.push(`${cid}: ${err?.message || err}`);
+        }
       }
 
       return json({
-        ok: true,
+        ok: failures.length === 0,
         companies_checked: companyIds.length,
         checked: totalChecked,
         created: totalCreated,
         existing: totalExisting,
+        ...(failures.length > 0 ? { failures } : {}),
       });
     }
 
@@ -877,24 +1083,34 @@ Deno.serve(async (req: Request) => {
       let checkedCampaigns = 0;
       let triggeredCount = 0;
       let pausedCount = 0;
+      const failures: string[] = [];
 
+      // One company failing (expired token, Meta outage) never blocks the others.
       for (const cid of companyIds) {
-        const res = await runGuardrailMonitorForCompany({
-          supabase,
-          companyId: cid,
-          dryRun: false,
-        });
-        checkedCampaigns += res.checked_campaigns;
-        triggeredCount += res.triggered_count;
-        pausedCount += res.paused_count;
+        try {
+          const res = await runGuardrailMonitorForCompany({
+            supabase,
+            companyId: cid,
+            dryRun: false,
+          });
+          checkedCampaigns += res.checked_campaigns;
+          triggeredCount += res.triggered_count;
+          pausedCount += res.paused_count;
+          if (!res.ok) failures.push(`${cid}: ${res.error}`);
+          await recordMonitorHeartbeat(supabase, cid, 'cron', res);
+        } catch (err: any) {
+          failures.push(`${cid}: ${err?.message || err}`);
+          await recordMonitorHeartbeat(supabase, cid, 'cron', { ok: false, error: err?.message || String(err) });
+        }
       }
 
       return json({
-        ok: true,
+        ok: failures.length === 0,
         companies_checked: companyIds.length,
         checked_campaigns: checkedCampaigns,
         triggered_count: triggeredCount,
         paused_count: pausedCount,
+        ...(failures.length > 0 ? { failures } : {}),
       });
     }
 
@@ -1479,7 +1695,7 @@ Deno.serve(async (req: Request) => {
       const fallbackProposal = {
         campaign_name: defaultCampName,
         strategy_mode: 'always_on',
-        daily_budget_usd: 15,
+        daily_budget_usd: 5,
         recommended_angle:
           ctx.top_meta_ads[0]
             ? `Enfoque basado en ${ctx.total_leads} leads (${ctx.won_count} cierres) y tu mejor anuncio "${ctx.top_meta_ads[0].name}" ($${ctx.top_meta_ads[0].cpl ?? ctx.account_cpl ?? 'N/D'}/lead).`
@@ -1587,7 +1803,7 @@ Responde SOLO JSON válido con esta estructura exacta:
 {
   "campaign_name": "${defaultCampName}",
   "strategy_mode": "always_on",
-  "daily_budget_usd": 15,
+  "daily_budget_usd": 5,
   "recommended_angle": "1 frase directa citando el patrón ganador encontrado entre CRM y Meta Ads",
   "ad_variations": [
     { "label": "Dolor #1 (Compradores reales)", "headline": "máx 42 chars sin jerga", "primary_text": "3 párrafos cortos naturales con llamado a demostración", "description": "subtítulo breve", "cta": "LEARN_MORE", "video_script": "[0-5s Gancho]...\\n[5-18s Solución]...\\n[18-25s Cierre]...", "why_it_works": "1 línea citando el dato real" },
@@ -1673,6 +1889,7 @@ Responde SOLO JSON válido con esta estructura exacta:
 
     // ── ACTION: toggle_campaign_status ───────────────────────────────────────────
     if (action === 'toggle_campaign_status') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
       const campaignId = String(payload?.campaign_id || '').trim();
       const nextStatus = payload?.status === 'ACTIVE' ? 'ACTIVE' : 'PAUSED';
       if (!/^\d+$/.test(campaignId)) {
@@ -1708,39 +1925,50 @@ Responde SOLO JSON válido con esta estructura exacta:
         }, 400);
       }
 
-      // Also activate child AdSets & Ads when turning ON a paused campaign draft
+      // When turning ON: only activate children that the CRM itself created as PAUSED drafts and
+      // that were NEVER activated before. AdSets/Ads paused manually (e.g. a losing ad) stay paused.
+      let draftChildrenActivated = 0;
+      let pausedChildrenAds = 0;
+      let activeAdsAfter: number | null = null;
       if (nextStatus === 'ACTIVE') {
-        const [adSetsRes, adsRes] = await Promise.all([
-          fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/adsets?fields=id,status&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
-          ),
-          fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/ads?fields=id,status&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
-          ),
-        ]);
-        const childActivations: Promise<any>[] = [];
-        for (const row of adSetsRes.data?.data || []) {
-          if (row?.id && row?.status !== 'ACTIVE') {
-            childActivations.push(
-              postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${row.id}`, {
+        const { data: crmDraftRows } = await supabase
+          .from('meta_crm_campaigns')
+          .select('id, adset_id, ad_id, match_scope, first_activated_at')
+          .eq('company_id', companyId)
+          .eq('campaign_id', campaignId);
+
+        const neverActivated = (crmDraftRows || []).filter((r: any) => !r.first_activated_at);
+        const draftIds = new Set<string>();
+        for (const r of neverActivated) {
+          // Shared-budget launches reuse an EXISTING AdSet → never touch it, only the new Ad.
+          if (r.adset_id && r.match_scope !== 'ad_only') draftIds.add(String(r.adset_id));
+          if (r.ad_id) draftIds.add(String(r.ad_id));
+        }
+
+        if (draftIds.size > 0) {
+          const activations = await Promise.all(
+            [...draftIds].map((childId) =>
+              postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${childId}`, {
                 status: 'ACTIVE',
                 access_token: activeAcc.access_token,
               }),
-            );
-          }
+            ),
+          );
+          draftChildrenActivated = activations.filter((r) => r.ok && !r.data?.error).length;
+          await supabase
+            .from('meta_crm_campaigns')
+            .update({ first_activated_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+            .in('id', neverActivated.map((r: any) => r.id));
         }
-        for (const row of adsRes.data?.data || []) {
-          if (row?.id && row?.status !== 'ACTIVE') {
-            childActivations.push(
-              postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${row.id}`, {
-                status: 'ACTIVE',
-                access_token: activeAcc.access_token,
-              }),
-            );
-          }
-        }
-        if (childActivations.length > 0) {
-          await Promise.all(childActivations);
+
+        const adsRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/ads?fields=id,status,effective_status&limit=100&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          8000,
+        ).catch(() => null);
+        if (adsRes?.ok && Array.isArray(adsRes.data?.data)) {
+          const rows = adsRes.data.data;
+          pausedChildrenAds = rows.filter((r: any) => String(r?.status || '').toUpperCase() === 'PAUSED').length;
+          activeAdsAfter = rows.filter((r: any) => String(r?.status || '').toUpperCase() === 'ACTIVE').length;
         }
       }
 
@@ -1749,14 +1977,13 @@ Responde SOLO JSON válido con esta estructura exacta:
         `https://graph.facebook.com/${META_API_VERSION}/${campaignId}?fields=status,effective_status&access_token=${encodeURIComponent(activeAcc.access_token)}`,
         6000,
       ).catch(() => null);
-      const verifiedStatus = String(
-        verifyRes?.data?.status || verifyRes?.data?.effective_status || nextStatus,
-      ).toUpperCase();
-      const verifiedEffectiveStatus = String(
-        verifyRes?.data?.effective_status || verifiedStatus,
-      ).toUpperCase();
+      const verifiedOk = Boolean(verifyRes?.ok && !verifyRes?.data?.error && verifyRes?.data?.status);
+      const verifiedStatus = verifiedOk ? String(verifyRes!.data.status).toUpperCase() : 'UNVERIFIED';
+      const verifiedEffectiveStatus = verifiedOk
+        ? String(verifyRes!.data.effective_status || verifiedStatus).toUpperCase()
+        : 'UNVERIFIED';
 
-      if (verifyRes?.ok && verifiedStatus !== nextStatus) {
+      if (verifiedOk && verifiedStatus !== nextStatus) {
         return json(
           {
             ok: false,
@@ -1773,12 +2000,15 @@ Responde SOLO JSON válido con esta estructura exacta:
         status: nextStatus,
         verified_status: verifiedStatus,
         verified_effective_status: verifiedEffectiveStatus,
+        draft_children_activated: draftChildrenActivated,
+        paused_children_ads: pausedChildrenAds,
+        active_ads_after: activeAdsAfter,
       });
     }
 
     // ── ACTION: get_guardrail_status / save_guardrail_rule / run_guardrail_check_now / acknowledge_guardrail_event ──
     if (action === 'get_guardrail_status') {
-      const [{ data: rules }, { data: events }] = await Promise.all([
+      const [{ data: rules }, { data: events }, { data: heartbeat }] = await Promise.all([
         supabase
           .from('meta_ads_guardrail_rules')
           .select('*')
@@ -1790,6 +2020,11 @@ Responde SOLO JSON válido con esta estructura exacta:
           .eq('company_id', companyId)
           .order('created_at', { ascending: false })
           .limit(30),
+        supabase
+          .from('meta_ads_monitor_heartbeats')
+          .select('*')
+          .eq('company_id', companyId)
+          .maybeSingle(),
       ]);
       const defaultRule = (rules || []).find((r: any) => !r.campaign_id) || null;
       const campaignRules = (rules || []).filter((r: any) => Boolean(r.campaign_id));
@@ -1798,11 +2033,23 @@ Responde SOLO JSON válido con esta estructura exacta:
         default_rule: defaultRule,
         campaign_rules: campaignRules,
         events: events || [],
+        monitor_heartbeat: heartbeat || null,
+        can_manage: auth.canManageMetaAds,
       });
     }
 
     if (action === 'save_guardrail_rule') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
       const targetCampaignId = payload?.campaign_id ? String(payload.campaign_id).trim() : null;
+      const rawWa = String(payload?.notify_whatsapp_phone || '').trim();
+      const waDigits = rawWa ? normalizeWhatsAppDigits(rawWa) : '';
+      if (rawWa && !waDigits) {
+        return json({ ok: false, error: 'Número de WhatsApp inválido. Usa formato internacional, ej. 50370000000.' }, 400);
+      }
+      const rawEmail = String(payload?.notify_email || '').trim();
+      if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+        return json({ ok: false, error: 'Correo de alertas inválido.' }, 400);
+      }
       const tolPct = Math.max(105, Math.min(300, Math.round(Number(payload?.daily_budget_tolerance_pct) || 120)));
       const maxCplUsd = Math.max(2, Math.min(500, Number((Number(payload?.max_cpl_usd) || 18).toFixed(2))));
       const minSpendCpl = Math.max(5, Math.min(500, Number((Number(payload?.min_spend_for_cpl_usd) || 20).toFixed(2))));
@@ -1838,7 +2085,8 @@ Responde SOLO JSON válido con esta estructura exacta:
         block_lifetime_end_rush: payload?.block_lifetime_end_rush !== false,
         lifetime_rush_daily_cap_usd: rushCap,
         auto_pause_enabled: payload?.auto_pause_enabled !== false,
-        notify_email: payload?.notify_email ? String(payload.notify_email).trim() : null,
+        notify_email: rawEmail || null,
+        notify_whatsapp_phone: waDigits || null,
         updated_at: new Date().toISOString(),
       };
 
@@ -1862,13 +2110,57 @@ Responde SOLO JSON válido con esta estructura exacta:
     }
 
     if (action === 'run_guardrail_check_now') {
-      const checkOut = await runGuardrailMonitorForCompany({
+      const isDry = Boolean(payload?.dry_run);
+      let checkOut: any;
+      try {
+        checkOut = await runGuardrailMonitorForCompany({
+          supabase,
+          companyId,
+          adAccountId: payload?.ad_account_id || null,
+          dryRun: isDry,
+        });
+      } catch (err: any) {
+        checkOut = { ok: false, checked_campaigns: 0, triggered_count: 0, paused_count: 0, results: [], error: err?.message || String(err) };
+      }
+      if (!isDry) await recordMonitorHeartbeat(supabase, companyId, 'manual', checkOut);
+      return json(checkOut);
+    }
+
+    if (action === 'send_guardrail_test_alert') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const { data: ruleRow } = await supabase
+        .from('meta_ads_guardrail_rules')
+        .select('notify_whatsapp_phone')
+        .eq('company_id', companyId)
+        .is('campaign_id', null)
+        .maybeSingle();
+      const preferred = String(payload?.notify_whatsapp_phone || ruleRow?.notify_whatsapp_phone || '').trim();
+      const svNow = new Intl.DateTimeFormat('es-SV', {
+        timeZone: DEFAULT_TZ,
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }).format(new Date());
+      const waOut = await sendGuardrailWhatsAppAlert(
         supabase,
         companyId,
-        adAccountId: payload?.ad_account_id || null,
-        dryRun: Boolean(payload?.dry_run),
-      });
-      return json(checkOut);
+        preferred,
+        `✅ Arias CRM · Prueba de alertas Meta Ads\nEste número recibirá avisos cuando el monitor (cada 15 min) pause una campaña por sobregasto o CPL alto.\nEnviado: ${svNow}`,
+      );
+      if (!waOut.queued) return json({ ok: false, error: waOut.reason || 'No se pudo enviar la prueba.' }, 400);
+      return json({ ok: true, outbox_id: waOut.outbox_id, number: waOut.number });
+    }
+
+    if (action === 'get_guardrail_test_alert_status') {
+      const outboxId = String(payload?.outbox_id || '').trim();
+      if (!/^[0-9a-f-]{36}$/i.test(outboxId)) return json({ ok: false, error: 'outbox_id inválido' }, 400);
+      const { data: row } = await supabase
+        .from('whatsapp_outbox')
+        .select('id, status, error, created_at, dispatched_at, acked_at')
+        .eq('id', outboxId)
+        .eq('company_id', companyId)
+        .maybeSingle();
+      if (!row) return json({ ok: false, error: 'Mensaje no encontrado' }, 404);
+      return json({ ok: true, outbox: row });
     }
 
     if (action === 'acknowledge_guardrail_event') {
@@ -2365,6 +2657,7 @@ Responde SOLO JSON válido con esta estructura exacta:
           intake_mode: 'crm_direct',
           match_scope: isExistingBudget ? 'ad_only' : 'campaign',
           daily_budget_usd: isExistingBudget ? null : dailyBudgetUsd,
+          first_activated_at: publishStatus === 'ACTIVE' ? new Date().toISOString() : null,
           webhook_subscribed: webhookSubscribed,
           updated_at: new Date().toISOString(),
         });
@@ -3051,9 +3344,9 @@ Responde SOLO JSON válido con esta estructura exacta:
       `&time_range=${prevTimeRangeParam}&limit=60&access_token=${tokenParam}`;
 
     const campMetaFieldsFull =
-      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(100){id,name,creative{thumbnail_url,image_url}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal}';
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,issues_info,ads.limit(100){id,name,status,configured_status,effective_status,issues_info,ad_review_feedback,creative{thumbnail_url,image_url}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal,issues_info}';
     const campMetaFieldsMid =
-      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(50){id,name},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time}';
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(50){id,name,status,effective_status},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time}';
     const campMetaFieldsBase =
       'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget';
 
@@ -3061,12 +3354,15 @@ Responde SOLO JSON válido con esta estructura exacta:
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
       `?fields=${encodeURIComponent(campMetaFieldsFull)}&limit=100&access_token=${tokenParam}`;
 
-    const svToday = toSvYmd(new Date().toISOString());
-    const todayRangeParam = encodeURIComponent(JSON.stringify({ since: svToday, until: svToday }));
+    // date_preset=today follows the Ad Account timezone (the exact "day" Meta bills).
     const todayCampUrl =
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
-      `?level=campaign&fields=campaign_id,spend,actions&time_range=${todayRangeParam}&limit=60&access_token=${tokenParam}`;
-    const needSeparateTodayFetch = !(since === svToday && until === svToday);
+      `?level=campaign&fields=campaign_id,spend,actions&date_preset=today&limit=200&access_token=${tokenParam}`;
+
+    // ALL-TIME spend per AdSet → real remaining lifetime budget (independent of the range on screen).
+    const lifetimeAdSetSpendUrl =
+      `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
+      `?level=adset&fields=campaign_id,adset_id,spend&date_preset=maximum&limit=500&access_token=${tokenParam}`;
 
     const [
       dailyRes,
@@ -3076,9 +3372,11 @@ Responde SOLO JSON válido con esta estructura exacta:
       prevAccountSummaryRes,
       prevCampRes,
       todayCampRes,
+      lifetimeAdSetSpendRes,
       crmDirectBudgetRes,
       guardrailRulesRes,
       guardrailEventsRes,
+      monitorHeartbeatRes,
     ] = await Promise.all([
       fetchJsonWithTimeout(dailyUrl),
       fetchJsonWithTimeout(campUrl),
@@ -3086,7 +3384,8 @@ Responde SOLO JSON válido con esta estructura exacta:
       fetchJsonWithTimeout(accountSummaryUrl).catch(() => null),
       fetchJsonWithTimeout(prevAccountSummaryUrl).catch(() => null),
       fetchJsonWithTimeout(prevCampUrl).catch(() => null),
-      needSeparateTodayFetch ? fetchJsonWithTimeout(todayCampUrl).catch(() => null) : Promise.resolve(null),
+      fetchJsonWithTimeout(todayCampUrl).catch(() => null),
+      fetchJsonWithTimeout(lifetimeAdSetSpendUrl, 15000).catch(() => null),
       supabase
         .from('meta_crm_campaigns')
         .select('campaign_id, daily_budget_usd')
@@ -3103,6 +3402,11 @@ Responde SOLO JSON válido con esta estructura exacta:
         .eq('company_id', companyId)
         .order('created_at', { ascending: false })
         .limit(20),
+      supabase
+        .from('meta_ads_monitor_heartbeats')
+        .select('*')
+        .eq('company_id', companyId)
+        .maybeSingle(),
     ]);
 
     let metaCampaignRows: any[] = [];
@@ -3204,11 +3508,7 @@ Responde SOLO JSON válido con esta estructura exacta:
       },
     };
     const todayInsightsByCampaignId = new Map<string, CampaignTodayMetrics>();
-    const rawTodayRows = needSeparateTodayFetch
-      ? Array.isArray(todayCampRes?.data?.data)
-        ? todayCampRes.data.data
-        : []
-      : rawCampRows;
+    const rawTodayRows = Array.isArray(todayCampRes?.data?.data) ? todayCampRes.data.data : [];
     for (const r of rawTodayRows) {
       if (!r?.campaign_id) continue;
       const tSpend = Number((Number(r.spend) || 0).toFixed(2));
@@ -3228,8 +3528,34 @@ Responde SOLO JSON válido con esta estructura exacta:
       }
     }
 
+    let lifetimeSpendByCampaignId: Map<string, number> | null = null;
+    let lifetimeSpendByAdSetId: Map<string, number> | null = null;
+    if (
+      lifetimeAdSetSpendRes?.ok &&
+      !lifetimeAdSetSpendRes?.data?.error &&
+      Array.isArray(lifetimeAdSetSpendRes?.data?.data) &&
+      !lifetimeAdSetSpendRes?.data?.paging?.next
+    ) {
+      lifetimeSpendByCampaignId = new Map();
+      lifetimeSpendByAdSetId = new Map();
+      for (const r of lifetimeAdSetSpendRes.data.data) {
+        const sp = Number(r?.spend) || 0;
+        if (r?.adset_id) lifetimeSpendByAdSetId.set(String(r.adset_id), sp);
+        if (r?.campaign_id) {
+          const cid = String(r.campaign_id);
+          lifetimeSpendByCampaignId.set(cid, (lifetimeSpendByCampaignId.get(cid) || 0) + sp);
+        }
+      }
+    }
+
+    // Campaigns ON in Meta with $0 spend (or rejected/with issues) are never hidden from the CRM.
+    const zeroSpendPlaceholders = buildZeroSpendCampaignPoints(
+      metaCampaignRows,
+      new Set(agg.campaigns.map((c) => String(c.campaign_id))),
+    );
+
     const enrichedCampaignData = enrichAndRankCampaigns(
-      agg.campaigns,
+      [...agg.campaigns, ...zeroSpendPlaceholders],
       metaCampaignRows,
       crmLeadsForAttribution,
       wonItems,
@@ -3238,6 +3564,7 @@ Responde SOLO JSON válido con esta estructura exacta:
       since,
       todayInsightsByCampaignId,
       crmBudgetByCampaignId,
+      { lifetimeSpendByCampaignId, lifetimeSpendByAdSetId },
     );
 
     // Merge CRM leads and won deals per day into daily series
@@ -3311,6 +3638,9 @@ Responde SOLO JSON válido con esta estructura exacta:
       guardrail_rule: defaultGuardrailRule,
       guardrail_campaign_rules: campaignGuardrailRules,
       guardrail_events: guardrailEventsRes?.data || [],
+      monitor_heartbeat: monitorHeartbeatRes?.data || null,
+      can_manage_meta_ads: auth.canManageMetaAds,
+      lifetime_spend_available: Boolean(lifetimeSpendByCampaignId),
       crm: crmStats,
       roi,
       comparison,

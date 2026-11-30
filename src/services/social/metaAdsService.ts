@@ -197,6 +197,29 @@ export interface MetaAdsGuardrailRule {
     updated_at?: string;
 }
 
+export interface MetaAdsMonitorHeartbeat {
+    company_id: string;
+    last_run_at: string | null;
+    last_cron_run_at: string | null;
+    last_manual_run_at: string | null;
+    last_source: 'cron' | 'manual' | null;
+    last_status: 'ok' | 'error' | null;
+    last_error: string | null;
+    checked_campaigns: number;
+    triggered_count: number;
+    paused_count: number;
+    updated_at: string;
+}
+
+export interface CampaignDeliveryIssue {
+    level: 'campaign' | 'adset' | 'ad';
+    id: string;
+    name: string;
+    effective_status: string;
+    severity: 'critical' | 'warning';
+    message: string;
+}
+
 export interface MetaAdsGuardrailEvent {
     id: string;
     company_id: string;
@@ -219,6 +242,7 @@ export interface MetaAdsGuardrailEvent {
         crm_promised_daily_budget?: number | null;
     };
     notified_email: boolean;
+    notified_whatsapp?: boolean;
     acknowledged_at: string | null;
     created_at: string;
 }
@@ -228,6 +252,9 @@ export interface MetaGuardrailCheckResult {
     checked_campaigns: number;
     triggered_count: number;
     paused_count: number;
+    accounts_checked?: number;
+    meta_errors?: string[];
+    error?: string | null;
     results: Array<{
         campaign_id: string;
         campaign_name: string;
@@ -291,8 +318,13 @@ export interface MetaAdsCampaignPoint {
     today_cpl?: number;
     click_to_lead_pct?: number;
     lifetime_remaining_usd?: number | null;
+    lifetime_spend_usd?: number | null;
     lifetime_rush_risk?: boolean;
     crm_promised_daily_budget?: number | null;
+    delivery_issues?: CampaignDeliveryIssue[];
+    ads_total?: number;
+    ads_active?: number;
+    is_zero_spend_placeholder?: boolean;
     thumbnail_url?: string | null;
     frequency?: number;
     cpm?: number;
@@ -395,6 +427,9 @@ export interface MetaAdsInsightsResponse {
     guardrail_rule?: MetaAdsGuardrailRule | null;
     guardrail_campaign_rules?: MetaAdsGuardrailRule[];
     guardrail_events?: MetaAdsGuardrailEvent[];
+    monitor_heartbeat?: MetaAdsMonitorHeartbeat | null;
+    can_manage_meta_ads?: boolean;
+    lifetime_spend_available?: boolean;
     crm: {
         total_leads: number;
         meta_sheet_leads: number;
@@ -823,6 +858,9 @@ export const metaAdsService = {
         status: 'ACTIVE' | 'PAUSED';
         verified_status?: string;
         verified_effective_status?: string;
+        draft_children_activated?: number;
+        paused_children_ads?: number;
+        active_ads_after?: number | null;
     }> {
         return this.invoke({
             action: 'toggle_campaign_status',
@@ -838,6 +876,8 @@ export const metaAdsService = {
         default_rule: MetaAdsGuardrailRule | null;
         campaign_rules: MetaAdsGuardrailRule[];
         events: MetaAdsGuardrailEvent[];
+        monitor_heartbeat?: MetaAdsMonitorHeartbeat | null;
+        can_manage?: boolean;
     }> {
         return this.invoke({
             action: 'get_guardrail_status',
@@ -873,6 +913,31 @@ export const metaAdsService = {
             action: 'acknowledge_guardrail_event',
             company_id: companyId,
             event_id: eventId,
+        });
+    },
+
+    async sendGuardrailTestAlert(
+        companyId: string,
+        notifyWhatsappPhone?: string | null,
+    ): Promise<{ ok: boolean; outbox_id: string; number: string }> {
+        return this.invoke({
+            action: 'send_guardrail_test_alert',
+            company_id: companyId,
+            ...(notifyWhatsappPhone ? { notify_whatsapp_phone: notifyWhatsappPhone } : {}),
+        });
+    },
+
+    async getGuardrailTestAlertStatus(
+        companyId: string,
+        outboxId: string,
+    ): Promise<{
+        ok: boolean;
+        outbox: { id: string; status: string; error: string | null; created_at: string; dispatched_at: string | null; acked_at: string | null };
+    }> {
+        return this.invoke({
+            action: 'get_guardrail_test_alert_status',
+            company_id: companyId,
+            outbox_id: outboxId,
         });
     },
 };

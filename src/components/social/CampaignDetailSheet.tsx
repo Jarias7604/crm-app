@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, ExternalLink, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Clock, ExternalLink, Loader2, X } from 'lucide-react';
 import {
     Area,
     Bar,
@@ -319,10 +319,19 @@ export function CampaignDetailSheet({
                             <div className="text-base font-black text-slate-900 mt-0.5 tabular-nums">
                                 {budgetSummary.primary}
                             </div>
-                            {budgetSummary.secondary && (
-                                <div className="text-[10.5px] font-medium text-slate-500">
-                                    {budgetSummary.secondary}
+                            {typeof campaign.lifetime_remaining_usd === 'number' && (campaign.lifetime_budget || 0) > 0 ? (
+                                <div className="text-[10.5px] font-medium text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
+                                    Quedan {fmtUsd(campaign.lifetime_remaining_usd)}
+                                    {typeof campaign.lifetime_spend_usd === 'number'
+                                        ? ` · gastado total ${fmtUsd(campaign.lifetime_spend_usd)}`
+                                        : ''}
                                 </div>
+                            ) : (
+                                budgetSummary.secondary && (
+                                    <div className="text-[10.5px] font-medium text-slate-500">
+                                        {budgetSummary.secondary}
+                                    </div>
+                                )
                             )}
                         </div>
                         <div>
@@ -346,6 +355,39 @@ export function CampaignDetailSheet({
                             )}
                         </div>
                     </div>
+
+                    {(campaign.delivery_issues?.length || 0) > 0 && (
+                        <div
+                            data-testid="campaign-delivery-issues"
+                            className="rounded-2xl border border-rose-200 bg-rose-50/60 overflow-hidden"
+                        >
+                            <div className="px-4 py-2.5 border-b border-rose-100 flex items-center gap-2">
+                                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                                <h4 className="text-xs font-bold text-rose-950">
+                                    Problemas de entrega en Meta ({campaign.delivery_issues!.length})
+                                </h4>
+                            </div>
+                            <div className="divide-y divide-rose-100 text-[11px]">
+                                {campaign.delivery_issues!.map((issue) => (
+                                    <div key={`${issue.level}_${issue.id}`} className="px-4 py-2.5">
+                                        <div className="flex items-center gap-1.5">
+                                            <span
+                                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                                                    issue.severity === 'critical'
+                                                        ? 'bg-rose-100 text-rose-800'
+                                                        : 'bg-amber-100 text-amber-800'
+                                                }`}
+                                            >
+                                                {issue.level === 'ad' ? 'Anuncio' : issue.level === 'adset' ? 'Conjunto' : 'Campaña'}
+                                            </span>
+                                            <span className="font-semibold text-slate-900 truncate">{issue.name}</span>
+                                        </div>
+                                        <div className="text-[10.5px] text-rose-900/90 mt-0.5">{issue.message}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {adsetsList.length > 0 && (
                         <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">

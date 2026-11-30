@@ -41,3 +41,11 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/arias-social-bridge/index.ts"
 
+
+[functions.meta-ads-insights]
+enabled = true
+# Cron jobs (pg_cron + pg_net) call this function without a user JWT; they are
+# authenticated with the x-cron-secret header instead. User actions validate the JWT in code.
+verify_jwt = false
+entrypoint = "./functions/meta-ads-insights/index.ts"
+

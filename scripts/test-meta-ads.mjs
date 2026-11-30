@@ -1262,3 +1262,109 @@ test('24. computeCampaignHealthAlerts emits lifetime_end_rush, daily_overspend, 
   assert.equal(types.has('high_cpl_spike'), true);
   assert.equal(types.has('daily_overspend'), true);
 });
+
+test('25. computeLifetimeBudgetStatus uses ALL-TIME spend, not the selected range spend', () => {
+  const { computeLifetimeBudgetStatus } = mod;
+  const adsets = [
+    { id: 'a1', name: 'A1', status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget: null, lifetime_budget: 300, start_time: null, end_time: null, optimization_goal: null },
+    { id: 'a2', name: 'A2', status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget: null, lifetime_budget: 387.45, start_time: null, end_time: null, optimization_goal: null },
+  ];
+  // ABO: remaining = sum(adset lifetime - adset all-time spend); range spend ($92.80 "Hoy") is ignored
+  const abo = computeLifetimeBudgetStatus({
+    campaign_id: 'c1',
+    lifetime_budget: 687.45,
+    budget_level: 'adset',
+    pool_adset_ids: ['a1', 'a2'],
+    adsets_summary: adsets,
+    lifetimeSpendByCampaignId: new Map([['c1', 620.5]]),
+    lifetimeSpendByAdSetId: new Map([['a1', 280], ['a2', 340.5]]),
+    periodSpend: 92.8,
+    periodCoversWholeLife: false,
+  });
+  assert.equal(abo.lifetime_spend_usd, 620.5);
+  assert.equal(abo.lifetime_remaining_usd, 66.95);
+
+  // CBO lifetime
+  const cbo = computeLifetimeBudgetStatus({
+    campaign_id: 'c2', lifetime_budget: 50, budget_level: 'campaign', pool_adset_ids: [], adsets_summary: [],
+    lifetimeSpendByCampaignId: new Map([['c2', 48.5]]), lifetimeSpendByAdSetId: new Map(), periodSpend: 3, periodCoversWholeLife: false,
+  });
+  assert.equal(cbo.lifetime_remaining_usd, 1.5);
+
+  // Unknown all-time spend and range does not cover the whole life → honest null (never a wrong number)
+  const unknown = computeLifetimeBudgetStatus({
+    campaign_id: 'c3', lifetime_budget: 100, budget_level: 'campaign', pool_adset_ids: [], adsets_summary: [],
+    lifetimeSpendByCampaignId: null, lifetimeSpendByAdSetId: null, periodSpend: 10, periodCoversWholeLife: false,
+  });
+  assert.equal(unknown.lifetime_remaining_usd, null);
+});
+
+test('26. buildZeroSpendCampaignPoints surfaces ACTIVE/WITH_ISSUES $0 campaigns and skips paused/completed/existing', () => {
+  const { buildZeroSpendCampaignPoints } = mod;
+  const now = new Date('2026-11-30T18:00:00Z');
+  const rows = buildZeroSpendCampaignPoints(
+    [
+      { id: '1', name: 'Con gasto', status: 'ACTIVE', effective_status: 'ACTIVE' },
+      { id: '2', name: 'Activa $0', status: 'ACTIVE', effective_status: 'ACTIVE', objective: 'OUTCOME_LEADS' },
+      { id: '3', name: 'Con errores', status: 'ACTIVE', effective_status: 'WITH_ISSUES' },
+      { id: '4', name: 'Pausada', status: 'PAUSED', effective_status: 'PAUSED' },
+      { id: '5', name: 'Vencida', status: 'ACTIVE', effective_status: 'ACTIVE', stop_time: '2026-11-01T00:00:00Z' },
+    ],
+    new Set(['1']),
+    now,
+  );
+  assert.deepEqual(rows.map((r) => r.campaign_id), ['2', '3']);
+  assert.ok(rows.every((r) => r.spend === 0 && r.is_zero_spend_placeholder === true));
+});
+
+test('27. extractCampaignDeliveryIssues flags DISAPPROVED/WITH_ISSUES ads but ignores ads paused by the user', () => {
+  const { extractCampaignDeliveryIssues, computeCampaignHealthAlerts } = mod;
+  const meta = {
+    id: '9', name: 'Camp', status: 'ACTIVE', effective_status: 'ACTIVE',
+    ads: { data: [
+      { id: 'ad1', name: 'Ganador', status: 'ACTIVE', effective_status: 'ACTIVE' },
+      { id: 'ad2', name: 'Flyer rechazado', status: 'ACTIVE', effective_status: 'DISAPPROVED', ad_review_feedback: { global: { POLICY: 'Texto engañoso' } } },
+      { id: 'ad3', name: 'Video con error', status: 'ACTIVE', effective_status: 'WITH_ISSUES', issues_info: [{ error_summary: 'Método de pago' }] },
+      { id: 'ad4', name: 'Pausado a propósito', status: 'PAUSED', effective_status: 'DISAPPROVED' },
+    ] },
+  };
+  const out = extractCampaignDeliveryIssues(meta);
+  assert.equal(out.ads_total, 4);
+  assert.equal(out.ads_active, 1);
+  assert.deepEqual(out.issues.map((i) => i.id).sort(), ['ad2', 'ad3']);
+  assert.ok(out.issues.find((i) => i.id === 'ad2').message.includes('Rechazado por Meta'));
+
+  const alerts = computeCampaignHealthAlerts([
+    { campaign_id: '9', campaign_name: 'Camp', normalized_status: 'active', spend: 10, today_spend: 2, delivery_issues: out.issues },
+    { campaign_id: '10', campaign_name: 'Sin entrega', normalized_status: 'active', spend: 0, today_spend: 0, start_time: '2026-11-25T00:00:00Z', delivery_issues: [] },
+  ], { now: new Date('2026-11-30T18:00:00Z') });
+  assert.ok(alerts.some((a) => a.type === 'delivery_issue' && a.severity === 'critical' && a.campaign_id === '9'));
+  assert.ok(alerts.some((a) => a.type === 'active_no_delivery' && a.campaign_id === '10'));
+});
+
+test('28. isMetaObjectSpendCapable + normalizeCampaignStatus treat WITH_ISSUES campaigns configured ON as active (monitor never skips them)', () => {
+  const { isMetaObjectSpendCapable, normalizeCampaignStatus } = mod;
+  assert.equal(isMetaObjectSpendCapable('ACTIVE', 'WITH_ISSUES'), true);
+  assert.equal(isMetaObjectSpendCapable('ACTIVE', 'ACTIVE'), true);
+  assert.equal(isMetaObjectSpendCapable('PAUSED', 'PAUSED'), false);
+  assert.equal(isMetaObjectSpendCapable('ACTIVE', 'CAMPAIGN_PAUSED'), false);
+  assert.equal(normalizeCampaignStatus('WITH_ISSUES', 'ACTIVE', null).normalized_status, 'active');
+  assert.equal(normalizeCampaignStatus('WITH_ISSUES', 'PAUSED', null).normalized_status, 'other');
+});
+
+test('29. escapeHtml, canManageMetaAdsRole, normalizeWhatsAppDigits and WhatsApp alert text are safe', () => {
+  const { escapeHtml, canManageMetaAdsRole, normalizeWhatsAppDigits, buildGuardrailWhatsAppText } = mod;
+  assert.equal(escapeHtml('<img src=x onerror="a()">&\''), '&lt;img src=x onerror=&quot;a()&quot;&gt;&amp;&#39;');
+  assert.equal(canManageMetaAdsRole('company_admin', false), true);
+  assert.equal(canManageMetaAdsRole('super_admin', false), true);
+  assert.equal(canManageMetaAdsRole('user', false), false);
+  assert.equal(canManageMetaAdsRole('collaborator', false), false);
+  assert.equal(canManageMetaAdsRole('user', true), true);
+  assert.equal(normalizeWhatsAppDigits('7000-1234'), '50370001234');
+  assert.equal(normalizeWhatsAppDigits('+503 7000 1234'), '50370001234');
+  assert.equal(normalizeWhatsAppDigits('123'), '');
+  const txt = buildGuardrailWhatsAppText({
+    campaignName: 'LEADS', reason: 'CPL alto', actionTaken: 'auto_paused', verifiedStatus: 'PAUSED', todaySpend: 25.5, todayLeads: 1, todayCpl: 25.5,
+  });
+  assert.ok(txt.includes('auto-pausada') && txt.includes('$25.50') && txt.includes('PAUSED'));
+});

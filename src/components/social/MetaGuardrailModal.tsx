@@ -3,6 +3,7 @@ import {
     AlertTriangle,
     CheckCircle2,
     Loader2,
+    MessageCircle,
     Play,
     ShieldAlert,
     ShieldCheck,
@@ -13,8 +14,9 @@ import {
     metaAdsService,
     type MetaAdsGuardrailEvent,
     type MetaAdsGuardrailRule,
+    type MetaAdsMonitorHeartbeat,
 } from '../../services/social/metaAdsService';
-import { fmtUsd } from './campaignDisplayUtils';
+import { fmtUsd, formatMonitorHeartbeat } from './campaignDisplayUtils';
 
 interface MetaGuardrailModalProps {
     open: boolean;
@@ -22,6 +24,8 @@ interface MetaGuardrailModalProps {
     selectedAdAccountId?: string;
     initialRule?: MetaAdsGuardrailRule | null;
     initialEvents?: MetaAdsGuardrailEvent[];
+    initialHeartbeat?: MetaAdsMonitorHeartbeat | null;
+    canManage?: boolean;
     onClose: () => void;
     onUpdated: () => void;
 }
@@ -34,12 +38,21 @@ const RULE_LABELS: Record<string, string> = {
     high_cpl: 'CPL disparado',
 };
 
+const OUTBOX_STATUS_LABELS: Record<string, string> = {
+    pending: 'En cola (esperando al puente WhatsApp)',
+    dispatched: 'Despachado al puente WhatsApp',
+    sent: 'Entregado a WhatsApp',
+    error: 'Error al enviar',
+};
+
 export function MetaGuardrailModal({
     open,
     companyId,
     selectedAdAccountId,
     initialRule,
     initialEvents,
+    initialHeartbeat,
+    canManage = true,
     onClose,
     onUpdated,
 }: MetaGuardrailModalProps) {
@@ -52,10 +65,14 @@ export function MetaGuardrailModal({
     const [blockLifetimeRush, setBlockLifetimeRush] = useState(true);
     const [lifetimeRushCapUsd, setLifetimeRushCapUsd] = useState('35');
     const [notifyEmail, setNotifyEmail] = useState('');
+    const [notifyWhatsapp, setNotifyWhatsapp] = useState('');
     const [events, setEvents] = useState<MetaAdsGuardrailEvent[]>(initialEvents || []);
+    const [heartbeat, setHeartbeat] = useState<MetaAdsMonitorHeartbeat | null>(initialHeartbeat || null);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [checkingNow, setCheckingNow] = useState(false);
+    const [sendingTest, setSendingTest] = useState(false);
+    const [testOutbox, setTestOutbox] = useState<{ id: string; number: string; status: string; error: string | null } | null>(null);
 
     const applyRuleToForm = (r: MetaAdsGuardrailRule | null | undefined) => {
         if (!r) return;
@@ -68,12 +85,14 @@ export function MetaGuardrailModal({
         setBlockLifetimeRush(r.block_lifetime_end_rush !== false);
         setLifetimeRushCapUsd(String(r.lifetime_rush_daily_cap_usd || 35));
         setNotifyEmail(r.notify_email || '');
+        setNotifyWhatsapp(r.notify_whatsapp_phone || '');
     };
 
     useEffect(() => {
         if (!open || !companyId) return;
         applyRuleToForm(initialRule);
         if (initialEvents) setEvents(initialEvents);
+        if (initialHeartbeat) setHeartbeat(initialHeartbeat);
 
         let cancelled = false;
         setLoading(true);
@@ -83,6 +102,7 @@ export function MetaGuardrailModal({
                 if (cancelled) return;
                 if (res.default_rule) applyRuleToForm(res.default_rule);
                 setEvents(res.events || []);
+                if (res.monitor_heartbeat !== undefined) setHeartbeat(res.monitor_heartbeat || null);
             })
             .catch(() => {
                 // Keep initial values if load fails
@@ -93,7 +113,26 @@ export function MetaGuardrailModal({
         return () => {
             cancelled = true;
         };
-    }, [open, companyId, initialRule, initialEvents]);
+    }, [open, companyId, initialRule, initialEvents, initialHeartbeat]);
+
+    // Poll the WhatsApp test message status until it leaves the queue (max ~60 s)
+    useEffect(() => {
+        if (!open || !testOutbox || testOutbox.status === 'sent' || testOutbox.status === 'error') return;
+        let attempts = 0;
+        const t = window.setInterval(async () => {
+            attempts++;
+            try {
+                const res = await metaAdsService.getGuardrailTestAlertStatus(companyId, testOutbox.id);
+                setTestOutbox((prev) =>
+                    prev ? { ...prev, status: res.outbox.status, error: res.outbox.error } : prev,
+                );
+            } catch {
+                // ignore transient errors
+            }
+            if (attempts >= 12) window.clearInterval(t);
+        }, 5000);
+        return () => window.clearInterval(t);
+    }, [open, companyId, testOutbox?.id, testOutbox?.status]);
 
     useEffect(() => {
         if (!open) return;
@@ -106,7 +145,13 @@ export function MetaGuardrailModal({
 
     if (!open) return null;
 
+    const monitorStatus = formatMonitorHeartbeat(heartbeat);
+
     const handleSave = async () => {
+        if (!canManage) {
+            toast.error('Solo un administrador puede cambiar las reglas de protección.');
+            return;
+        }
         setSaving(true);
         try {
             await metaAdsService.saveGuardrailRule(companyId, {
@@ -124,6 +169,7 @@ export function MetaGuardrailModal({
                 block_lifetime_end_rush: blockLifetimeRush,
                 lifetime_rush_daily_cap_usd: Math.max(5, Number(lifetimeRushCapUsd) || 35),
                 notify_email: notifyEmail.trim() || null,
+                notify_whatsapp_phone: notifyWhatsapp.trim() || null,
             });
             toast.success('Reglas de protección automática guardadas');
             onUpdated();
@@ -153,11 +199,29 @@ export function MetaGuardrailModal({
             }
             const status = await metaAdsService.getGuardrailStatus(companyId).catch(() => null);
             if (status?.events) setEvents(status.events);
+            if (status?.monitor_heartbeat !== undefined) setHeartbeat(status.monitor_heartbeat || null);
             onUpdated();
         } catch (err: any) {
             toast.error(err?.message || 'Error ejecutando revisión de campañas');
         } finally {
             setCheckingNow(false);
+        }
+    };
+
+    const handleSendTest = async () => {
+        if (!canManage) {
+            toast.error('Solo un administrador puede enviar la prueba.');
+            return;
+        }
+        setSendingTest(true);
+        try {
+            const res = await metaAdsService.sendGuardrailTestAlert(companyId, notifyWhatsapp.trim() || null);
+            setTestOutbox({ id: res.outbox_id, number: res.number, status: 'pending', error: null });
+            toast.success(`Prueba enviada a WhatsApp +${res.number}`);
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo enviar la prueba de WhatsApp');
+        } finally {
+            setSendingTest(false);
         }
     };
 
@@ -216,6 +280,37 @@ export function MetaGuardrailModal({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <div
+                        data-testid="guardrail-heartbeat"
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
+                            monitorStatus.tone === 'ok'
+                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                                : monitorStatus.tone === 'late'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-900'
+                                  : 'border-rose-200 bg-rose-50 text-rose-900'
+                        }`}
+                    >
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                    monitorStatus.tone === 'ok'
+                                        ? 'bg-emerald-500 animate-pulse'
+                                        : monitorStatus.tone === 'late'
+                                          ? 'bg-amber-500'
+                                          : 'bg-rose-600'
+                                }`}
+                            />
+                            <span className="font-bold">{monitorStatus.label}</span>
+                        </div>
+                        <span className="text-[11px] opacity-85">{monitorStatus.detail}</span>
+                    </div>
+
+                    {!canManage && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11.5px] text-slate-700">
+                            Modo lectura: solo un administrador de la empresa puede cambiar estas reglas.
+                        </div>
+                    )}
+
                     {loading && (
                         <div className="flex items-center gap-2 text-slate-500 text-xs">
                             <Loader2 className="w-3.5 h-3.5 animate-spin" /> Cargando reglas activas…
@@ -373,6 +468,51 @@ export function MetaGuardrailModal({
                                 className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
                             />
                         </div>
+
+                        <div>
+                            <label className="block font-semibold text-slate-700 mb-1">
+                                WhatsApp para alertas instantáneas (por defecto: teléfono del admin)
+                            </label>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="tel"
+                                    inputMode="tel"
+                                    placeholder="ej. 50370000000"
+                                    value={notifyWhatsapp}
+                                    onChange={(e) => setNotifyWhatsapp(e.target.value)}
+                                    data-testid="guardrail-whatsapp-input"
+                                    className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={handleSendTest}
+                                    disabled={sendingTest || !canManage}
+                                    data-testid="guardrail-whatsapp-test"
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                                >
+                                    {sendingTest ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                    )}
+                                    Enviar prueba
+                                </button>
+                            </div>
+                            {testOutbox && (
+                                <p
+                                    className={`text-[10.5px] mt-1 font-semibold ${
+                                        testOutbox.status === 'sent'
+                                            ? 'text-emerald-700'
+                                            : testOutbox.status === 'error'
+                                              ? 'text-rose-700'
+                                              : 'text-slate-600'
+                                    }`}
+                                >
+                                    Prueba a +{testOutbox.number}: {OUTBOX_STATUS_LABELS[testOutbox.status] || testOutbox.status}
+                                    {testOutbox.error ? ` · ${testOutbox.error}` : ''}
+                                </p>
+                            )}
+                        </div>
                     </div>
 
                     {/* Recent Guardrail Events Log */}
@@ -425,6 +565,7 @@ export function MetaGuardrailModal({
                                             <p className="text-[10px] text-slate-400">
                                                 {new Date(ev.created_at).toLocaleString('es-SV')}
                                                 {ev.notified_email ? ' · Correo enviado' : ''}
+                                                {ev.notified_whatsapp ? ' · WhatsApp enviado' : ''}
                                             </p>
                                         </div>
                                         {!ev.acknowledged_at ? (
@@ -458,7 +599,8 @@ export function MetaGuardrailModal({
                     <button
                         type="button"
                         onClick={handleSave}
-                        disabled={saving}
+                        disabled={saving || !canManage}
+                        title={canManage ? undefined : 'Solo administradores'}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
                         {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

@@ -55,6 +55,9 @@ const DEFAULT_PRIMARY_TEXT =
 const DEFAULT_DESCRIPTION = 'Respuesta en minutos por WhatsApp';
 
 const getDraftStorageKey = (companyId: string) => `arias_meta_launcher_draft_${companyId}`;
+/** v2: budget is only restored from drafts saved by this version (legacy drafts restored $15). */
+const LAUNCHER_DRAFT_VERSION = 2;
+const LAUNCHER_DRAFT_MAX_AGE_MS = 72 * 3600_000;
 
 const CTA_LABELS: Record<string, string> = {
     LEARN_MORE: 'Más información',
@@ -202,6 +205,16 @@ export function MetaCampaignLauncherModal({
             try {
                 const raw = localStorage.getItem(getDraftStorageKey(companyId));
                 if (raw) parsedDraft = JSON.parse(raw);
+                // Current-version drafts older than 72 h are discarded entirely (stale budgets/creatives).
+                // Legacy drafts keep their creative work but their budget is ignored (see restore below).
+                const savedAtMs = parsedDraft?.savedAt ? Date.parse(String(parsedDraft.savedAt)) : NaN;
+                if (
+                    parsedDraft?.v === LAUNCHER_DRAFT_VERSION &&
+                    (!Number.isFinite(savedAtMs) || Date.now() - savedAtMs > LAUNCHER_DRAFT_MAX_AGE_MS)
+                ) {
+                    localStorage.removeItem(getDraftStorageKey(companyId));
+                    parsedDraft = null;
+                }
             } catch {
                 parsedDraft = null;
             }
@@ -232,7 +245,12 @@ export function MetaCampaignLauncherModal({
                 if (typeof parsedDraft.campaignName === 'string' && parsedDraft.campaignName.trim()) {
                     setCampaignName(parsedDraft.campaignName);
                 }
-                if (typeof parsedDraft.dailyBudgetUsd === 'string' && parsedDraft.dailyBudgetUsd.trim()) {
+                if (
+                    parsedDraft.v === LAUNCHER_DRAFT_VERSION &&
+                    typeof parsedDraft.dailyBudgetUsd === 'string' &&
+                    parsedDraft.dailyBudgetUsd.trim()
+                ) {
+                    // Only budgets the user typed in a current-version draft are restored; legacy drafts ($15) never.
                     setDailyBudgetUsd(parsedDraft.dailyBudgetUsd);
                 }
                 if (typeof parsedDraft.countryCode === 'string' && parsedDraft.countryCode) {
@@ -381,6 +399,8 @@ export function MetaCampaignLauncherModal({
         if (!open || !companyId || relaySourceCampaign) return;
         try {
             const payload = {
+                v: LAUNCHER_DRAFT_VERSION,
+                savedAt: new Date().toISOString(),
                 step,
                 launchMode,
                 existingCampaignId,
@@ -490,7 +510,7 @@ export function MetaCampaignLauncherModal({
             const p = res.proposal;
             setProposal(p);
             if (p.campaign_name) setCampaignName(p.campaign_name);
-            if (p.daily_budget_usd) setDailyBudgetUsd(String(p.daily_budget_usd));
+            // The AI never changes the budget: the user's $/día (default $5) is the only source of truth.
             if (p.ad_variations?.[0]) {
                 setSelectedVariationIdx(0);
                 setHeadline(p.ad_variations[0].headline);

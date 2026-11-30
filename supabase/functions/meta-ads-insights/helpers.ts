@@ -34,10 +34,16 @@ export interface MetaCampaignMetadataLike {
   stop_time?: string | null;
   daily_budget?: string | number | null;
   lifetime_budget?: string | number | null;
+  issues_info?: MetaIssueInfoLike[] | null;
   ads?: {
     data?: Array<{
       id?: string | null;
       name?: string | null;
+      status?: string | null;
+      configured_status?: string | null;
+      effective_status?: string | null;
+      issues_info?: MetaIssueInfoLike[] | null;
+      ad_review_feedback?: Record<string, any> | null;
       creative?: {
         thumbnail_url?: string | null;
         image_url?: string | null;
@@ -55,8 +61,28 @@ export interface MetaCampaignMetadataLike {
       start_time?: string | null;
       end_time?: string | null;
       optimization_goal?: string | null;
+      issues_info?: MetaIssueInfoLike[] | null;
     }>;
   } | null;
+}
+
+export interface MetaIssueInfoLike {
+  error_code?: number | string | null;
+  error_message?: string | null;
+  error_summary?: string | null;
+  error_type?: string | null;
+  level?: string | null;
+}
+
+export type CampaignDeliveryIssueLevel = 'campaign' | 'adset' | 'ad';
+
+export interface CampaignDeliveryIssue {
+  level: CampaignDeliveryIssueLevel;
+  id: string;
+  name: string;
+  effective_status: string;
+  severity: 'critical' | 'warning';
+  message: string;
 }
 
 export interface CampaignCrmLeadSummary {
@@ -218,8 +244,13 @@ export interface MetaAdsCampaignPoint {
   today_cpl?: number;
   click_to_lead_pct?: number;
   lifetime_remaining_usd?: number | null;
+  lifetime_spend_usd?: number | null;
   lifetime_rush_risk?: boolean;
   crm_promised_daily_budget?: number | null;
+  delivery_issues?: CampaignDeliveryIssue[];
+  ads_total?: number;
+  ads_active?: number;
+  is_zero_spend_placeholder?: boolean;
   thumbnail_url?: string | null;
   frequency?: number;
   cpm?: number;
@@ -923,6 +954,23 @@ function sumActionsByTypes(actions: MetaActionEntry[] | null | undefined, types:
   return 0;
 }
 
+export const LIVE_WITH_ISSUES_STATUSES = new Set([
+  'WITH_ISSUES',
+  'IN_PROCESS',
+  'PENDING_REVIEW',
+  'PENDING_BILLING_INFO',
+  'DISAPPROVED',
+]);
+
+/** Returns true when a Meta campaign/adset is configured ON and can still spend money. */
+export function isMetaObjectSpendCapable(status?: string | null, effectiveStatus?: string | null): boolean {
+  const st = String(status || '').trim().toUpperCase();
+  const eff = String(effectiveStatus || '').trim().toUpperCase();
+  if (eff === 'ACTIVE') return true;
+  if (st !== 'ACTIVE') return false;
+  return eff === '' || LIVE_WITH_ISSUES_STATUSES.has(eff);
+}
+
 export function normalizeCampaignStatus(
   effectiveStatus?: string | null,
   status?: string | null,
@@ -948,7 +996,12 @@ export function normalizeCampaignStatus(
   if (hasValidStop && stopMs < now.getTime() && (primary === 'ACTIVE' || primary === '' || primary === 'IN_PROCESS')) {
     return { normalized_status: 'completed', days_left: null };
   }
-  if (primary === 'ACTIVE') {
+  // Configured ON in Meta but delivering with issues / in review: still able to spend → treat as active.
+  const isLiveWithIssues = st === 'ACTIVE' && LIVE_WITH_ISSUES_STATUSES.has(primary);
+  if (primary === 'ACTIVE' || isLiveWithIssues) {
+    if (isLiveWithIssues && hasValidStop && stopMs < now.getTime()) {
+      return { normalized_status: 'completed', days_left: null };
+    }
     const daysLeft =
       hasValidStop && stopMs > now.getTime()
         ? Math.max(1, Math.ceil((stopMs - now.getTime()) / 86_400_000))
@@ -1146,6 +1199,8 @@ export function resolveEffectiveCampaignBudget(
   budget_type: CampaignBudgetType;
   effective_stop_time: string | null;
   adsets_summary: MetaAdSetSummary[];
+  budget_level: 'campaign' | 'adset' | 'unknown';
+  pool_adset_ids: string[];
 } {
   const parseBudgetCents = (val: string | number | null | undefined): number | null => {
     const n = Number(val);
@@ -1188,6 +1243,8 @@ export function resolveEffectiveCampaignBudget(
       budget_type,
       effective_stop_time,
       adsets_summary,
+      budget_level: 'campaign',
+      pool_adset_ids: [],
     };
   }
 
@@ -1222,7 +1279,177 @@ export function resolveEffectiveCampaignBudget(
     budget_type,
     effective_stop_time,
     adsets_summary,
+    budget_level: sumDaily > 0 || sumLifetime > 0 ? 'adset' : 'unknown',
+    pool_adset_ids: pool.map((as) => as.id).filter(Boolean),
   };
+}
+
+/**
+ * Real remaining lifetime budget using ALL-TIME spend (date_preset=maximum), never the
+ * spend of the date range the user is looking at.
+ * Returns null for remaining when all-time spend is unknown (honest "no data" instead of a wrong number).
+ */
+export function computeLifetimeBudgetStatus(input: {
+  campaign_id: string;
+  lifetime_budget: number | null;
+  budget_level: 'campaign' | 'adset' | 'unknown';
+  pool_adset_ids: string[];
+  adsets_summary: MetaAdSetSummary[];
+  lifetimeSpendByCampaignId?: Map<string, number> | null;
+  lifetimeSpendByAdSetId?: Map<string, number> | null;
+  periodSpend?: number;
+  periodCoversWholeLife?: boolean;
+}): { lifetime_spend_usd: number | null; lifetime_remaining_usd: number | null } {
+  const campSpendKnown = Boolean(input.lifetimeSpendByCampaignId?.has(input.campaign_id));
+  const campLifetimeSpend = campSpendKnown
+    ? round2(Number(input.lifetimeSpendByCampaignId!.get(input.campaign_id)) || 0)
+    : input.periodCoversWholeLife
+      ? round2(Number(input.periodSpend) || 0)
+      : null;
+
+  const lifetimeBudget = Number(input.lifetime_budget) > 0 ? Number(input.lifetime_budget) : null;
+  if (!lifetimeBudget) {
+    return { lifetime_spend_usd: campLifetimeSpend, lifetime_remaining_usd: null };
+  }
+
+  if (input.budget_level === 'adset' && input.lifetimeSpendByAdSetId) {
+    const poolIds = new Set(input.pool_adset_ids);
+    let remaining = 0;
+    let anyLifetime = false;
+    for (const as of input.adsets_summary) {
+      if (!poolIds.has(as.id)) continue;
+      const asLifetime = Number(as.lifetime_budget) || 0;
+      if (asLifetime <= 0) continue;
+      anyLifetime = true;
+      const asSpend = Number(input.lifetimeSpendByAdSetId.get(as.id)) || 0;
+      remaining += Math.max(0, asLifetime - asSpend);
+    }
+    if (anyLifetime) {
+      return { lifetime_spend_usd: campLifetimeSpend, lifetime_remaining_usd: round2(remaining) };
+    }
+  }
+
+  if (campLifetimeSpend === null) {
+    return { lifetime_spend_usd: null, lifetime_remaining_usd: null };
+  }
+  return {
+    lifetime_spend_usd: campLifetimeSpend,
+    lifetime_remaining_usd: round2(Math.max(0, lifetimeBudget - campLifetimeSpend)),
+  };
+}
+
+const ISSUE_EFFECTIVE_STATUS_LABELS: Record<string, { severity: 'critical' | 'warning'; label: string }> = {
+  DISAPPROVED: { severity: 'critical', label: 'Rechazado por Meta' },
+  WITH_ISSUES: { severity: 'critical', label: 'Con errores de entrega' },
+  PENDING_BILLING_INFO: { severity: 'critical', label: 'Pendiente de método de pago' },
+  PENDING_REVIEW: { severity: 'warning', label: 'En revisión de Meta' },
+  IN_PROCESS: { severity: 'warning', label: 'En proceso en Meta' },
+};
+
+function summarizeIssuesInfo(issues?: MetaIssueInfoLike[] | null): string | null {
+  if (!Array.isArray(issues) || issues.length === 0) return null;
+  const first = issues.find((i) => i?.error_summary || i?.error_message) || issues[0];
+  const txt = String(first?.error_summary || first?.error_message || '').trim();
+  return txt ? txt.slice(0, 220) : null;
+}
+
+function summarizeReviewFeedback(feedback?: Record<string, any> | null): string | null {
+  if (!feedback || typeof feedback !== 'object') return null;
+  const global = feedback.global && typeof feedback.global === 'object' ? feedback.global : null;
+  const source = global || feedback;
+  for (const val of Object.values(source)) {
+    if (typeof val === 'string' && val.trim()) return val.trim().slice(0, 220);
+  }
+  return null;
+}
+
+/**
+ * Extracts rejected / erroring / in-review campaigns, AdSets and Ads that would otherwise be
+ * invisible because they have $0 spend. Only considers objects configured ON (status ACTIVE).
+ */
+export function extractCampaignDeliveryIssues(meta: MetaCampaignMetadataLike | null | undefined): {
+  issues: CampaignDeliveryIssue[];
+  ads_total: number;
+  ads_active: number;
+} {
+  const issues: CampaignDeliveryIssue[] = [];
+  if (!meta) return { issues, ads_total: 0, ads_active: 0 };
+
+  const pushIssue = (
+    level: CampaignDeliveryIssueLevel,
+    obj: { id?: string | null; name?: string | null; status?: string | null; configured_status?: string | null; effective_status?: string | null; issues_info?: MetaIssueInfoLike[] | null; ad_review_feedback?: Record<string, any> | null },
+  ) => {
+    const eff = String(obj?.effective_status || '').trim().toUpperCase();
+    const configured = String(obj?.configured_status || obj?.status || '').trim().toUpperCase();
+    const meta_label = ISSUE_EFFECTIVE_STATUS_LABELS[eff];
+    const issueText = summarizeIssuesInfo(obj?.issues_info) || summarizeReviewFeedback(obj?.ad_review_feedback);
+    const isPausedByUser = configured === 'PAUSED' || configured === 'ARCHIVED' || configured === 'DELETED';
+    if (isPausedByUser) return;
+    if (!meta_label && !issueText) return;
+    issues.push({
+      level,
+      id: String(obj?.id || ''),
+      name: String(obj?.name || (level === 'ad' ? 'Anuncio' : level === 'adset' ? 'Conjunto' : 'Campaña')),
+      effective_status: eff || 'UNKNOWN',
+      severity: meta_label?.severity || 'warning',
+      message: [meta_label?.label, issueText].filter(Boolean).join(' · ') || 'Problema de entrega en Meta',
+    });
+  };
+
+  pushIssue('campaign', meta);
+  for (const as of meta?.adsets?.data || []) pushIssue('adset', as);
+
+  const ads = Array.isArray(meta?.ads?.data) ? meta!.ads!.data! : [];
+  let adsActive = 0;
+  for (const ad of ads) {
+    const eff = String(ad?.effective_status || '').trim().toUpperCase();
+    if (eff === 'ACTIVE') adsActive++;
+    pushIssue('ad', ad);
+  }
+
+  issues.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1));
+  return { issues: issues.slice(0, 20), ads_total: ads.length, ads_active: adsActive };
+}
+
+/**
+ * Builds $0-spend placeholder rows for campaigns that are ON in Meta (or have delivery issues)
+ * but did not appear in /insights for the selected range — so they are never invisible in the CRM.
+ */
+export function buildZeroSpendCampaignPoints(
+  metadataList: MetaCampaignMetadataLike[] = [],
+  existingCampaignIds: Set<string>,
+  now = new Date(),
+): MetaAdsCampaignPoint[] {
+  const out: MetaAdsCampaignPoint[] = [];
+  for (const m of metadataList || []) {
+    const id = String(m?.id || '').trim();
+    if (!id || existingCampaignIds.has(id)) continue;
+    if (!isMetaObjectSpendCapable(m?.status, m?.effective_status)) continue;
+    const resolved = resolveEffectiveCampaignBudget(m);
+    const { normalized_status } = normalizeCampaignStatus(
+      m?.effective_status,
+      m?.status,
+      resolved.effective_stop_time,
+      now,
+    );
+    if (normalized_status === 'completed') continue;
+    out.push({
+      campaign_id: id,
+      campaign_name: String(m?.name || 'Campaña sin nombre'),
+      spend: 0,
+      impressions: 0,
+      reach: 0,
+      clicks: 0,
+      link_clicks: 0,
+      ctr: 0,
+      cpc: 0,
+      meta_leads: 0,
+      cpl: 0,
+      objective: m?.objective || null,
+      is_zero_spend_placeholder: true,
+    });
+  }
+  return out;
 }
 
 export function enrichAndRankCampaigns(
@@ -1235,6 +1462,10 @@ export function enrichAndRankCampaigns(
   rangeSince?: string | null,
   todayInsightsByCampaignId?: Map<string, CampaignTodayMetrics>,
   crmBudgetByCampaignId?: Map<string, number>,
+  lifetimeOpts?: {
+    lifetimeSpendByCampaignId?: Map<string, number> | null;
+    lifetimeSpendByAdSetId?: Map<string, number> | null;
+  },
 ): {
   campaigns: MetaAdsCampaignPoint[];
   winner: CampaignWinnerSummary | null;
@@ -1293,8 +1524,22 @@ export function enrichAndRankCampaigns(
         ? round2((c.meta_leads / clickDenominator) * 100)
         : 0;
 
-    const lifetime_remaining_usd =
-      lifetime_budget && lifetime_budget > 0 ? round2(Math.max(0, lifetime_budget - c.spend)) : null;
+    const lifetimeStatus = computeLifetimeBudgetStatus({
+      campaign_id: c.campaign_id,
+      lifetime_budget,
+      budget_level: resolvedBudget.budget_level,
+      pool_adset_ids: resolvedBudget.pool_adset_ids,
+      adsets_summary,
+      lifetimeSpendByCampaignId: lifetimeOpts?.lifetimeSpendByCampaignId ?? null,
+      lifetimeSpendByAdSetId: lifetimeOpts?.lifetimeSpendByAdSetId ?? null,
+      periodSpend: c.spend,
+      periodCoversWholeLife: Boolean(
+        rangeSince && startTime && String(startTime).slice(0, 10) >= String(rangeSince).slice(0, 10),
+      ),
+    });
+    const lifetime_remaining_usd = lifetimeStatus.lifetime_remaining_usd;
+    const lifetime_spend_usd = lifetimeStatus.lifetime_spend_usd;
+    const deliveryInfo = extractCampaignDeliveryIssues(meta);
     const lifetime_rush_risk = Boolean(
       normalized_status === 'active' &&
         lifetime_budget &&
@@ -1391,8 +1636,12 @@ export function enrichAndRankCampaigns(
       today_cpl,
       click_to_lead_pct,
       lifetime_remaining_usd,
+      lifetime_spend_usd,
       lifetime_rush_risk,
       crm_promised_daily_budget,
+      delivery_issues: deliveryInfo.issues,
+      ads_total: deliveryInfo.ads_total,
+      ads_active: deliveryInfo.ads_active,
       thumbnail_url,
       frequency,
       cpm,
@@ -1433,7 +1682,8 @@ export function enrichAndRankCampaigns(
       /\bclientes?\s+potenciales\b|\bleads?\b/i.test(camp.campaign_name)
     );
   };
-  const leadFormCampaigns = enriched.filter(isLeadFormCampaign);
+  // Fallback pools only consider campaigns that actually spent in the period ($0 placeholders can't generate leads)
+  const leadFormCampaigns = enriched.filter((c) => c.spend > 0 && isLeadFormCampaign(c));
 
   const findMatchingCampaign = (item: {
     campaign_label?: string | null;
@@ -1702,7 +1952,9 @@ export interface MetaCampaignHealthAlert {
     | 'creative_fatigue'
     | 'lifetime_end_rush'
     | 'daily_overspend'
-    | 'high_cpl_spike';
+    | 'high_cpl_spike'
+    | 'delivery_issue'
+    | 'active_no_delivery';
   title: string;
   description: string;
   campaign_id?: string;
@@ -1727,8 +1979,12 @@ export function computeCampaignHealthAlerts(
     today_leads?: number;
     today_cpl?: number;
     lifetime_remaining_usd?: number | null;
+    start_time?: string | null;
+    delivery_issues?: CampaignDeliveryIssue[];
+    ads_total?: number;
+    ads_active?: number;
   }>,
-  opts?: { maxCplUsd?: number; minSpendForCplUsd?: number; dailyTolerancePct?: number },
+  opts?: { maxCplUsd?: number; minSpendForCplUsd?: number; dailyTolerancePct?: number; now?: Date },
 ): MetaCampaignHealthAlert[] {
   const alerts: MetaCampaignHealthAlert[] = [];
   if (!Array.isArray(campaigns) || campaigns.length === 0) return alerts;
@@ -1755,6 +2011,45 @@ export function computeCampaignHealthAlerts(
   for (const camp of activeCampaigns) {
     const todaySpend = Number(camp.today_spend) || 0;
     const todayLeads = Number(camp.today_leads) || 0;
+
+    const issues = Array.isArray(camp.delivery_issues) ? camp.delivery_issues : [];
+    const criticalIssues = issues.filter((i) => i.severity === 'critical');
+    if (issues.length > 0) {
+      const top = criticalIssues[0] || issues[0];
+      const levelLabel = top.level === 'ad' ? 'Anuncio' : top.level === 'adset' ? 'Conjunto' : 'Campaña';
+      alerts.push({
+        id: `delivery_${camp.campaign_id}`,
+        severity: criticalIssues.length > 0 ? 'critical' : 'warning',
+        type: 'delivery_issue',
+        title:
+          criticalIssues.length > 0
+            ? `${criticalIssues.length} problema(s) de entrega en Meta: ${camp.campaign_name}`
+            : `En revisión de Meta: ${camp.campaign_name}`,
+        description: `${levelLabel} "${top.name}": ${top.message}`,
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        cta_label: 'Ver detalle',
+      });
+    }
+
+    const nowMs = (opts?.now || new Date()).getTime();
+    const startMs = camp.start_time ? Date.parse(String(camp.start_time)) : NaN;
+    const runningOver24h = !Number.isFinite(startMs) || nowMs - startMs >= 24 * 3600_000;
+    const hasNoActiveAds = typeof camp.ads_total === 'number' && camp.ads_total > 0 && (camp.ads_active ?? 0) === 0;
+    if ((Number(camp.spend) || 0) === 0 && todaySpend === 0 && (runningOver24h || hasNoActiveAds) && issues.length === 0) {
+      alerts.push({
+        id: `no_delivery_${camp.campaign_id}`,
+        severity: 'warning',
+        type: 'active_no_delivery',
+        title: `Activa pero sin gastar ($0): ${camp.campaign_name}`,
+        description: hasNoActiveAds
+          ? 'La campaña está encendida pero ninguno de sus anuncios está activo. Activa un anuncio o pausa la campaña.'
+          : 'La campaña está encendida en Meta pero no ha entregado anuncios en este período. Revisa públicos, puja o anuncios.',
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        cta_label: 'Ver detalle',
+      });
+    }
     const todayCpl = todayLeads > 0 ? todaySpend / todayLeads : Number(camp.today_cpl) || 0;
     const dailyCap =
       camp.crm_promised_daily_budget && camp.crm_promised_daily_budget > 0 && camp.daily_budget && camp.daily_budget > 0
@@ -3108,4 +3403,67 @@ export function buildMetaLeadFormQuestions(
     out.push({ type: 'CUSTOM', key: 'punto_de_mejora', label: cleanLegacy });
   }
   return out;
+}
+
+// ── Security & notification helpers (Meta Ads guardrails) ─────────────────────
+
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] || ch);
+}
+
+export const META_ADS_MANAGER_ROLES = ['super_admin', 'company_admin', 'admin'];
+
+/** Only admins may change guardrail rules or turn campaigns ON/OFF in Meta from the CRM. */
+export function canManageMetaAdsRole(role?: string | null, isPlatformOwner?: boolean | null): boolean {
+  if (isPlatformOwner === true) return true;
+  return META_ADS_MANAGER_ROLES.includes(String(role || '').trim().toLowerCase());
+}
+
+/** Normalizes a WhatsApp number to international digits (8-digit SV numbers get 503). */
+export function normalizeWhatsAppDigits(raw?: string | null): string {
+  const d = String(raw || '').replace(/\D+/g, '');
+  if (!d) return '';
+  if (d.length === 8 && /^[267]/.test(d)) return `503${d}`;
+  if (d.length < 8 || d.length > 15) return '';
+  return d;
+}
+
+export function buildGuardrailWhatsAppText(input: {
+  campaignName: string;
+  reason: string;
+  actionTaken: string;
+  verifiedStatus: string | null;
+  todaySpend: number;
+  todayLeads: number;
+  todayCpl: number | null;
+}): string {
+  const header =
+    input.actionTaken === 'auto_paused'
+      ? '🛑 Arias CRM · Campaña auto-pausada'
+      : input.actionTaken === 'pause_failed'
+        ? '⚠️ Arias CRM · NO se pudo pausar la campaña'
+        : '⚠️ Arias CRM · Alerta de presupuesto Meta';
+  const lines = [
+    header,
+    `Campaña: ${String(input.campaignName || '').slice(0, 120)}`,
+    `Motivo: ${String(input.reason || '').slice(0, 240)}`,
+    `Hoy: $${(Number(input.todaySpend) || 0).toFixed(2)} · ${input.todayLeads} lead(s) · CPL ${
+      input.todayCpl !== null && input.todayCpl !== undefined ? `$${Number(input.todayCpl).toFixed(2)}` : 'sin leads'
+    }`,
+  ];
+  if (input.actionTaken === 'auto_paused') {
+    lines.push(`Estado verificado en Meta: ${input.verifiedStatus || 'PAUSED'}`);
+  } else if (input.actionTaken === 'pause_failed') {
+    lines.push('Revisa y pausa manualmente en el CRM o Meta Ads Manager AHORA.');
+  }
+  lines.push('Ver: https://www.ariascrm.com/marketing/planning');
+  return lines.join('\n');
 }

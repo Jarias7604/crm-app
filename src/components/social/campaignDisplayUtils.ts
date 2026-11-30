@@ -2,13 +2,107 @@ import type {
     CampaignNormalizedStatus,
     CampaignWinnerSummary,
     MetaAdsCampaignPoint,
+    MetaAdsMonitorHeartbeat,
     MetaAdsWonDealItem,
 } from '../../services/social/metaAdsService';
 export {
     buildStandardizedCampaignName,
+    canManageMetaAdsRole,
     computeCampaignHealthAlerts,
     type MetaCampaignHealthAlert,
 } from '../../../supabase/functions/meta-ads-insights/helpers';
+
+/**
+ * "Última revisión automática: hace X min" — the visible proof that the 15-min monitor runs.
+ * ok (green) ≤ 20 min · late (amber) ≤ 45 min · down (red) > 45 min, never ran, or last run failed.
+ */
+export function formatMonitorHeartbeat(
+    hb: MetaAdsMonitorHeartbeat | null | undefined,
+    nowMs = Date.now(),
+): { label: string; tone: 'ok' | 'late' | 'down'; minutesAgo: number | null; detail: string } {
+    const cronIso = hb?.last_cron_run_at || null;
+    const cronMs = cronIso ? Date.parse(cronIso) : NaN;
+    if (!hb || !Number.isFinite(cronMs)) {
+        return {
+            label: 'Monitor automático: sin revisiones registradas aún',
+            tone: 'down',
+            minutesAgo: null,
+            detail: 'El monitor de 15 min todavía no ha reportado una ejecución.',
+        };
+    }
+    const minutesAgo = Math.max(0, Math.floor((nowMs - cronMs) / 60_000));
+    const ago =
+        minutesAgo < 1
+            ? 'hace menos de 1 min'
+            : minutesAgo < 60
+              ? `hace ${minutesAgo} min`
+              : `hace ${Math.floor(minutesAgo / 60)} h ${minutesAgo % 60} min`;
+    const failed = hb.last_status === 'error' && hb.last_source === 'cron';
+    const tone: 'ok' | 'late' | 'down' = failed || minutesAgo > 45 ? 'down' : minutesAgo > 20 ? 'late' : 'ok';
+    const detail = failed
+        ? `Última revisión con error: ${hb.last_error || 'sin detalle'}`
+        : `${hb.checked_campaigns} campaña(s) activa(s) revisada(s) · ${hb.paused_count} auto-pausa(s)`;
+    return { label: `Última revisión automática: ${ago}`, tone, minutesAgo, detail };
+}
+
+/**
+ * Splits "Inversión total" so the subtitle ALWAYS adds up to the big number (to the cent):
+ * Leads + Crecimiento + IA = Total.
+ */
+export function buildInvestmentBreakdown(input: {
+    totalInvestment: number;
+    metaSpend: number;
+    leadSpend: number;
+    otherSpend: number;
+    aiCost: number;
+}): string {
+    const toCents = (n: number) => Math.round((Number(n) || 0) * 100);
+    const totalC = toCents(input.totalInvestment);
+    const otherC = Math.max(0, toCents(input.otherSpend));
+    const metaC = toCents(input.metaSpend);
+    const leadC = otherC > 0 ? Math.max(0, metaC - otherC) : metaC;
+    const aiC = Math.max(0, totalC - leadC - otherC);
+    const parts: string[] = [];
+    if (otherC > 0) {
+        parts.push(`${fmtUsd(leadC / 100)} Leads`, `${fmtUsd(otherC / 100)} Crecimiento`);
+    } else {
+        parts.push(`Meta Ads ${fmtUsd(leadC / 100)}`);
+    }
+    if (aiC > 0) {
+        parts.push(`IA ${fmtUsd(aiC / 100)}`);
+    } else if ((Number(input.aiCost) || 0) > 0) {
+        parts.push('IA <$0.01');
+    }
+    return parts.join(' · ');
+}
+
+/** Toast text after activating/pausing a campaign — warns when ads remain paused. */
+export function buildToggleResultMessage(
+    campaignName: string,
+    nextStatus: 'ACTIVE' | 'PAUSED',
+    res: {
+        verified_status?: string;
+        draft_children_activated?: number;
+        paused_children_ads?: number;
+        active_ads_after?: number | null;
+    },
+): { text: string; warn: boolean } {
+    const verified = res.verified_status || nextStatus;
+    if (nextStatus === 'PAUSED') {
+        return { text: `Campaña "${campaignName}" pausada y verificada en Meta (${verified})`, warn: false };
+    }
+    if (typeof res.active_ads_after === 'number' && res.active_ads_after === 0) {
+        return {
+            text: `Campaña "${campaignName}" activada (${verified}), pero sus anuncios siguen pausados: no gastará hasta activar un anuncio.`,
+            warn: true,
+        };
+    }
+    const pausedNote =
+        (res.paused_children_ads || 0) > 0
+            ? ` · ${res.paused_children_ads} anuncio(s) pausado(s) a propósito se mantienen pausados`
+            : '';
+    return { text: `Campaña "${campaignName}" activada y verificada en Meta (${verified})${pausedNote}`, warn: false };
+}
 
 export function fmtUsd(n: number | null | undefined, decimals = 2): string {
     const val = Number(n) || 0;

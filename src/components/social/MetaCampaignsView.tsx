@@ -28,6 +28,7 @@ import { InfoHint } from '../InfoHint';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
 import {
+    buildToggleResultMessage,
     computeCampaignHealthAlerts,
     fmtCompactMetric,
     fmtUsd,
@@ -62,6 +63,7 @@ interface MetaCampaignsViewProps {
     onRefresh?: () => void;
     guardrailRule?: MetaAdsGuardrailRule | null;
     onOpenGuardrails?: () => void;
+    canManageMetaAds?: boolean;
 }
 
 export function MetaCampaignsView({
@@ -86,6 +88,7 @@ export function MetaCampaignsView({
     onRefresh,
     guardrailRule,
     onOpenGuardrails,
+    canManageMetaAds = true,
 }: MetaCampaignsViewProps) {
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [sortMode, setSortMode] = useState<SortMode>('spend');
@@ -142,6 +145,10 @@ export function MetaCampaignsView({
 
     const handleToggleCampaignStatus = async (c: MetaAdsCampaignPoint, forceStatus?: 'ACTIVE' | 'PAUSED') => {
         if (!companyId || !/^\d+$/.test(c.campaign_id)) return;
+        if (!canManageMetaAds) {
+            toast.error('Solo un administrador puede pausar o activar campañas en Meta.');
+            return;
+        }
         const nextStatus = forceStatus || (c.normalized_status === 'active' ? 'PAUSED' : 'ACTIVE');
         setTogglingId(c.campaign_id);
         try {
@@ -150,12 +157,9 @@ export function MetaCampaignsView({
                 status: nextStatus,
                 ad_account_id: selectedAdAccountId,
             });
-            const verifiedLabel = res.verified_status || nextStatus;
-            toast.success(
-                nextStatus === 'ACTIVE'
-                    ? `Campaña "${c.campaign_name}" activada y verificada en Meta (${verifiedLabel})`
-                    : `Campaña "${c.campaign_name}" pausada y verificada en Meta (${verifiedLabel})`,
-            );
+            const msg = buildToggleResultMessage(c.campaign_name, nextStatus, res);
+            if (msg.warn) toast(msg.text, { icon: '⚠️', duration: 8000 });
+            else toast.success(msg.text);
             onRefresh?.();
         } catch (err: any) {
             toast.error(err?.message || 'No se pudo cambiar el estado en Meta');
@@ -338,7 +342,13 @@ export function MetaCampaignsView({
                         const isCrit = al.severity === 'critical';
                         const isPauseAction =
                             (al.type === 'lifetime_end_rush' || al.type === 'daily_overspend' || al.type === 'high_cpl_spike') &&
-                            matchedCamp?.normalized_status === 'active';
+                            matchedCamp?.normalized_status === 'active' &&
+                            canManageMetaAds;
+                        const isDetailAction =
+                            (al.type === 'delivery_issue' || al.type === 'active_no_delivery') && Boolean(matchedCamp);
+                        const isSpendAlertReadOnly =
+                            (al.type === 'lifetime_end_rush' || al.type === 'daily_overspend' || al.type === 'high_cpl_spike') &&
+                            !isPauseAction;
                         return (
                             <div
                                 key={al.id}
@@ -365,6 +375,10 @@ export function MetaCampaignsView({
                                     onClick={() => {
                                         if (isPauseAction && matchedCamp) {
                                             handleToggleCampaignStatus(matchedCamp, 'PAUSED');
+                                        } else if (isDetailAction && matchedCamp) {
+                                            setSelectedCampaign(matchedCamp);
+                                        } else if (isSpendAlertReadOnly) {
+                                            onOpenGuardrails?.();
                                         } else {
                                             setRelaySource(al.type === 'no_active_campaigns' ? null : matchedCamp);
                                             setLauncherOpen(true);
@@ -384,10 +398,12 @@ export function MetaCampaignsView({
                                         ) : (
                                             <Pause className="w-3.5 h-3.5" />
                                         )
+                                    ) : isDetailAction ? (
+                                        <ArrowUpRight className="w-3.5 h-3.5" />
                                     ) : (
                                         <Plus className="w-3.5 h-3.5" />
                                     )}
-                                    {al.cta_label}
+                                    {isSpendAlertReadOnly ? 'Ver reglas' : al.cta_label}
                                 </button>
                             </div>
                         );
@@ -760,6 +776,27 @@ export function MetaCampaignsView({
                                                                     ? ` · ${c.days_left}d restantes`
                                                                     : ''}
                                                             </div>
+                                                            {(c.delivery_issues?.length || 0) > 0 && (
+                                                                <div
+                                                                    className={`mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                                                        c.delivery_issues!.some((i) => i.severity === 'critical')
+                                                                            ? 'bg-rose-50 text-rose-700'
+                                                                            : 'bg-amber-50 text-amber-800'
+                                                                    }`}
+                                                                    title={c.delivery_issues!.map((i) => `${i.name}: ${i.message}`).join('\n')}
+                                                                >
+                                                                    <AlertTriangle className="w-3 h-3" />
+                                                                    {c.delivery_issues![0].message.split(' · ')[0]}
+                                                                    {c.delivery_issues!.length > 1 ? ` (+${c.delivery_issues!.length - 1})` : ''}
+                                                                </div>
+                                                            )}
+                                                            {(c.delivery_issues?.length || 0) === 0 &&
+                                                                c.normalized_status === 'active' &&
+                                                                c.spend === 0 && (
+                                                                    <div className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800">
+                                                                        Activa · $0 en el período
+                                                                    </div>
+                                                                )}
                                                         </div>
                                                     </div>
                                                 </td>
@@ -775,16 +812,17 @@ export function MetaCampaignsView({
                                                     <div className="font-bold text-slate-900 tabular-nums">
                                                         {budgetSummary.primary}
                                                     </div>
-                                                    {budgetSummary.secondary && (
-                                                        <div
-                                                            className={`text-[10.5px] ${
-                                                                c.lifetime_rush_risk
-                                                                    ? 'text-rose-600 font-bold'
-                                                                    : 'text-slate-400'
-                                                            }`}
-                                                        >
-                                                            {c.lifetime_rush_risk ? 'Riesgo último día' : budgetSummary.secondary}
+                                                    {c.lifetime_rush_risk ? (
+                                                        <div className="text-[10.5px] text-rose-600 font-bold">Riesgo último día</div>
+                                                    ) : typeof c.lifetime_remaining_usd === 'number' && (c.lifetime_budget || 0) > 0 ? (
+                                                        <div className="text-[10.5px] text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
+                                                            Quedan {fmtUsd(c.lifetime_remaining_usd)}
+                                                            {typeof c.lifetime_spend_usd === 'number' ? ` · gastado ${fmtUsd(c.lifetime_spend_usd)}` : ''}
                                                         </div>
+                                                    ) : (
+                                                        budgetSummary.secondary && (
+                                                            <div className="text-[10.5px] text-slate-400">{budgetSummary.secondary}</div>
+                                                        )
                                                     )}
                                                 </td>
                                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -867,7 +905,7 @@ export function MetaCampaignsView({
                                                 </td>
                                                 <td className="py-3.5 px-6 text-right whitespace-nowrap">
                                                     <div className="inline-flex items-center justify-end gap-2">
-                                                        {connected && /^\d+$/.test(c.campaign_id) && c.normalized_status !== 'completed' && (
+                                                        {connected && canManageMetaAds && /^\d+$/.test(c.campaign_id) && c.normalized_status !== 'completed' && (
                                                             <button
                                                                 type="button"
                                                                 disabled={togglingId === c.campaign_id}
