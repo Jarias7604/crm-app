@@ -5,8 +5,9 @@ import { pathToFileURL } from 'node:url';
 
 const WORKSPACE = process.cwd();
 const SOCIAL_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/screenshots_sop';
+const V24_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v24_shots';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Social_Planning_Conector_ChatGPT_CRM.pdf');
-const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/scratch_sop_social_planning.html';
+const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/scratch_sop_social_planning.html';
 
 function resolveChromePath() {
   const candidates = [
@@ -46,6 +47,10 @@ const cAddMcp = loadShot(SOCIAL_SHOTS, 'c_01_chatgpt_plugins_add_mcp.png');
 const cOauth = loadShot(SOCIAL_SHOTS, 'c_02_crm_oauth_autorizar.png');
 const cConnected = loadShot(SOCIAL_SHOTS, 'c_03_chatgpt_plugin_conectado.png');
 const cLive = loadShot(SOCIAL_SHOTS, 'c_04_chatgpt_prueba_vivo.png');
+const v24Desglose = loadShot(V24_SHOTS, 'v24_02_resumen_desglose.png');
+const v24Adsets = loadShot(V24_SHOTS, 'v24_03_detalle_adsets.png');
+const v24Monitor = loadShot(V24_SHOTS, 'v24_04_monitor_proteccion.png');
+const v24Launcher = loadShot(V24_SHOTS, 'v24_05_launcher_seguro.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -180,7 +185,7 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.3 · ROI Meta Ads Real + Erróneos + Redirecciones CRM y Seguimiento Sin Contactar</span>
+    <span>Marketing y Redes Sociales / Versión 2.4 · Presupuesto Real (AdSets), Candado $5/día y Monitor Automático 15 min</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -198,8 +203,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.3 · ROI Meta Ads Real + Erróneos + Redirecciones 1-Clic al CRM (Sin Contactar por Asesor)</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.4 · Presupuesto Real (AdSets), Candado $5/día y Monitor Automático Anti-Sobregasto (15 min)</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">30 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
         <tr><td class="kv-key">Relación operativa</td><td class="kv-val">Extiende Social Media Hub y Reportes BI sin alterar conexiones actuales</td></tr>
@@ -219,7 +224,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <p class="body-p" style="color:#475569;">Distribución prevista: Dirección, Marketing y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 13)}
+  ${ftr(1, 14)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO -->
@@ -282,7 +287,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <p class="body-p"><strong>Resultado esperado:</strong> flujo completo desde la creación en ChatGPT hasta publicación o programación visual en Calendario por Horas, con vista previa real antes de publicar.</p>
     <p class="body-p"><strong>Aislamiento SaaS:</strong> cualquier empresa con <code>ai_content_studio_enabled = false</code> no visualiza el módulo ni puede autorizar ChatGPT (HTTP 403 en servidor).</p>
   </div>
-  ${ftr(2, 13)}
+  ${ftr(2, 14)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -348,7 +353,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h3 class="sub-h">Criterio multi-empresa y costo \$0 API</h3>
     <p class="body-p">La generación visual se ejecuta con el motor nativo de <strong>ChatGPT Plus (\$20/mes)</strong> conectado mediante <em>Plugins → Custom MCP server</em> (<code>https://www.ariascrm.com/mcp</code>), sin gasto adicional de API de imágenes y preservando intacto el módulo clásico <strong>Social Media Hub</strong> (<code>/marketing/social</code>).</p>
   </div>
-  ${ftr(3, 13)}
+  ${ftr(3, 14)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN -->
@@ -380,18 +385,21 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="step-hdr"><span class="num">01 ·</span> Vincular todos los canales necesarios (Iclesia, Arias Defense o clientes SaaS)</div>
     <p class="body-p">En <strong>Planning → Conexiones</strong>, pulsar <strong>+ Conectar canal de YouTube</strong>, elegir la cuenta Google y seleccionar el canal (ej. <em>Iclesia</em>). Repetir 1 vez para agregar otro canal (ej. <em>Arias Defense Components</em>) sin configurar llaves ni APIs manuales.</p>
   </div>
-  ${ftr(4, 13)}
+  ${ftr(4, 14)}
 </section>
 
 <!-- PAGE 5: 04 / CONTROL OPERATIVO Y SUPERVISIÓN -->
 <section class="page">
   <div>
-    ${hdr()}
+    <div class="top-rule" style="margin-bottom:14px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
     <div class="kicker">04 / CONTROL OPERATIVO Y SUPERVISIÓN</div>
-    <h1 class="sec-h1">Estados, verificación y control documental</h1>
-    <p class="lead-p">Interpretación de indicadores en Lista/Calendario y lista de chequeo semanal para Dirección.</p>
+    <h1 class="sec-h1" style="font-size:20px;">Estados, verificación y control documental</h1>
+    <p class="lead-p" style="margin-bottom:8px;">Interpretación de indicadores en Lista/Calendario y lista de chequeo semanal para Dirección.</p>
 
-    <table class="inst">
+    <table class="inst" style="margin-bottom:9px;">
       <thead>
         <tr>
           <th style="width:20%;">Estado visible</th>
@@ -428,8 +436,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
 
-    <h3 class="sub-h">Lista de verificación semanal</h3>
-    <table class="inst">
+    <h3 class="sub-h" style="margin:6px 0 4px 0;">Lista de verificación semanal</h3>
+    <table class="inst" style="margin-bottom:6px;">
       <thead>
         <tr><th style="width:26%;">Control</th><th style="width:48%;">Criterio de verificación</th><th style="width:26%;">Resultado</th></tr>
       </thead>
@@ -438,23 +446,24 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><td><strong>Continuidad editorial</strong></td><td>Numeración de episodios AI + LEAN™ continua sin duplicados en <em>Lista</em>.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
       </tbody>
     </table>
-    <p class="body-p" style="color:#475569;margin-bottom:10px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
+    <p class="body-p" style="color:#475569;margin-bottom:6px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
 
-    <h3 class="sub-h">Cuatro reglas de oro</h3>
-    <ul class="rules-list">
-      <li><strong>01.</strong> Nunca re-crear en herramientas externas como Metricool lo que ya diseñó ChatGPT Plus; enviarlo directo vía MCP.</li>
-      <li><strong>02.</strong> Revisar siempre la pestaña <strong>Vista previa en vivo</strong> antes de lanzar o programar publicaciones multicuenta.</li>
-      <li><strong>03.</strong> Confirmar la hora local El Salvador (<code>-06:00</code>) en la barra superior antes de programar en la grilla horaria.</li>
-      <li><strong>04.</strong> No alterar el módulo clásico <code>Social Media Hub (/marketing/social)</code>; operar toda la planificación en <code>Planning</code>.</li>
+    <h3 class="sub-h" style="margin:6px 0 4px 0;">Cuatro reglas de oro</h3>
+    <ul class="rules-list" style="margin:4px 0 8px 0;">
+      <li style="margin-bottom:3px;"><strong>01.</strong> Nunca re-crear en herramientas externas como Metricool lo que ya diseñó ChatGPT Plus; enviarlo directo vía MCP.</li>
+      <li style="margin-bottom:3px;"><strong>02.</strong> Revisar siempre la pestaña <strong>Vista previa en vivo</strong> antes de lanzar o programar publicaciones multicuenta.</li>
+      <li style="margin-bottom:3px;"><strong>03.</strong> Confirmar la hora local El Salvador (<code>-06:00</code>) en la barra superior antes de programar en la grilla horaria.</li>
+      <li style="margin-bottom:3px;"><strong>04.</strong> No alterar el módulo clásico <code>Social Media Hub (/marketing/social)</code>; operar toda la planificación en <code>Planning</code>.</li>
     </ul>
 
-    <h3 class="sub-h">Historial documental</h3>
-    <table class="inst" style="margin-bottom:0;">
+    <h3 class="sub-h" style="margin:6px 0 4px 0;">Historial documental</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.8px;">
       <thead>
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>2.3 / 28 Nov. 2026</strong></td><td>Agrega redirección en 1 clic a <code>/leads</code> en las 5 tarjetas operativas y panel de presión <strong>Sin contactar por asesor</strong> (días de espera, chips por asesor y aviso WhatsApp).</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td><strong>2.4 / 30 Nov. 2026</strong></td><td>Agrega lectura real de presupuestos a nivel <strong>AdSets</strong> (diario y <em>lifetime</em>), desglose de campañas y gasto <em>Hoy</em> directo en <strong>Resumen y ROI</strong>, candado estricto <code>$5/día</code> en el lanzador (bloqueando campañas <em>lifetime</em> por vencer) y <strong>Monitor Automático cada 15 min</strong> con auto-pausa verificada en Meta y alerta por correo.</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td>2.3 / 28 Nov. 2026</td><td>Agrega redirección en 1 clic a <code>/leads</code> en las 5 tarjetas operativas y panel de presión <strong>Sin contactar por asesor</strong> (días de espera, chips por asesor y aviso WhatsApp).</td><td>Superada por v2.4</td></tr>
         <tr><td>2.2 / 28 Nov. 2026</td><td>Inicia <strong>Resumen y ROI</strong> en <em>Solo Meta Ads</em>, corrige <strong>Alcance único</strong> deduplicado de cuenta, separa <strong>CPL Leads</strong> vs global, agrega comparativo vs período anterior, panel <strong>Erróneos (llegaron mal) + Pipeline</strong> y alerta <em>Revisar fechas</em>.</td><td>Superada por v2.3</td></tr>
         <tr><td>2.1 / 28 Nov. 2026</td><td>Elimina tarjeta duplicada en <strong>Campañas Meta</strong> y conecta atribución 3 niveles (Nombre Campaña, Anuncio/Conjunto Meta y Sheet) para llenar la columna <strong>CRM (Leads · Cierres)</strong> con leads ingresados, cierres ganados y ROAS por campaña.</td><td>Superada por v2.2</td></tr>
         <tr><td>2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo limpio de <strong>Rendimiento comercial</strong> en <strong>Resumen y ROI</strong> (franja única con ROI%, gráfica <em>Inversión y ventas ganadas</em> + <em>Origen de los cierres</em> + embudo vertical <em>De Meta Ads al CRM</em> con Alcance y CTR) y unificación visual en <strong>Ventas y cohortes</strong>.</td><td>Superada por v2.1</td></tr>
@@ -462,7 +471,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(5, 13)}
+  ${ftr(5, 14)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Calendario Horario + Lista) -->
@@ -497,7 +506,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 2. Tabla comercial con íconos oficiales por red, origen ChatGPT, indicador de estado y menú contextual.</div>
   </div>
-  ${ftr(6, 13)}
+  ${ftr(6, 14)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Editor 2 Columnas + Conexiones) -->
@@ -532,7 +541,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 4. Panel de Conexiones actualizado con Facebook, Instagram, YouTube Multi-Canal y tarjeta activa Meta Ads.</div>
   </div>
-  ${ftr(7, 13)}
+  ${ftr(7, 14)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Eliminados + Modal ChatGPT MCP) -->
@@ -566,7 +575,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 6. Modal comercial del Conector ChatGPT Plus con enlace MCP único y control de permisos por integrante.</div>
   </div>
-  ${ftr(8, 13)}
+  ${ftr(8, 14)}
 </section>
 
 <!-- PAGE 9: 08 / PROCEDIMIENTO VISUAL (Configurar Plugin MCP y Autorizar OAuth en 1 clic) -->
@@ -601,7 +610,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 8. Pantalla oficial de consentimiento OAuth 2.1 garantizando aislamiento estricto multi-empresa.</div>
   </div>
-  ${ftr(9, 13)}
+  ${ftr(9, 14)}
 </section>
 
 <!-- PAGE 10: 09 / PROCEDIMIENTO VISUAL (Plugin Conectado, Prueba Real & Privacidad) -->
@@ -633,7 +642,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 10. Consulta real ejecutada desde ChatGPT Plus devolviendo las páginas conectadas de Arias Defense.</div>
   </div>
-  ${ftr(10, 13)}
+  ${ftr(10, 14)}
 </section>
 
 <!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Salud Operativa Erróneos + Ventas & Cohorte CRM) -->
@@ -666,7 +675,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de cierres con detección automática de inconsistencias entre fecha de ingreso CRM y fecha de cierre.</div>
   </div>
-  ${ftr(11, 13)}
+  ${ftr(11, 14)}
 </section>
 
 <!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Campañas Meta Desktop + Detalle + Móvil) -->
@@ -705,7 +714,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Detalle de Campaña (izquierda) con trazabilidad de leads erróneos y válidos, y vista móvil nativa (derecha).</div>
   </div>
-  ${ftr(12, 13)}
+  ${ftr(12, 14)}
 </section>
 
 <!-- PAGE 13: 12 / REPORTES BI Y FÓRMULAS ROI -->
@@ -745,7 +754,65 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="privacy-title" style="margin-top:4px;">Control de privacidad</div>
     <p class="body-p" style="color:#475569;margin-bottom:0;">Las capturas fueron tomadas sin exponer credenciales ni tokens publicitarios. La conexión Meta Ads usa permiso <code>ads_read</code> de solo lectura y no altera Metricool ni campañas activas. Uso exclusivo de Arias Defense Components LLC.</p>
   </div>
-  ${ftr(13, 13)}
+  ${ftr(13, 14)}
+</section>
+
+<!-- PAGE 14: 13 / CONTROL DE PRESUPUESTO REAL, CANDADO $5/DÍA Y MONITOR AUTOMÁTICO -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">13 / CONTROL DE PRESUPUESTO Y PROTECCIÓN AUTOMÁTICA</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Presupuesto Real (AdSets), Candado \$5/día y Monitor Automático (15 min)</h1>
+    <p class="lead-p" style="margin-bottom:4px;">Previene sobregastos y quemados de fin de mes en campañas <em>lifetime</em> con visibilidad total en <strong>Resumen y ROI</strong> y auto-pausa verificada en Meta.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">16 ·</span> Auditar gasto de Hoy, tasa Clic→Form y presupuestos de AdSets en Resumen y ROI</div>
+    <p class="body-p" style="margin-bottom:3px;"><strong>Resumen y ROI</strong> muestra <strong>Clics en enlace (% → form.)</strong>, <strong>CPM/CPC</strong> y el <strong>Desglose por campaña y presupuesto real</strong> (leyendo cada AdSet desde Meta). Al abrir una campaña se listan todos sus conjuntos con su monto diario o <em>lifetime</em> exacto.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 2px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v24Desglose}" alt="Desglose por campaña y presupuesto real en Resumen y ROI" />
+        <div class="callout-box" style="left:66.0%;top:20.0%;width:30.5%;height:48.0%;"><span class="callout-tag right">1. Clic→Form · CPM · CPC</span></div>
+        <div class="callout-box" style="left:20.0%;top:73.5%;width:77.0%;height:26.0%;"><span class="callout-tag">2. Presupuesto real + Hoy</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v24Adsets}" alt="Detalle de Conjuntos de anuncios y presupuestos reales en Meta" />
+        <div class="callout-box" style="left:62.5%;top:21.0%;width:35.5%;height:14.0%;"><span class="callout-tag right">3. Gastado vs Presup.</span></div>
+        <div class="callout-box" style="left:62.5%;top:36.5%;width:35.5%;height:28.0%;"><span class="callout-tag right">4. AdSets (4 conj.)</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:4px;">Figura 16. Desglose de campañas y presupuesto real en Resumen y ROI (izquierda) y tabla exacta de AdSets en el panel Detalle (derecha).</div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">17 ·</span> Operar el Monitor Automático (15 min) y el Candado \$5/día en + Nueva campaña</div>
+    <p class="body-p" style="margin-bottom:3px;">El cron <code>meta-ads-guardrail-monitor-15m</code> evalúa cada 15 min sobregastos, quemado de último día y CPL alto, auto-pausa en Meta con verificación de estado y notifica por correo. El lanzador prioriza <strong>Campaña nueva (\$/día exacto)</strong> y bloquea compartir campañas por vencer.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 2px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v24Monitor}" alt="Monitor automático anti-sobregasto cada 15 minutos" />
+        <div class="callout-box" style="left:26.5%;top:19.5%;width:47.0%;height:8.5%;"><span class="callout-tag">1. Monitor 15m + Auto-pausa</span></div>
+        <div class="callout-box" style="left:26.5%;top:29.0%;width:47.0%;height:39.5%;"><span class="callout-tag right">2. Topes CPL / Diario / Lifetime</span></div>
+        <div class="callout-box" style="left:58.0%;top:70.5%;width:13.5%;height:5.5%;"><span class="callout-tag bottom right">3. Revisar ya</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v24Launcher}" alt="Lanzador con Campaña nueva segura y preset 5 dólares diarios" />
+        <div class="callout-box" style="left:48.5%;top:19.5%;width:31.0%;height:5.5%;"><span class="callout-tag right">4. Modo seguro por defecto</span></div>
+        <div class="callout-box" style="left:20.0%;top:32.5%;width:21.0%;height:11.5%;"><span class="callout-tag bottom">5. Presupuesto \$5/día</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:4px;">Figura 17. Reglas del Monitor Automático cada 15 min (izquierda) y lanzador en modo Campaña nueva con presupuesto diario exacto (derecha).</div>
+
+    <table class="inst" style="margin-bottom:0;">
+      <thead>
+        <tr><th style="width:26%;">Regla automática</th><th style="width:34%;">Condición de disparo (Hoy SV)</th><th style="width:40%;">Acción ejecutada y verificación</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Sobregasto diario</strong></td><td><code>Gasto hoy &gt; max(presup. × 120%, +\$1.50)</code></td><td>Auto-pausa en Meta + <code>GET</code> de estado verificado + alerta email.</td></tr>
+        <tr><td><strong>Quemado fin lifetime</strong></td><td><code>dias_restantes ≤ 1</code> y <code>gasto hoy ≥ \$35</code></td><td>Detiene aceleración de saldo residual de último día en campañas <em>lifetime</em>.</td></tr>
+        <tr><td><strong>CPL disparado / 0 leads</strong></td><td><code>Gasto hoy ≥ \$20</code> y (<code>CPL &gt; \$18</code> o <code>0 leads</code>)</td><td>Pausa campaña antes de seguir quemando pauta ineficiente en el día.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(14, 14)}
 </section>
 
 </body>
