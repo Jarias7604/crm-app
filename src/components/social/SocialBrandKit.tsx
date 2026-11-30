@@ -743,7 +743,7 @@ export function SocialConnectionsGrid({
                                 Opción 2 · Token Permanente (Business Manager — Recomendado)
                             </div>
                             <p className="text-[11px] text-slate-500">
-                                Pega el token de Usuario del Sistema con permisos <code>ads_read</code> y <code>ads_management</code>. No caduca ni depende de revisión de app.
+                                Pega el token de Usuario del Sistema con permisos <code>ads_read</code>, <code>ads_management</code>, <code>leads_retrieval</code> y <code>pages_manage_ads</code> para crear campañas y recibir leads directo sin Google Sheets. No caduca ni depende de revisión de app.
                             </p>
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">

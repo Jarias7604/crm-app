@@ -1826,6 +1826,7 @@ export function PlanningAnalyticsTab({
                     summary={summary}
                     winner={data?.campaign_winner}
                     unattributedCrm={data?.unattributed_crm}
+                    crmDirectCampaigns={data?.crm_direct_campaigns}
                     wonItems={allWonItems}
                     metaQuality={metaQuality}
                     comparison={comp}

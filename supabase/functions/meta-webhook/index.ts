@@ -1,108 +1,201 @@
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+    ingestDirectMetaLead,
+    matchesCrmDirectCampaign,
+} from "../_shared/metaDirectLeadIntake.ts";
 
 /**
- * 🚀 META WEBHOOK HANDLER — WhatsApp Messages + Lead Ads (Facebook/Instagram)
+ * 🚀 META WEBHOOK HANDLER — WhatsApp Messages + Multi-Tenant Direct Lead Ads
  * ---------------------------------------------------------------------------
- * POST body.object === 'page'                      → Meta Lead Ads → creates CRM lead
+ * POST body.object === 'page'                      → Meta Lead Ads → ONLY CRM-created campaigns → /leads + Calificador IA
  * POST body.object === 'whatsapp_business_account' → WhatsApp messages → AI chat processor
  * GET                                              → Meta webhook verification
- *
- * Required env vars:
- *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
- *   META_PAGE_ACCESS_TOKEN  (for fetching Lead Ads field data from Graph API)
  */
 
 const SUPABASE_URL            = Deno.env.get('CRM_SUPABASE_URL') || Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('CRM_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-// ─── LEAD ADS PROCESSOR ──────────────────────────────────────────────────────
-async function processLeadAd(entry: any, companyId: string, platform: 'facebook' | 'instagram') {
+async function resolveLeadAdCompanyId(
+    explicitCompanyId: string | null,
+    pageId: string,
+    adId: string,
+    formId: string,
+): Promise<string | null> {
+    if (explicitCompanyId) return explicitCompanyId;
+
+    if (adId) {
+        const { data: byAd } = await supabase
+            .from('meta_crm_campaigns')
+            .select('company_id')
+            .eq('ad_id', adId)
+            .eq('intake_mode', 'crm_direct')
+            .limit(1)
+            .maybeSingle();
+        if (byAd?.company_id) return byAd.company_id;
+    }
+
+    if (formId) {
+        const { data: byForm } = await supabase
+            .from('meta_crm_campaigns')
+            .select('company_id')
+            .eq('form_id', formId)
+            .eq('intake_mode', 'crm_direct')
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+        if (byForm?.company_id) return byForm.company_id;
+    }
+
+    if (pageId) {
+        const { data: byPageReg } = await supabase
+            .from('meta_crm_campaigns')
+            .select('company_id')
+            .eq('page_id', pageId)
+            .eq('intake_mode', 'crm_direct')
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+        if (byPageReg?.company_id) return byPageReg.company_id;
+
+        const { data: fbRows } = await supabase
+            .from('social_accounts')
+            .select('company_id, account_id, metadata')
+            .eq('platform', 'facebook')
+            .eq('is_active', true)
+            .limit(50);
+
+        const fbMatch = (fbRows || []).find(
+            (r: any) => String(r?.account_id || '') === pageId || String(r?.metadata?.page_id || '') === pageId,
+        );
+        if (fbMatch?.company_id) return fbMatch.company_id;
+    }
+
+    return null;
+}
+
+// ─── MULTI-TENANT DIRECT LEAD ADS PROCESSOR ───────────────────────────────────
+async function processLeadAd(entry: any, explicitCompanyId: string | null) {
     try {
+        const entryPageId = String(entry?.id || '').trim();
         const changes = entry.changes || [];
+        const sheetsSecret = Deno.env.get('SHEETS_SYNC_SECRET') || '';
+
         for (const change of changes) {
             if (change.field !== 'leadgen') continue;
 
-            const leadgenId = change.value?.leadgen_id;
-            const formId    = change.value?.form_id;
+            const leadgenId = String(change.value?.leadgen_id || '').trim();
+            const formId    = String(change.value?.form_id || '').trim();
+            const adId      = String(change.value?.ad_id || '').trim();
+            const pageId    = String(change.value?.page_id || entryPageId).trim();
             if (!leadgenId) continue;
 
-            // Fetch full lead data from Meta Graph API
-            const metaToken = Deno.env.get('META_PAGE_ACCESS_TOKEN');
-            if (!metaToken) {
-                console.error('META_PAGE_ACCESS_TOKEN not set — cannot fetch lead details');
+            const companyId = await resolveLeadAdCompanyId(explicitCompanyId, pageId, adId, formId);
+            if (!companyId) {
+                console.warn(`[meta-webhook] Ignored leadgen ${leadgenId}: could not resolve companyId for page ${pageId}`);
                 continue;
             }
 
-            const graphRes = await fetch(
-                `https://graph.facebook.com/v19.0/${leadgenId}?fields=field_data,created_time,ad_name,campaign_name,form_id&access_token=${metaToken}`
+            const [{ data: accRows }, { data: crmCampaigns }] = await Promise.all([
+                supabase
+                    .from('social_accounts')
+                    .select('platform, account_id, access_token, metadata')
+                    .eq('company_id', companyId)
+                    .in('platform', ['facebook', 'meta_ads'])
+                    .eq('is_active', true),
+                supabase
+                    .from('meta_crm_campaigns')
+                    .select('*')
+                    .eq('company_id', companyId)
+                    .eq('intake_mode', 'crm_direct'),
+            ]);
+
+            if (!crmCampaigns || crmCampaigns.length === 0) {
+                console.log(`[meta-webhook] Ignored external campaign lead (no CRM-direct campaigns for company ${companyId})`);
+                continue;
+            }
+
+            const pageAcc = (accRows || []).find(
+                (r: any) =>
+                    r.platform === 'facebook' &&
+                    (String(r.account_id || '') === pageId || String(r.metadata?.page_id || '') === pageId),
             );
-            const leadData = await graphRes.json();
+            const metaAdsTokens = (accRows || [])
+                .filter((r: any) => r.platform === 'meta_ads' && r.access_token)
+                .map((r: any) => String(r.access_token).trim());
 
-            if (leadData.error) {
-                console.error('Meta Graph API error:', leadData.error);
+            const candidateTokens = [...new Set([
+                pageAcc?.access_token ? String(pageAcc.access_token).trim() : '',
+                ...metaAdsTokens,
+                String(Deno.env.get('META_PAGE_ACCESS_TOKEN') || '').trim(),
+            ].filter(Boolean))];
+
+            if (candidateTokens.length === 0) {
+                console.error(`[meta-webhook] No Meta tokens available for company ${companyId}`);
                 continue;
             }
 
-            // Parse field_data [] → flat key/value map
-            const fields: Record<string, string> = {};
-            for (const field of (leadData.field_data || [])) {
-                fields[field.name?.toLowerCase()] = field.values?.[0] || '';
+            let leadData: any = null;
+            let lastErr: any = null;
+            for (const tok of candidateTokens) {
+                const graphRes = await fetch(
+                    `https://graph.facebook.com/v22.0/${encodeURIComponent(leadgenId)}?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&access_token=${encodeURIComponent(tok)}`,
+                );
+                const parsed = await graphRes.json().catch(() => ({}));
+                if (graphRes.ok && !parsed?.error && parsed?.id) {
+                    leadData = parsed;
+                    break;
+                }
+                lastErr = parsed?.error || parsed;
             }
 
-            const name    = fields['full_name']
-                         || fields['name']
-                         || `${fields['first_name'] || ''} ${fields['last_name'] || ''}`.trim()
-                         || 'Lead desde Meta Ads';
-            const email   = fields['email'] || '';
-            const phone   = fields['phone_number'] || fields['phone'] || '';
-            const company = fields['company_name'] || fields['company'] || '';
-            const source  = platform === 'instagram' ? 'Instagram Ads' : 'Facebook Ads';
-
-            // Build notes with ad context + any extra fields
-            const extraFields = Object.entries(fields)
-                .filter(([k]) => !['full_name','name','first_name','last_name','email','phone_number','phone','company_name','company'].includes(k))
-                .map(([k, v]) => `${k}: ${v}`);
-
-            const notes = [
-                leadData.ad_name       ? `📢 Anuncio: ${leadData.ad_name}`      : '',
-                leadData.campaign_name ? `📣 Campaña: ${leadData.campaign_name}` : '',
-                `🆔 Lead Form ID: ${formId || 'n/a'}`,
-                ...extraFields,
-            ].filter(Boolean).join('\n');
-
-            // Insert lead into CRM
-            const { data: lead, error: leadError } = await supabase
-                .from('leads')
-                .insert({
-                    name,
-                    email:        email   || null,
-                    phone:        phone   || null,
-                    company_name: company || null,
-                    source,
-                    status:       'Prospecto',
-                    company_id:   companyId,
-                    notes:        notes   || null,
-                    created_at:   new Date().toISOString(),
-                })
-                .select('id')
-                .single();
-
-            if (leadError) {
-                console.error(`Error creating lead from ${source}:`, leadError);
-            } else {
-                console.log(`✅ Lead created from ${source}: ${name} (ID: ${lead?.id})`);
-
-                // Traceability note in lead_notes
-                await supabase.from('lead_notes').insert({
-                    lead_id:    lead?.id,
-                    company_id: companyId,
-                    content:    `Lead capturado automáticamente desde ${source}.\n${notes}`,
-                    created_at: new Date().toISOString(),
-                });
+            if (!leadData) {
+                console.error('[meta-webhook] Meta Graph API error fetching leadgen:', lastErr);
+                continue;
             }
+
+            const matched = matchesCrmDirectCampaign(crmCampaigns, {
+                campaign_id: leadData.campaign_id,
+                ad_id: leadData.ad_id || adId,
+                form_id: leadData.form_id || formId,
+            });
+
+            if (!matched) {
+                console.log(
+                    `[meta-webhook] Ignored external campaign lead (campaign=${leadData.campaign_id || 'n/a'}, ad=${leadData.ad_id || adId || 'n/a'})`,
+                );
+                continue;
+            }
+
+            const isIg =
+                change.value?.platform === 'instagram' ||
+                String(leadData.platform || '').toLowerCase().includes('ig') ||
+                String(leadData.platform || '').toLowerCase().includes('instagram');
+
+            const ingestRes = await ingestDirectMetaLead(supabase, {
+                companyId,
+                supabaseUrl: SUPABASE_URL,
+                serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY,
+                sheetsSecret,
+                leadData,
+                platform: isIg ? 'instagram' : 'facebook',
+                matchedCrmCampaign: matched,
+            });
+
+            if (ingestRes.action === 'created' || ingestRes.action === 'existing_noted') {
+                await supabase
+                    .from('meta_crm_campaigns')
+                    .update({
+                        leads_synced_count: (Number(matched.leads_synced_count) || 0) + (ingestRes.action === 'created' ? 1 : 0),
+                        last_lead_sync_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', matched.id);
+            }
+
+            console.log(`[meta-webhook] Direct lead ${leadgenId} -> ${ingestRes.action} (leadId=${ingestRes.leadId || 'n/a'})`);
         }
     } catch (err) {
         console.error('processLeadAd error:', err);
@@ -350,19 +443,11 @@ serve(async (req) => {
                 });
             }
 
-            // A. META LEAD ADS ─ Facebook Ads / Instagram Ads ─────────────────
+            // A. META LEAD ADS ─ Multi-Tenant CRM Direct (Facebook / Instagram) ───────
             if (body.object === 'page') {
-                const companyId = url.searchParams.get('company_id');
-                if (!companyId) {
-                    console.error('Lead Ads webhook: missing ?company_id= in URL');
-                    return new Response('OK', { status: 200 });
-                }
-
+                const explicitCompanyId = url.searchParams.get('company_id');
                 for (const entry of (body.entry || [])) {
-                    const isInstagram = (entry.changes || []).some(
-                        (c: any) => c.field === 'leadgen' && c.value?.platform === 'instagram'
-                    );
-                    await processLeadAd(entry, companyId, isInstagram ? 'instagram' : 'facebook');
+                    await processLeadAd(entry, explicitCompanyId);
                 }
                 return new Response('EVENT_RECEIVED', { status: 200 });
             }

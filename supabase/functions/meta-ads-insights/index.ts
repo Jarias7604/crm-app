@@ -27,6 +27,10 @@ import {
   type ExtractedLeadFormOption,
   type LeadQualityLeadInput,
 } from './helpers.ts';
+import {
+  ingestDirectMetaLead,
+  matchesCrmDirectCampaign,
+} from '../_shared/metaDirectLeadIntake.ts';
 
 const META_API_VERSION = 'v22.0';
 const DEFAULT_TZ = 'America/El_Salvador';
@@ -237,6 +241,181 @@ async function upsertMetaAdAccounts(
   return saved;
 }
 
+async function resolvePageAccessTokenForCompany(
+  supabase: any,
+  companyId: string,
+  pageId: string,
+  fallbackAccountToken: string,
+): Promise<string> {
+  const { data: fbRows } = await supabase
+    .from('social_accounts')
+    .select('account_id, access_token, metadata')
+    .eq('company_id', companyId)
+    .eq('platform', 'facebook')
+    .eq('is_active', true);
+
+  const dbMatch = (fbRows || []).find(
+    (r: any) => String(r?.account_id || '') === pageId || String(r?.metadata?.page_id || '') === pageId,
+  );
+
+  const pageTokRes = await fetchJsonWithTimeout(
+    `https://graph.facebook.com/${META_API_VERSION}/${pageId}?fields=access_token&access_token=${encodeURIComponent(fallbackAccountToken)}`,
+  );
+  if (pageTokRes.ok && pageTokRes.data?.access_token) {
+    return String(pageTokRes.data.access_token);
+  }
+  return String(dbMatch?.access_token || fallbackAccountToken || '').trim();
+}
+
+async function syncCompanyCrmDirectLeads(params: {
+  supabase: any;
+  supabaseUrl: string;
+  serviceKey: string;
+  companyId: string;
+  adAccountId?: string | null;
+}) {
+  const { supabase, supabaseUrl, serviceKey, companyId, adAccountId } = params;
+  const sheetsSecret = String(Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
+  const normalizedAccId = normalizeAdAccountId(adAccountId);
+
+  let q = supabase
+    .from('meta_crm_campaigns')
+    .select('*')
+    .eq('company_id', companyId)
+    .eq('intake_mode', 'crm_direct')
+    .order('created_at', { ascending: false })
+    .limit(40);
+  if (normalizedAccId) q = q.eq('ad_account_id', normalizedAccId);
+
+  const { data: campaigns, error: campErr } = await q;
+  if (campErr) throw campErr;
+  if (!campaigns || campaigns.length === 0) {
+    return {
+      ok: true,
+      campaigns_checked: 0,
+      created: 0,
+      existing: 0,
+      skipped: 0,
+      needs_leads_permission: false,
+      error_hint: null,
+    };
+  }
+
+  const { data: accRows } = await supabase
+    .from('social_accounts')
+    .select('platform, account_id, access_token, is_default, metadata')
+    .eq('company_id', companyId)
+    .in('platform', ['meta_ads', 'facebook'])
+    .eq('is_active', true)
+    .order('is_default', { ascending: false });
+
+  let created = 0;
+  let existing = 0;
+  let skipped = 0;
+  let needsLeadsPermission = false;
+  let errorHint: string | null = null;
+
+  for (const camp of campaigns) {
+    const targetId = String(camp.ad_id || camp.form_id || '').trim();
+    if (!targetId) continue;
+
+    const fbRow = (accRows || []).find(
+      (r: any) =>
+        r.platform === 'facebook' &&
+        (String(r.account_id || '') === camp.page_id || String(r.metadata?.page_id || '') === camp.page_id),
+    );
+    const adAccRow = (accRows || []).find(
+      (r: any) => r.platform === 'meta_ads' && String(r.account_id || '') === camp.ad_account_id,
+    );
+    const defaultAdAcc = (accRows || []).find((r: any) => r.platform === 'meta_ads');
+
+    const tokens = [...new Set([
+      adAccRow?.access_token,
+      defaultAdAcc?.access_token,
+      fbRow?.access_token,
+      Deno.env.get('META_PAGE_ACCESS_TOKEN'),
+    ].map((t) => String(t || '').trim()).filter(Boolean))];
+
+    if (tokens.length === 0) continue;
+
+    let leadsList: any[] | null = null;
+    for (const tok of tokens) {
+      const res = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+      );
+      if (res.ok && !res.data?.error && Array.isArray(res.data?.data)) {
+        leadsList = res.data.data;
+        break;
+      }
+      const errObj = res.data?.error;
+      if (isMetaPermissionError(errObj) || /leads_retrieval|pages_manage_ads/i.test(String(errObj?.message || ''))) {
+        needsLeadsPermission = true;
+        errorHint = formatMetaGraphError(
+          errObj,
+          'Tu Token Permanente de Meta Ads necesita habilitar los permisos leads_retrieval y pages_manage_ads para sincronizar leads directo.',
+        );
+      }
+    }
+
+    if (!leadsList) continue;
+
+    let createdForCampaign = 0;
+    for (const leadRow of leadsList) {
+      const matched = matchesCrmDirectCampaign([camp], {
+        campaign_id: leadRow?.campaign_id || (!camp.ad_id ? null : camp.campaign_id),
+        ad_id: leadRow?.ad_id || (camp.ad_id ? camp.ad_id : null),
+        form_id: leadRow?.form_id || camp.form_id,
+      });
+      if (!matched) {
+        skipped++;
+        continue;
+      }
+
+      const isIg =
+        String(leadRow?.platform || '').toLowerCase().includes('ig') ||
+        String(leadRow?.platform || '').toLowerCase().includes('instagram');
+
+      const out = await ingestDirectMetaLead(supabase, {
+        companyId,
+        supabaseUrl,
+        serviceRoleKey: serviceKey,
+        sheetsSecret,
+        leadData: leadRow,
+        platform: isIg ? 'instagram' : 'facebook',
+        matchedCrmCampaign: camp,
+      });
+
+      if (out.action === 'created') {
+        created++;
+        createdForCampaign++;
+      } else if (out.action === 'existing_noted') {
+        existing++;
+      }
+    }
+
+    await supabase
+      .from('meta_crm_campaigns')
+      .update({
+        last_lead_sync_at: new Date().toISOString(),
+        ...(createdForCampaign > 0
+          ? { leads_synced_count: (Number(camp.leads_synced_count) || 0) + createdForCampaign }
+          : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', camp.id);
+  }
+
+  return {
+    ok: true,
+    campaigns_checked: campaigns.length,
+    created,
+    existing,
+    skipped,
+    needs_leads_permission: needsLeadsPermission,
+    error_hint: errorHint,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ ok: false, error: 'Method not allowed' }, 405);
@@ -249,11 +428,46 @@ Deno.serve(async (req: Request) => {
     }
 
     const supabase = createClient(supabaseUrl, serviceKey);
+    const payload = await req.json().catch(() => ({}));
+    const action = String(payload?.action || 'get_insights').trim();
+
+    // ── CRON: 5-minute safety-net direct leads sync for CRM-created campaigns ──
+    if (action === 'cron_sync_crm_direct_leads') {
+      const { data: activeRows } = await supabase
+        .from('meta_crm_campaigns')
+        .select('company_id')
+        .eq('intake_mode', 'crm_direct')
+        .limit(200);
+
+      const companyIds = [...new Set((activeRows || []).map((r: any) => String(r?.company_id || '')).filter(Boolean))];
+      let totalCreated = 0;
+      let totalExisting = 0;
+      let totalChecked = 0;
+
+      for (const cid of companyIds) {
+        const res = await syncCompanyCrmDirectLeads({
+          supabase,
+          supabaseUrl,
+          serviceKey,
+          companyId: cid,
+        });
+        totalCreated += res.created;
+        totalExisting += res.existing;
+        totalChecked += res.campaigns_checked;
+      }
+
+      return json({
+        ok: true,
+        companies_checked: companyIds.length,
+        checked: totalChecked,
+        created: totalCreated,
+        existing: totalExisting,
+      });
+    }
+
     const auth = await resolveAuth(req, supabase);
     if (!auth) return json({ ok: false, error: 'No autorizado' }, 401);
 
-    const payload = await req.json().catch(() => ({}));
-    const action = String(payload?.action || 'get_insights').trim();
     const companyId = String(payload?.company_id || auth.companyId || '').trim();
     if (!companyId || !canAccessCompany(auth, companyId)) {
       return json({ ok: false, error: 'Empresa no autorizada' }, 403);
@@ -421,10 +635,15 @@ Deno.serve(async (req: Request) => {
       ]);
 
       let hasWritePermission = activeAcc.metadata?.connection_mode === 'token';
+      let hasLeadsPermission = activeAcc.metadata?.connection_mode === 'token';
       if (permRes.ok && Array.isArray(permRes.data?.data)) {
-        const adsMgmt = permRes.data.data.find((p: any) => p?.permission === 'ads_management');
-        if (adsMgmt) hasWritePermission = adsMgmt.status === 'granted';
-        else hasWritePermission = false;
+        const granted = new Set(
+          permRes.data.data
+            .filter((p: any) => p?.status === 'granted')
+            .map((p: any) => String(p?.permission || '')),
+        );
+        hasWritePermission = granted.has('ads_management');
+        hasLeadsPermission = granted.has('leads_retrieval') || granted.has('pages_manage_ads');
       }
 
       const dbPages = (pagesRes.data || []).map((p: any) => ({
@@ -612,6 +831,7 @@ Deno.serve(async (req: Request) => {
       return json({
         ok: true,
         has_write_permission: hasWritePermission,
+        has_leads_permission: hasLeadsPermission,
         ad_account: {
           account_id: activeAcc.account_id,
           account_name: activeAcc.display_name || activeAcc.account_name || activeAcc.account_id,
@@ -1299,6 +1519,47 @@ Responde SOLO JSON válido con esta estructura exacta:
         ]);
       }
 
+      // 6) Register as CRM-Direct campaign + subscribe Page leadgen webhook (strictly isolated from Google Sheet)
+      let webhookSubscribed = false;
+      try {
+        const pageTok = await resolvePageAccessTokenForCompany(supabase, companyId, pageId, token);
+        if (pageTok) {
+          const subRes = await postMetaForm(
+            `https://graph.facebook.com/${META_API_VERSION}/${pageId}/subscribed_apps`,
+            { subscribed_fields: 'leadgen', access_token: pageTok },
+          );
+          if (subRes.ok && subRes.data?.success) {
+            webhookSubscribed = true;
+          }
+        }
+      } catch {
+        // Non-blocking: 5-min cron and manual sync still ingest leads directly
+      }
+
+      const leadFormName = payload?.lead_form_name ? String(payload.lead_form_name).trim() : null;
+      await supabase
+        .from('meta_crm_campaigns')
+        .upsert(
+          {
+            company_id: companyId,
+            created_by: auth.userId,
+            ad_account_id: adAccountId,
+            page_id: pageId,
+            campaign_id: createdCampaignId,
+            campaign_name: campaignName,
+            adset_id: createdAdSetId,
+            ad_id: createdAdId,
+            creative_id: String(creativeRes.data.id),
+            form_id: leadFormId || null,
+            form_name: leadFormName,
+            objective,
+            intake_mode: 'crm_direct',
+            webhook_subscribed: webhookSubscribed,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'company_id,campaign_id' },
+        );
+
       return json({
         ok: true,
         campaign_id: createdCampaignId,
@@ -1307,7 +1568,103 @@ Responde SOLO JSON válido con esta estructura exacta:
         ad_id: createdAdId,
         campaign_name: campaignName,
         status: publishStatus,
+        crm_direct_registered: true,
+        webhook_subscribed: webhookSubscribed,
       });
+    }
+
+    // ── ACTION: create_lead_form (Dedicated CRM-direct Instant Form without Sheet) ──
+    if (action === 'create_lead_form') {
+      const pageId = String(payload?.page_id || '').trim();
+      const pageName = String(payload?.page_name || '').trim();
+      if (!pageId) return json({ ok: false, error: 'Selecciona la página de Facebook primero.' }, 400);
+
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 400);
+      }
+
+      const pageTok = await resolvePageAccessTokenForCompany(supabase, companyId, pageId, activeAcc.access_token);
+      const svToday = toSvYmd(new Date().toISOString());
+      const formName =
+        String(payload?.form_name || '').trim() ||
+        `${pageName || 'Arias CRM'} — Directo CRM (${svToday})`;
+      const customQuestion = String(payload?.custom_question || '').trim();
+
+      const questions: Array<Record<string, string>> = [
+        { type: 'FULL_NAME' },
+        { type: 'PHONE' },
+        { type: 'EMAIL' },
+        { type: 'COMPANY_NAME' },
+        { type: 'JOB_TITLE' },
+      ];
+      if (customQuestion) {
+        questions.push({ type: 'CUSTOM', key: 'punto_de_mejora', label: customQuestion });
+      }
+
+      const formRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${pageId}/leadgen_forms`,
+        {
+          name: formName,
+          locale: 'ES_LA',
+          follow_up_action_url: 'https://www.ariascrm.com',
+          privacy_policy: JSON.stringify({
+            url: 'https://www.ariascrm.com/privacy-policy',
+            link_text: 'Política de privacidad',
+          }),
+          question_page_custom_headline: 'Confirma tus datos reales para contactarte por WhatsApp',
+          questions: JSON.stringify(questions),
+          thank_you_page: JSON.stringify({
+            title: '¡Gracias! Recibimos tu solicitud',
+            body: 'Un asesor te escribirá por WhatsApp en unos minutos.',
+            button_text: 'Visitar sitio',
+            button_type: 'VIEW_WEBSITE',
+            website_url: 'https://www.ariascrm.com',
+          }),
+          access_token: pageTok,
+        },
+      );
+
+      if (!formRes.ok || !formRes.data?.id) {
+        const errObj = formRes.data?.error;
+        if (isMetaPermissionError(errObj) || /pages_manage_ads|leads_retrieval/i.test(String(errObj?.message || ''))) {
+          return json(
+            {
+              ok: false,
+              needs_leads_permission: true,
+              error:
+                'Para crear formularios directo desde el CRM, agrega los permisos pages_manage_ads y leads_retrieval en tu Token Permanente de Business Manager.',
+            },
+            403,
+          );
+        }
+        return json({
+          ok: false,
+          error: formatMetaGraphError(errObj, 'Meta rechazó crear el Formulario Instantáneo.'),
+        }, 400);
+      }
+
+      return json({
+        ok: true,
+        form: {
+          id: String(formRes.data.id),
+          name: formName,
+          status: 'ACTIVE',
+          source: 'page_api',
+        },
+      });
+    }
+
+    // ── ACTION: sync_crm_campaign_leads (On-demand direct leads sync for CRM campaigns) ──
+    if (action === 'sync_crm_campaign_leads') {
+      const result = await syncCompanyCrmDirectLeads({
+        supabase,
+        supabaseUrl,
+        serviceKey,
+        companyId,
+        adAccountId: payload?.ad_account_id,
+      });
+      return json(result);
     }
 
     // ── ACTION: get_campaign_detail (Daily breakdown for single campaign) ────────
@@ -2030,6 +2387,12 @@ Responde SOLO JSON válido con esta estructura exacta:
       metaWonDeals: crmStats.won_meta_deals,
     });
 
+    const { data: crmDirectRows } = await supabase
+      .from('meta_crm_campaigns')
+      .select('campaign_id, intake_mode, form_id, webhook_subscribed, leads_synced_count, last_lead_sync_at')
+      .eq('company_id', companyId)
+      .eq('intake_mode', 'crm_direct');
+
     return json({
       ok: true,
       connected: true,
@@ -2048,6 +2411,7 @@ Responde SOLO JSON válido con esta estructura exacta:
       campaigns: enrichedCampaignData.campaigns,
       campaign_winner: enrichedCampaignData.winner,
       unattributed_crm: enrichedCampaignData.unattributed_crm,
+      crm_direct_campaigns: crmDirectRows || [],
       crm: crmStats,
       roi,
       comparison,

@@ -12,6 +12,7 @@ import {
     Link2,
     Loader2,
     Play,
+    Plus,
     RotateCcw,
     ShieldCheck,
     Sparkles,
@@ -72,10 +73,15 @@ export function MetaCampaignLauncherModal({
     const [step, setStep] = useState<LauncherStep>(1);
     const [loadingRes, setLoadingRes] = useState(false);
     const [hasWritePermission, setHasWritePermission] = useState(true);
+    const [hasLeadsPermission, setHasLeadsPermission] = useState(true);
     const [accountName, setAccountName] = useState('');
     const [pages, setPages] = useState<MetaLaunchPageOption[]>([]);
     const [leadForms, setLeadForms] = useState<MetaLeadFormOption[]>([]);
     const [flyers, setFlyers] = useState<MetaFlyerOption[]>([]);
+    const [showCreateForm, setShowCreateForm] = useState(false);
+    const [newFormName, setNewFormName] = useState('');
+    const [newFormQuestion, setNewFormQuestion] = useState('¿Cuál es tu principal punto de mejora?');
+    const [creatingForm, setCreatingForm] = useState(false);
 
     // Step 1: Strategy & Budget
     const [objective, setObjective] = useState<'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT'>('OUTCOME_LEADS');
@@ -267,6 +273,7 @@ export function MetaCampaignLauncherModal({
                     ...(restoredPageId ? { page_id: restoredPageId } : {}),
                 });
                 setHasWritePermission(Boolean(res.has_write_permission));
+                setHasLeadsPermission(res.has_leads_permission !== false);
                 setNeedsWriteUpgrade(!res.has_write_permission);
                 setAccountName(res.ad_account?.account_name || '');
                 setPages(res.pages || []);
@@ -576,7 +583,9 @@ export function MetaCampaignLauncherModal({
                     ? { stop_time: `${stopDate}T23:59:59-06:00` }
                     : {}),
                 publish_status: publishStatus,
-                ...(objective === 'OUTCOME_LEADS' ? { lead_form_id: leadFormId } : {}),
+                ...(objective === 'OUTCOME_LEADS'
+                    ? { lead_form_id: leadFormId, ...(selectedFormName ? { lead_form_name: selectedFormName } : {}) }
+                    : {}),
                 headline: headline.trim(),
                 primary_text: primaryText.trim(),
                 description: description.trim(),
@@ -1030,14 +1039,96 @@ export function MetaCampaignLauncherModal({
                             </div>
 
                             {objective === 'OUTCOME_LEADS' && (
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center gap-1">
-                                        <label className="font-semibold text-slate-700">Formulario Instantáneo (anti-erróneos)</label>
-                                        <InfoHint
-                                            align="left"
-                                            text="Elige un formulario de Meta en modo Mayor Intención (con confirmación manual de WhatsApp) para reducir números falsos o erróneos."
-                                        />
+                                <div className="space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1">
+                                            <label className="font-semibold text-slate-700">Formulario Instantáneo (anti-erróneos)</label>
+                                            <InfoHint
+                                                align="left"
+                                                text="Elige tu formulario o crea uno dedicado para el CRM. Todos los leads que llenen el formulario desde esta campaña entrarán directo a /leads sin pasar por Google Sheets."
+                                            />
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (!newFormName.trim()) {
+                                                    setNewFormName(`${selectedPageName} — Directo CRM`);
+                                                }
+                                                setShowCreateForm((v) => !v);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] text-[11px] font-semibold cursor-pointer"
+                                        >
+                                            <Plus className="w-3 h-3" />
+                                            Crear formulario directo CRM
+                                        </button>
                                     </div>
+
+                                    {showCreateForm && (
+                                        <div className="rounded-xl border border-blue-200 bg-[#F4F7FC] p-3 space-y-2">
+                                            <p className="text-[11px] font-bold text-slate-800">
+                                                Nuevo formulario exclusivo en Meta para {selectedPageName} (sin Google Sheet)
+                                            </p>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                <input
+                                                    type="text"
+                                                    value={newFormName}
+                                                    onChange={(e) => setNewFormName(e.target.value)}
+                                                    placeholder={`${selectedPageName} — Directo CRM`}
+                                                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                                                />
+                                                <input
+                                                    type="text"
+                                                    value={newFormQuestion}
+                                                    onChange={(e) => setNewFormQuestion(e.target.value)}
+                                                    placeholder="Pregunta filtro opcional (ej. ¿Qué área deseas mejorar?)"
+                                                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                                                />
+                                            </div>
+                                            <div className="flex items-center justify-end gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowCreateForm(false)}
+                                                    className="px-3 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 cursor-pointer"
+                                                >
+                                                    Cancelar
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={creatingForm}
+                                                    onClick={async () => {
+                                                        if (!pageId) {
+                                                            toast.error('Selecciona la página que anuncia primero');
+                                                            return;
+                                                        }
+                                                        setCreatingForm(true);
+                                                        try {
+                                                            const res = await metaAdsService.createLeadForm(companyId, {
+                                                                ad_account_id: selectedAdAccountId,
+                                                                page_id: pageId,
+                                                                page_name: selectedPageName,
+                                                                form_name: newFormName.trim() || null,
+                                                                custom_question: newFormQuestion.trim() || null,
+                                                            });
+                                                            setLeadForms((prev) => [res.form, ...prev]);
+                                                            setLeadFormId(res.form.id);
+                                                            setShowCreateForm(false);
+                                                            toast.success(`Formulario "${res.form.name}" creado en Meta y listo`);
+                                                        } catch (err: any) {
+                                                            if (err?.needs_leads_permission) setHasLeadsPermission(false);
+                                                            toast.error(err?.message || 'No se pudo crear el formulario en Meta');
+                                                        } finally {
+                                                            setCreatingForm(false);
+                                                        }
+                                                    }}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[11px] font-semibold disabled:opacity-60 cursor-pointer"
+                                                >
+                                                    {creatingForm && <Loader2 className="w-3 h-3 animate-spin" />}
+                                                    Crear en Meta
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     <select
                                         value={leadFormId}
                                         onChange={(e) => setLeadFormId(e.target.value)}
@@ -1053,6 +1144,37 @@ export function MetaCampaignLauncherModal({
                                             </option>
                                         ))}
                                     </select>
+
+                                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-emerald-900">
+                                        <span className="font-semibold">
+                                            Entrada directa al CRM → /leads + Calificador IA (sin Google Sheet)
+                                        </span>
+                                        <InfoHint
+                                            align="right"
+                                            text="Solo las campañas creadas desde aquí entran directo a /leads con todos sus campos y activan al instante el Calificador IA. Las campañas externas con Google Sheet no se tocan."
+                                        />
+                                    </div>
+
+                                    {!hasLeadsPermission && (
+                                        <div className="rounded-xl bg-amber-50/80 border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900">
+                                            <span>
+                                                Para recibir o crear formularios directos sin Google Sheet, agrega <code>leads_retrieval</code> y <code>pages_manage_ads</code> a tu Token Permanente en Business Manager.
+                                            </span>
+                                            {onOpenConnect && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        onClose();
+                                                        onOpenConnect();
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-[11px] font-bold text-amber-900 cursor-pointer shrink-0"
+                                                >
+                                                    Configurar Token
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {leadForms.length > 0 &&
                                         leadForms.find((f) => f.id === leadFormId)?.source === 'ad_creative' && (
                                             <p className="text-[11px] text-slate-500">

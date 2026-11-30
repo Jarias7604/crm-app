@@ -9,6 +9,7 @@ import {
     Pause,
     Play,
     Plus,
+    RefreshCw,
     Search,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -42,6 +43,7 @@ interface MetaCampaignsViewProps {
     summary: MetaAdsInsightsResponse['summary'];
     winner?: CampaignWinnerSummary | null;
     unattributedCrm?: { leads: number; won_deals: number; won_amount: number };
+    crmDirectCampaigns?: MetaAdsInsightsResponse['crm_direct_campaigns'];
     wonItems: MetaAdsWonDealItem[];
     metaQuality?: LeadQualityBreakdown;
     comparison?: MetaAdsComparisonSummary;
@@ -62,6 +64,7 @@ export function MetaCampaignsView({
     summary,
     winner: backendWinner,
     unattributedCrm,
+    crmDirectCampaigns,
     wonItems,
     metaQuality,
     comparison,
@@ -82,6 +85,34 @@ export function MetaCampaignsView({
     const [launcherOpen, setLauncherOpen] = useState(false);
     const [relaySource, setRelaySource] = useState<MetaAdsCampaignPoint | null>(null);
     const [togglingId, setTogglingId] = useState<string | null>(null);
+    const [syncingDirect, setSyncingDirect] = useState(false);
+
+    const crmDirectIds = useMemo(
+        () => new Set((crmDirectCampaigns || []).map((r) => String(r.campaign_id))),
+        [crmDirectCampaigns],
+    );
+
+    const handleSyncDirectLeads = async () => {
+        if (!companyId || syncingDirect) return;
+        setSyncingDirect(true);
+        try {
+            const res = await metaAdsService.syncCrmCampaignLeads(companyId, selectedAdAccountId);
+            if (res.needs_leads_permission && res.created === 0) {
+                toast.error(res.error_hint || 'Agrega leads_retrieval al Token de Meta Ads para sincronizar leads.');
+            } else if (res.campaigns_checked === 0) {
+                toast('Aún no tienes campañas creadas desde el CRM para sincronizar.');
+            } else if (res.created > 0) {
+                toast.success(`${res.created} lead(s) nuevos sincronizados directo a /leads`);
+                onRefresh?.();
+            } else {
+                toast.success('Campañas directas del CRM al día (sin leads pendientes)');
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'Error sincronizando leads directos del CRM');
+        } finally {
+            setSyncingDirect(false);
+        }
+    };
 
     const { campaigns } = useMemo(
         () => resolveCampaignsWithFallback(rawCampaigns, wonItems, backendWinner),
@@ -382,17 +413,35 @@ export function MetaCampaignsView({
                     </div>
 
                     {connected && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setRelaySource(null);
-                                setLauncherOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer shrink-0 transition shadow-2xs"
-                        >
-                            <Plus className="w-3.5 h-3.5" />
-                            Nueva campaña
-                        </button>
+                        <>
+                            {crmDirectIds.size > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleSyncDirectLeads}
+                                    disabled={syncingDirect}
+                                    title="Sincronizar leads directos de campañas creadas en el CRM hacia /leads"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800 text-xs font-semibold cursor-pointer shrink-0 transition disabled:opacity-60"
+                                >
+                                    <RefreshCw className={`w-3.5 h-3.5 ${syncingDirect ? 'animate-spin' : ''}`} />
+                                    Sincronizar leads
+                                    <InfoHint
+                                        align="right"
+                                        text="Trae de inmediato hacia /leads los formularios de campañas creadas en el CRM (sin pasar por Google Sheet). También corre en automático cada 5 min y por webhook en vivo."
+                                    />
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setRelaySource(null);
+                                    setLauncherOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer shrink-0 transition shadow-2xs"
+                            >
+                                <Plus className="w-3.5 h-3.5" />
+                                Nueva campaña
+                            </button>
+                        </>
                     )}
                 </div>
             </div>
@@ -480,6 +529,11 @@ export function MetaCampaignsView({
                                                     </span>
                                                     <span>·</span>
                                                     <span className="truncate">{c.objective_label || 'Campaña Meta'}</span>
+                                                    {crmDirectIds.has(String(c.campaign_id)) && (
+                                                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9.5px] font-bold shrink-0">
+                                                            Directo CRM
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -637,6 +691,11 @@ export function MetaCampaignsView({
                                                                 <span className="font-bold text-slate-900 truncate">
                                                                     {c.campaign_name}
                                                                 </span>
+                                                                {crmDirectIds.has(String(c.campaign_id)) && (
+                                                                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9.5px] font-bold shrink-0">
+                                                                        Directo CRM
+                                                                    </span>
+                                                                )}
                                                             </div>
                                                             <div className="text-[11px] text-slate-400 truncate mt-0.5">
                                                                 {c.objective_label || 'Campaña Meta'}

@@ -300,6 +300,14 @@ export interface MetaAdsInsightsResponse {
         won_deals: number;
         won_amount: number;
     };
+    crm_direct_campaigns?: Array<{
+        campaign_id: string;
+        intake_mode: string;
+        form_id?: string | null;
+        webhook_subscribed: boolean;
+        leads_synced_count: number;
+        last_lead_sync_at: string | null;
+    }>;
     crm: {
         total_leads: number;
         meta_sheet_leads: number;
@@ -384,6 +392,7 @@ export interface MetaFlyerOption {
 export interface MetaLaunchResourcesResponse {
     ok: boolean;
     has_write_permission: boolean;
+    has_leads_permission?: boolean;
     ad_account: {
         account_id: string;
         account_name: string;
@@ -435,24 +444,30 @@ export const metaAdsService = {
         if (error) {
             let detailedMessage = '';
             let needsWrite = false;
+            let needsLeads = false;
             try {
                 const errJson = await (error as any).context?.json?.();
                 detailedMessage = String(errJson?.error || errJson?.message || '').trim();
                 needsWrite = Boolean(errJson?.needs_write_permission);
+                needsLeads = Boolean(errJson?.needs_leads_permission);
             } catch {
                 // Ignore response body parse failure
             }
             const err = new Error(detailedMessage || error.message || 'Error al consultar Meta Ads') as Error & {
                 needs_write_permission?: boolean;
+                needs_leads_permission?: boolean;
             };
             if (needsWrite) err.needs_write_permission = true;
+            if (needsLeads) err.needs_leads_permission = true;
             throw err;
         }
         if (data && data.ok === false) {
             const err = new Error(data.error || 'Error en Meta Ads') as Error & {
                 needs_write_permission?: boolean;
+                needs_leads_permission?: boolean;
             };
             if (data.needs_write_permission) err.needs_write_permission = true;
+            if (data.needs_leads_permission) err.needs_leads_permission = true;
             throw err;
         }
         return data as T;
@@ -571,6 +586,7 @@ export const metaAdsService = {
             stop_time?: string;
             publish_status: 'PAUSED' | 'ACTIVE';
             lead_form_id?: string;
+            lead_form_name?: string;
             headline: string;
             primary_text: string;
             description?: string;
@@ -588,11 +604,49 @@ export const metaAdsService = {
         ad_id: string;
         campaign_name: string;
         status: 'PAUSED' | 'ACTIVE';
+        crm_direct_registered?: boolean;
+        webhook_subscribed?: boolean;
     }> {
         return this.invoke({
             action: 'create_meta_campaign',
             company_id: companyId,
             ...payload,
+        });
+    },
+
+    async createLeadForm(
+        companyId: string,
+        params: {
+            ad_account_id?: string | null;
+            page_id: string;
+            page_name?: string | null;
+            form_name?: string | null;
+            custom_question?: string | null;
+        },
+    ): Promise<{ ok: boolean; form: MetaLeadFormOption }> {
+        return this.invoke({
+            action: 'create_lead_form',
+            company_id: companyId,
+            ...params,
+        });
+    },
+
+    async syncCrmCampaignLeads(
+        companyId: string,
+        adAccountId?: string | null,
+    ): Promise<{
+        ok: boolean;
+        campaigns_checked: number;
+        created: number;
+        existing: number;
+        skipped: number;
+        needs_leads_permission?: boolean;
+        error_hint?: string | null;
+    }> {
+        return this.invoke({
+            action: 'sync_crm_campaign_leads',
+            company_id: companyId,
+            ...(adAccountId ? { ad_account_id: adAccountId } : {}),
         });
     },
 
