@@ -2081,7 +2081,7 @@ export function formatMetaGraphError(errObj: any, fallback: string): string {
     errObj?.error_user_msg || errObj?.error_user_title || errObj?.message || fallback,
   ).trim() || fallback;
   if (isMetaLeadgenTosError(errObj)) {
-    return `${baseMsg} Acepta las condiciones de clientes potenciales para esta página en https://www.facebook.com/ads/leadgen/tos y verifica en Business Manager que el Usuario del Sistema tenga asignada esta página.`;
+    return `${baseMsg} Acepta las condiciones de clientes potenciales para esta página en https://www.facebook.com/legal/leadgen/tos/ y verifica en Business Manager que el Usuario del Sistema tenga asignada esta página.`;
   }
   return baseMsg;
 }

@@ -1323,7 +1323,7 @@ Responde SOLO JSON válido con esta estructura exacta:
         const needsTos = isMetaLeadgenTosError(adSetRes.data?.error);
         return json({
           ok: false,
-          ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/ads/leadgen/tos' } : {}),
+          ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/legal/leadgen/tos/' } : {}),
           error: `Error en Conjunto de Anuncios: ${formatMetaGraphError(adSetRes.data?.error, 'Error en AdSet')}`,
         }, 400);
       }

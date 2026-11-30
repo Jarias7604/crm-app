@@ -986,7 +986,7 @@ test('19. formatMetaGraphError, parseDataUrlToBase64, and filterCleanLibraryMedi
     'Presupuesto demasiado bajo',
   );
   const tosMsg = mod.formatMetaGraphError({ error_subcode: 1885183, message: 'LeadGen TOS required' }, 'Fallback');
-  assert.match(tosMsg, /facebook\.com\/ads\/leadgen\/tos/);
+  assert.match(tosMsg, /facebook\.com\/legal\/leadgen\/tos/);
 
   assert.equal(mod.parseDataUrlToBase64('https://cdn.example.com/img.png'), null);
   assert.equal(mod.parseDataUrlToBase64('data:image/png;base64,iVBOR w0KG\ngo'), 'iVBORw0KGgo');

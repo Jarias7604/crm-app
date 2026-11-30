@@ -844,7 +844,7 @@ export function MetaCampaignLauncherModal({
                             </div>
                             <div className="flex flex-wrap items-center gap-2 pl-6">
                                 <a
-                                    href="https://www.facebook.com/ads/leadgen/tos"
+                                    href="https://www.facebook.com/legal/leadgen/tos/"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0081FB] hover:bg-[#006FE0] text-white text-[11px] font-semibold"
