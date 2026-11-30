@@ -12,16 +12,28 @@ const esbuild = require('esbuild');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-meta-direct-tests-'));
 
 let mod;
+let helpersMod;
 test.before(async () => {
   const outFile = path.join(tmpDir, 'metaDirectLeadIntake.mjs');
-  await esbuild.build({
-    entryPoints: [path.resolve('supabase/functions/_shared/metaDirectLeadIntake.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    outfile: outFile,
-  });
+  const helpersOut = path.join(tmpDir, 'metaAdsHelpers.mjs');
+  await Promise.all([
+    esbuild.build({
+      entryPoints: [path.resolve('supabase/functions/_shared/metaDirectLeadIntake.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: outFile,
+    }),
+    esbuild.build({
+      entryPoints: [path.resolve('supabase/functions/meta-ads-insights/helpers.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: helpersOut,
+    }),
+  ]);
   mod = await import(pathToFileURL(outFile).href);
+  helpersMod = await import(pathToFileURL(helpersOut).href);
 });
 
 test.after(() => {
@@ -172,4 +184,138 @@ test('5. Both meta-webhook/index.ts and meta-ads-insights/index.ts bundle cleanl
   ]);
   assert.ok(fs.existsSync(webhookOut));
   assert.ok(fs.existsSync(insightsOut));
+});
+
+test('6. filterLibraryMediaByPage isolates creatives strictly to the selected Facebook Page & its sister brand accounts', () => {
+  const socialAccounts = [
+    { id: 'acc-fb-arias', platform: 'facebook', account_id: 'pg-arias', account_name: 'Arias Group', metadata: { page_id: 'pg-arias' } },
+    { id: 'acc-ig-arias', platform: 'instagram', account_id: 'ig-arias', account_name: 'Arias Group', metadata: { page_id: 'pg-arias' } },
+    { id: 'acc-fb-iclesia', platform: 'facebook', account_id: 'pg-iclesia', account_name: 'Iclesia', metadata: { page_id: 'pg-iclesia' } },
+    { id: 'acc-fb-jimmy', platform: 'facebook', account_id: 'pg-jimmy', account_name: 'Jimmy Arias', metadata: { page_id: 'pg-jimmy' } },
+    { id: 'acc-yt-lean', platform: 'youtube', account_id: 'yt-lean', account_name: 'AI + LEAN' },
+    { id: 'acc-fb-ensivar', platform: 'facebook', account_id: 'pg-ensivar', account_name: 'EnSivar', metadata: { page_id: 'pg-ensivar' } },
+    { id: 'acc-ads', platform: 'meta_ads', account_id: 'act_123', account_name: 'Arias Group' },
+  ];
+
+  // Put 25 newer other-brand posts first to also verify older Arias Group posts are NOT squeezed out
+  const fillerIclesiaPosts = Array.from({ length: 25 }, (_, i) => ({
+    id: `ic-${i}`,
+    topic: `Sobrecarga pastoral ${i}`,
+    content_url: `https://cdn.test/iclesia-${i}.png`,
+    content_type: 'image',
+    source: 'chatgpt',
+    editorial_line: 'General',
+    target_account_ids: [{ platform: 'facebook', account_id: 'pg-iclesia', account_name: 'Iclesia' }],
+    captions: { default: 'Try Iclesia free for 30 days' },
+    created_at: '2026-11-29T12:00:00Z',
+  }));
+
+  const socialPosts = [
+    ...fillerIclesiaPosts,
+    {
+      id: 'lean-1',
+      topic: 'Programa Oficial de Ideas: cuatro preguntas',
+      content_url: 'https://cdn.test/lean-1.png',
+      content_type: 'image',
+      source: 'chatgpt',
+      editorial_line: 'AI + LEAN™',
+      target_account_ids: [{ platform: 'facebook', account_id: 'pg-jimmy', account_name: 'Jimmy Arias' }],
+      captions: { default: 'Episodio 23 de AI + LEAN con Jimmy Arias' },
+      created_at: '2026-11-29T11:00:00Z',
+    },
+    {
+      id: 'cross-lean',
+      topic: 'Episodio 22 de AI + LEAN',
+      content_url: 'https://cdn.test/cross-lean.png',
+      content_type: 'image',
+      source: 'chatgpt',
+      editorial_line: 'AI + LEAN™',
+      target_account_ids: [{ platform: 'facebook', account_id: 'pg-arias', account_name: 'Arias Group' }],
+      captions: { default: 'AI + LEAN Episodio 22 para tu planta' },
+      created_at: '2026-11-29T10:30:00Z',
+    },
+    {
+      id: 'arias-1',
+      topic: 'Punto de venta ágil para vender mejor',
+      content_url: 'https://cdn.test/arias-pos.png',
+      content_type: 'image',
+      source: 'chatgpt',
+      editorial_line: 'AI + LEAN™',
+      target_account_ids: [
+        { platform: 'facebook', account_id: 'pg-arias', account_name: 'Arias Group' },
+        { platform: 'instagram', account_id: 'ig-arias', account_name: 'Arias Group' },
+      ],
+      captions: { default: 'Controla tus ventas, sucursales y facturas DTE con Arias ERP.' },
+      created_at: '2026-11-29T10:00:00Z',
+    },
+    {
+      id: 'arias-ig',
+      topic: 'Comisiones claras, equipo motivado',
+      content_url: 'https://cdn.test/arias-comm.png',
+      content_type: 'image',
+      source: 'chatgpt',
+      editorial_line: 'General',
+      target_account_ids: [{ platform: 'instagram', account_id: 'ig-arias', account_name: 'Arias Group' }],
+      captions: { default: 'Liquidación automática de comisiones.' },
+      created_at: '2026-11-29T09:00:00Z',
+    },
+  ];
+
+  const aiFlyers = [
+    { id: 'ai-ensivar', prompt_used: 'Tu paraíso EnSivar cerca del mar', selected_url: 'https://cdn.test/ai-ensivar.png', created_at: '2026-11-29T08:00:00Z' },
+    { id: 'ai-arias', prompt_used: 'Flyer Arias Group ERP inventario DTE', selected_url: 'https://cdn.test/ai-arias.png', created_at: '2026-11-29T08:00:00Z' },
+  ];
+  const studioFlyers = [
+    { id: 'st-generic', name: 'Plantilla sin marca EnSivar club', thumbnail_url: 'https://cdn.test/st-ensivar.png', created_at: '2026-11-29T08:00:00Z' },
+    { id: 'st-arias', name: 'Arias Group Demo ERP', thumbnail_url: 'https://cdn.test/st-arias.png', created_at: '2026-11-29T08:00:00Z' },
+  ];
+
+  // 1) Selecting Arias Group returns ONLY Arias Group + its IG sister account + Arias-named flyers
+  const ariasRes = helpersMod.filterLibraryMediaByPage({
+    selectedPageId: 'pg-arias',
+    selectedPageName: 'Arias Group',
+    socialAccounts,
+    socialPosts,
+    aiFlyers,
+    studioFlyers,
+  });
+  assert.deepEqual(
+    ariasRes.map((i) => i.id),
+    ['sp_arias-1', 'sp_arias-ig', 'ai_ai-arias', 'st_st-arias'],
+  );
+
+  // 2) Selecting Iclesia returns ONLY Iclesia posts
+  const iclesiaRes = helpersMod.filterLibraryMediaByPage({
+    selectedPageId: 'pg-iclesia',
+    selectedPageName: 'Iclesia',
+    socialAccounts,
+    socialPosts,
+    aiFlyers,
+    studioFlyers,
+  });
+  assert.ok(iclesiaRes.length > 0 && iclesiaRes.every((i) => i.id.startsWith('sp_ic-')));
+
+  // 3) Selecting Jimmy Arias returns AI + LEAN post on Jimmy Arias, never Arias Group or Iclesia
+  const jimmyRes = helpersMod.filterLibraryMediaByPage({
+    selectedPageId: 'pg-jimmy',
+    selectedPageName: 'Jimmy Arias',
+    socialAccounts,
+    socialPosts,
+    aiFlyers,
+    studioFlyers,
+  });
+  assert.deepEqual(jimmyRes.map((i) => i.id), ['sp_lean-1']);
+
+  // 4) Single-brand tenant retains untagged ai_generated_flyers & marketing_flyers
+  const singleTenantRes = helpersMod.filterLibraryMediaByPage({
+    selectedPageId: 'pg-only',
+    selectedPageName: 'Mi Empresa Única',
+    socialAccounts: [
+      { id: 'acc-only', platform: 'facebook', account_id: 'pg-only', account_name: 'Mi Empresa Única' },
+    ],
+    socialPosts: [],
+    aiFlyers: [{ id: 'f1', prompt_used: 'Promo sin nombre de marca', selected_url: 'https://cdn.test/f1.png' }],
+    studioFlyers: [{ id: 's1', name: 'Diseño genérico', thumbnail_url: 'https://cdn.test/s1.png' }],
+  });
+  assert.deepEqual(singleTenantRes.map((i) => i.id), ['ai_f1', 'st_s1']);
 });

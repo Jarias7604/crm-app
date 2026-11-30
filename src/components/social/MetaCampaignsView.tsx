@@ -53,6 +53,7 @@ interface MetaCampaignsViewProps {
     until: string;
     accountName?: string | null;
     selectedAdAccountId?: string;
+    preferredPageId?: string;
     onOpenConnect: () => void;
     onOpenLead: (leadId: string) => void;
     onRefresh?: () => void;
@@ -74,6 +75,7 @@ export function MetaCampaignsView({
     until,
     accountName,
     selectedAdAccountId,
+    preferredPageId,
     onOpenConnect,
     onOpenLead,
     onRefresh,
@@ -902,6 +904,7 @@ export function MetaCampaignsView({
                 open={launcherOpen}
                 companyId={companyId}
                 selectedAdAccountId={selectedAdAccountId}
+                preferredPageId={preferredPageId}
                 relaySourceCampaign={relaySource}
                 historicalCpl={leadCpl > 0 ? leadCpl : null}
                 onClose={() => {

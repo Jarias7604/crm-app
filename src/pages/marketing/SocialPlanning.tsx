@@ -262,6 +262,23 @@ export default function SocialPlanning() {
         return defaultAd?.account_id || undefined;
     }, [activeBrand, activeSingleAccount, brandGroups, metaAdsAccounts]);
 
+    const selectedBrandFacebookPageId = useMemo(() => {
+        if (activeBrand) {
+            const fbAcc = activeBrand.accounts.find((a) => a.platform === 'facebook');
+            const pageRef = (fbAcc?.metadata as any)?.page_id || fbAcc?.account_id;
+            if (pageRef) return String(pageRef);
+        }
+        if (activeSingleAccount) {
+            const ownerBrand = brandGroups.find((b) =>
+                b.accounts.some((a) => a.id === activeSingleAccount.id),
+            );
+            const fbAcc = ownerBrand?.accounts.find((a) => a.platform === 'facebook');
+            const pageRef = (fbAcc?.metadata as any)?.page_id || fbAcc?.account_id;
+            if (pageRef) return String(pageRef);
+        }
+        return undefined;
+    }, [activeBrand, activeSingleAccount, brandGroups]);
+
     const [analyticsInitialSubTab, setAnalyticsInitialSubTab] = useState<'overview' | 'campaigns' | 'sales'>('overview');
     const [calendarAdsStatus, setCalendarAdsStatus] = useState<{
         activeCount: number;
@@ -2362,6 +2379,7 @@ export default function SocialPlanning() {
                         companyId={companyId}
                         metaAdsAccounts={metaAdsAccounts}
                         selectedAdAccountId={selectedMetaAdAccountId}
+                        preferredPageId={selectedBrandFacebookPageId}
                         initialSubTab={analyticsInitialSubTab}
                         onOpenConnect={() => setActiveTab('connections')}
                     />

@@ -41,6 +41,7 @@ interface PlanningAnalyticsTabProps {
     companyId: string;
     metaAdsAccounts: SocialAccount[];
     selectedAdAccountId?: string;
+    preferredPageId?: string;
     initialSubTab?: AnalyticsSubTab;
     onOpenConnect: () => void;
 }
@@ -152,6 +153,7 @@ export function PlanningAnalyticsTab({
     companyId,
     metaAdsAccounts,
     selectedAdAccountId,
+    preferredPageId,
     initialSubTab,
     onOpenConnect,
 }: PlanningAnalyticsTabProps) {
@@ -1836,6 +1838,7 @@ export function PlanningAnalyticsTab({
                     until={until}
                     accountName={data?.active_account?.account_name}
                     selectedAdAccountId={selectedAdAccountId}
+                    preferredPageId={preferredPageId}
                     onOpenConnect={onOpenConnect}
                     onOpenLead={openLeadInCrm}
                     onRefresh={loadInsights}

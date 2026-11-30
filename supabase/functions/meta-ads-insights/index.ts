@@ -17,12 +17,11 @@ import {
   extractLeadFormsFromAds,
   extractMetaLeadCount,
   extractMetaLinkClicks,
-  filterCleanLibraryMedia,
+  filterLibraryMediaByPage,
   formatMetaGraphError,
   normalizeAdAccountId,
   parseDataUrlToBase64,
   resolveWonDealAmount,
-  type CleanLibraryMediaItem,
   type CrmAttributionLeadInput,
   type ExtractedLeadFormOption,
   type LeadQualityLeadInput,
@@ -601,37 +600,36 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads en Estadísticas o Conexiones.' }, 400);
       }
 
-      const [permRes, pagesRes, socialPostsRes, aiFlyersRes, studioFlyersRes] = await Promise.all([
+      const [permRes, socialAccountsRes, socialPostsRes, aiFlyersRes, studioFlyersRes] = await Promise.all([
         fetchJsonWithTimeout(
           `https://graph.facebook.com/${META_API_VERSION}/me/permissions?access_token=${encodeURIComponent(activeAcc.access_token)}`,
         ),
         supabase
           .from('social_accounts')
-          .select('id, account_id, account_name, display_name, access_token, avatar_url, metadata')
+          .select('id, platform, account_id, account_name, display_name, access_token, avatar_url, metadata')
           .eq('company_id', companyId)
-          .eq('platform', 'facebook')
           .eq('is_active', true)
           .order('created_at', { ascending: true }),
         supabase
           .from('social_posts')
-          .select('id, topic, content_url, content_type, source, created_at')
+          .select('id, topic, content_url, content_type, source, target_account_ids, editorial_line, captions, created_at')
           .eq('company_id', companyId)
           .is('deleted_at', null)
           .not('content_url', 'is', null)
           .order('created_at', { ascending: false })
-          .limit(24),
+          .limit(200),
         supabase
           .from('ai_generated_flyers')
           .select('id, prompt_used, selected_url, image_urls, format, created_at')
           .eq('company_id', companyId)
           .order('created_at', { ascending: false })
-          .limit(12),
+          .limit(40),
         supabase
           .from('marketing_flyers')
           .select('id, name, thumbnail_url, format, created_at')
           .eq('company_id', companyId)
           .order('created_at', { ascending: false })
-          .limit(12),
+          .limit(40),
       ]);
 
       let hasWritePermission = activeAcc.metadata?.connection_mode === 'token';
@@ -646,7 +644,9 @@ Deno.serve(async (req: Request) => {
         hasLeadsPermission = granted.has('leads_retrieval') || granted.has('pages_manage_ads');
       }
 
-      const dbPages = (pagesRes.data || []).map((p: any) => ({
+      const allSocialAccounts = socialAccountsRes.data || [];
+      const fbAccountRows = allSocialAccounts.filter((p: any) => p.platform === 'facebook');
+      const dbPages = fbAccountRows.map((p: any) => ({
         id: p.metadata?.page_id || p.account_id,
         name: p.display_name || p.account_name || 'Página de Facebook',
         avatar_url: p.avatar_url || null,
@@ -784,49 +784,16 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const rawMediaItems: CleanLibraryMediaItem[] = [];
-      for (const row of socialPostsRes.data || []) {
-        const url = String(row.content_url || '').trim();
-        if (!url) continue;
-        const mediaType =
-          row.content_type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(url) ? 'video' : 'image';
-        const src = row.source === 'chatgpt' ? 'chatgpt' : 'planning';
-        rawMediaItems.push({
-          id: `sp_${row.id}`,
-          label: String(row.topic || (src === 'chatgpt' ? 'Creado en ChatGPT' : 'Social Planning')).slice(0, 60),
-          url,
-          media_type: mediaType,
-          source: src,
-          created_at: row.created_at,
-        });
-      }
-      for (const f of aiFlyersRes.data || []) {
-        const url = String(f.selected_url || (Array.isArray(f.image_urls) ? f.image_urls[0] : '') || '').trim();
-        if (url) {
-          rawMediaItems.push({
-            id: `ai_${f.id}`,
-            label: String(f.prompt_used || 'Flyer IA').slice(0, 60),
-            url,
-            media_type: 'image',
-            source: 'ai',
-            created_at: f.created_at,
-          });
-        }
-      }
-      for (const f of studioFlyersRes.data || []) {
-        const url = String(f.thumbnail_url || '').trim();
-        if (url) {
-          rawMediaItems.push({
-            id: `st_${f.id}`,
-            label: String(f.name || 'Flyer Studio').slice(0, 60),
-            url,
-            media_type: 'image',
-            source: 'studio',
-            created_at: f.created_at,
-          });
-        }
-      }
-      const flyers = filterCleanLibraryMedia(rawMediaItems);
+      const selectedPageObj = pages.find((p: any) => p.id === targetPageId) || pages[0] || null;
+      const selectedPageName = String(selectedPageObj?.name || '').trim();
+      const flyers = filterLibraryMediaByPage({
+        selectedPageId: targetPageId,
+        selectedPageName,
+        socialAccounts: allSocialAccounts,
+        socialPosts: socialPostsRes.data || [],
+        aiFlyers: aiFlyersRes.data || [],
+        studioFlyers: studioFlyersRes.data || [],
+      });
 
       return json({
         ok: true,

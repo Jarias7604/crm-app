@@ -2092,6 +2092,303 @@ export interface CleanLibraryMediaItem {
   created_at: string;
 }
 
+const LIBRARY_BRAND_STOP_WORDS = new Set([
+  'the',
+  'and',
+  'del',
+  'los',
+  'las',
+  'para',
+  'con',
+  'inc',
+  'llc',
+  'sas',
+  'ltd',
+  'srl',
+  'de',
+  'el',
+  'la',
+  'por',
+  'com',
+  'sv',
+]);
+
+export function normalizeBrandKey(text: unknown): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function tokenizeBrandName(text: unknown): string[] {
+  const clean = String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z]+/g, ' ')
+    .trim();
+  if (!clean) return [];
+  return clean.split(' ').filter((t) => t.length >= 3 && !LIBRARY_BRAND_STOP_WORDS.has(t));
+}
+
+export function brandsMatchForLibrary(aName: string, bName: string): boolean {
+  const aNorm = normalizeBrandKey(aName);
+  const bNorm = normalizeBrandKey(bName);
+  if (!aNorm || !bNorm) return false;
+
+  if (aNorm.length >= 4 && bNorm.length >= 4) {
+    if (bNorm.includes(aNorm) || aNorm.includes(bNorm)) return true;
+  }
+
+  const aCompact = aNorm.replace(/\s+/g, '');
+  const bCompact = bNorm.replace(/\s+/g, '');
+  if (aCompact.length >= 6 && bCompact.length >= 6) {
+    if (aCompact.includes(bCompact) || bCompact.includes(aCompact)) return true;
+  }
+
+  const aTokens = tokenizeBrandName(aName);
+  const bTokens = tokenizeBrandName(bName);
+  if (aTokens.length === 0 || bTokens.length === 0) return false;
+
+  const bSet = new Set(bTokens);
+  const shared = aTokens.filter((t) => bSet.has(t));
+
+  if (aTokens.length === 1 || bTokens.length === 1) {
+    return shared.some((t) => t.length >= 5) || (shared.length >= 1 && aTokens.length === bTokens.length);
+  }
+  return shared.length >= 2;
+}
+
+function escapeRegExpForBrand(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function filterLibraryMediaByPage(input: {
+  selectedPageId: string;
+  selectedPageName: string;
+  socialAccounts: Array<{
+    id?: string;
+    platform: string;
+    account_id?: string | null;
+    account_name?: string | null;
+    display_name?: string | null;
+    metadata?: Record<string, any> | null;
+  }>;
+  socialPosts: Array<{
+    id: string;
+    topic?: string | null;
+    content_url?: string | null;
+    content_type?: string | null;
+    source?: string | null;
+    target_account_ids?: any;
+    editorial_line?: string | null;
+    captions?: Record<string, any> | null;
+    created_at?: string | null;
+  }>;
+  aiFlyers: Array<{
+    id: string;
+    prompt_used?: string | null;
+    selected_url?: string | null;
+    image_urls?: string[] | null;
+    created_at?: string | null;
+  }>;
+  studioFlyers: Array<{
+    id: string;
+    name?: string | null;
+    thumbnail_url?: string | null;
+    created_at?: string | null;
+  }>;
+}): CleanLibraryMediaItem[] {
+  const cleanPageId = String(input.selectedPageId || '').trim();
+  const cleanPageName = String(input.selectedPageName || '').trim();
+  const selectedNorm = normalizeBrandKey(cleanPageName);
+  const selectedCompact = selectedNorm.replace(/\s+/g, '');
+  const selectedTokens = tokenizeBrandName(cleanPageName);
+
+  const publishableAccounts = (input.socialAccounts || []).filter((a) => a && a.platform !== 'meta_ads');
+  const matchedAccountIds = new Set<string>();
+  if (cleanPageId) matchedAccountIds.add(cleanPageId);
+
+  for (const acc of publishableAccounts) {
+    const accId = String(acc.account_id || '').trim();
+    const rowId = String(acc.id || '').trim();
+    const metaPageId = String(acc.metadata?.page_id || '').trim();
+    const accName = String(acc.display_name || acc.account_name || '').trim();
+
+    const isSamePageId = Boolean(
+      cleanPageId && (accId === cleanPageId || rowId === cleanPageId || metaPageId === cleanPageId),
+    );
+    const isSameBrand = Boolean(cleanPageName && accName && brandsMatchForLibrary(cleanPageName, accName));
+
+    if (isSamePageId || isSameBrand) {
+      if (accId) matchedAccountIds.add(accId);
+      if (rowId) matchedAccountIds.add(rowId);
+      if (metaPageId) matchedAccountIds.add(metaPageId);
+    }
+  }
+
+  const otherBrandEntries: Array<{ norm: string; compact: string }> = [];
+  const otherDistinctiveTokens = new Set<string>();
+  const selectedTokenSet = new Set(selectedTokens);
+
+  for (const acc of publishableAccounts) {
+    const accId = String(acc.account_id || '').trim();
+    const rowId = String(acc.id || '').trim();
+    const metaPageId = String(acc.metadata?.page_id || '').trim();
+    const inMatched =
+      (accId && matchedAccountIds.has(accId)) ||
+      (rowId && matchedAccountIds.has(rowId)) ||
+      (metaPageId && matchedAccountIds.has(metaPageId));
+    if (inMatched) continue;
+
+    const rawName = String(acc.display_name || acc.account_name || '').trim();
+    if (!rawName) continue;
+    if (cleanPageName && brandsMatchForLibrary(cleanPageName, rawName)) continue;
+
+    const norm = normalizeBrandKey(rawName);
+    if (norm.length >= 4 && !otherBrandEntries.some((b) => b.norm === norm)) {
+      otherBrandEntries.push({ norm, compact: norm.replace(/\s+/g, '') });
+    }
+    for (const tok of tokenizeBrandName(rawName)) {
+      if (tok.length >= 6 && !selectedTokenSet.has(tok)) {
+        otherDistinctiveTokens.add(tok);
+      }
+    }
+  }
+
+  const mentionsOtherBrand = (text: string, editorialLine?: string | null): boolean => {
+    const norm = normalizeBrandKey(text);
+    const compact = norm.replace(/\s+/g, '');
+    const edNorm = normalizeBrandKey(editorialLine || '');
+    const isPersonalLeanPage = selectedNorm.includes('lean') || selectedNorm.includes('jimmy');
+
+    if (!isPersonalLeanPage) {
+      if (norm.includes('ai lean') || compact.includes('ailean')) return true;
+      if (edNorm.includes('lean') && (norm.includes('episodio') || norm.includes('lean'))) return true;
+    }
+
+    if (!norm) return false;
+    for (const other of otherBrandEntries) {
+      if (isPersonalLeanPage && (other.norm === 'ai lean' || other.compact === 'ailean')) {
+        continue;
+      }
+      if (other.norm.length >= 5) {
+        const rx = new RegExp(`(?:^|\\s)${escapeRegExpForBrand(other.norm)}(?:$|\\s)`);
+        if (rx.test(norm) || (other.norm.length >= 6 && norm.includes(other.norm))) {
+          return true;
+        }
+      }
+      if (other.compact.length >= 6 && compact.includes(other.compact)) {
+        return true;
+      }
+    }
+
+    const tokens = tokenizeBrandName(text);
+    for (const tok of tokens) {
+      if (otherDistinctiveTokens.has(tok)) return true;
+    }
+    return false;
+  };
+
+  const matchesSelectedBrandText = (text: string): boolean => {
+    if (!cleanPageName) return true;
+    const norm = normalizeBrandKey(text);
+    if (!norm) return false;
+    const compact = norm.replace(/\s+/g, '');
+    if (selectedNorm.length >= 4 && norm.includes(selectedNorm)) return true;
+    if (selectedCompact.length >= 6 && compact.includes(selectedCompact)) return true;
+    if (brandsMatchForLibrary(cleanPageName, text)) return true;
+    const primaryToken = selectedTokens.find((t) => t.length >= 4);
+    if (primaryToken) {
+      const rx = new RegExp(`(?:^|\\s)${escapeRegExpForBrand(primaryToken)}(?:$|\\s)`);
+      if (rx.test(norm)) return true;
+    }
+    return false;
+  };
+
+  const rawItems: CleanLibraryMediaItem[] = [];
+
+  for (const row of input.socialPosts || []) {
+    const url = String(row?.content_url || '').trim();
+    if (!url) continue;
+
+    const captionParts =
+      row?.captions && typeof row.captions === 'object'
+        ? Object.values(row.captions).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        : [];
+    const postText = [row?.topic || '', ...captionParts].join(' ').trim();
+    const targets = Array.isArray(row?.target_account_ids) ? row.target_account_ids : [];
+
+    if (cleanPageId || cleanPageName) {
+      if (targets.length > 0) {
+        const hasTargetMatch = targets.some((t: any) => {
+          const tid = String(t?.account_id || '').trim();
+          const tname = String(t?.account_name || '').trim();
+          if (tid && matchedAccountIds.has(tid)) return true;
+          if (cleanPageName && tname && brandsMatchForLibrary(cleanPageName, tname)) return true;
+          return false;
+        });
+        if (!hasTargetMatch) continue;
+        if (mentionsOtherBrand(postText, row?.editorial_line)) continue;
+      } else {
+        if (mentionsOtherBrand(postText, row?.editorial_line)) continue;
+        if (otherBrandEntries.length > 0 && !matchesSelectedBrandText(postText)) continue;
+      }
+    }
+
+    const mediaType: 'image' | 'video' =
+      row?.content_type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(url) ? 'video' : 'image';
+    const src: 'chatgpt' | 'planning' = row?.source === 'chatgpt' ? 'chatgpt' : 'planning';
+
+    rawItems.push({
+      id: `sp_${row.id}`,
+      label: String(row?.topic || (src === 'chatgpt' ? 'Creado en ChatGPT' : 'Social Planning')).slice(0, 60),
+      url,
+      media_type: mediaType,
+      source: src,
+      created_at: String(row?.created_at || ''),
+    });
+  }
+
+  for (const f of input.aiFlyers || []) {
+    const url = String(f?.selected_url || (Array.isArray(f?.image_urls) ? f.image_urls[0] : '') || '').trim();
+    if (!url) continue;
+    const labelText = String(f?.prompt_used || 'Flyer IA').trim();
+    if (otherBrandEntries.length > 0 && (cleanPageId || cleanPageName)) {
+      if (mentionsOtherBrand(labelText) || !matchesSelectedBrandText(labelText)) continue;
+    }
+    rawItems.push({
+      id: `ai_${f.id}`,
+      label: labelText.slice(0, 60),
+      url,
+      media_type: 'image',
+      source: 'ai',
+      created_at: String(f?.created_at || ''),
+    });
+  }
+
+  for (const f of input.studioFlyers || []) {
+    const url = String(f?.thumbnail_url || '').trim();
+    if (!url) continue;
+    const labelText = String(f?.name || 'Flyer Studio').trim();
+    if (otherBrandEntries.length > 0 && (cleanPageId || cleanPageName)) {
+      if (mentionsOtherBrand(labelText) || !matchesSelectedBrandText(labelText)) continue;
+    }
+    rawItems.push({
+      id: `st_${f.id}`,
+      label: labelText.slice(0, 60),
+      url,
+      media_type: 'image',
+      source: 'studio',
+      created_at: String(f?.created_at || ''),
+    });
+  }
+
+  return filterCleanLibraryMedia(rawItems);
+}
+
 export function filterCleanLibraryMedia(items: CleanLibraryMediaItem[]): CleanLibraryMediaItem[] {
   if (!Array.isArray(items) || items.length === 0) return [];
   const seenUrls = new Set<string>();

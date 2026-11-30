@@ -38,6 +38,7 @@ interface MetaCampaignLauncherModalProps {
     open: boolean;
     companyId: string;
     selectedAdAccountId?: string;
+    preferredPageId?: string;
     relaySourceCampaign?: MetaAdsCampaignPoint | null;
     historicalCpl?: number | null;
     onClose: () => void;
@@ -64,6 +65,7 @@ export function MetaCampaignLauncherModal({
     open,
     companyId,
     selectedAdAccountId,
+    preferredPageId,
     relaySourceCampaign,
     historicalCpl,
     onClose,
@@ -268,9 +270,10 @@ export function MetaCampaignLauncherModal({
         const load = async () => {
             setLoadingRes(true);
             try {
+                const targetInitialPageId = preferredPageId || restoredPageId;
                 const res = await metaAdsService.getLaunchResources(companyId, {
                     ad_account_id: selectedAdAccountId,
-                    ...(restoredPageId ? { page_id: restoredPageId } : {}),
+                    ...(targetInitialPageId ? { page_id: targetInitialPageId } : {}),
                 });
                 setHasWritePermission(Boolean(res.has_write_permission));
                 setHasLeadsPermission(res.has_leads_permission !== false);
@@ -279,8 +282,20 @@ export function MetaCampaignLauncherModal({
                 setPages(res.pages || []);
                 setLeadForms(res.lead_forms || []);
                 setFlyers(res.flyers || []);
+                setGalleryFilter('all');
+
+                const matchedPreferred = preferredPageId && res.pages?.find((p) => p.id === preferredPageId);
                 const hasRestoredPage = restoredPageId && res.pages?.some((p) => p.id === restoredPageId);
-                if (!hasRestoredPage && res.pages?.[0]?.id) {
+                if (matchedPreferred) {
+                    setPageId(matchedPreferred.id);
+                    if (restoredPageId && restoredPageId !== matchedPreferred.id) {
+                        setMediaUrl('');
+                        setMediaLabel('');
+                        setCarouselItems([]);
+                        setLeadFormId(res.lead_forms?.[0]?.id || '');
+                        return;
+                    }
+                } else if (!hasRestoredPage && res.pages?.[0]?.id) {
                     setPageId(res.pages[0].id);
                 }
                 const hasRestoredForm = restoredFormId && res.lead_forms?.some((f) => f.id === restoredFormId);
@@ -294,7 +309,7 @@ export function MetaCampaignLauncherModal({
             }
         };
         load();
-    }, [open, companyId, selectedAdAccountId, relaySourceCampaign]);
+    }, [open, companyId, selectedAdAccountId, relaySourceCampaign, preferredPageId]);
 
     // Auto-save draft so switching tabs to ChatGPT/HeyGen or reloading never loses work
     useEffect(() => {
@@ -368,11 +383,21 @@ export function MetaCampaignLauncherModal({
                 ad_account_id: selectedAdAccountId,
                 page_id: nextPageId,
             });
+            const nextFlyers = res.flyers || [];
+            const nextUrls = new Set(nextFlyers.map((f) => f.url));
+            setFlyers(nextFlyers);
+            setGalleryFilter('all');
             setLeadForms(res.lead_forms || []);
             setLeadFormId(res.lead_forms?.[0]?.id || '');
+            if (mediaUrl && !nextUrls.has(mediaUrl)) {
+                setMediaUrl('');
+                setMediaLabel('');
+            }
+            setCarouselItems((prev) => prev.filter((item) => nextUrls.has(item.url)));
         } catch {
             setLeadForms([]);
             setLeadFormId('');
+            setFlyers([]);
         }
     };
 
@@ -679,7 +704,10 @@ export function MetaCampaignLauncherModal({
                             {relaySourceCampaign ? 'Crear relevo de campaña' : 'Nueva campaña en Meta Ads'}
                         </h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                            {accountName || 'Cuenta publicitaria'} · Sin salir del CRM y con trazabilidad automática de ROI
+                            {accountName && accountName.toLowerCase() !== selectedPageName.toLowerCase()
+                                ? `${selectedPageName} · Cuenta ${accountName}`
+                                : selectedPageName}{' '}
+                            · Sin salir del CRM y con trazabilidad automática de ROI
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1490,8 +1518,12 @@ export function MetaCampaignLauncherModal({
                                 {flyers.length > 0 ? (
                                     <div className="space-y-2">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <span className="text-[11px] font-medium text-slate-500 inline-flex items-center gap-1">
-                                                <ImageIcon className="w-3.5 h-3.5" /> Biblioteca (ChatGPT / Planning / Flyers):
+                                            <span className="text-[11px] font-medium text-slate-500 inline-flex items-center gap-1.5">
+                                                <ImageIcon className="w-3.5 h-3.5" />
+                                                <span>Biblioteca de {selectedPageName}:</span>
+                                                <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-bold">
+                                                    Solo {selectedPageName}
+                                                </span>
                                             </span>
                                             <div className="flex items-center gap-1">
                                                 {(
@@ -1598,7 +1630,7 @@ export function MetaCampaignLauncherModal({
                                     </div>
                                 ) : (
                                     <p className="text-[11px] text-slate-400">
-                                        Sube tu video de HeyGen (.mp4) o imagen aquí, o envía un diseño desde ChatGPT para que aparezca automáticamente.
+                                        No hay flyers ni videos guardados en Planning para {selectedPageName}. Sube uno arriba o envíalo desde ChatGPT eligiendo {selectedPageName}.
                                     </p>
                                 )}
                             </div>
