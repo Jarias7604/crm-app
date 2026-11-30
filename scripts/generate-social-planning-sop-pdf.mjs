@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 const WORKSPACE = process.cwd();
 const SOCIAL_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/screenshots_sop';
 const V25_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v25_shots';
+const V26_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v26_shots';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Social_Planning_Conector_ChatGPT_CRM.pdf');
 const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/scratch_sop_social_planning.html';
 
@@ -52,6 +53,8 @@ const v25Desglose = loadShot(V25_SHOTS, 'v25_02_resumen_desglose.png');
 const v25Adsets = loadShot(V25_SHOTS, 'v25_04_detalle_adsets.png');
 const v25Monitor = loadShot(V25_SHOTS, 'v25_06_monitor_whatsapp.png');
 const v25Launcher = loadShot(V25_SHOTS, 'v25_07_launcher_5usd.png');
+const v26Conjuntos = loadShot(V26_SHOTS, 'v26_01_conjuntos_metricas.png');
+const v26Anuncios = loadShot(V26_SHOTS, 'v26_02_anuncios_ganadores.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -184,9 +187,9 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
     <span class="doc-code">${code}</span>
   </div>`;
 
-const ftr = (page, total = 15) => `
+const ftr = (page, total = 16) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.5 · Blindaje Paso 1, Latido 15m, WhatsApp, Saldo Real y RBAC Admin</span>
+    <span>Marketing y Redes Sociales / Versión 2.6 · Control por Anuncio/Conjunto, Editor \$/día y Blindaje Paso 1+2</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -204,7 +207,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.5 · Blindaje Paso 1: Activación Segura, Visibilidad \$0/Rechazados, Saldo Histórico, Latido 15m, WhatsApp y RBAC</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.6 · Paso 2: Rendimiento por Anuncio/Conjunto, Editor \$/día en vivo y Pausa Individual sin abrir Meta</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">30 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
@@ -225,7 +228,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <p class="body-p" style="color:#475569;">Distribución prevista: Dirección, Marketing y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 15)}
+  ${ftr(1, 16)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO -->
@@ -288,7 +291,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <p class="body-p"><strong>Resultado esperado:</strong> flujo completo desde la creación en ChatGPT hasta publicación o programación visual en Calendario por Horas, con vista previa real antes de publicar.</p>
     <p class="body-p"><strong>Aislamiento SaaS:</strong> cualquier empresa con <code>ai_content_studio_enabled = false</code> no visualiza el módulo ni puede autorizar ChatGPT (HTTP 403 en servidor).</p>
   </div>
-  ${ftr(2, 15)}
+  ${ftr(2, 16)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -354,7 +357,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h3 class="sub-h">Criterio multi-empresa y costo \$0 API</h3>
     <p class="body-p">La generación visual se ejecuta con el motor nativo de <strong>ChatGPT Plus (\$20/mes)</strong> conectado mediante <em>Plugins → Custom MCP server</em> (<code>https://www.ariascrm.com/mcp</code>), sin gasto adicional de API de imágenes y preservando intacto el módulo clásico <strong>Social Media Hub</strong> (<code>/marketing/social</code>).</p>
   </div>
-  ${ftr(3, 15)}
+  ${ftr(3, 16)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN -->
@@ -386,7 +389,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="step-hdr"><span class="num">01 ·</span> Vincular todos los canales necesarios (Iclesia, Arias Defense o clientes SaaS)</div>
     <p class="body-p">En <strong>Planning → Conexiones</strong>, pulsar <strong>+ Conectar canal de YouTube</strong>, elegir la cuenta Google y seleccionar el canal (ej. <em>Iclesia</em>). Repetir 1 vez para agregar otro canal (ej. <em>Arias Defense Components</em>) sin configurar llaves ni APIs manuales.</p>
   </div>
-  ${ftr(4, 15)}
+  ${ftr(4, 16)}
 </section>
 
 <!-- PAGE 5: 04 / CONTROL OPERATIVO Y SUPERVISIÓN -->
@@ -463,15 +466,15 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>2.5 / 30 Nov. 2026</strong></td><td><strong>Blindaje Paso 1:</strong> activación segura sin reactivar AdSets/Ads pausados, visibilidad de campañas <code>ACTIVE</code> en <code>\$0</code> y anuncios <code>DISAPPROVED/WITH_ISSUES</code>, saldo <em>lifetime</em> con gasto histórico real, latido visible del cron 15m, alertas <strong>WhatsApp</strong>, <code>x-cron-secret</code> + <code>verify_jwt=false</code> + RBAC Admin, escape HTML, desglose exacto de Inversión c/IA y borrador v2 en <code>\$5/día</code>.</td><td><strong>Vigente en producción</strong></td></tr>
-        <tr><td>2.4 / 30 Nov. 2026</td><td>Agrega lectura real de presupuestos <strong>AdSets</strong>, desglose y gasto <em>Hoy</em> en <strong>Resumen y ROI</strong>, candado <code>\$5/día</code> y Monitor Automático 15 min con auto-pausa verificada en Meta.</td><td>Superada por v2.5</td></tr>
-        <tr><td>2.3 / 28 Nov. 2026</td><td>Redirección en 1 clic a <code>/leads</code> en tarjetas operativas y panel de presión <strong>Sin contactar por asesor</strong>.</td><td>Superada por v2.4</td></tr>
-        <tr><td>2.1–2.2 / 28 Nov. 2026</td><td>Inicia <strong>Resumen y ROI</strong> en <em>Solo Meta Ads</em>, alcance único deduplicado, CPL Leads vs global, atribución 3 niveles y panel <strong>Erróneos + Pipeline</strong>.</td><td>Superada por v2.3</td></tr>
+        <tr><td><strong>2.6 / 30 Nov. 2026</strong></td><td><strong>Control Operativo Paso 2:</strong> agrega rendimiento detallado por <strong>Conjunto (AdSet)</strong> y por <strong>Anuncio (creativo)</strong> con atribución CRM/ROAS, etiquetas automáticas <strong>Ganador / Revisar / Error Meta</strong>, <strong>pausa/activación individual</strong> por AdSet o Anuncio y <strong>editor de presupuesto diario (<code>\$2–\$500/día</code>)</strong> con validación anti-IDOR, verificación en Meta y sincronización automática con el monitor 15m.</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td>2.5 / 30 Nov. 2026</td><td><strong>Blindaje Paso 1:</strong> activación segura, visibilidad <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido cron 15m, alertas <strong>WhatsApp</strong>, <code>x-cron-secret</code> + RBAC Admin y borrador v2 en <code>\$5/día</code>.</td><td>Superada por v2.6</td></tr>
+        <tr><td>2.4 / 30 Nov. 2026</td><td>Lectura real de presupuestos <strong>AdSets</strong>, desglose y gasto <em>Hoy</em> en <strong>Resumen y ROI</strong>, candado <code>\$5/día</code> y Monitor Automático 15 min.</td><td>Superada por v2.5</td></tr>
+        <tr><td>2.1–2.3 / 28 Nov. 2026</td><td><em>Solo Meta Ads</em> por defecto, alcance deduplicado, CPL Leads vs global, atribución 3 niveles, tarjetas 1-clic a <code>/leads</code> y panel <strong>Erróneos + Sin contactar</strong>.</td><td>Superada por v2.4</td></tr>
         <tr><td>1.8–2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo de <strong>Rendimiento comercial</strong>, <strong>Campañas Meta</strong> (Móvil + Desktop) y Detalle de Campaña.</td><td>Superada por v2.1</td></tr>
       </tbody>
     </table>
   </div>
-  ${ftr(5, 15)}
+  ${ftr(5, 16)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Calendario Horario + Lista) -->
@@ -506,7 +509,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 2. Tabla comercial con íconos oficiales por red, origen ChatGPT, indicador de estado y menú contextual.</div>
   </div>
-  ${ftr(6, 15)}
+  ${ftr(6, 16)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Editor 2 Columnas + Conexiones) -->
@@ -541,7 +544,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 4. Panel de Conexiones actualizado con Facebook, Instagram, YouTube Multi-Canal y tarjeta activa Meta Ads.</div>
   </div>
-  ${ftr(7, 15)}
+  ${ftr(7, 16)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Eliminados + Modal ChatGPT MCP) -->
@@ -575,7 +578,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 6. Modal comercial del Conector ChatGPT Plus con enlace MCP único y control de permisos por integrante.</div>
   </div>
-  ${ftr(8, 15)}
+  ${ftr(8, 16)}
 </section>
 
 <!-- PAGE 9: 08 / PROCEDIMIENTO VISUAL (Configurar Plugin MCP y Autorizar OAuth en 1 clic) -->
@@ -610,7 +613,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 8. Pantalla oficial de consentimiento OAuth 2.1 garantizando aislamiento estricto multi-empresa.</div>
   </div>
-  ${ftr(9, 15)}
+  ${ftr(9, 16)}
 </section>
 
 <!-- PAGE 10: 09 / PROCEDIMIENTO VISUAL (Plugin Conectado, Prueba Real & Privacidad) -->
@@ -642,7 +645,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 10. Consulta real ejecutada desde ChatGPT Plus devolviendo las páginas conectadas de Arias Defense.</div>
   </div>
-  ${ftr(10, 15)}
+  ${ftr(10, 16)}
 </section>
 
 <!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Salud Operativa Erróneos + Ventas & Cohorte CRM) -->
@@ -675,7 +678,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de cierres con detección automática de inconsistencias entre fecha de ingreso CRM y fecha de cierre.</div>
   </div>
-  ${ftr(11, 15)}
+  ${ftr(11, 16)}
 </section>
 
 <!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Campañas Meta Desktop + Detalle + Móvil) -->
@@ -714,7 +717,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Detalle de Campaña (izquierda) con trazabilidad de leads erróneos y válidos, y vista móvil nativa (derecha).</div>
   </div>
-  ${ftr(12, 15)}
+  ${ftr(12, 16)}
 </section>
 
 <!-- PAGE 13: 12 / REPORTES BI Y FÓRMULAS ROI -->
@@ -754,7 +757,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="privacy-title" style="margin-top:4px;">Control de privacidad y seguridad</div>
     <p class="body-p" style="color:#475569;margin-bottom:0;">Las capturas fueron tomadas sin exponer credenciales ni tokens publicitarios. Las acciones de escritura en Meta (activar/pausar campañas y editar reglas de protección) exigen rol <strong>Admin</strong> (<code>super_admin</code> / <code>company_admin</code>) y los crons automáticos se autentican mediante secreto interno <code>x-cron-secret</code> en esquema privado. Uso exclusivo de Arias Defense Components LLC.</p>
   </div>
-  ${ftr(13, 15)}
+  ${ftr(13, 16)}
 </section>
 
 <!-- PAGE 14: 13 / LATIDO DEL MONITOR, INVERSIÓN COHERENTE Y SALDO HISTÓRICO REAL -->
@@ -793,7 +796,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 17. Desglose con saldo histórico real (izquierda) y panel Detalle con <code>Quedan \$64.97 · gastado total \$622.48</code> y 4 AdSets (derecha).</div>
   </div>
-  ${ftr(14, 15)}
+  ${ftr(14, 16)}
 </section>
 
 <!-- PAGE 15: 14 / MONITOR WHATSAPP, LANZADOR $5/DÍA Y BLINDAJE DE SEGURIDAD PASO 1 -->
@@ -837,7 +840,49 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(15, 15)}
+  ${ftr(15, 16)}
+</section>
+
+<!-- PAGE 16: 15 / CONTROL POR CONJUNTO, ANUNCIO Y PRESUPUESTO SIN ABRIR META (PASO 2) -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">15 / CONTROL POR CONJUNTO, ANUNCIO Y PRESUPUESTO (PASO 2)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Rendimiento por Conjunto y Anuncio, Editor \$/día y Pausa en 1 Clic</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Administra campañas completas sin abrir Meta Ads Manager: detecta al instante el anuncio ganador (<code>\$4.14 CPL</code>) frente a anuncios que queman pauta (<code>\$34.81 CPL</code>), pausa individuales y edita presupuesto diario con verificación en vivo.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">19 ·</span> Comparar Conjuntos (AdSets) y Anuncios ganadores vs perdedores en el panel Detalle</div>
+    <p class="body-p" style="margin-bottom:4px;">Al abrir cualquier campaña, el panel <strong>Detalle</strong> desglosa cada <strong>Conjunto</strong> (gasto, hoy, leads, CPL, CTR, frecuencia, presupuesto y edición <code>\$/día</code>) y cada <strong>Anuncio</strong> con miniatura real, etiquetas automáticas <strong>Ganador / Revisar / Error Meta</strong>, ventas CRM y botón individual de pausa/activación.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v26Conjuntos}" alt="Panel Detalle con métricas reales por Conjunto de anuncios (AdSets)" />
+        <div class="callout-box" style="left:55.0%;top:34.2%;width:41.5%;height:53.5%;"><span class="callout-tag right">1. Métricas reales por Conjunto</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v26Anuncios}" alt="Rendimiento por Anuncio con etiquetas Ganador y Revisar en vivo" />
+        <div class="callout-box" style="left:55.2%;top:32.2%;width:41.2%;height:14.2%;"><span class="callout-tag right">2. Ganador (\$4.14 CPL · 15.5% conv.)</span></div>
+        <div class="callout-box" style="left:55.2%;top:60.0%;width:41.2%;height:14.5%;"><span class="callout-tag right">3. Revisar / Pausar (\$34.81 CPL)</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 19. Desglose por Conjunto con CPL comparativo (<code>\$4.69</code> vs <code>\$39.23</code>, izquierda) y por Anuncio con etiquetas <em>Ganador</em> y <em>Revisar</em> (derecha).</div>
+
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Acciones operativas y validaciones de seguridad (Paso 2)</h3>
+    <table class="inst" style="margin-bottom:0;font-size:9px;">
+      <thead>
+        <tr><th style="width:27%;">Acción CRM</th><th style="width:37%;">Mecanismo y verificación en Meta API</th><th style="width:36%;">Regla operativa y seguridad</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Desglose AdSets + Anuncios</strong></td><td><code>get_campaign_detail</code> cruza insights del rango + <em>Hoy</em> por AdSet y por Anuncio con leads/cierres CRM (<code>ad_id</code> / <code>ad_name</code>).</td><td>Marca automáticamente <strong>Ganador</strong> (ROAS o menor CPL) y <strong>Revisar</strong> (gasto ≥\$15 sin leads, CPL alto o fatiga ≥3x).</td></tr>
+        <tr><td><strong>Pausar / Activar individual</strong></td><td><code>toggle_entity_status</code> (<code>adset</code> / <code>ad</code>) valida pertenencia a cuenta activa (anti-IDOR) y re-lee estado en Meta.</td><td>Solo rol <strong>Admin</strong>; permite apagar un anuncio perdedor sin tocar el creativo ganador ni la campaña completa.</td></tr>
+        <tr><td><strong>Editar presupuesto diario</strong></td><td><code>update_entity_budget</code> (CBO o AdSet ABO) acepta <code>\$2–\$500/día</code>, verifica centavos en Meta y avisa si el salto supera <code>+30%</code>.</td><td>Bloquea cambios sobre campañas <em>lifetime</em> (no permitido por Meta) evitando errores crípticos.</td></tr>
+        <tr><td><strong>Sync con Monitor 15m</strong></td><td>Al guardar nuevo <code>\$/día</code> en Meta, actualiza automáticamente <code>meta_crm_campaigns.daily_budget_usd</code>.</td><td>Evita falsas auto-pausas cuando el administrador sube intencionalmente de <code>\$5</code> a <code>\$8/día</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(16, 16)}
 </section>
 
 </body>
