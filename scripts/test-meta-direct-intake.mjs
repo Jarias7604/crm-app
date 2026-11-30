@@ -329,9 +329,19 @@ test('7. isMetaLeadgenTosError & formatMetaGraphError detect LeadGen TOS across 
   assert.equal(helpersMod.isMetaLeadgenTosError(spanishErr), true);
   assert.match(helpersMod.formatMetaGraphError(spanishErr, 'fallback'), /leadgen\/tos/);
 
-  const englishSubcodeErr = { error_subcode: 1885183, message: 'Lead generation TOS not accepted' };
+  const englishSubcodeErr = { error_subcode: 1815195, message: 'Permission error' };
   assert.equal(helpersMod.isMetaLeadgenTosError(englishSubcodeErr), true);
   assert.match(helpersMod.formatMetaGraphError(englishSubcodeErr, 'fallback'), /leadgen\/tos/);
+
+  const englishMsgErr = { error_subcode: 999, message: 'Lead generation TOS not accepted' };
+  assert.equal(helpersMod.isMetaLeadgenTosError(englishMsgErr), true);
+
+  // App in Development Mode subcode 1885183 must NOT trigger false LeadGen TOS banner
+  const devModeErr = {
+    error_subcode: 1885183,
+    error_user_msg: 'La publicación con contenido publicitario se creó con una app que se encuentra en modo de desarrollo.',
+  };
+  assert.equal(helpersMod.isMetaLeadgenTosError(devModeErr), false);
 
   const spanishNoSubcode = {
     message: 'Falta aceptar las Condiciones del servicio de generación de clientes potenciales',
@@ -630,4 +640,13 @@ test('13. buildMetaLeadFormQuestions strictSelection supports toggleable Obligat
     { strictSelection: true },
   );
   assert.deepEqual(contactGuard.map((q) => q.type), ['PHONE', 'FULL_NAME']);
+});
+
+test('14. isMetaScheduleExpired rejects past end_time (Oct 31, 2026) and COMPLETED/ARCHIVED while keeping active always-on', () => {
+  const nowMs = Date.parse('2026-11-30T05:55:00Z');
+  assert.equal(helpersMod.isMetaScheduleExpired('2026-10-31T23:59:59-06:00', 'ACTIVE', nowMs), true);
+  assert.equal(helpersMod.isMetaScheduleExpired(null, 'COMPLETED', nowMs), true);
+  assert.equal(helpersMod.isMetaScheduleExpired(null, 'ARCHIVED', nowMs), true);
+  assert.equal(helpersMod.isMetaScheduleExpired('2026-12-31T23:59:59-06:00', 'ACTIVE', nowMs), false);
+  assert.equal(helpersMod.isMetaScheduleExpired(null, 'ACTIVE', nowMs), false);
 });

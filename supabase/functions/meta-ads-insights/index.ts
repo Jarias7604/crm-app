@@ -21,6 +21,7 @@ import {
   filterLibraryMediaByPage,
   formatMetaGraphError,
   isMetaLeadgenTosError,
+  isMetaScheduleExpired,
   normalizeAdAccountId,
   normalizeMetaFormQuestions,
   parseDataUrlToBase64,
@@ -666,7 +667,7 @@ Deno.serve(async (req: Request) => {
           .order('created_at', { ascending: false })
           .limit(40),
         fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns?fields=${encodeURIComponent('id,name,objective,status,effective_status,daily_budget,lifetime_budget,adsets{id,name,status,effective_status,daily_budget,lifetime_budget,optimization_goal,promoted_object}')}&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns?fields=${encodeURIComponent('id,name,objective,status,effective_status,stop_time,daily_budget,lifetime_budget,adsets{id,name,status,effective_status,end_time,daily_budget,lifetime_budget,optimization_goal,promoted_object}')}&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
         ),
         supabase
           .from('meta_crm_campaigns')
@@ -881,13 +882,14 @@ Deno.serve(async (req: Request) => {
         studioFlyers: studioFlyersRes.data || [],
       });
 
+      const nowMs = Date.now();
       const existingCampaigns = (existingCampRes?.ok && Array.isArray(existingCampRes.data?.data) ? existingCampRes.data.data : [])
-        .filter((c: any) => c?.id && !['ARCHIVED', 'DELETED'].includes(String(c?.effective_status || c?.status || '').toUpperCase()))
+        .filter((c: any) => c?.id && !isMetaScheduleExpired(c?.stop_time, c?.effective_status || c?.status, nowMs))
         .map((c: any) => {
           const effStatus = String(c?.effective_status || c?.status || 'PAUSED').toUpperCase();
           const rawAdsets = Array.isArray(c?.adsets?.data) ? c.adsets.data : [];
           const adsets = rawAdsets
-            .filter((as: any) => as?.id && !['ARCHIVED', 'DELETED'].includes(String(as?.effective_status || as?.status || '').toUpperCase()))
+            .filter((as: any) => as?.id && !isMetaScheduleExpired(as?.end_time, as?.effective_status || as?.status, nowMs))
             .map((as: any) => {
               const asEff = String(as?.effective_status || as?.status || 'PAUSED').toUpperCase();
               const asDaily = Number(as?.daily_budget) > 0 ? Number((Number(as.daily_budget) / 100).toFixed(2)) : 0;
@@ -1385,6 +1387,30 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       let createdCampaignId = existingCampaignId;
       let createdAdSetId = existingAdSetId;
+
+      if (isExistingBudget) {
+        const adSetCheckRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,name,end_time,status,effective_status&access_token=${encodeURIComponent(token)}`,
+          5000,
+        );
+        if (
+          adSetCheckRes.ok &&
+          isMetaScheduleExpired(
+            adSetCheckRes.data?.end_time,
+            adSetCheckRes.data?.effective_status || adSetCheckRes.data?.status,
+          )
+        ) {
+          return json(
+            {
+              ok: false,
+              expired_adset: true,
+              error:
+                'El conjunto de anuncios seleccionado ya venció en Meta. Cambia a "Campaña nueva" para publicar ahora mismo sin errores de fecha.',
+            },
+            400,
+          );
+        }
+      }
 
       if (!isExistingBudget) {
         // 1) Always create campaign PAUSED first for safe atomic setup

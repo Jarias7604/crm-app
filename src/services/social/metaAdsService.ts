@@ -490,6 +490,7 @@ export const metaAdsService = {
             let needsWrite = false;
             let needsLeads = false;
             let needsTos = false;
+            let expiredAdSet = false;
             let tosUrl = '';
             try {
                 const errJson = await (error as any).context?.json?.();
@@ -497,6 +498,7 @@ export const metaAdsService = {
                 needsWrite = Boolean(errJson?.needs_write_permission);
                 needsLeads = Boolean(errJson?.needs_leads_permission);
                 needsTos = Boolean(errJson?.needs_leadgen_tos);
+                expiredAdSet = Boolean(errJson?.expired_adset);
                 tosUrl = String(errJson?.leadgen_tos_url || '').trim();
             } catch {
                 // Ignore response body parse failure
@@ -505,11 +507,13 @@ export const metaAdsService = {
                 needs_write_permission?: boolean;
                 needs_leads_permission?: boolean;
                 needs_leadgen_tos?: boolean;
+                expired_adset?: boolean;
                 leadgen_tos_url?: string;
             };
             if (needsWrite) err.needs_write_permission = true;
             if (needsLeads) err.needs_leads_permission = true;
             if (needsTos) err.needs_leadgen_tos = true;
+            if (expiredAdSet) err.expired_adset = true;
             if (tosUrl) err.leadgen_tos_url = tosUrl;
             throw err;
         }
@@ -518,11 +522,13 @@ export const metaAdsService = {
                 needs_write_permission?: boolean;
                 needs_leads_permission?: boolean;
                 needs_leadgen_tos?: boolean;
+                expired_adset?: boolean;
                 leadgen_tos_url?: string;
             };
             if (data.needs_write_permission) err.needs_write_permission = true;
             if (data.needs_leads_permission) err.needs_leads_permission = true;
             if (data.needs_leadgen_tos) err.needs_leadgen_tos = true;
+            if (data.expired_adset) err.expired_adset = true;
             if (data.leadgen_tos_url) err.leadgen_tos_url = String(data.leadgen_tos_url);
             throw err;
         }

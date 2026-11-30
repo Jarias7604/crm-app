@@ -654,6 +654,7 @@ export function MetaCampaignLauncherModal({
         }
 
         setCreating(true);
+        setNeedsLeadgenTos(false);
         try {
             const isCarousel = creativeMode === 'carousel';
             const selectedExisting = existingCampaigns.find((c) => c.id === existingCampaignId) || null;
@@ -714,6 +715,19 @@ export function MetaCampaignLauncherModal({
             }
             if (err?.needs_leadgen_tos) {
                 setNeedsLeadgenTos(true);
+            }
+            if (err?.expired_adset) {
+                setExistingCampaigns((prev) =>
+                    prev
+                        .map((c) => ({
+                            ...c,
+                            adsets: c.adsets.filter((a) => a.id !== existingAdSetId),
+                        }))
+                        .filter((c) => c.adsets.length > 0),
+                );
+                setExistingAdSetId('');
+                setLaunchMode('new_campaign');
+                setStep(1);
             }
             toast.error(err?.message || 'No se pudo crear la campaña en Meta');
         } finally {

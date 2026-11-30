@@ -2155,13 +2155,32 @@ export function buildAiCampaignContext(input: {
 export function isMetaLeadgenTosError(errObj: any): boolean {
   if (!errObj || typeof errObj !== 'object') return false;
   const subcode = Number(errObj?.error_subcode);
-  if ([1885183, 1487390, 1815195, 1885316].includes(subcode)) return true;
+  if ([1487390, 1815195, 1885316].includes(subcode)) return true;
   const combined = [errObj?.error_user_msg, errObj?.error_user_title, errObj?.message]
     .filter((v) => typeof v === 'string' && v.trim())
     .join(' ');
-  return /leadgen.*tos|terms of service|lead.*generation.*terms|condiciones del servicio.*clientes potenciales|aceptar las condiciones.*clientes potenciales/i.test(
+  return /leadgen.*tos|terms of service|lead.*generation.*(?:tos|terms)|condiciones del servicio.*clientes potenciales|aceptar las condiciones.*clientes potenciales/i.test(
     combined,
   );
+}
+
+export function isMetaScheduleExpired(
+  endTime?: string | null,
+  effectiveStatus?: string | null,
+  nowMs = Date.now(),
+): boolean {
+  const eff = String(effectiveStatus || '').toUpperCase().trim();
+  if (eff === 'COMPLETED' || eff === 'ARCHIVED' || eff === 'DELETED') {
+    return true;
+  }
+  const cleanEnd = String(endTime || '').trim();
+  if (cleanEnd) {
+    const parsedEnd = Date.parse(cleanEnd);
+    if (Number.isFinite(parsedEnd) && parsedEnd <= nowMs) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function formatMetaGraphError(errObj: any, fallback: string): string {
