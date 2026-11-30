@@ -165,6 +165,81 @@ export interface MetaAdsRoiSummary {
 
 export type CampaignNormalizedStatus = 'active' | 'paused' | 'completed' | 'other';
 export type CampaignResultType = 'leads' | 'messages' | 'visits' | 'reach' | 'clicks' | 'engagement';
+export type CampaignBudgetType = 'daily' | 'lifetime' | 'mixed' | 'unknown';
+
+export interface MetaAdSetSummary {
+    id: string;
+    name: string;
+    status: string;
+    effective_status: string;
+    daily_budget: number | null;
+    lifetime_budget: number | null;
+    start_time: string | null;
+    end_time: string | null;
+    optimization_goal: string | null;
+}
+
+export interface MetaAdsGuardrailRule {
+    id?: string;
+    company_id?: string;
+    ad_account_id?: string | null;
+    campaign_id?: string | null;
+    enabled: boolean;
+    max_daily_spend_usd: number | null;
+    daily_budget_tolerance_pct: number;
+    max_cpl_usd: number;
+    min_spend_for_cpl_usd: number;
+    block_lifetime_end_rush: boolean;
+    lifetime_rush_daily_cap_usd: number;
+    auto_pause_enabled: boolean;
+    notify_email: string | null;
+    notify_whatsapp_phone?: string | null;
+    updated_at?: string;
+}
+
+export interface MetaAdsGuardrailEvent {
+    id: string;
+    company_id: string;
+    ad_account_id: string;
+    campaign_id: string;
+    campaign_name: string;
+    rule_triggered: string;
+    severity: string;
+    action_taken: string;
+    verified_meta_status: string | null;
+    today_spend_usd: number;
+    today_leads: number;
+    today_cpl_usd: number | null;
+    configured_daily_budget_usd: number | null;
+    configured_lifetime_budget_usd: number | null;
+    threshold_usd: number | null;
+    details?: {
+        reason?: string;
+        budget_type?: string;
+        crm_promised_daily_budget?: number | null;
+    };
+    notified_email: boolean;
+    acknowledged_at: string | null;
+    created_at: string;
+}
+
+export interface MetaGuardrailCheckResult {
+    ok: boolean;
+    checked_campaigns: number;
+    triggered_count: number;
+    paused_count: number;
+    results: Array<{
+        campaign_id: string;
+        campaign_name: string;
+        status: string;
+        verified_meta_status?: string | null;
+        rule_triggered?: string;
+        reason?: string | null;
+        today_spend?: number;
+        today_leads?: number;
+        today_cpl?: number | null;
+    }>;
+}
 
 export interface CampaignCrmLeadSummary {
     id: string;
@@ -209,6 +284,15 @@ export interface MetaAdsCampaignPoint {
     days_left?: number | null;
     daily_budget?: number | null;
     lifetime_budget?: number | null;
+    budget_type?: CampaignBudgetType;
+    adsets_summary?: MetaAdSetSummary[];
+    today_spend?: number;
+    today_leads?: number;
+    today_cpl?: number;
+    click_to_lead_pct?: number;
+    lifetime_remaining_usd?: number | null;
+    lifetime_rush_risk?: boolean;
+    crm_promised_daily_budget?: number | null;
     thumbnail_url?: string | null;
     frequency?: number;
     cpm?: number;
@@ -308,6 +392,9 @@ export interface MetaAdsInsightsResponse {
         leads_synced_count: number;
         last_lead_sync_at: string | null;
     }>;
+    guardrail_rule?: MetaAdsGuardrailRule | null;
+    guardrail_campaign_rules?: MetaAdsGuardrailRule[];
+    guardrail_events?: MetaAdsGuardrailEvent[];
     crm: {
         total_leads: number;
         meta_sheet_leads: number;
@@ -416,6 +503,7 @@ export interface MetaExistingAdSetOption {
     effective_status: string;
     daily_budget_usd: number;
     lifetime_budget_usd: number;
+    end_time?: string | null;
     optimization_goal?: string | null;
     page_id?: string | null;
 }
@@ -426,8 +514,12 @@ export interface MetaExistingCampaignOption {
     objective: string;
     status: string;
     effective_status: string;
+    stop_time?: string | null;
     daily_budget_usd: number;
     lifetime_budget_usd: number;
+    budget_type?: CampaignBudgetType;
+    is_risky_shared?: boolean;
+    shared_budget_warning?: string | null;
     adsets: MetaExistingAdSetOption[];
 }
 
@@ -725,13 +817,62 @@ export const metaAdsService = {
     async toggleCampaignStatus(
         companyId: string,
         params: { campaign_id: string; status: 'ACTIVE' | 'PAUSED'; ad_account_id?: string | null },
-    ): Promise<{ ok: boolean; campaign_id: string; status: 'ACTIVE' | 'PAUSED' }> {
+    ): Promise<{
+        ok: boolean;
+        campaign_id: string;
+        status: 'ACTIVE' | 'PAUSED';
+        verified_status?: string;
+        verified_effective_status?: string;
+    }> {
         return this.invoke({
             action: 'toggle_campaign_status',
             company_id: companyId,
             campaign_id: params.campaign_id,
             status: params.status,
             ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+        });
+    },
+
+    async getGuardrailStatus(companyId: string): Promise<{
+        ok: boolean;
+        default_rule: MetaAdsGuardrailRule | null;
+        campaign_rules: MetaAdsGuardrailRule[];
+        events: MetaAdsGuardrailEvent[];
+    }> {
+        return this.invoke({
+            action: 'get_guardrail_status',
+            company_id: companyId,
+        });
+    },
+
+    async saveGuardrailRule(
+        companyId: string,
+        rule: Partial<MetaAdsGuardrailRule> & { ad_account_id?: string | null },
+    ): Promise<{ ok: boolean; rule: MetaAdsGuardrailRule }> {
+        return this.invoke({
+            action: 'save_guardrail_rule',
+            company_id: companyId,
+            ...rule,
+        });
+    },
+
+    async runGuardrailCheckNow(
+        companyId: string,
+        params?: { ad_account_id?: string | null; dry_run?: boolean },
+    ): Promise<MetaGuardrailCheckResult> {
+        return this.invoke({
+            action: 'run_guardrail_check_now',
+            company_id: companyId,
+            ...(params?.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params?.dry_run !== undefined ? { dry_run: params.dry_run } : {}),
+        });
+    },
+
+    async acknowledgeGuardrailEvent(companyId: string, eventId: string): Promise<{ ok: boolean }> {
+        return this.invoke({
+            action: 'acknowledge_guardrail_event',
+            company_id: companyId,
+            event_id: eventId,
         });
     },
 };

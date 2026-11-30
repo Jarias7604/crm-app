@@ -11,6 +11,7 @@ import {
     Plus,
     RefreshCw,
     Search,
+    ShieldCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -19,6 +20,7 @@ import {
     type LeadQualityBreakdown,
     type MetaAdsCampaignPoint,
     type MetaAdsComparisonSummary,
+    type MetaAdsGuardrailRule,
     type MetaAdsInsightsResponse,
     type MetaAdsWonDealItem,
 } from '../../services/social/metaAdsService';
@@ -29,6 +31,7 @@ import {
     computeCampaignHealthAlerts,
     fmtCompactMetric,
     fmtUsd,
+    formatCampaignBudgetSummary,
     formatDeltaPill,
     getStatusMeta,
     resolveCampaignsWithFallback,
@@ -57,6 +60,8 @@ interface MetaCampaignsViewProps {
     onOpenConnect: () => void;
     onOpenLead: (leadId: string) => void;
     onRefresh?: () => void;
+    guardrailRule?: MetaAdsGuardrailRule | null;
+    onOpenGuardrails?: () => void;
 }
 
 export function MetaCampaignsView({
@@ -79,6 +84,8 @@ export function MetaCampaignsView({
     onOpenConnect,
     onOpenLead,
     onRefresh,
+    guardrailRule,
+    onOpenGuardrails,
 }: MetaCampaignsViewProps) {
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [sortMode, setSortMode] = useState<SortMode>('spend');
@@ -122,24 +129,32 @@ export function MetaCampaignsView({
     );
 
     const healthAlerts = useMemo(
-        () => (connected ? computeCampaignHealthAlerts(campaigns) : []),
-        [campaigns, connected],
+        () =>
+            connected
+                ? computeCampaignHealthAlerts(campaigns, {
+                      maxCplUsd: guardrailRule?.max_cpl_usd ?? 18,
+                      minSpendForCplUsd: guardrailRule?.min_spend_for_cpl_usd ?? 20,
+                      dailyTolerancePct: guardrailRule?.daily_budget_tolerance_pct ?? 120,
+                  })
+                : [],
+        [campaigns, connected, guardrailRule],
     );
 
-    const handleToggleCampaignStatus = async (c: MetaAdsCampaignPoint) => {
+    const handleToggleCampaignStatus = async (c: MetaAdsCampaignPoint, forceStatus?: 'ACTIVE' | 'PAUSED') => {
         if (!companyId || !/^\d+$/.test(c.campaign_id)) return;
-        const nextStatus = c.normalized_status === 'active' ? 'PAUSED' : 'ACTIVE';
+        const nextStatus = forceStatus || (c.normalized_status === 'active' ? 'PAUSED' : 'ACTIVE');
         setTogglingId(c.campaign_id);
         try {
-            await metaAdsService.toggleCampaignStatus(companyId, {
+            const res = await metaAdsService.toggleCampaignStatus(companyId, {
                 campaign_id: c.campaign_id,
                 status: nextStatus,
                 ad_account_id: selectedAdAccountId,
             });
+            const verifiedLabel = res.verified_status || nextStatus;
             toast.success(
                 nextStatus === 'ACTIVE'
-                    ? `Campaña "${c.campaign_name}" activada en Meta`
-                    : `Campaña "${c.campaign_name}" pausada en Meta`,
+                    ? `Campaña "${c.campaign_name}" activada y verificada en Meta (${verifiedLabel})`
+                    : `Campaña "${c.campaign_name}" pausada y verificada en Meta (${verifiedLabel})`,
             );
             onRefresh?.();
         } catch (err: any) {
@@ -318,9 +333,12 @@ export function MetaCampaignsView({
             {/* 1B. SMART HEALTH & RELAY ALERTS ("La pantalla te habla") */}
             {!loading && healthAlerts.length > 0 && (
                 <div className="space-y-2">
-                    {healthAlerts.slice(0, 2).map((al) => {
+                    {healthAlerts.slice(0, 3).map((al) => {
                         const matchedCamp = campaigns.find((c) => c.campaign_id === al.campaign_id) || null;
                         const isCrit = al.severity === 'critical';
+                        const isPauseAction =
+                            (al.type === 'lifetime_end_rush' || al.type === 'daily_overspend' || al.type === 'high_cpl_spike') &&
+                            matchedCamp?.normalized_status === 'active';
                         return (
                             <div
                                 key={al.id}
@@ -343,17 +361,32 @@ export function MetaCampaignsView({
                                 </div>
                                 <button
                                     type="button"
+                                    disabled={isPauseAction && togglingId === matchedCamp?.campaign_id}
                                     onClick={() => {
-                                        setRelaySource(al.type === 'no_active_campaigns' ? null : matchedCamp);
-                                        setLauncherOpen(true);
+                                        if (isPauseAction && matchedCamp) {
+                                            handleToggleCampaignStatus(matchedCamp, 'PAUSED');
+                                        } else {
+                                            setRelaySource(al.type === 'no_active_campaigns' ? null : matchedCamp);
+                                            setLauncherOpen(true);
+                                        }
                                     }}
-                                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer transition ${
-                                        isCrit
-                                            ? 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
-                                            : 'bg-white hover:bg-amber-100/70 border border-amber-300 text-amber-950'
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer transition disabled:opacity-60 ${
+                                        isPauseAction
+                                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                            : isCrit
+                                              ? 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
+                                              : 'bg-white hover:bg-amber-100/70 border border-amber-300 text-amber-950'
                                     }`}
                                 >
-                                    <Plus className="w-3.5 h-3.5" />
+                                    {isPauseAction ? (
+                                        togglingId === matchedCamp?.campaign_id ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                            <Pause className="w-3.5 h-3.5" />
+                                        )
+                                    ) : (
+                                        <Plus className="w-3.5 h-3.5" />
+                                    )}
                                     {al.cta_label}
                                 </button>
                             </div>
@@ -416,6 +449,20 @@ export function MetaCampaignsView({
 
                     {connected && (
                         <>
+                            {onOpenGuardrails && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenGuardrails}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer shrink-0 transition ${
+                                        guardrailRule?.enabled !== false
+                                            ? 'border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800'
+                                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                                    }`}
+                                >
+                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                    Protección
+                                </button>
+                            )}
                             {crmDirectIds.size > 0 && (
                                 <button
                                     type="button"
@@ -479,6 +526,7 @@ export function MetaCampaignsView({
                             const resultLabel = c.result_label || 'Leads (Form)';
                             const costVal = c.cost_per_result ?? c.cpl;
                             const costLabel = c.cost_per_result_label || 'Costo / res.';
+                            const budgetSummary = formatCampaignBudgetSummary(c);
 
                             return (
                                 <button
@@ -488,9 +536,14 @@ export function MetaCampaignsView({
                                     className="w-full text-left bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-2xs active:bg-slate-50 transition cursor-pointer"
                                 >
                                     {/* Top status pills row (matching Fotos 1 & 3) */}
-                                    {(c.days_left || c.meta_leads > 0) && (
+                                    {(c.days_left || c.meta_leads > 0 || budgetSummary.primary !== '—') && (
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex flex-wrap items-center gap-1.5">
+                                                {budgetSummary.primary !== '—' && (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 text-[#1D4ED8]">
+                                                        {budgetSummary.primary}
+                                                    </span>
+                                                )}
                                                 {c.normalized_status === 'active' && typeof c.days_left === 'number' && (
                                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800">
                                                         <Clock className="w-3 h-3" />
@@ -634,6 +687,7 @@ export function MetaCampaignsView({
                                     <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                                         <th className="py-3 px-6">Campaña</th>
                                         <th className="py-3 px-4">Estado</th>
+                                        <th className="py-3 px-4 text-right">Presupuesto</th>
                                         <th className="py-3 px-4 text-right">Resultado</th>
                                         <th className="py-3 px-4 text-right">
                                             <span className="inline-flex items-center justify-end gap-1">
@@ -673,6 +727,7 @@ export function MetaCampaignsView({
                                         const resultLabel = c.result_label || 'Leads (Form)';
                                         const costVal = c.cost_per_result ?? c.cpl;
                                         const costLabel = c.cost_per_result_label || 'Costo / res.';
+                                        const budgetSummary = formatCampaignBudgetSummary(c);
 
                                         return (
                                             <tr
@@ -718,6 +773,22 @@ export function MetaCampaignsView({
                                                 </td>
                                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
                                                     <div className="font-bold text-slate-900 tabular-nums">
+                                                        {budgetSummary.primary}
+                                                    </div>
+                                                    {budgetSummary.secondary && (
+                                                        <div
+                                                            className={`text-[10.5px] ${
+                                                                c.lifetime_rush_risk
+                                                                    ? 'text-rose-600 font-bold'
+                                                                    : 'text-slate-400'
+                                                            }`}
+                                                        >
+                                                            {c.lifetime_rush_risk ? 'Riesgo último día' : budgetSummary.secondary}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                    <div className="font-bold text-slate-900 tabular-nums">
                                                         {fmtCompactMetric(resultsCount)}
                                                     </div>
                                                     <div className="text-[10.5px] text-slate-400">{resultLabel}</div>
@@ -728,8 +799,15 @@ export function MetaCampaignsView({
                                                     </div>
                                                     <div className="text-[10.5px] text-slate-400">{costLabel}</div>
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                                                    {fmtUsd(c.spend)}
+                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                    <div className="font-bold text-slate-900 tabular-nums">
+                                                        {fmtUsd(c.spend)}
+                                                    </div>
+                                                    {typeof c.today_spend === 'number' && c.today_spend > 0 && (
+                                                        <div className="text-[10.5px] text-slate-500 tabular-nums">
+                                                            Hoy {fmtUsd(c.today_spend)}
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
                                                     <div className="font-semibold text-slate-700 tabular-nums">
@@ -824,7 +902,7 @@ export function MetaCampaignsView({
                                 </tbody>
                                 <tfoot>
                                     <tr className="bg-slate-50/80 border-t border-slate-200 text-xs font-bold text-slate-900">
-                                        <td className="py-3 px-6" colSpan={2}>
+                                        <td className="py-3 px-6" colSpan={3}>
                                             Total del período ({campaigns.length} campaña{campaigns.length === 1 ? '' : 's'})
                                         </td>
                                         <td className="py-3 px-4 text-right text-slate-800">

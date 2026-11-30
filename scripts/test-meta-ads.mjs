@@ -1064,3 +1064,201 @@ test('20. buildCarouselChildAttachments maps up to 5 hashes with lead_gen_form_i
     value: { link: 'https://ariascrm.com' },
   });
 });
+
+test('21. resolveEffectiveCampaignBudget reads ABO AdSet daily ($5/day) and lifetime ($687.45) budgets cleanly', () => {
+  // ABO campaign with $5/day adset
+  const aboDaily = mod.resolveEffectiveCampaignBudget({
+    id: 'c_daily',
+    status: 'ACTIVE',
+    effective_status: 'ACTIVE',
+    adsets: {
+      data: [
+        { id: 'as1', name: 'Conjunto $5', status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget: '500' },
+        { id: 'as2', name: 'Conjunto Pausado', status: 'PAUSED', effective_status: 'PAUSED', daily_budget: '1500' },
+      ],
+    },
+  });
+  assert.equal(aboDaily.daily_budget, 5);
+  assert.equal(aboDaily.lifetime_budget, null);
+  assert.equal(aboDaily.budget_type, 'daily');
+  assert.equal(aboDaily.adsets_summary.length, 2);
+
+  // ABO campaign matching real Nov 2026 campaign with 4 lifetime adsets totaling $687.45
+  const aboLifetime = mod.resolveEffectiveCampaignBudget({
+    id: 'c_life',
+    status: 'PAUSED',
+    effective_status: 'PAUSED',
+    stop_time: '2026-11-30T23:59:59-06:00',
+    adsets: {
+      data: [
+        { id: 'a1', name: 'ERP Abierta', status: 'ACTIVE', effective_status: 'ACTIVE', lifetime_budget: '10000' },
+        { id: 'a2', name: 'ERP B2B', status: 'ACTIVE', effective_status: 'ACTIVE', lifetime_budget: '15000' },
+        { id: 'a3', name: 'SIPLE Abierta', status: 'ACTIVE', effective_status: 'ACTIVE', lifetime_budget: '13500' },
+        { id: 'a4', name: 'SIPLE B2B', status: 'ACTIVE', effective_status: 'ACTIVE', lifetime_budget: '30245' },
+      ],
+    },
+  });
+  assert.equal(aboLifetime.daily_budget, null);
+  assert.equal(aboLifetime.lifetime_budget, 687.45);
+  assert.equal(aboLifetime.budget_type, 'lifetime');
+  assert.equal(aboLifetime.adsets_summary.length, 4);
+});
+
+test('22. evaluateCampaignGuardrails catches $5/day overspend, Nov 30 lifetime rush, and CPL > $18 without false positives', () => {
+  const rule = {
+    enabled: true,
+    daily_budget_tolerance_pct: 120,
+    max_cpl_usd: 18,
+    min_spend_for_cpl_usd: 20,
+    block_lifetime_end_rush: true,
+    lifetime_rush_daily_cap_usd: 35,
+    auto_pause_enabled: true,
+  };
+
+  // Safe $5/day campaign spending $5.40
+  const safeDaily = mod.evaluateCampaignGuardrails(
+    {
+      campaign_id: 'c1',
+      campaign_name: 'ERP_LEADS_ALWAYS_ON_SV',
+      objective: 'OUTCOME_LEADS',
+      effective_status: 'ACTIVE',
+      daily_budget: 5,
+      crm_promised_daily_budget: 5,
+      today_spend: 5.4,
+      today_leads: 1,
+    },
+    rule,
+  );
+  assert.equal(safeDaily.triggered, false);
+
+  // Overspend on $5/day campaign ($6.80 > max(6.00, 6.50))
+  const overspend = mod.evaluateCampaignGuardrails(
+    {
+      campaign_id: 'c1',
+      campaign_name: 'ERP_LEADS_ALWAYS_ON_SV',
+      objective: 'OUTCOME_LEADS',
+      effective_status: 'ACTIVE',
+      daily_budget: 5,
+      crm_promised_daily_budget: 5,
+      today_spend: 6.8,
+      today_leads: 0,
+    },
+    rule,
+  );
+  assert.equal(overspend.triggered, true);
+  assert.equal(overspend.rule_triggered, 'daily_overspend');
+  assert.equal(overspend.threshold_usd, 6.5);
+
+  // Nov 30 lifetime end rush ($89.41 on last day)
+  const rush = mod.evaluateCampaignGuardrails(
+    {
+      campaign_id: 'c2',
+      campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026',
+      objective: 'OUTCOME_LEADS',
+      effective_status: 'ACTIVE',
+      lifetime_budget: 687.45,
+      days_left: 0,
+      today_spend: 89.41,
+      today_leads: 3,
+    },
+    rule,
+  );
+  assert.equal(rush.triggered, true);
+  assert.equal(rush.rule_triggered, 'lifetime_end_rush');
+
+  // High CPL ($27.04 > $18) when lifetime rush rule disabled
+  const highCpl = mod.evaluateCampaignGuardrails(
+    {
+      campaign_id: 'c3',
+      campaign_name: 'TEST_CPL',
+      objective: 'OUTCOME_LEADS',
+      effective_status: 'ACTIVE',
+      daily_budget: 100,
+      today_spend: 81.11,
+      today_leads: 3,
+    },
+    { ...rule, block_lifetime_end_rush: false },
+  );
+  assert.equal(highCpl.triggered, true);
+  assert.equal(highCpl.rule_triggered, 'high_cpl');
+  assert.equal(highCpl.today_cpl, 27.04);
+
+  // Zero leads on $10 spend is below $20 min_spend_for_cpl_usd -> safe
+  const lowSpendSafe = mod.evaluateCampaignGuardrails(
+    {
+      campaign_id: 'c4',
+      campaign_name: 'TEST_LOW_SPEND',
+      objective: 'OUTCOME_LEADS',
+      effective_status: 'ACTIVE',
+      daily_budget: 25,
+      today_spend: 10,
+      today_leads: 0,
+    },
+    rule,
+  );
+  assert.equal(lowSpendSafe.triggered, false);
+});
+
+test('23. isSharedBudgetCampaignRisky blocks paused or expiring lifetime campaigns', () => {
+  const nowMs = Date.parse('2026-11-30T16:00:00Z');
+  const paused = mod.isSharedBudgetCampaignRisky({ status: 'PAUSED', effective_status: 'PAUSED' }, nowMs);
+  assert.equal(paused.risky, true);
+
+  const expiringLifetime = mod.isSharedBudgetCampaignRisky(
+    {
+      status: 'ACTIVE',
+      effective_status: 'ACTIVE',
+      lifetime_budget_usd: 687.45,
+      stop_time: '2026-12-01T05:59:59Z',
+      adsets: [],
+    },
+    nowMs,
+  );
+  assert.equal(expiringLifetime.risky, true);
+
+  const safeAlwaysOn = mod.isSharedBudgetCampaignRisky(
+    {
+      status: 'ACTIVE',
+      effective_status: 'ACTIVE',
+      daily_budget_usd: 5,
+      stop_time: null,
+      adsets: [{ status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget_usd: 5, end_time: null }],
+    },
+    nowMs,
+  );
+  assert.equal(safeAlwaysOn.risky, false);
+});
+
+test('24. computeCampaignHealthAlerts emits lifetime_end_rush, daily_overspend, and high_cpl_spike alerts', () => {
+  const alerts = mod.computeCampaignHealthAlerts(
+    [
+      {
+        campaign_id: 'c_rush',
+        campaign_name: 'NOVIEMBRE LIFETIME',
+        normalized_status: 'active',
+        objective: 'OUTCOME_LEADS',
+        lifetime_budget: 687.45,
+        days_left: 0,
+        today_spend: 89.41,
+        today_leads: 3,
+        lifetime_remaining_usd: 70,
+        spend: 618,
+      },
+      {
+        campaign_id: 'c_daily',
+        campaign_name: 'DAILY $5',
+        normalized_status: 'active',
+        objective: 'OUTCOME_LEADS',
+        daily_budget: 5,
+        today_spend: 7.2,
+        today_leads: 1,
+        spend: 7.2,
+      },
+    ],
+    { maxCplUsd: 18, minSpendForCplUsd: 20, dailyTolerancePct: 120 },
+  );
+  const types = new Set(alerts.map((a) => a.type));
+  assert.equal(types.has('lifetime_end_rush'), true);
+  assert.equal(types.has('high_cpl_spike'), true);
+  assert.equal(types.has('daily_overspend'), true);
+});

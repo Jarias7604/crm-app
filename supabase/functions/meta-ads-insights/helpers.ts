@@ -48,6 +48,13 @@ export interface MetaCampaignMetadataLike {
     data?: Array<{
       id?: string | null;
       name?: string | null;
+      status?: string | null;
+      effective_status?: string | null;
+      daily_budget?: string | number | null;
+      lifetime_budget?: string | number | null;
+      start_time?: string | null;
+      end_time?: string | null;
+      optimization_goal?: string | null;
     }>;
   } | null;
 }
@@ -154,6 +161,19 @@ export interface CampaignWinnerSummary {
 
 export type CampaignNormalizedStatus = 'active' | 'paused' | 'completed' | 'other';
 export type CampaignResultType = 'leads' | 'messages' | 'visits' | 'reach' | 'clicks' | 'engagement';
+export type CampaignBudgetType = 'daily' | 'lifetime' | 'mixed' | 'unknown';
+
+export interface MetaAdSetSummary {
+  id: string;
+  name: string;
+  status: string;
+  effective_status: string;
+  daily_budget: number | null;
+  lifetime_budget: number | null;
+  start_time: string | null;
+  end_time: string | null;
+  optimization_goal: string | null;
+}
 
 export interface MetaAdsDailyPoint {
   date: string;
@@ -191,6 +211,15 @@ export interface MetaAdsCampaignPoint {
   days_left?: number | null;
   daily_budget?: number | null;
   lifetime_budget?: number | null;
+  budget_type?: CampaignBudgetType;
+  adsets_summary?: MetaAdSetSummary[];
+  today_spend?: number;
+  today_leads?: number;
+  today_cpl?: number;
+  click_to_lead_pct?: number;
+  lifetime_remaining_usd?: number | null;
+  lifetime_rush_risk?: boolean;
+  crm_promised_daily_budget?: number | null;
   thumbnail_url?: string | null;
   frequency?: number;
   cpm?: number;
@@ -1098,6 +1127,104 @@ export interface CrmAttributionWonInput {
   is_meta_ads?: boolean;
 }
 
+export interface CampaignTodayMetrics {
+  spend: number;
+  meta_leads: number;
+  cpl: number;
+}
+
+export function resolveEffectiveCampaignBudget(
+  meta: MetaCampaignMetadataLike | null | undefined,
+  fallback?: {
+    daily_budget?: number | null;
+    lifetime_budget?: number | null;
+    stop_time?: string | null;
+  },
+): {
+  daily_budget: number | null;
+  lifetime_budget: number | null;
+  budget_type: CampaignBudgetType;
+  effective_stop_time: string | null;
+  adsets_summary: MetaAdSetSummary[];
+} {
+  const parseBudgetCents = (val: string | number | null | undefined): number | null => {
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? round2(n / 100) : null;
+  };
+
+  const rawAdsets = Array.isArray(meta?.adsets?.data) ? meta!.adsets!.data! : [];
+  const adsets_summary: MetaAdSetSummary[] = rawAdsets
+    .filter((as) => as?.id || as?.name)
+    .map((as) => ({
+      id: String(as?.id || ''),
+      name: String(as?.name || 'Conjunto de anuncios'),
+      status: String(as?.status || 'UNKNOWN').toUpperCase(),
+      effective_status: String(as?.effective_status || as?.status || 'UNKNOWN').toUpperCase(),
+      daily_budget: parseBudgetCents(as?.daily_budget),
+      lifetime_budget: parseBudgetCents(as?.lifetime_budget),
+      start_time: as?.start_time ? String(as.start_time) : null,
+      end_time: as?.end_time ? String(as.end_time) : null,
+      optimization_goal: as?.optimization_goal ? String(as.optimization_goal) : null,
+    }));
+
+  const campStop = meta?.stop_time ?? fallback?.stop_time ?? null;
+  let latestAdSetEnd: string | null = null;
+  for (const as of adsets_summary) {
+    if (as.end_time && (!latestAdSetEnd || Date.parse(as.end_time) > Date.parse(latestAdSetEnd))) {
+      latestAdSetEnd = as.end_time;
+    }
+  }
+  const effective_stop_time = campStop || latestAdSetEnd || null;
+
+  const cboDaily = meta ? parseBudgetCents(meta.daily_budget) : fallback?.daily_budget ?? null;
+  const cboLifetime = meta ? parseBudgetCents(meta.lifetime_budget) : fallback?.lifetime_budget ?? null;
+
+  if ((cboDaily && cboDaily > 0) || (cboLifetime && cboLifetime > 0)) {
+    const budget_type: CampaignBudgetType =
+      cboDaily && cboLifetime ? 'mixed' : cboDaily ? 'daily' : 'lifetime';
+    return {
+      daily_budget: cboDaily ?? null,
+      lifetime_budget: cboLifetime ?? null,
+      budget_type,
+      effective_stop_time,
+      adsets_summary,
+    };
+  }
+
+  // AdSet Budget Optimization (ABO): sum AdSet budgets
+  const campEff = String(meta?.effective_status || meta?.status || '').toUpperCase();
+  const isCampActive = campEff === 'ACTIVE';
+  const nonDeleted = adsets_summary.filter((as) => !['DELETED', 'ARCHIVED'].includes(as.effective_status));
+  const activeOnly = nonDeleted.filter((as) => as.effective_status === 'ACTIVE' || as.status === 'ACTIVE');
+  const pool = isCampActive && activeOnly.length > 0 ? activeOnly : nonDeleted;
+
+  let sumDaily = 0;
+  let sumLifetime = 0;
+  for (const as of pool) {
+    if (as.daily_budget && as.daily_budget > 0) sumDaily += as.daily_budget;
+    if (as.lifetime_budget && as.lifetime_budget > 0) sumLifetime += as.lifetime_budget;
+  }
+
+  const daily_budget = sumDaily > 0 ? round2(sumDaily) : fallback?.daily_budget ?? null;
+  const lifetime_budget = sumLifetime > 0 ? round2(sumLifetime) : fallback?.lifetime_budget ?? null;
+  const budget_type: CampaignBudgetType =
+    daily_budget && lifetime_budget
+      ? 'mixed'
+      : daily_budget
+        ? 'daily'
+        : lifetime_budget
+          ? 'lifetime'
+          : 'unknown';
+
+  return {
+    daily_budget,
+    lifetime_budget,
+    budget_type,
+    effective_stop_time,
+    adsets_summary,
+  };
+}
+
 export function enrichAndRankCampaigns(
   campaigns: MetaAdsCampaignPoint[],
   metadataList: MetaCampaignMetadataLike[] = [],
@@ -1106,6 +1233,8 @@ export function enrichAndRankCampaigns(
   now = new Date(),
   rawInsightRows: MetaInsightRowLike[] = [],
   rangeSince?: string | null,
+  todayInsightsByCampaignId?: Map<string, CampaignTodayMetrics>,
+  crmBudgetByCampaignId?: Map<string, number>,
 ): {
   campaigns: MetaAdsCampaignPoint[];
   winner: CampaignWinnerSummary | null;
@@ -1140,19 +1269,41 @@ export function enrichAndRankCampaigns(
     const rawInsight = insightById.get(c.campaign_id);
     const effectiveStatus = meta?.effective_status ?? c.effective_status ?? null;
     const status = meta?.status ?? c.status ?? null;
-    const stopTime = meta?.stop_time ?? c.stop_time ?? null;
+    const resolvedBudget = resolveEffectiveCampaignBudget(meta, c);
+    const stopTime = resolvedBudget.effective_stop_time;
     const startTime = meta?.start_time ?? c.start_time ?? null;
     const { normalized_status, days_left } = normalizeCampaignStatus(effectiveStatus, status, stopTime, now);
 
     const objective = meta?.objective ?? c.objective ?? rawInsight?.objective ?? null;
     const objective_label = formatCampaignObjectiveLabel(objective);
 
-    const parseBudget = (val: string | number | null | undefined): number | null => {
-      const n = Number(val);
-      return Number.isFinite(n) && n > 0 ? round2(n / 100) : null;
-    };
-    const daily_budget = meta ? parseBudget(meta.daily_budget) : c.daily_budget ?? null;
-    const lifetime_budget = meta ? parseBudget(meta.lifetime_budget) : c.lifetime_budget ?? null;
+    const daily_budget = resolvedBudget.daily_budget;
+    const lifetime_budget = resolvedBudget.lifetime_budget;
+    const budget_type = resolvedBudget.budget_type;
+    const adsets_summary = resolvedBudget.adsets_summary;
+
+    const todayRow = todayInsightsByCampaignId?.get(c.campaign_id);
+    const today_spend = todayRow ? round2(todayRow.spend) : c.today_spend ?? 0;
+    const today_leads = todayRow ? Math.max(0, Math.round(todayRow.meta_leads)) : c.today_leads ?? 0;
+    const today_cpl = today_leads > 0 ? round2(today_spend / today_leads) : c.today_cpl ?? 0;
+
+    const clickDenominator = c.link_clicks > 0 ? c.link_clicks : c.clicks;
+    const click_to_lead_pct =
+      clickDenominator > 0 && c.meta_leads > 0
+        ? round2((c.meta_leads / clickDenominator) * 100)
+        : 0;
+
+    const lifetime_remaining_usd =
+      lifetime_budget && lifetime_budget > 0 ? round2(Math.max(0, lifetime_budget - c.spend)) : null;
+    const lifetime_rush_risk = Boolean(
+      normalized_status === 'active' &&
+        lifetime_budget &&
+        lifetime_budget > 0 &&
+        typeof days_left === 'number' &&
+        days_left <= 2 &&
+        (today_spend >= 25 || (lifetime_remaining_usd ?? 0) >= 35),
+    );
+    const crm_promised_daily_budget = crmBudgetByCampaignId?.get(c.campaign_id) ?? c.crm_promised_daily_budget ?? null;
 
     let thumbnail_url: string | null = c.thumbnail_url || null;
     for (const ad of meta?.ads?.data || []) {
@@ -1233,6 +1384,15 @@ export function enrichAndRankCampaigns(
       days_left,
       daily_budget,
       lifetime_budget,
+      budget_type,
+      adsets_summary,
+      today_spend,
+      today_leads,
+      today_cpl,
+      click_to_lead_pct,
+      lifetime_remaining_usd,
+      lifetime_rush_risk,
+      crm_promised_daily_budget,
       thumbnail_url,
       frequency,
       cpm,
@@ -1536,7 +1696,13 @@ export function enrichAndRankCampaigns(
 export interface MetaCampaignHealthAlert {
   id: string;
   severity: 'critical' | 'warning' | 'info';
-  type: 'no_active_campaigns' | 'ending_soon' | 'creative_fatigue';
+  type:
+    | 'no_active_campaigns'
+    | 'ending_soon'
+    | 'creative_fatigue'
+    | 'lifetime_end_rush'
+    | 'daily_overspend'
+    | 'high_cpl_spike';
   title: string;
   description: string;
   campaign_id?: string;
@@ -1549,13 +1715,27 @@ export function computeCampaignHealthAlerts(
     campaign_id: string;
     campaign_name: string;
     normalized_status?: string;
+    objective?: string | null;
+    result_type?: string;
     days_left?: number | null;
     frequency?: number | null;
     spend?: number;
+    daily_budget?: number | null;
+    lifetime_budget?: number | null;
+    crm_promised_daily_budget?: number | null;
+    today_spend?: number;
+    today_leads?: number;
+    today_cpl?: number;
+    lifetime_remaining_usd?: number | null;
   }>,
+  opts?: { maxCplUsd?: number; minSpendForCplUsd?: number; dailyTolerancePct?: number },
 ): MetaCampaignHealthAlert[] {
   const alerts: MetaCampaignHealthAlert[] = [];
   if (!Array.isArray(campaigns) || campaigns.length === 0) return alerts;
+
+  const maxCplUsd = Number(opts?.maxCplUsd) > 0 ? Number(opts!.maxCplUsd) : 18;
+  const minSpendForCpl = Number(opts?.minSpendForCplUsd) > 0 ? Number(opts!.minSpendForCplUsd) : 20;
+  const tolPct = Number(opts?.dailyTolerancePct) >= 105 ? Number(opts!.dailyTolerancePct) : 120;
 
   const activeCampaigns = campaigns.filter((c) => c.normalized_status === 'active');
   if (activeCampaigns.length === 0) {
@@ -1565,7 +1745,7 @@ export function computeCampaignHealthAlerts(
       type: 'no_active_campaigns',
       title: 'Sin campañas activas en este momento',
       description:
-        'Actualmente tienes 0 campañas activas generando prospectos. Crea un relevo continuo (Always-On) para no cortar el flujo de leads.',
+        'Actualmente tienes 0 campañas activas generando prospectos. Crea una campaña nueva ($5/día · Siempre activa) para no cortar el flujo de leads.',
       campaign_id: campaigns[0]?.campaign_id,
       campaign_name: campaigns[0]?.campaign_name,
       cta_label: 'Crear campaña',
@@ -1573,6 +1753,72 @@ export function computeCampaignHealthAlerts(
   }
 
   for (const camp of activeCampaigns) {
+    const todaySpend = Number(camp.today_spend) || 0;
+    const todayLeads = Number(camp.today_leads) || 0;
+    const todayCpl = todayLeads > 0 ? todaySpend / todayLeads : Number(camp.today_cpl) || 0;
+    const dailyCap =
+      camp.crm_promised_daily_budget && camp.crm_promised_daily_budget > 0 && camp.daily_budget && camp.daily_budget > 0
+        ? Math.min(camp.crm_promised_daily_budget, camp.daily_budget)
+        : camp.daily_budget && camp.daily_budget > 0
+          ? camp.daily_budget
+          : camp.crm_promised_daily_budget && camp.crm_promised_daily_budget > 0
+            ? camp.crm_promised_daily_budget
+            : null;
+
+    if (dailyCap && dailyCap > 0 && todaySpend > Math.max(dailyCap * (tolPct / 100), dailyCap + 1.5)) {
+      alerts.push({
+        id: `overspend_${camp.campaign_id}`,
+        severity: 'critical',
+        type: 'daily_overspend',
+        title: `Sobregasto hoy ($${todaySpend.toFixed(2)} vs $${dailyCap.toFixed(2)}/día): ${camp.campaign_name}`,
+        description:
+          'El gasto de hoy ya superó el presupuesto diario configurado. Pausa o revisa los conjuntos de anuncios en Meta.',
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        cta_label: 'Pausar campaña',
+      });
+    }
+
+    if (
+      camp.lifetime_budget &&
+      camp.lifetime_budget > 0 &&
+      typeof camp.days_left === 'number' &&
+      camp.days_left >= 0 &&
+      camp.days_left <= 2 &&
+      (todaySpend >= 25 || (camp.lifetime_remaining_usd ?? 0) >= 35)
+    ) {
+      alerts.push({
+        id: `lifetime_rush_${camp.campaign_id}`,
+        severity: 'critical',
+        type: 'lifetime_end_rush',
+        title: `Riesgo de quemado final (${camp.days_left}d): ${camp.campaign_name}`,
+        description: `Presupuesto total de $${camp.lifetime_budget.toFixed(2)} entrando en cierre (hoy lleva $${todaySpend.toFixed(2)}). Meta acelera el saldo restante y dispara el CPL.`,
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        cta_label: 'Pausar campaña',
+      });
+    }
+
+    const obj = String(camp.objective || '').toUpperCase();
+    const isLeads = obj === 'OUTCOME_LEADS' || obj === 'LEAD_GENERATION' || camp.result_type === 'leads';
+    if (isLeads && todaySpend >= minSpendForCpl) {
+      if (todayLeads === 0 || todayCpl > maxCplUsd) {
+        alerts.push({
+          id: `high_cpl_${camp.campaign_id}`,
+          severity: todaySpend >= minSpendForCpl * 1.5 ? 'critical' : 'warning',
+          type: 'high_cpl_spike',
+          title:
+            todayLeads === 0
+              ? `Gasto hoy $${todaySpend.toFixed(2)} con 0 leads: ${camp.campaign_name}`
+              : `CPL disparado hoy ($${todayCpl.toFixed(2)} > $${maxCplUsd.toFixed(2)}): ${camp.campaign_name}`,
+          description: `Lleva $${todaySpend.toFixed(2)} gastados hoy con ${todayLeads} lead(s). Conviene pausar o cambiar a campaña diaria fija de $5/día.`,
+          campaign_id: camp.campaign_id,
+          campaign_name: camp.campaign_name,
+          cta_label: 'Pausar campaña',
+        });
+      }
+    }
+
     if (typeof camp.days_left === 'number' && camp.days_left >= 0 && camp.days_left <= 3) {
       alerts.push({
         id: `ending_${camp.campaign_id}`,
@@ -1610,6 +1856,207 @@ export function computeCampaignHealthAlerts(
   }
 
   return alerts;
+}
+
+export function isSharedBudgetCampaignRisky(
+  campaign: {
+    status?: string | null;
+    effective_status?: string | null;
+    stop_time?: string | null;
+    daily_budget_usd?: number | null;
+    lifetime_budget_usd?: number | null;
+    adsets?: Array<{
+      status?: string | null;
+      effective_status?: string | null;
+      end_time?: string | null;
+      daily_budget_usd?: number | null;
+      lifetime_budget_usd?: number | null;
+    }>;
+  },
+  nowMs = Date.now(),
+): { risky: boolean; reason: string | null } {
+  const eff = String(campaign.effective_status || campaign.status || '').toUpperCase();
+  if (eff !== 'ACTIVE') {
+    return { risky: true, reason: 'La campaña está pausada o inactiva en Meta.' };
+  }
+
+  const checkStop = (iso?: string | null): number | null => {
+    if (!iso) return null;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return null;
+    return (ms - nowMs) / 3600000;
+  };
+
+  const hoursLeftCamp = checkStop(campaign.stop_time);
+  if (hoursLeftCamp !== null && hoursLeftCamp <= 48) {
+    return {
+      risky: true,
+      reason:
+        hoursLeftCamp <= 0
+          ? 'La campaña ya venció.'
+          : `La campaña vence en ${Math.max(1, Math.round(hoursLeftCamp))}h; Meta aceleraría el gasto restante.`,
+    };
+  }
+
+  const adsets = Array.isArray(campaign.adsets) ? campaign.adsets : [];
+  const activeAdSets = adsets.filter((a) => String(a.effective_status || a.status || '').toUpperCase() === 'ACTIVE');
+  const targetAdSets = activeAdSets.length > 0 ? activeAdSets : adsets;
+
+  for (const as of targetAdSets) {
+    const hLeft = checkStop(as.end_time);
+    const hasLifetime = (Number(as.lifetime_budget_usd) || 0) > 0 || (Number(campaign.lifetime_budget_usd) || 0) > 0;
+    if (hLeft !== null && hLeft <= (hasLifetime ? 72 : 48)) {
+      return {
+        risky: true,
+        reason: hasLifetime
+          ? 'Usa presupuesto total (lifetime) próximo a vencer — riesgo de quemado rápido.'
+          : 'Un conjunto vence en menos de 48 horas.',
+      };
+    }
+  }
+
+  return { risky: false, reason: null };
+}
+
+export interface MetaAdsGuardrailRuleLike {
+  enabled: boolean;
+  max_daily_spend_usd?: number | null;
+  daily_budget_tolerance_pct?: number | null;
+  max_cpl_usd?: number | null;
+  min_spend_for_cpl_usd?: number | null;
+  block_lifetime_end_rush?: boolean | null;
+  lifetime_rush_daily_cap_usd?: number | null;
+  auto_pause_enabled?: boolean | null;
+}
+
+export interface GuardrailEvaluationInput {
+  campaign_id: string;
+  campaign_name: string;
+  objective?: string | null;
+  effective_status?: string | null;
+  daily_budget?: number | null;
+  lifetime_budget?: number | null;
+  crm_promised_daily_budget?: number | null;
+  days_left?: number | null;
+  today_spend: number;
+  today_leads: number;
+}
+
+export type GuardrailRuleTriggered =
+  | 'daily_overspend'
+  | 'max_daily_spend'
+  | 'lifetime_end_rush'
+  | 'zero_leads_high_spend'
+  | 'high_cpl';
+
+export interface GuardrailEvaluationResult {
+  triggered: boolean;
+  rule_triggered: GuardrailRuleTriggered | null;
+  severity: 'warning' | 'critical';
+  threshold_usd: number | null;
+  reason: string | null;
+  today_cpl: number | null;
+}
+
+export function evaluateCampaignGuardrails(
+  input: GuardrailEvaluationInput,
+  rule: MetaAdsGuardrailRuleLike,
+): GuardrailEvaluationResult {
+  const spend = round2(Number(input.today_spend) || 0);
+  const leads = Math.max(0, Math.round(Number(input.today_leads) || 0));
+  const todayCpl = leads > 0 ? round2(spend / leads) : null;
+
+  if (!rule.enabled) {
+    return { triggered: false, rule_triggered: null, severity: 'warning', threshold_usd: null, reason: null, today_cpl: todayCpl };
+  }
+
+  const eff = String(input.effective_status || '').toUpperCase();
+  if (eff && eff !== 'ACTIVE') {
+    return { triggered: false, rule_triggered: null, severity: 'warning', threshold_usd: null, reason: null, today_cpl: todayCpl };
+  }
+
+  const dailyBudget = Number(input.daily_budget) > 0 ? Number(input.daily_budget) : null;
+  const promised = Number(input.crm_promised_daily_budget) > 0 ? Number(input.crm_promised_daily_budget) : null;
+  const effectiveCap =
+    dailyBudget && promised ? Math.min(dailyBudget, promised) : dailyBudget ?? promised ?? null;
+  const tolPct = Number(rule.daily_budget_tolerance_pct) >= 105 ? Number(rule.daily_budget_tolerance_pct) : 120;
+
+  if (effectiveCap && effectiveCap > 0) {
+    const allowedMax = round2(Math.max(effectiveCap * (tolPct / 100), effectiveCap + 1.5));
+    if (spend > allowedMax) {
+      return {
+        triggered: true,
+        rule_triggered: 'daily_overspend',
+        severity: 'critical',
+        threshold_usd: allowedMax,
+        reason: `Gasto hoy ($${spend.toFixed(2)}) superó el límite de $${allowedMax.toFixed(2)} (${tolPct}% de $${effectiveCap.toFixed(2)}/día).`,
+        today_cpl: todayCpl,
+      };
+    }
+  }
+
+  const maxDaily = Number(rule.max_daily_spend_usd);
+  if (Number.isFinite(maxDaily) && maxDaily > 0 && spend >= maxDaily) {
+    return {
+      triggered: true,
+      rule_triggered: 'max_daily_spend',
+      severity: 'critical',
+      threshold_usd: round2(maxDaily),
+      reason: `Gasto hoy ($${spend.toFixed(2)}) alcanzó el tope diario máximo de $${maxDaily.toFixed(2)}.`,
+      today_cpl: todayCpl,
+    };
+  }
+
+  const lifetimeBudget = Number(input.lifetime_budget) > 0 ? Number(input.lifetime_budget) : null;
+  const rushCap = Number(rule.lifetime_rush_daily_cap_usd) > 0 ? Number(rule.lifetime_rush_daily_cap_usd) : 35;
+  if (
+    rule.block_lifetime_end_rush !== false &&
+    lifetimeBudget &&
+    typeof input.days_left === 'number' &&
+    input.days_left >= 0 &&
+    input.days_left <= 1 &&
+    spend >= rushCap
+  ) {
+    return {
+      triggered: true,
+      rule_triggered: 'lifetime_end_rush',
+      severity: 'critical',
+      threshold_usd: round2(rushCap),
+      reason: `Campaña con presupuesto total ($${lifetimeBudget.toFixed(2)}) en último día gastó $${spend.toFixed(2)} (tope $${rushCap.toFixed(2)}).`,
+      today_cpl: todayCpl,
+    };
+  }
+
+  const obj = String(input.objective || '').toUpperCase();
+  const isLeadsCampaign = obj === 'OUTCOME_LEADS' || obj === 'LEAD_GENERATION' || obj === '';
+  const maxCpl = Number(rule.max_cpl_usd) > 0 ? Number(rule.max_cpl_usd) : 18;
+  const minSpendForCpl = Number(rule.min_spend_for_cpl_usd) > 0 ? Number(rule.min_spend_for_cpl_usd) : 20;
+
+  if (isLeadsCampaign) {
+    const zeroLeadsFloor = round2(Math.max(minSpendForCpl, maxCpl));
+    if (leads === 0 && spend >= zeroLeadsFloor) {
+      return {
+        triggered: true,
+        rule_triggered: 'zero_leads_high_spend',
+        severity: 'critical',
+        threshold_usd: zeroLeadsFloor,
+        reason: `Lleva $${spend.toFixed(2)} gastados hoy sin ningún lead registrado (límite $${zeroLeadsFloor.toFixed(2)}).`,
+        today_cpl: null,
+      };
+    }
+    if (leads > 0 && spend >= minSpendForCpl && todayCpl !== null && todayCpl > maxCpl) {
+      return {
+        triggered: true,
+        rule_triggered: 'high_cpl',
+        severity: 'critical',
+        threshold_usd: round2(maxCpl),
+        reason: `CPL de hoy ($${todayCpl.toFixed(2)} con ${leads} lead${leads === 1 ? '' : 's'}) superó el tope de $${maxCpl.toFixed(2)}/lead.`,
+        today_cpl: todayCpl,
+      };
+    }
+  }
+
+  return { triggered: false, rule_triggered: null, severity: 'warning', threshold_usd: null, reason: null, today_cpl: todayCpl };
 }
 
 export function buildStandardizedCampaignName(

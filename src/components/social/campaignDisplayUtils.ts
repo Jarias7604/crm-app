@@ -19,6 +19,38 @@ export function fmtUsd(n: number | null | undefined, decimals = 2): string {
     })}`;
 }
 
+export function formatCampaignBudgetSummary(c: {
+    daily_budget?: number | null;
+    lifetime_budget?: number | null;
+    budget_type?: string;
+    adsets_summary?: Array<{ id: string }>;
+}): { primary: string; secondary: string | null } {
+    const daily = Number(c.daily_budget) || 0;
+    const lifetime = Number(c.lifetime_budget) || 0;
+    const conjCount = Array.isArray(c.adsets_summary) ? c.adsets_summary.length : 0;
+    const conjNote = conjCount > 1 ? `${conjCount} conj.` : conjCount === 1 ? '1 conj.' : null;
+
+    if (daily > 0 && lifetime > 0) {
+        return {
+            primary: `${fmtUsd(daily)}/día + ${fmtUsd(lifetime)} total`,
+            secondary: conjNote,
+        };
+    }
+    if (daily > 0) {
+        return {
+            primary: `${fmtUsd(daily)}/día`,
+            secondary: conjNote ? `Diario · ${conjNote}` : 'Presupuesto diario',
+        };
+    }
+    if (lifetime > 0) {
+        return {
+            primary: `${fmtUsd(lifetime)} total`,
+            secondary: conjNote ? `Lifetime · ${conjNote}` : 'Presupuesto total',
+        };
+    }
+    return { primary: '—', secondary: null };
+}
+
 export function fmtCompactMetric(n: number | null | undefined): string {
     const val = Number(n) || 0;
     if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;

@@ -93,7 +93,7 @@ export function MetaCampaignLauncherModal({
     const [objective, setObjective] = useState<'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT'>('OUTCOME_LEADS');
     const [strategyMode, setStrategyMode] = useState<'always_on' | 'scheduled_relay'>('always_on');
     const [campaignName, setCampaignName] = useState('CRM_LEADS_ALWAYS_ON_SV');
-    const [dailyBudgetUsd, setDailyBudgetUsd] = useState('15');
+    const [dailyBudgetUsd, setDailyBudgetUsd] = useState('5');
     const [countryCode, setCountryCode] = useState('SV');
     const [ageMin, setAgeMin] = useState(24);
     const [ageMax, setAgeMax] = useState(60);
@@ -144,7 +144,7 @@ export function MetaCampaignLauncherModal({
         setObjective('OUTCOME_LEADS');
         setStrategyMode('always_on');
         setCampaignName(buildStandardizedCampaignName(pages[0]?.name || 'CRM', 'OUTCOME_LEADS', 'always_on', 'SV'));
-        setDailyBudgetUsd('15');
+        setDailyBudgetUsd('5');
         setCountryCode('SV');
         setAgeMin(24);
         setAgeMax(60);
@@ -310,17 +310,31 @@ export function MetaCampaignLauncherModal({
                 const extCamps = res.existing_campaigns || [];
                 setExistingCampaigns(extCamps);
                 if (!relaySourceCampaign) {
-                    if (extCamps.length === 0) {
+                    const safeExtCamps = extCamps.filter((c) => !c.is_risky_shared && c.effective_status === 'ACTIVE');
+                    if (safeExtCamps.length === 0) {
                         setLaunchMode('new_campaign');
+                        setExistingCampaignId('');
+                        setExistingAdSetId('');
                     } else {
-                        setLaunchMode(restoredLaunchMode || 'existing_budget');
+                        const restoredMatched = extCamps.find((c) => c.id === restoredExtCampId);
+                        const canRestoreExisting =
+                            restoredLaunchMode === 'existing_budget' &&
+                            restoredMatched &&
+                            !restoredMatched.is_risky_shared &&
+                            restoredMatched.effective_status === 'ACTIVE';
+                        setLaunchMode(
+                            restoredLaunchMode === 'new_campaign'
+                                ? 'new_campaign'
+                                : canRestoreExisting
+                                  ? 'existing_budget'
+                                  : 'new_campaign',
+                        );
                         const matchedCamp =
-                            extCamps.find((c) => c.id === restoredExtCampId) ||
-                            extCamps.find(
+                            (canRestoreExisting ? restoredMatched : null) ||
+                            safeExtCamps.find(
                                 (c) => c.effective_status === 'ACTIVE' && c.objective === 'OUTCOME_LEADS',
                             ) ||
-                            extCamps.find((c) => c.effective_status === 'ACTIVE') ||
-                            extCamps[0];
+                            safeExtCamps[0];
                         if (matchedCamp) {
                             setExistingCampaignId(matchedCamp.id);
                             if (matchedCamp.objective === 'OUTCOME_ENGAGEMENT' || matchedCamp.objective === 'OUTCOME_LEADS') {
@@ -584,13 +598,21 @@ export function MetaCampaignLauncherModal({
                     toast.error('Selecciona la campaña activa y el conjunto de anuncios donde quieres agregar este anuncio');
                     return false;
                 }
+                const pickedCamp = existingCampaigns.find((c) => c.id === existingCampaignId);
+                if (pickedCamp?.is_risky_shared) {
+                    toast.error(
+                        `No se permite compartir presupuesto en "${pickedCamp.name}": ${pickedCamp.shared_budget_warning || 'riesgo de sobregasto'}. Usa "Campaña nueva" ($5/día).`,
+                    );
+                    return false;
+                }
             } else {
                 if (!campaignName.trim()) {
                     toast.error('Escribe el nombre de la campaña');
                     return false;
                 }
-                if (!(Number(dailyBudgetUsd) >= 2)) {
-                    toast.error('El presupuesto mínimo diario es de $2 USD');
+                const parsedBudget = Number(dailyBudgetUsd);
+                if (!Number.isFinite(parsedBudget) || parsedBudget < 2 || parsedBudget > 500) {
+                    toast.error('El presupuesto diario debe estar entre $2 y $500 USD');
                     return false;
                 }
             }
@@ -1032,12 +1054,30 @@ export function MetaCampaignLauncherModal({
                                         <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200/60">
                                             <button
                                                 type="button"
+                                                onClick={() => setLaunchMode('new_campaign')}
+                                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                                    launchMode === 'new_campaign'
+                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
+                                                        : 'text-slate-500 hover:text-slate-800'
+                                                }`}
+                                            >
+                                                <span>Campaña nueva ($/día exacto)</span>
+                                                <span className="px-1.5 py-0.2 rounded bg-blue-100 text-[#1D4ED8] text-[9.5px] font-bold">
+                                                    Segura
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
                                                 onClick={() => {
                                                     setLaunchMode('existing_budget');
-                                                    if (!existingCampaignId && existingCampaigns[0]) {
-                                                        const c = existingCampaigns[0];
-                                                        setExistingCampaignId(c.id);
-                                                        const as = c.adsets.find((a) => a.status === 'ACTIVE') || c.adsets[0];
+                                                    const safeFirst =
+                                                        existingCampaigns.find((c) => !c.is_risky_shared) ||
+                                                        existingCampaigns[0];
+                                                    if (!existingCampaignId && safeFirst) {
+                                                        setExistingCampaignId(safeFirst.id);
+                                                        const as =
+                                                            safeFirst.adsets.find((a) => a.status === 'ACTIVE') ||
+                                                            safeFirst.adsets[0];
                                                         setExistingAdSetId(as?.id || '');
                                                     }
                                                 }}
@@ -1048,20 +1088,6 @@ export function MetaCampaignLauncherModal({
                                                 }`}
                                             >
                                                 <span>Mismo presupuesto ($0 extra)</span>
-                                                <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-700 text-[9.5px] font-bold">
-                                                    Rec.
-                                                </span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setLaunchMode('new_campaign')}
-                                                className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                                                    launchMode === 'new_campaign'
-                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
-                                                        : 'text-slate-500 hover:text-slate-800'
-                                                }`}
-                                            >
-                                                Campaña nueva
                                             </button>
                                         </div>
                                     )}
@@ -1102,7 +1128,11 @@ export function MetaCampaignLauncherModal({
                                                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-800"
                                                 >
                                                     {existingCampaigns.map((c) => {
-                                                        const stLabel = c.effective_status === 'ACTIVE' ? 'Activa' : 'Pausada';
+                                                        const stLabel = c.is_risky_shared
+                                                            ? 'Bloqueada'
+                                                            : c.effective_status === 'ACTIVE'
+                                                              ? 'Activa'
+                                                              : 'Pausada';
                                                         const budgetStr =
                                                             c.daily_budget_usd > 0
                                                                 ? ` · $${c.daily_budget_usd}/día`
@@ -1153,6 +1183,22 @@ export function MetaCampaignLauncherModal({
                                         <p className="text-[11px] text-slate-500">
                                             Comparte presupuesto ($0 extra) y aísla por anuncio: solo los leads de <strong className="text-slate-700">tu nuevo anuncio</strong> entran directo a <code>/leads</code>; los de la agencia externa siguen en su Google Sheet.
                                         </p>
+                                        {selectedExistingCampaign?.is_risky_shared && (
+                                            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-900">
+                                                <span>
+                                                    <strong>Bloqueado por seguridad:</strong>{' '}
+                                                    {selectedExistingCampaign.shared_budget_warning ||
+                                                        'Esta campaña está pausada o usa presupuesto total por vencer.'}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setLaunchMode('new_campaign')}
+                                                    className="px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-bold cursor-pointer"
+                                                >
+                                                    Cambiar a Campaña nueva ($5/día)
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 ) : (
                                     <div className="space-y-3">
@@ -1258,11 +1304,28 @@ export function MetaCampaignLauncherModal({
                                                     <input
                                                         type="number"
                                                         min={2}
+                                                        max={500}
                                                         step={1}
                                                         value={dailyBudgetUsd}
                                                         onChange={(e) => setDailyBudgetUsd(e.target.value)}
                                                         className="w-full pl-6 pr-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
                                                     />
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                                                    {['5', '10', '15', '20'].map((presetUsd) => (
+                                                        <button
+                                                            key={presetUsd}
+                                                            type="button"
+                                                            onClick={() => setDailyBudgetUsd(presetUsd)}
+                                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition ${
+                                                                String(dailyBudgetUsd) === presetUsd
+                                                                    ? 'bg-[#1D4ED8] text-white'
+                                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                                            }`}
+                                                        >
+                                                            ${presetUsd}/día
+                                                        </button>
+                                                    ))}
                                                 </div>
                                                 <p className="text-[10.5px] text-slate-400 mt-1">
                                                     ~${monthlyEst.toLocaleString()}/mes
@@ -1988,8 +2051,11 @@ export function MetaCampaignLauncherModal({
                                         <p className="font-bold text-slate-900 truncate mt-0.5">{campaignName}</p>
                                     </div>
                                     <div>
-                                        <span className="text-[10.5px] text-slate-500">Presupuesto</span>
+                                        <span className="text-[10.5px] text-slate-500">Presupuesto estricto</span>
                                         <p className="font-bold text-[#1D4ED8] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst.toLocaleString()}/mes)</p>
+                                        <p className="text-[10px] font-semibold text-emerald-700 mt-0.5">
+                                            Verificado en Meta + Monitor 15m
+                                        </p>
                                         {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
                                             <p className="text-[10.5px] font-medium text-slate-600 mt-0.5">
                                                 Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes

@@ -16,7 +16,13 @@ import {
     type MetaCampaignDailyPoint,
 } from '../../services/social/metaAdsService';
 import { MetaAdsIcon } from './SocialBrandKit';
-import { fmtCompactMetric, fmtUsd, formatShortDateEs, getStatusMeta } from './campaignDisplayUtils';
+import {
+    fmtCompactMetric,
+    fmtUsd,
+    formatCampaignBudgetSummary,
+    formatShortDateEs,
+    getStatusMeta,
+} from './campaignDisplayUtils';
 
 interface CampaignDetailSheetProps {
     campaign: MetaAdsCampaignPoint | null;
@@ -158,6 +164,9 @@ export function CampaignDetailSheet({
     const crmSample = campaign.crm_leads_sample || [];
     const freq = campaign.frequency ?? 0;
     const cpm = campaign.cpm ?? 0;
+    const budgetSummary = formatCampaignBudgetSummary(campaign);
+    const adsetsList = campaign.adsets_summary || [];
+    const clickToLeadPct = campaign.click_to_lead_pct ?? 0;
 
     const filteredCrmSample = crmSample.filter((lead) => {
         if (leadStageFilter === 'all') return true;
@@ -262,7 +271,7 @@ export function CampaignDetailSheet({
                                 {campaign.start_time
                                     ? `Inicio ${formatShortDateEs(campaign.start_time)}${campaign.stop_time ? ` → Fin ${formatShortDateEs(campaign.stop_time)}` : ''}`
                                     : `Período consultado: ${since} → ${until}`}
-                                {campaign.daily_budget ? ` · Presupuesto ${fmtUsd(campaign.daily_budget)}/día` : ''}
+                                {budgetSummary.primary !== '—' ? ` · Presupuesto ${budgetSummary.primary}` : ''}
                             </p>
                         </div>
                     </div>
@@ -299,17 +308,30 @@ export function CampaignDetailSheet({
                             <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
                                 {fmtUsd(campaign.spend)}
                             </div>
+                            {typeof campaign.today_spend === 'number' && campaign.today_spend > 0 && (
+                                <div className="text-[10.5px] font-semibold text-slate-500">
+                                    Hoy: {fmtUsd(campaign.today_spend)}
+                                </div>
+                            )}
                         </div>
                         <div>
-                            <div className="text-[11px] font-medium text-slate-500 truncate">{resultLabel}</div>
-                            <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
-                                {fmtCompactMetric(resultsCount)}
+                            <div className="text-[11px] font-medium text-slate-500 truncate">Presupuesto</div>
+                            <div className="text-base font-black text-slate-900 mt-0.5 tabular-nums">
+                                {budgetSummary.primary}
                             </div>
+                            {budgetSummary.secondary && (
+                                <div className="text-[10.5px] font-medium text-slate-500">
+                                    {budgetSummary.secondary}
+                                </div>
+                            )}
                         </div>
                         <div>
                             <div className="text-[11px] font-medium text-slate-500 truncate">{costPerResultLabel}</div>
                             <div className="text-lg font-black text-[#1D4ED8] mt-0.5 tabular-nums">
                                 {resultsCount > 0 ? fmtUsd(costPerResult) : '—'}
+                            </div>
+                            <div className="text-[10.5px] font-medium text-slate-500">
+                                {fmtCompactMetric(resultsCount)} {resultLabel}
                             </div>
                         </div>
                         <div>
@@ -324,6 +346,41 @@ export function CampaignDetailSheet({
                             )}
                         </div>
                     </div>
+
+                    {adsetsList.length > 0 && (
+                        <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+                            <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+                                <h4 className="text-xs font-bold text-slate-900">
+                                    Conjuntos de anuncios y presupuestos ({adsetsList.length})
+                                </h4>
+                                {campaign.lifetime_rush_risk && (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold">
+                                        Riesgo de quemado final
+                                    </span>
+                                )}
+                            </div>
+                            <div className="divide-y divide-slate-100 text-[11px]">
+                                {adsetsList.map((as) => (
+                                    <div key={as.id || as.name} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <div className="font-semibold text-slate-800 truncate">{as.name}</div>
+                                            <div className="text-[10.5px] text-slate-400">
+                                                {as.effective_status === 'ACTIVE' ? 'Activo' : as.effective_status}
+                                                {as.end_time ? ` · Fin ${formatShortDateEs(as.end_time)}` : ' · Sin fecha fin'}
+                                            </div>
+                                        </div>
+                                        <div className="font-bold text-slate-900 whitespace-nowrap tabular-nums">
+                                            {as.daily_budget && as.daily_budget > 0
+                                                ? `${fmtUsd(as.daily_budget)}/día`
+                                                : as.lifetime_budget && as.lifetime_budget > 0
+                                                  ? `${fmtUsd(as.lifetime_budget)} total`
+                                                  : 'Hereda CBO'}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Daily Spend vs Results Chart */}
                     <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
@@ -484,11 +541,17 @@ export function CampaignDetailSheet({
                             </div>
                         )}
 
-                        <div className="grid grid-cols-4 gap-2 mt-4 pt-3.5 border-t border-slate-100">
+                        <div className="grid grid-cols-5 gap-2 mt-4 pt-3.5 border-t border-slate-100">
                             <div>
                                 <div className="text-[10.5px] text-slate-400 font-medium">CTR</div>
                                 <div className="text-xs font-bold text-slate-900 mt-0.5 tabular-nums">
                                     {campaign.ctr}%
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10.5px] text-slate-400 font-medium">Conv. Form</div>
+                                <div className="text-xs font-bold text-slate-900 mt-0.5 tabular-nums">
+                                    {clickToLeadPct > 0 ? `${clickToLeadPct}%` : '—'}
                                 </div>
                             </div>
                             <div>

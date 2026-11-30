@@ -14,6 +14,7 @@ import {
   computePreviousDateRange,
   computeRoiMetrics,
   enrichAndRankCampaigns,
+  evaluateCampaignGuardrails,
   extractCampaignPrimaryResult,
   extractLeadFormsFromAds,
   extractMetaLeadCount,
@@ -22,10 +23,14 @@ import {
   formatMetaGraphError,
   isMetaLeadgenTosError,
   isMetaScheduleExpired,
+  isSharedBudgetCampaignRisky,
   normalizeAdAccountId,
+  normalizeCampaignStatus,
   normalizeMetaFormQuestions,
   parseDataUrlToBase64,
+  resolveEffectiveCampaignBudget,
   resolveWonDealAmount,
+  type CampaignTodayMetrics,
   type CrmAttributionLeadInput,
   type ExtractedLeadFormOption,
   type LeadQualityLeadInput,
@@ -451,6 +456,365 @@ async function syncCompanyCrmDirectLeads(params: {
   };
 }
 
+const PLATFORM_OWNER_COMPANY_ID = '7a582ba5-f7d0-4ae3-9985-35788deb1c30';
+
+async function resolveResendConfig(supabase: any, companyId: string) {
+  const { data: tenantResend } = await supabase
+    .from('marketing_integrations')
+    .select('settings')
+    .eq('company_id', companyId)
+    .eq('provider', 'resend')
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (tenantResend?.settings?.apiKey) return tenantResend.settings;
+
+  const { data: platformResend } = await supabase
+    .from('marketing_integrations')
+    .select('settings')
+    .eq('company_id', PLATFORM_OWNER_COMPANY_ID)
+    .eq('provider', 'resend')
+    .eq('is_active', true)
+    .maybeSingle();
+
+  return platformResend?.settings || null;
+}
+
+async function sendGuardrailEmailAlert(
+  supabase: any,
+  companyId: string,
+  preferredEmail: string | null | undefined,
+  eventPayload: {
+    campaignName: string;
+    ruleTriggered: string;
+    reason: string;
+    actionTaken: string;
+    verifiedStatus: string | null;
+    todaySpend: number;
+    todayLeads: number;
+    todayCpl: number | null;
+  },
+): Promise<boolean> {
+  try {
+    let recipient = String(preferredEmail || '').trim();
+    if (!recipient) {
+      const { data: adminProfiles } = await supabase
+        .from('profiles')
+        .select('email, role')
+        .eq('company_id', companyId)
+        .eq('is_active', true)
+        .in('role', ['super_admin', 'company_admin', 'admin'])
+        .limit(5);
+      const picked = (adminProfiles || []).find((p: any) => p?.email);
+      recipient = String(picked?.email || '').trim();
+    }
+    if (!recipient) return false;
+
+    const resendCfg = await resolveResendConfig(supabase, companyId);
+    if (!resendCfg?.apiKey) return false;
+
+    const fromEmail = resendCfg.fromEmail || 'alertas@ariascrm.com';
+    const fromName = resendCfg.fromName || 'Arias CRM · Protección Meta Ads';
+    const statusLabel =
+      eventPayload.actionTaken === 'auto_paused'
+        ? `Auto-pausada en Meta (estado verificado: ${eventPayload.verifiedStatus || 'PAUSED'})`
+        : 'Alerta registrada (auto-pausa desactivada)';
+
+    const html = `<!DOCTYPE html><html lang="es"><body style="font-family:Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
+      <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+        <div style="background:#991B2B;color:#ffffff;padding:18px 24px;">
+          <div style="font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;opacity:0.85;">ARIAS CRM · PROTECCIÓN META ADS</div>
+          <h2 style="margin:6px 0 0;font-size:18px;">${statusLabel}</h2>
+        </div>
+        <div style="padding:22px 24px;font-size:14px;line-height:1.5;">
+          <p style="margin:0 0 12px;"><strong>Campaña:</strong> ${eventPayload.campaignName}</p>
+          <p style="margin:0 0 12px;"><strong>Motivo:</strong> ${eventPayload.reason}</p>
+          <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;">
+            <tr><td style="padding:6px 0;color:#475569;">Gasto hoy</td><td style="padding:6px 0;text-align:right;font-weight:700;">$${eventPayload.todaySpend.toFixed(2)} USD</td></tr>
+            <tr><td style="padding:6px 0;color:#475569;">Leads hoy</td><td style="padding:6px 0;text-align:right;font-weight:700;">${eventPayload.todayLeads}</td></tr>
+            <tr><td style="padding:6px 0;color:#475569;">CPL hoy</td><td style="padding:6px 0;text-align:right;font-weight:700;">${eventPayload.todayCpl !== null ? `$${eventPayload.todayCpl.toFixed(2)}` : 'Sin leads'}</td></tr>
+          </table>
+          <a href="https://www.ariascrm.com/marketing/planning" style="display:inline-block;background:#1D4ED8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700;font-size:13px;">Abrir Rendimiento comercial</a>
+        </div>
+      </div>
+    </body></html>`;
+
+    const mailRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendCfg.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: `${fromName} <${fromEmail}>`,
+        to: [recipient],
+        subject: `[Arias CRM] ${eventPayload.actionTaken === 'auto_paused' ? 'Campaña auto-pausada' : 'Alerta presupuesto Meta'}: ${eventPayload.campaignName}`,
+        html,
+      }),
+    });
+    return mailRes.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function runGuardrailMonitorForCompany(params: {
+  supabase: any;
+  companyId: string;
+  adAccountId?: string | null;
+  dryRun?: boolean;
+}) {
+  const { supabase, companyId, adAccountId, dryRun = false } = params;
+
+  const { data: rulesRows } = await supabase
+    .from('meta_ads_guardrail_rules')
+    .select('*')
+    .eq('company_id', companyId);
+
+  const defaultRule = (rulesRows || []).find((r: any) => !r.campaign_id) || {
+    enabled: true,
+    max_daily_spend_usd: null,
+    daily_budget_tolerance_pct: 120,
+    max_cpl_usd: 18,
+    min_spend_for_cpl_usd: 20,
+    block_lifetime_end_rush: true,
+    lifetime_rush_daily_cap_usd: 35,
+    auto_pause_enabled: true,
+    notify_email: null,
+  };
+
+  const ruleByCampaign = new Map<string, any>();
+  for (const r of rulesRows || []) {
+    if (r?.campaign_id) ruleByCampaign.set(String(r.campaign_id), r);
+  }
+
+  let accQuery = supabase
+    .from('social_accounts')
+    .select('id, account_id, account_name, display_name, access_token, is_default')
+    .eq('company_id', companyId)
+    .eq('platform', 'meta_ads')
+    .eq('is_active', true)
+    .order('is_default', { ascending: false });
+
+  if (adAccountId) {
+    accQuery = accQuery.eq('account_id', normalizeAdAccountId(adAccountId));
+  }
+
+  const { data: adAccounts } = await accQuery;
+  if (!adAccounts || adAccounts.length === 0) {
+    return {
+      ok: true,
+      checked_campaigns: 0,
+      triggered_count: 0,
+      paused_count: 0,
+      results: [],
+    };
+  }
+
+  const { data: crmCampaignRows } = await supabase
+    .from('meta_crm_campaigns')
+    .select('campaign_id, daily_budget_usd')
+    .eq('company_id', companyId)
+    .not('daily_budget_usd', 'is', null);
+
+  const crmBudgetByCamp = new Map<string, number>();
+  for (const row of crmCampaignRows || []) {
+    const val = Number(row?.daily_budget_usd);
+    if (row?.campaign_id && Number.isFinite(val) && val > 0) {
+      crmBudgetByCamp.set(String(row.campaign_id), val);
+    }
+  }
+
+  const svToday = toSvYmd(new Date().toISOString());
+  const todayRangeParam = encodeURIComponent(JSON.stringify({ since: svToday, until: svToday }));
+  const cooldownCutoffIso = new Date(Date.now() - 4 * 3600_000).toISOString();
+
+  const { data: recentEvents } = await supabase
+    .from('meta_ads_guardrail_events')
+    .select('campaign_id, rule_triggered, created_at')
+    .eq('company_id', companyId)
+    .gte('created_at', cooldownCutoffIso);
+
+  const cooldownKeys = new Set<string>(
+    (recentEvents || []).map((e: any) => `${e.campaign_id}::${e.rule_triggered}`),
+  );
+
+  let checkedCampaigns = 0;
+  let triggeredCount = 0;
+  let pausedCount = 0;
+  const results: any[] = [];
+
+  for (const acc of adAccounts) {
+    if (!acc?.access_token) continue;
+    const token = acc.access_token;
+    const tokenParam = encodeURIComponent(token);
+
+    const metaFields =
+      'id,name,status,effective_status,objective,stop_time,daily_budget,lifetime_budget,adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time,optimization_goal}';
+    const [campsRes, todayInsRes] = await Promise.all([
+      fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/campaigns?fields=${encodeURIComponent(metaFields)}&limit=60&access_token=${tokenParam}`,
+        10000,
+      ),
+      fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${acc.account_id}/insights?level=campaign&fields=campaign_id,campaign_name,objective,spend,actions&time_range=${todayRangeParam}&limit=60&access_token=${tokenParam}`,
+        10000,
+      ),
+    ]);
+
+    const rawCamps = Array.isArray(campsRes.data?.data) ? campsRes.data.data : [];
+    const todayRows = Array.isArray(todayInsRes.data?.data) ? todayInsRes.data.data : [];
+    const todayMap = new Map<string, { spend: number; leads: number }>();
+    for (const row of todayRows) {
+      if (!row?.campaign_id) continue;
+      todayMap.set(String(row.campaign_id), {
+        spend: Number((Number(row.spend) || 0).toFixed(2)),
+        leads: extractMetaLeadCount(row.actions),
+      });
+    }
+
+    for (const camp of rawCamps) {
+      const campId = String(camp?.campaign_id || camp?.id || '').trim();
+      const campName = String(camp?.name || 'Campaña Meta').trim();
+      const eff = String(camp?.effective_status || camp?.status || 'PAUSED').toUpperCase();
+      if (!campId || eff !== 'ACTIVE') continue;
+
+      checkedCampaigns++;
+      const rule = ruleByCampaign.get(campId) || defaultRule;
+      if (!rule?.enabled) continue;
+
+      const budgetInfo = resolveEffectiveCampaignBudget(camp);
+      const { days_left } = normalizeCampaignStatus(camp?.effective_status, camp?.status, budgetInfo.effective_stop_time);
+      const todayStats = todayMap.get(campId) || { spend: 0, leads: 0 };
+      const promisedDaily = crmBudgetByCamp.get(campId) ?? null;
+
+      const evalOut = evaluateCampaignGuardrails(
+        {
+          campaign_id: campId,
+          campaign_name: campName,
+          objective: camp?.objective || null,
+          effective_status: eff,
+          daily_budget: budgetInfo.daily_budget,
+          lifetime_budget: budgetInfo.lifetime_budget,
+          crm_promised_daily_budget: promisedDaily,
+          days_left,
+          today_spend: todayStats.spend,
+          today_leads: todayStats.leads,
+        },
+        rule,
+      );
+
+      if (!evalOut.triggered || !evalOut.rule_triggered) {
+        results.push({
+          campaign_id: campId,
+          campaign_name: campName,
+          status: 'ok',
+          today_spend: todayStats.spend,
+          today_leads: todayStats.leads,
+          daily_budget: budgetInfo.daily_budget,
+          lifetime_budget: budgetInfo.lifetime_budget,
+        });
+        continue;
+      }
+
+      triggeredCount++;
+      const cooldownKey = `${campId}::${evalOut.rule_triggered}`;
+      if (!dryRun && cooldownKeys.has(cooldownKey)) {
+        results.push({
+          campaign_id: campId,
+          campaign_name: campName,
+          status: 'cooldown_skipped',
+          rule_triggered: evalOut.rule_triggered,
+          reason: evalOut.reason,
+        });
+        continue;
+      }
+
+      let actionTaken: 'auto_paused' | 'alert_only' | 'pause_failed' = 'alert_only';
+      let verifiedMetaStatus: string | null = eff;
+
+      if (!dryRun && rule.auto_pause_enabled !== false) {
+        const pauseRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${campId}`,
+          { status: 'PAUSED', access_token: token },
+        );
+        if (pauseRes.ok && !pauseRes.data?.error) {
+          const verifyRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${campId}?fields=status,effective_status&access_token=${tokenParam}`,
+            6000,
+          );
+          verifiedMetaStatus = String(verifyRes.data?.status || verifyRes.data?.effective_status || 'PAUSED').toUpperCase();
+          if (verifiedMetaStatus === 'PAUSED') {
+            actionTaken = 'auto_paused';
+            pausedCount++;
+          } else {
+            actionTaken = 'pause_failed';
+          }
+        } else {
+          actionTaken = 'pause_failed';
+        }
+      }
+
+      if (!dryRun) {
+        const notifiedEmail = await sendGuardrailEmailAlert(supabase, companyId, rule.notify_email, {
+          campaignName: campName,
+          ruleTriggered: evalOut.rule_triggered,
+          reason: evalOut.reason || '',
+          actionTaken,
+          verifiedStatus: verifiedMetaStatus,
+          todaySpend: todayStats.spend,
+          todayLeads: todayStats.leads,
+          todayCpl: evalOut.today_cpl,
+        });
+
+        await supabase.from('meta_ads_guardrail_events').insert({
+          company_id: companyId,
+          ad_account_id: acc.account_id,
+          campaign_id: campId,
+          campaign_name: campName,
+          rule_triggered: evalOut.rule_triggered,
+          severity: evalOut.severity,
+          action_taken: actionTaken,
+          verified_meta_status: verifiedMetaStatus,
+          today_spend_usd: todayStats.spend,
+          today_leads: todayStats.leads,
+          today_cpl_usd: evalOut.today_cpl,
+          configured_daily_budget_usd: budgetInfo.daily_budget,
+          configured_lifetime_budget_usd: budgetInfo.lifetime_budget,
+          threshold_usd: evalOut.threshold_usd,
+          details: {
+            reason: evalOut.reason,
+            budget_type: budgetInfo.budget_type,
+            crm_promised_daily_budget: promisedDaily,
+          },
+          notified_email: notifiedEmail,
+        });
+        cooldownKeys.add(cooldownKey);
+      }
+
+      results.push({
+        campaign_id: campId,
+        campaign_name: campName,
+        status: actionTaken,
+        verified_meta_status: verifiedMetaStatus,
+        rule_triggered: evalOut.rule_triggered,
+        reason: evalOut.reason,
+        today_spend: todayStats.spend,
+        today_leads: todayStats.leads,
+        today_cpl: evalOut.today_cpl,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    checked_campaigns: checkedCampaigns,
+    triggered_count: triggeredCount,
+    paused_count: pausedCount,
+    results,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ ok: false, error: 'Method not allowed' }, 405);
@@ -497,6 +861,40 @@ Deno.serve(async (req: Request) => {
         checked: totalChecked,
         created: totalCreated,
         existing: totalExisting,
+      });
+    }
+
+    // ── CRON: 15-minute Meta Ads budget & CPL guardrail monitor ────────────────
+    if (action === 'cron_monitor_meta_guardrails') {
+      const { data: activeAccounts } = await supabase
+        .from('social_accounts')
+        .select('company_id')
+        .eq('platform', 'meta_ads')
+        .eq('is_active', true)
+        .limit(200);
+
+      const companyIds = [...new Set((activeAccounts || []).map((r: any) => String(r?.company_id || '')).filter(Boolean))];
+      let checkedCampaigns = 0;
+      let triggeredCount = 0;
+      let pausedCount = 0;
+
+      for (const cid of companyIds) {
+        const res = await runGuardrailMonitorForCompany({
+          supabase,
+          companyId: cid,
+          dryRun: false,
+        });
+        checkedCampaigns += res.checked_campaigns;
+        triggeredCount += res.triggered_count;
+        pausedCount += res.paused_count;
+      }
+
+      return json({
+        ok: true,
+        companies_checked: companyIds.length,
+        checked_campaigns: checkedCampaigns,
+        triggered_count: triggeredCount,
+        paused_count: pausedCount,
       });
     }
 
@@ -901,6 +1299,7 @@ Deno.serve(async (req: Request) => {
                 effective_status: asEff,
                 daily_budget_usd: asDaily,
                 lifetime_budget_usd: asLifetime,
+                end_time: as?.end_time ? String(as.end_time) : null,
                 optimization_goal: as?.optimization_goal ? String(as.optimization_goal) : null,
                 page_id: as?.promoted_object?.page_id ? String(as.promoted_object.page_id) : null,
               };
@@ -909,24 +1308,53 @@ Deno.serve(async (req: Request) => {
 
           const cDaily = Number(c?.daily_budget) > 0 ? Number((Number(c.daily_budget) / 100).toFixed(2)) : 0;
           const cLifetime = Number(c?.lifetime_budget) > 0 ? Number((Number(c.lifetime_budget) / 100).toFixed(2)) : 0;
+          const riskCheck = isSharedBudgetCampaignRisky(
+            {
+              status: c?.status,
+              effective_status: effStatus,
+              stop_time: c?.stop_time || null,
+              daily_budget_usd: cDaily,
+              lifetime_budget_usd: cLifetime,
+              adsets,
+            },
+            nowMs,
+          );
+          const adsetDailySum = adsets
+            .filter((as: any) => as.effective_status === 'ACTIVE' && as.daily_budget_usd > 0)
+            .reduce((acc: number, as: any) => acc + as.daily_budget_usd, 0);
+          const adsetLifetimeSum = adsets
+            .filter((as: any) => as.effective_status === 'ACTIVE' && as.lifetime_budget_usd > 0)
+            .reduce((acc: number, as: any) => acc + as.lifetime_budget_usd, 0);
+
           return {
             id: String(c.id),
             name: String(c.name || 'Campaña Meta'),
             objective: c?.objective ? String(c.objective) : 'OUTCOME_LEADS',
             status: String(c?.status || 'PAUSED').toUpperCase(),
             effective_status: effStatus,
-            daily_budget_usd: cDaily,
-            lifetime_budget_usd: cLifetime,
+            stop_time: c?.stop_time ? String(c.stop_time) : null,
+            daily_budget_usd: cDaily > 0 ? cDaily : Number(adsetDailySum.toFixed(2)),
+            lifetime_budget_usd: cLifetime > 0 ? cLifetime : Number(adsetLifetimeSum.toFixed(2)),
+            budget_type:
+              cDaily > 0 || adsetDailySum > 0
+                ? 'daily'
+                : cLifetime > 0 || adsetLifetimeSum > 0
+                  ? 'lifetime'
+                  : 'unknown',
+            is_risky_shared: riskCheck.risky,
+            shared_budget_warning: riskCheck.reason,
             adsets,
           };
         })
         .filter((c: any) => c.adsets.length > 0)
         .sort((a: any, b: any) => {
           const aScore =
+            (!a.is_risky_shared ? 8 : 0) +
             (a.effective_status === 'ACTIVE' ? 4 : 0) +
             (a.objective === 'OUTCOME_LEADS' ? 2 : 0) +
             (a.adsets.some((as: any) => as.optimization_goal === 'LEAD_GENERATION') ? 1 : 0);
           const bScore =
+            (!b.is_risky_shared ? 8 : 0) +
             (b.effective_status === 'ACTIVE' ? 4 : 0) +
             (b.objective === 'OUTCOME_LEADS' ? 2 : 0) +
             (b.adsets.some((as: any) => as.optimization_goal === 'LEAD_GENERATION') ? 1 : 0);
@@ -1316,7 +1744,142 @@ Responde SOLO JSON válido con esta estructura exacta:
         }
       }
 
-      return json({ ok: true, campaign_id: campaignId, status: nextStatus });
+      // Verify live status in Meta after update so CRM never reports stale status
+      const verifyRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}?fields=status,effective_status&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+        6000,
+      ).catch(() => null);
+      const verifiedStatus = String(
+        verifyRes?.data?.status || verifyRes?.data?.effective_status || nextStatus,
+      ).toUpperCase();
+      const verifiedEffectiveStatus = String(
+        verifyRes?.data?.effective_status || verifiedStatus,
+      ).toUpperCase();
+
+      if (verifyRes?.ok && verifiedStatus !== nextStatus) {
+        return json(
+          {
+            ok: false,
+            error: `Meta devolvió estado ${verifiedStatus} en lugar de ${nextStatus}. Revisa directamente en Meta Ads Manager.`,
+            verified_status: verifiedStatus,
+          },
+          409,
+        );
+      }
+
+      return json({
+        ok: true,
+        campaign_id: campaignId,
+        status: nextStatus,
+        verified_status: verifiedStatus,
+        verified_effective_status: verifiedEffectiveStatus,
+      });
+    }
+
+    // ── ACTION: get_guardrail_status / save_guardrail_rule / run_guardrail_check_now / acknowledge_guardrail_event ──
+    if (action === 'get_guardrail_status') {
+      const [{ data: rules }, { data: events }] = await Promise.all([
+        supabase
+          .from('meta_ads_guardrail_rules')
+          .select('*')
+          .eq('company_id', companyId)
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('meta_ads_guardrail_events')
+          .select('*')
+          .eq('company_id', companyId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+      ]);
+      const defaultRule = (rules || []).find((r: any) => !r.campaign_id) || null;
+      const campaignRules = (rules || []).filter((r: any) => Boolean(r.campaign_id));
+      return json({
+        ok: true,
+        default_rule: defaultRule,
+        campaign_rules: campaignRules,
+        events: events || [],
+      });
+    }
+
+    if (action === 'save_guardrail_rule') {
+      const targetCampaignId = payload?.campaign_id ? String(payload.campaign_id).trim() : null;
+      const tolPct = Math.max(105, Math.min(300, Math.round(Number(payload?.daily_budget_tolerance_pct) || 120)));
+      const maxCplUsd = Math.max(2, Math.min(500, Number((Number(payload?.max_cpl_usd) || 18).toFixed(2))));
+      const minSpendCpl = Math.max(5, Math.min(500, Number((Number(payload?.min_spend_for_cpl_usd) || 20).toFixed(2))));
+      const rushCap = Math.max(5, Math.min(500, Number((Number(payload?.lifetime_rush_daily_cap_usd) || 35).toFixed(2))));
+      const rawMaxDaily = Number(payload?.max_daily_spend_usd);
+      const maxDailySpend =
+        payload?.max_daily_spend_usd !== null &&
+        payload?.max_daily_spend_usd !== undefined &&
+        String(payload.max_daily_spend_usd).trim() !== '' &&
+        Number.isFinite(rawMaxDaily) &&
+        rawMaxDaily > 0
+          ? Number(rawMaxDaily.toFixed(2))
+          : null;
+
+      let existingQuery = supabase
+        .from('meta_ads_guardrail_rules')
+        .select('id')
+        .eq('company_id', companyId);
+      existingQuery = targetCampaignId
+        ? existingQuery.eq('campaign_id', targetCampaignId)
+        : existingQuery.is('campaign_id', null);
+      const { data: existingRule } = await existingQuery.maybeSingle();
+
+      const rowData = {
+        company_id: companyId,
+        ad_account_id: payload?.ad_account_id ? normalizeAdAccountId(payload.ad_account_id) : null,
+        campaign_id: targetCampaignId,
+        enabled: payload?.enabled !== false,
+        max_daily_spend_usd: maxDailySpend,
+        daily_budget_tolerance_pct: tolPct,
+        max_cpl_usd: maxCplUsd,
+        min_spend_for_cpl_usd: minSpendCpl,
+        block_lifetime_end_rush: payload?.block_lifetime_end_rush !== false,
+        lifetime_rush_daily_cap_usd: rushCap,
+        auto_pause_enabled: payload?.auto_pause_enabled !== false,
+        notify_email: payload?.notify_email ? String(payload.notify_email).trim() : null,
+        updated_at: new Date().toISOString(),
+      };
+
+      const { data: savedRule, error: saveErr } = existingRule?.id
+        ? await supabase
+            .from('meta_ads_guardrail_rules')
+            .update(rowData)
+            .eq('id', existingRule.id)
+            .select('*')
+            .single()
+        : await supabase
+            .from('meta_ads_guardrail_rules')
+            .insert({ ...rowData, created_by: auth.userId })
+            .select('*')
+            .single();
+
+      if (saveErr) {
+        return json({ ok: false, error: saveErr.message || 'No se pudo guardar la regla de protección.' }, 400);
+      }
+      return json({ ok: true, rule: savedRule });
+    }
+
+    if (action === 'run_guardrail_check_now') {
+      const checkOut = await runGuardrailMonitorForCompany({
+        supabase,
+        companyId,
+        adAccountId: payload?.ad_account_id || null,
+        dryRun: Boolean(payload?.dry_run),
+      });
+      return json(checkOut);
+    }
+
+    if (action === 'acknowledge_guardrail_event') {
+      const eventId = String(payload?.event_id || '').trim();
+      if (!eventId) return json({ ok: false, error: 'event_id requerido' }, 400);
+      await supabase
+        .from('meta_ads_guardrail_events')
+        .update({ acknowledged_at: new Date().toISOString() })
+        .eq('id', eventId)
+        .eq('company_id', companyId);
+      return json({ ok: true });
     }
 
     // ── ACTION: create_meta_campaign ─────────────────────────────────────────────
@@ -1336,7 +1899,17 @@ Responde SOLO JSON válido con esta estructura exacta:
       const campaignName = String(payload?.campaign_name || '').trim();
       const pageId = String(payload?.page_id || '').trim();
       const objective = payload?.objective === 'OUTCOME_ENGAGEMENT' ? 'OUTCOME_ENGAGEMENT' : 'OUTCOME_LEADS';
-      const dailyBudgetUsd = Math.max(2, Number(payload?.daily_budget_usd) || 10);
+      const rawBudgetNum = Number(payload?.daily_budget_usd);
+      if (!isExistingBudget && (!Number.isFinite(rawBudgetNum) || rawBudgetNum < 2 || rawBudgetNum > 500)) {
+        return json(
+          {
+            ok: false,
+            error: 'Define un presupuesto diario válido entre $2 y $500 USD para crear la campaña.',
+          },
+          400,
+        );
+      }
+      const dailyBudgetUsd = isExistingBudget ? 0 : Number(rawBudgetNum.toFixed(2));
       const countries =
         Array.isArray(payload?.countries) && payload.countries.length > 0
           ? payload.countries.map((c: any) => String(c).toUpperCase().trim()).filter(Boolean)
@@ -1399,10 +1972,16 @@ Responde SOLO JSON válido con esta estructura exacta:
       let createdAdSetId = existingAdSetId;
 
       if (isExistingBudget) {
-        const adSetCheckRes = await fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,name,end_time,status,effective_status,optimization_goal,destination_type&access_token=${encodeURIComponent(token)}`,
-          5000,
-        );
+        const [campCheckRes, adSetCheckRes] = await Promise.all([
+          fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingCampaignId)}?fields=id,name,status,effective_status,stop_time,daily_budget,lifetime_budget&access_token=${encodeURIComponent(token)}`,
+            5000,
+          ),
+          fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,name,end_time,status,effective_status,daily_budget,lifetime_budget,optimization_goal,destination_type&access_token=${encodeURIComponent(token)}`,
+            5000,
+          ),
+        ]);
         if (
           adSetCheckRes.ok &&
           isMetaScheduleExpired(
@@ -1419,6 +1998,36 @@ Responde SOLO JSON válido con esta estructura exacta:
             },
             400,
           );
+        }
+        if (campCheckRes.ok && adSetCheckRes.ok) {
+          const sharedRisk = isSharedBudgetCampaignRisky({
+            status: campCheckRes.data?.status,
+            effective_status: campCheckRes.data?.effective_status,
+            stop_time: campCheckRes.data?.stop_time,
+            daily_budget_usd: Number(campCheckRes.data?.daily_budget) > 0 ? Number(campCheckRes.data.daily_budget) / 100 : 0,
+            lifetime_budget_usd:
+              Number(campCheckRes.data?.lifetime_budget) > 0 ? Number(campCheckRes.data.lifetime_budget) / 100 : 0,
+            adsets: [
+              {
+                status: adSetCheckRes.data?.status,
+                effective_status: adSetCheckRes.data?.effective_status,
+                end_time: adSetCheckRes.data?.end_time,
+                daily_budget_usd:
+                  Number(adSetCheckRes.data?.daily_budget) > 0 ? Number(adSetCheckRes.data.daily_budget) / 100 : 0,
+                lifetime_budget_usd:
+                  Number(adSetCheckRes.data?.lifetime_budget) > 0 ? Number(adSetCheckRes.data.lifetime_budget) / 100 : 0,
+              },
+            ],
+          });
+          if (sharedRisk.risky) {
+            return json(
+              {
+                ok: false,
+                error: `Bloqueado por seguridad de presupuesto: ${sharedRisk.reason} Usa "Campaña nueva" con presupuesto diario fijo (ej. $5/día).`,
+              },
+              400,
+            );
+          }
         }
         const adSetGoal = String(adSetCheckRes.data?.optimization_goal || '').toUpperCase().trim();
         if (
@@ -1503,6 +2112,27 @@ Responde SOLO JSON válido con esta estructura exacta:
           }, 400);
         }
         createdAdSetId = String(adSetRes.data.id);
+
+        // Verify Meta stored the exact daily_budget in cents and did not assign lifetime_budget
+        const expectedCents = Math.round(dailyBudgetUsd * 100);
+        const adSetVerify = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${createdAdSetId}?fields=daily_budget,lifetime_budget&access_token=${encodeURIComponent(token)}`,
+          5000,
+        ).catch(() => null);
+        if (adSetVerify?.ok && adSetVerify?.data) {
+          const actualDailyCents = Number(adSetVerify.data.daily_budget) || 0;
+          const actualLifetimeCents = Number(adSetVerify.data.lifetime_budget) || 0;
+          if (actualLifetimeCents > 0 || Math.abs(actualDailyCents - expectedCents) > 5) {
+            await rollbackOrphanCampaign(createdCampaignId);
+            return json(
+              {
+                ok: false,
+                error: `Meta registró un presupuesto distinto ($${(actualDailyCents / 100).toFixed(2)}/día) al solicitado ($${dailyBudgetUsd.toFixed(2)}/día). Se canceló la creación por seguridad.`,
+              },
+              400,
+            );
+          }
+        }
       }
 
       // 3) Upload Media (Video URL -> advideos OR Carousel/Image -> adimages)
@@ -1734,6 +2364,7 @@ Responde SOLO JSON válido con esta estructura exacta:
           objective,
           intake_mode: 'crm_direct',
           match_scope: isExistingBudget ? 'ad_only' : 'campaign',
+          daily_budget_usd: isExistingBudget ? null : dailyBudgetUsd,
           webhook_subscribed: webhookSubscribed,
           updated_at: new Date().toISOString(),
         });
@@ -2420,9 +3051,9 @@ Responde SOLO JSON válido con esta estructura exacta:
       `&time_range=${prevTimeRangeParam}&limit=60&access_token=${tokenParam}`;
 
     const campMetaFieldsFull =
-      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(100){id,name,creative{thumbnail_url,image_url}},adsets.limit(50){id,name}';
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(100){id,name,creative{thumbnail_url,image_url}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal}';
     const campMetaFieldsMid =
-      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(50){id,name},adsets.limit(50){id,name}';
+      'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(50){id,name},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time}';
     const campMetaFieldsBase =
       'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget';
 
@@ -2430,13 +3061,48 @@ Responde SOLO JSON válido con esta estructura exacta:
       `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
       `?fields=${encodeURIComponent(campMetaFieldsFull)}&limit=100&access_token=${tokenParam}`;
 
-    const [dailyRes, campRes, campMetaRes, accountSummaryRes, prevAccountSummaryRes, prevCampRes] = await Promise.all([
+    const svToday = toSvYmd(new Date().toISOString());
+    const todayRangeParam = encodeURIComponent(JSON.stringify({ since: svToday, until: svToday }));
+    const todayCampUrl =
+      `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
+      `?level=campaign&fields=campaign_id,spend,actions&time_range=${todayRangeParam}&limit=60&access_token=${tokenParam}`;
+    const needSeparateTodayFetch = !(since === svToday && until === svToday);
+
+    const [
+      dailyRes,
+      campRes,
+      campMetaRes,
+      accountSummaryRes,
+      prevAccountSummaryRes,
+      prevCampRes,
+      todayCampRes,
+      crmDirectBudgetRes,
+      guardrailRulesRes,
+      guardrailEventsRes,
+    ] = await Promise.all([
       fetchJsonWithTimeout(dailyUrl),
       fetchJsonWithTimeout(campUrl),
       fetchJsonWithTimeout(campMetaUrl),
       fetchJsonWithTimeout(accountSummaryUrl).catch(() => null),
       fetchJsonWithTimeout(prevAccountSummaryUrl).catch(() => null),
       fetchJsonWithTimeout(prevCampUrl).catch(() => null),
+      needSeparateTodayFetch ? fetchJsonWithTimeout(todayCampUrl).catch(() => null) : Promise.resolve(null),
+      supabase
+        .from('meta_crm_campaigns')
+        .select('campaign_id, daily_budget_usd')
+        .eq('company_id', companyId)
+        .not('daily_budget_usd', 'is', null),
+      supabase
+        .from('meta_ads_guardrail_rules')
+        .select('*')
+        .eq('company_id', companyId)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('meta_ads_guardrail_events')
+        .select('*')
+        .eq('company_id', companyId)
+        .order('created_at', { ascending: false })
+        .limit(20),
     ]);
 
     let metaCampaignRows: any[] = [];
@@ -2537,6 +3203,31 @@ Responde SOLO JSON válido con esta estructura exacta:
             : null,
       },
     };
+    const todayInsightsByCampaignId = new Map<string, CampaignTodayMetrics>();
+    const rawTodayRows = needSeparateTodayFetch
+      ? Array.isArray(todayCampRes?.data?.data)
+        ? todayCampRes.data.data
+        : []
+      : rawCampRows;
+    for (const r of rawTodayRows) {
+      if (!r?.campaign_id) continue;
+      const tSpend = Number((Number(r.spend) || 0).toFixed(2));
+      const tLeads = extractMetaLeadCount(r.actions);
+      todayInsightsByCampaignId.set(String(r.campaign_id), {
+        spend: tSpend,
+        meta_leads: tLeads,
+        cpl: tLeads > 0 ? Number((tSpend / tLeads).toFixed(2)) : 0,
+      });
+    }
+
+    const crmBudgetByCampaignId = new Map<string, number>();
+    for (const row of crmDirectBudgetRes?.data || []) {
+      const val = Number(row?.daily_budget_usd);
+      if (row?.campaign_id && Number.isFinite(val) && val > 0) {
+        crmBudgetByCampaignId.set(String(row.campaign_id), val);
+      }
+    }
+
     const enrichedCampaignData = enrichAndRankCampaigns(
       agg.campaigns,
       metaCampaignRows,
@@ -2545,6 +3236,8 @@ Responde SOLO JSON válido con esta estructura exacta:
       new Date(),
       rawCampRows,
       since,
+      todayInsightsByCampaignId,
+      crmBudgetByCampaignId,
     );
 
     // Merge CRM leads and won deals per day into daily series
@@ -2592,6 +3285,10 @@ Responde SOLO JSON válido con esta estructura exacta:
       .eq('company_id', companyId)
       .eq('intake_mode', 'crm_direct');
 
+    const allGuardrailRules = guardrailRulesRes?.data || [];
+    const defaultGuardrailRule = allGuardrailRules.find((r: any) => !r.campaign_id) || null;
+    const campaignGuardrailRules = allGuardrailRules.filter((r: any) => Boolean(r.campaign_id));
+
     return json({
       ok: true,
       connected: true,
@@ -2611,6 +3308,9 @@ Responde SOLO JSON válido con esta estructura exacta:
       campaign_winner: enrichedCampaignData.winner,
       unattributed_crm: enrichedCampaignData.unattributed_crm,
       crm_direct_campaigns: crmDirectRows || [],
+      guardrail_rule: defaultGuardrailRule,
+      guardrail_campaign_rules: campaignGuardrailRules,
+      guardrail_events: guardrailEventsRes?.data || [],
       crm: crmStats,
       roi,
       comparison,
