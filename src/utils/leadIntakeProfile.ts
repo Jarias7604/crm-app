@@ -38,6 +38,8 @@ export interface LeadIntakeEntry {
 
 export interface LeadIntakeProfile {
     hasData: boolean;
+    sourceKind: 'meta_direct' | 'google_sheets' | null;
+    sourceFormName: string | null;
     sourceSheetName: string | null;
     sourceRowNumber: number | null;
     syncedAt: string | null;
@@ -158,12 +160,12 @@ export const DEFAULT_INTAKE_DISPLAY_SETTINGS: Omit<LeadIntakeDisplaySettings, 'c
     show_in_timeline: true,
 };
 
-// Columns already promoted to first-class Lead columns — skip when discovering dynamic extra Excel columns
+// Columns already promoted to first-class Lead columns — skip when discovering dynamic extra Excel/Meta columns
 const BASE_LEAD_HEADER_ALIASES = new Set([
-    'NOMBRE COMPLETO', 'NOMBRE', 'FULL NAME', 'CONTACTO',
-    'CORREO ELECTRONICO', 'CORREO', 'EMAIL', 'E-MAIL', 'MAIL',
-    'TELEFONO', 'CELULAR', 'WHATSAPP', 'PHONE', 'MOVIL',
-    'EMPRESA', 'NEGOCIO', 'COMPANY', 'NOMBRE EMPRESA', 'RAZON SOCIAL',
+    'NOMBRE COMPLETO', 'NOMBRE', 'FULL NAME', 'FULL_NAME', 'FIRST_NAME', 'LAST_NAME', 'CONTACTO',
+    'CORREO ELECTRONICO', 'CORREO', 'EMAIL', 'E-MAIL', 'MAIL', 'WORK_EMAIL',
+    'TELEFONO', 'CELULAR', 'WHATSAPP', 'PHONE', 'PHONE_NUMBER', 'MOVIL',
+    'EMPRESA', 'NEGOCIO', 'COMPANY', 'COMPANY_NAME', 'NOMBRE EMPRESA', 'RAZON SOCIAL',
     'INDUSTRIA', 'RUBRO', 'SECTOR', 'GIRO',
     'ESTADO CRM', 'CRM STATUS', 'ID CRM',
 ]);
@@ -345,6 +347,8 @@ export function extractLeadIntakeProfile(
     if (!lead) {
         return {
             hasData: false,
+            sourceKind: null,
+            sourceFormName: null,
             sourceSheetName: null,
             sourceRowNumber: null,
             syncedAt: null,
@@ -419,10 +423,25 @@ export function extractLeadIntakeProfile(
         }))
         : [];
 
+    const sourceSheetName = (meta?.sheet_name ? String(meta.sheet_name) : null) || parsedNotes.sheetName;
+    const sourceRowNumber = (meta?.row_number ? Number(meta.row_number) : null) || parsedNotes.rowNumber;
+    const sourceFormName = meta?.form_name ? String(meta.form_name).trim() : null;
+    const isMetaDirectNote = /(?:📋\s*)?Entrada directa Meta Ads|\[Reingreso directo Meta/i.test(
+        String(lead.next_action_notes || ''),
+    );
+    const sourceKind: 'meta_direct' | 'google_sheets' | null =
+        meta?.source === 'meta_direct' || meta?.intake_mode === 'crm_direct' || isMetaDirectNote
+            ? 'meta_direct'
+            : meta?.source === 'google_sheets' || Boolean(sourceSheetName) || Boolean(sourceRowNumber)
+            ? 'google_sheets'
+            : null;
+
     return {
         hasData: orderedEntries.length > 0 || reentries.length > 0,
-        sourceSheetName: (meta?.sheet_name ? String(meta.sheet_name) : null) || parsedNotes.sheetName,
-        sourceRowNumber: (meta?.row_number ? Number(meta.row_number) : null) || parsedNotes.rowNumber,
+        sourceKind,
+        sourceFormName,
+        sourceSheetName,
+        sourceRowNumber,
         syncedAt: meta?.synced_at ? String(meta.synced_at) : null,
         urgencyLevel: inferUrgencyLevel(values.urgencia),
         values,
@@ -482,7 +501,7 @@ export function isAutoSheetIntakeNote(notes?: string | null): boolean {
     const blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
     if (blocks.length === 0) return false;
     return blocks.every((block) =>
-        /^(?:📋\s*Prospecto ingresado automáticamente desde Google Sheets|♻️\s*Reingreso desde formulario)/i.test(
+        /^(?:📋\s*Prospecto ingresado automáticamente desde Google Sheets|♻️\s*Reingreso desde formulario|(?:📋\s*)?Entrada directa Meta Ads|📋\s*Prospecto ingresado directo desde Meta Ads|\[Reingreso directo Meta)/i.test(
             block,
         ),
     );

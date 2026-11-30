@@ -126,7 +126,27 @@ async function processLeadAd(entry: any, explicitCompanyId: string | null) {
                 .filter((r: any) => r.platform === 'meta_ads' && r.access_token)
                 .map((r: any) => String(r.access_token).trim());
 
+            let freshPageToken = '';
+            if (pageId && metaAdsTokens[0]) {
+                try {
+                    const ctrl = new AbortController();
+                    const timer = setTimeout(() => ctrl.abort(), 4000);
+                    const tokRes = await fetch(
+                        `https://graph.facebook.com/v22.0/${encodeURIComponent(pageId)}?fields=access_token&access_token=${encodeURIComponent(metaAdsTokens[0])}`,
+                        { signal: ctrl.signal },
+                    );
+                    clearTimeout(timer);
+                    const tokData = await tokRes.json().catch(() => ({}));
+                    if (tokRes.ok && tokData?.access_token) {
+                        freshPageToken = String(tokData.access_token).trim();
+                    }
+                } catch {
+                    // non-blocking fallback to stored tokens
+                }
+            }
+
             const candidateTokens = [...new Set([
+                freshPageToken,
                 pageAcc?.access_token ? String(pageAcc.access_token).trim() : '',
                 ...metaAdsTokens,
                 String(Deno.env.get('META_PAGE_ACCESS_TOKEN') || '').trim(),

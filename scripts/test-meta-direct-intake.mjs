@@ -460,3 +460,123 @@ test('9. buildMetaLeadFormQuestions builds valid Meta Instant Form questions fro
   assert.deepEqual(fallback.map((q) => q.type), ['FULL_NAME', 'PHONE', 'EMAIL', 'COMPANY_NAME', 'JOB_TITLE', 'CUSTOM']);
   assert.equal(fallback[5].key, 'punto_de_mejora');
 });
+
+test('10. normalizeMetaDirectLead maps real 10-field ERP Meta form (Google Sheet parity) cleanly without extra duplicate keys', () => {
+  const norm = mod.normalizeMetaDirectLead(
+    {
+      id: '1999000111222',
+      created_time: '2026-11-30T03:00:00+0000',
+      campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - OCTUBRE 2026',
+      ad_name: 'ERP_LEADS_ALWAYS_ON_SV',
+      field_data: [
+        { name: '¿a_qué_rubro_o_industria_pertenece_tu_negocio?', values: ['Comercio y tiendas'] },
+        { name: '¿cuántas_facturas_o_documentos_emite_tu_empresa_aproximadamente_al_año?', values: ['De 500 a 2,000'] },
+        { name: '¿cómo_gestionas_actualmente_las_operaciones_de_tu_negocio?', values: ['Manualmente (Excel, papel, etc.)'] },
+        { name: '¿qué_área_de_tu_negocio_te_interesa_mejorar_principalmente?', values: ['Inventarios y productos'] },
+        { name: '¿cuándo_te_gustaría_implementar_un_sistema_erp?', values: ['Lo antes posible'] },
+        { name: 'email', values: ['gerencia@tiendacentral.sv'] },
+        { name: 'full_name', values: ['Roberto Alvarez'] },
+        { name: 'phone_number', values: ['+503 7788-9900'] },
+        { name: 'company_name', values: ['Comercial Central SV'] },
+        { name: 'job_title', values: ['Propietario'] },
+      ],
+    },
+    { campaignName: 'CAMPAÑA CLIENTES POTENCIALES - OCTUBRE 2026', adName: 'ERP_LEADS_ALWAYS_ON_SV', formName: 'Cliente Potenciales form - 1026' },
+  );
+
+  assert.equal(norm.name, 'Roberto Alvarez');
+  assert.equal(norm.phoneDisplay, '+50377889900');
+  assert.equal(norm.email, 'gerencia@tiendacentral.sv');
+  assert.equal(norm.companyName, 'Comercial Central SV');
+  assert.equal(norm.role, 'Propietario');
+  assert.equal(norm.rawIndustry, 'Comercio y tiendas');
+  assert.equal(norm.mappedIndustry, 'Tienda/ Abarroteria/Supermercados');
+  assert.equal(norm.volume, 'De 500 a 2,000');
+  assert.equal(norm.currentMethod, 'Manualmente (Excel, papel, etc.)');
+  assert.equal(norm.improvementArea, 'Inventarios y productos');
+  assert.equal(norm.urgency, 'Lo antes posible');
+  assert.equal(norm.productHint, 'ERP');
+  assert.equal(norm.priority, 'very_high');
+  assert.equal(norm.rawFields['INDUSTRIA'], 'Comercio y tiendas');
+  assert.equal(norm.rawFields['FACTURAS ANUAL'], 'De 500 a 2,000');
+  assert.equal(norm.rawFields['METODO DE GESTION ACTUAL'], 'Manualmente (Excel, papel, etc.)');
+  assert.equal(norm.rawFields['PUNTO DE MEJORA'], 'Inventarios y productos');
+  assert.equal(norm.rawFields['URGENCIA DE PROYECTO'], 'Lo antes posible');
+  // Matched raw Spanish keys MUST NOT leak as duplicate keys inside canonical rawFields
+  assert.equal(norm.rawFields['¿a_qué_rubro_o_industria_pertenece_tu_negocio?'], undefined);
+  assert.equal(norm.metaRawFields['¿a_qué_rubro_o_industria_pertenece_tu_negocio?'], 'Comercio y tiendas');
+
+  const mem = mod.buildDirectMetaAiMemoryFacts(norm, { campaignName: 'CAMPAÑA CLIENTES POTENCIALES', adName: 'ERP_LEADS_ALWAYS_ON_SV' });
+  assert.equal(mem.industria, 'Tienda/ Abarroteria/Supermercados');
+  assert.equal(mem.facturas_anual, 'De 500 a 2,000');
+  assert.equal(mem.punto_de_mejora, 'Inventarios y productos');
+  assert.equal(mem.producto_interes, 'ERP');
+});
+
+test('11. normalizeMetaDirectLead maps real 8-field SIPLE Meta form to SIPLE product & Inmobiliaria industry', () => {
+  const norm = mod.normalizeMetaDirectLead({
+    id: '2999000111222',
+    field_data: [
+      { name: '¿cómo_gestionas_actualmente_las_operaciones_de_tu_negocio?', values: ['Manualmente (Excel, papel, etc.)'] },
+      { name: '¿cuándo_te_gustaría_implementar_un_sistema_siple?', values: ['En los próximos 1 a 3 meses'] },
+      { name: '¿cuantos_proyectos_de_lotificación_tienes_disponibles?', values: ['4 a 6 proyectos'] },
+      { name: 'email', values: ['lotes@grupoinmobiliario.sv'] },
+      { name: 'full_name', values: ['María Fernanda Ramos'] },
+      { name: 'phone_number', values: ['71234567'] },
+      { name: 'company_name', values: ['Inmobiliaria El Bosque'] },
+      { name: 'job_title', values: ['Directora Comercial'] },
+    ],
+  });
+
+  assert.equal(norm.productHint, 'SIPLE');
+  assert.equal(norm.projectsCount, '4 a 6 proyectos');
+  assert.equal(norm.mappedIndustry, 'Inmobiliarias/Lotificadoras/Administradoras');
+  assert.equal(norm.rawFields['CANTIDAD DE PROYECTOS DISPONIBLES'], '4 a 6 proyectos');
+  assert.equal(norm.priority, 'high');
+});
+
+test('12. normalizeMetaFormQuestions formats Meta questions & buildMetaLeadFormQuestions preserves commas inside options', () => {
+  const normalized = helpersMod.normalizeMetaFormQuestions([
+    { type: 'FULL_NAME', key: 'full_name', label: 'Full name' },
+    { type: 'PHONE', key: 'phone_number', label: 'Phone number' },
+    {
+      type: 'CUSTOM',
+      key: '¿a_qué_rubro_o_industria_pertenece_tu_negocio?',
+      label: '¿A qué rubro o industria pertenece tu negocio?',
+      options: [{ value: 'Comercio y tiendas' }, { value: 'Distribución y ventas al por mayor' }],
+    },
+    {
+      type: 'CUSTOM',
+      key: '¿cuántas_facturas_o_documentos_emite_tu_empresa_aproximadamente_al_año?',
+      label: '¿Cuántas facturas o documentos emite tu empresa aproximadamente al año?',
+      options: [{ value: 'Menos de 500' }, { value: 'De 500 a 2,000' }],
+    },
+  ]);
+
+  assert.equal(normalized.length, 4);
+  assert.equal(normalized[0].crm_target, 'Nombre');
+  assert.equal(normalized[1].crm_target, 'WhatsApp');
+  assert.equal(normalized[2].crm_target, 'Industria');
+  assert.deepEqual(normalized[2].options, ['Comercio y tiendas', 'Distribución y ventas al por mayor']);
+  assert.equal(normalized[3].crm_target, 'Facturas Anuales');
+
+  const built = helpersMod.buildMetaLeadFormQuestions([
+    { kind: 'standard', meta_type: 'COMPANY_NAME' },
+    {
+      kind: 'custom',
+      key: 'metodo_actual',
+      label: '¿Cómo gestionas actualmente las operaciones de tu negocio?',
+      options: ['Manualmente (Excel, papel, etc.)', 'Con un sistema propio'],
+    },
+    {
+      kind: 'custom',
+      key: 'facturas_anuales',
+      label: '¿Cuántas facturas o documentos emite tu empresa aproximadamente al año?',
+      options: ['Menos de 500', 'De 500 a 2,000'],
+    },
+  ]);
+  const metodo = built.find((q) => q.key === 'metodo_actual');
+  const facturas = built.find((q) => q.key === 'facturas_anuales');
+  assert.equal(metodo.options[0].value, 'Manualmente (Excel, papel, etc.)');
+  assert.equal(facturas.options[1].value, 'De 500 a 2,000');
+});

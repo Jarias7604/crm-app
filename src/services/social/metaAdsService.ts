@@ -380,12 +380,23 @@ export interface MetaLeadFormFieldInput {
     options?: string[];
 }
 
+export interface MetaLeadFormQuestionSummary {
+    kind: 'standard' | 'custom';
+    type: string;
+    key: string;
+    label: string;
+    crm_target: string;
+    options?: string[];
+}
+
 export interface MetaLeadFormOption {
     id: string;
     name: string;
     status: string;
     leads_count?: number;
     source?: 'page_api' | 'ad_creative' | 'crm_history';
+    origin?: 'crm_created' | 'meta_existing';
+    questions?: MetaLeadFormQuestionSummary[];
 }
 
 export interface MetaFlyerOption {

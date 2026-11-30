@@ -741,7 +741,11 @@ export function MetaCampaignLauncherModal({
         String(activeVariation?.video_script || '').trim() || String(proposal?.video_script || '').trim();
     const activeWhyItWorks = String(activeVariation?.why_it_works || '').trim();
     const selectedPageName = pages.find((p) => p.id === pageId)?.name || 'Tu Página';
-    const selectedFormName = leadForms.find((f) => f.id === leadFormId)?.name || (leadFormId ? `ID ${leadFormId}` : '');
+    const selectedLeadForm = leadForms.find((f) => f.id === leadFormId) || null;
+    const selectedFormName = selectedLeadForm?.name || (leadFormId ? `ID ${leadFormId}` : '');
+    const selectedFormQuestions = selectedLeadForm?.questions || [];
+    const selectedStdQuestions = selectedFormQuestions.filter((q) => q.kind === 'standard');
+    const selectedCustomQuestions = selectedFormQuestions.filter((q) => q.kind === 'custom');
     const pageInitials = selectedPageName
         .split(/\s+/)
         .filter(Boolean)
@@ -1407,6 +1411,84 @@ export function MetaCampaignLauncherModal({
                                         />
                                     )}
 
+                                    {selectedLeadForm && (
+                                        <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 space-y-2.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                                                            selectedLeadForm.origin === 'crm_created'
+                                                                ? 'bg-[#EFF6FF] border-blue-200 text-[#1D4ED8]'
+                                                                : 'bg-white border-slate-200 text-slate-700'
+                                                        }`}
+                                                    >
+                                                        {selectedLeadForm.origin === 'crm_created'
+                                                            ? 'Creado desde CRM'
+                                                            : 'Existente en Meta'}
+                                                    </span>
+                                                    {selectedFormQuestions.length > 0 && (
+                                                        <span className="text-[11px] font-semibold text-slate-700">
+                                                            {selectedFormQuestions.length} campos · {selectedStdQuestions.length} contacto +{' '}
+                                                            {selectedCustomQuestions.length} calificación
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Estos son los datos exactos que verá y llenará el cliente en Meta antes de entrar a /leads. Aunque uses un formulario existente en Meta, el CRM aísla por tu anuncio nuevo sin duplicar la hoja de tu agencia."
+                                                />
+                                            </div>
+
+                                            {selectedFormQuestions.length > 0 ? (
+                                                <div className="space-y-2">
+                                                    {selectedStdQuestions.length > 0 && (
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {selectedStdQuestions.map((q, idx) => (
+                                                                <span
+                                                                    key={`${q.key}-${idx}`}
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-slate-200/90 text-[10.5px] font-medium text-slate-700"
+                                                                >
+                                                                    <span>{q.label}</span>
+                                                                    <span className="text-[9.5px] text-slate-400">→ {q.crm_target}</span>
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    )}
+
+                                                    {selectedCustomQuestions.length > 0 && (
+                                                        <div className="rounded-lg bg-white border border-slate-200/80 divide-y divide-slate-100">
+                                                            {selectedCustomQuestions.map((q, idx) => (
+                                                                <div
+                                                                    key={`${q.key}-${idx}`}
+                                                                    className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                                                                    title={q.options?.length ? q.options.join(' · ') : undefined}
+                                                                >
+                                                                    <span className="text-slate-700 font-medium truncate">
+                                                                        {idx + 1}. {q.label}
+                                                                    </span>
+                                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                                        {q.options && q.options.length > 0 && (
+                                                                            <span className="text-[9.5px] text-slate-400">
+                                                                                {q.options.length} opc.
+                                                                            </span>
+                                                                        )}
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[9.5px] font-semibold">
+                                                                            → {q.crm_target}
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <p className="text-[10.5px] text-slate-500">
+                                                    Vista previa de preguntas no disponible para este formulario histórico; al sincronizar o recibir un lead se guardarán todas sus respuestas completas en <code>/leads</code>.
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {/* Single calm status footer */}
                                     {hasLeadsPermission ? (
                                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 pt-0.5">
@@ -1924,9 +2006,27 @@ export function MetaCampaignLauncherModal({
                                         />
                                     </span>
                                     {objective === 'OUTCOME_LEADS' && selectedFormName && (
-                                        <span className="text-[10.5px] text-slate-500 truncate max-w-[60%]">
-                                            Formulario: <strong className="text-slate-700">{selectedFormName}</strong>
-                                        </span>
+                                        <div className="flex items-center gap-1.5 min-w-0 max-w-[65%]">
+                                            <span className="text-[10.5px] text-slate-500 truncate">
+                                                Formulario: <strong className="text-slate-700">{selectedFormName}</strong>
+                                            </span>
+                                            {selectedLeadForm?.origin && (
+                                                <span
+                                                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
+                                                        selectedLeadForm.origin === 'crm_created'
+                                                            ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                                            : 'bg-slate-200/70 text-slate-700'
+                                                    }`}
+                                                >
+                                                    {selectedLeadForm.origin === 'crm_created' ? 'CRM' : 'Meta'}
+                                                </span>
+                                            )}
+                                            {selectedFormQuestions.length > 0 && (
+                                                <span className="text-[10px] font-semibold text-emerald-700 shrink-0">
+                                                    · {selectedFormQuestions.length} campos
+                                                </span>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                                 <div className="p-4 space-y-2.5">

@@ -133,11 +133,17 @@ export const LeadIntakeDiagnosticCard: React.FC<LeadIntakeDiagnosticCardProps> =
                     <h4 className="text-[11px] font-black text-slate-800 uppercase tracking-wider truncate">
                         Diagnóstico del Formulario
                     </h4>
-                    {(intakeProfile.sourceSheetName || intakeProfile.sourceRowNumber) && (
-                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600 shrink-0">
-                            {intakeProfile.sourceSheetName || 'Google Sheets'}
-                            {intakeProfile.sourceRowNumber ? ` · Fila ${intakeProfile.sourceRowNumber}` : ''}
+                    {intakeProfile.sourceKind === 'meta_direct' ? (
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-bold text-[#1D4ED8] truncate max-w-[220px]">
+                            Meta Directo{intakeProfile.sourceFormName ? ` · ${intakeProfile.sourceFormName}` : ''}
                         </span>
+                    ) : (
+                        (intakeProfile.sourceSheetName || intakeProfile.sourceRowNumber) && (
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600 shrink-0">
+                                {intakeProfile.sourceSheetName || 'Google Sheets'}
+                                {intakeProfile.sourceRowNumber ? ` · Fila ${intakeProfile.sourceRowNumber}` : ''}
+                            </span>
+                        )
                     )}
                     {intakeProfile.reentries.length > 0 && (
                         <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-black text-amber-700 shrink-0">

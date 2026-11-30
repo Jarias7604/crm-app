@@ -250,7 +250,14 @@ function isSourceAllowed(allowedSources: string[], rawSource?: string | null): b
   if (!norm) return allowed.includes('google_sheets') || allowed.includes('facebook_ads');
   if (allowed.includes(norm)) return true;
   if (norm.includes('sheet') && allowed.includes('google_sheets')) return true;
-  if ((norm.includes('facebook') || norm.includes('meta') || norm.includes('fb')) && allowed.includes('facebook_ads')) {
+  if (
+    (norm.includes('facebook') ||
+      norm.includes('meta') ||
+      norm.includes('fb') ||
+      norm.includes('instagram') ||
+      norm.includes('ig')) &&
+    allowed.includes('facebook_ads')
+  ) {
     return true;
   }
   return false;

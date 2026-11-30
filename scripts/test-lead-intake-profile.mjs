@@ -156,3 +156,54 @@ test('4. Infers urgency levels and builds complete initial + reentry timeline ev
   assert.equal(events[1].rowNumber, 30);
   assert.ok(events[1].entries.some((e) => e.value === 'Quiere demo esta semana'));
 });
+
+test('5. Recognizes Meta Direct leads with sourceKind=meta_direct, form name, canonical fields & auto-note suppression', () => {
+  const directMetaLead = {
+    id: 'lead-meta-1',
+    created_at: '2026-11-30T03:15:00Z',
+    meta_campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - OCTUBRE 2026',
+    next_action_notes: [
+      '📋 Entrada directa Meta Ads → Arias CRM (sin Google Sheet)',
+      '• Campaña: CAMPAÑA CLIENTES POTENCIALES - OCTUBRE 2026',
+      '• Anuncio: ERP_LEADS_ALWAYS_ON_SV',
+      '• Formulario: Arias Group — Directo CRM',
+      '• Cargo: Propietario',
+      '• Facturas anuales: De 500 a 2,000',
+      '• Gestión actual: Manualmente (Excel, papel, etc.)',
+      '• Punto de Mejora: Inventarios y productos',
+      '• Urgencia: Lo antes posible',
+    ].join('\n'),
+    raw_meta_payload: {
+      source: 'meta_direct',
+      intake_mode: 'crm_direct',
+      form_name: 'Arias Group — Directo CRM',
+      synced_at: '2026-11-30T03:15:00Z',
+      fields: {
+        'NOMBRE COMPLETO': 'Roberto Alvarez',
+        TELEFONO: '+50377889900',
+        'CORREO ELECTRONICO': 'gerencia@tiendacentral.sv',
+        EMPRESA: 'Comercial Central SV',
+        CARGO: 'Propietario',
+        INDUSTRIA: 'Comercio y tiendas',
+        'FACTURAS ANUAL': 'De 500 a 2,000',
+        'METODO DE GESTION ACTUAL': 'Manualmente (Excel, papel, etc.)',
+        'PUNTO DE MEJORA': 'Inventarios y productos',
+        'URGENCIA DE PROYECTO': 'Lo antes posible',
+        'ANUNCIO DE CONVERSION': 'ERP_LEADS_ALWAYS_ON_SV',
+      },
+    },
+  };
+
+  const profile = mod.extractLeadIntakeProfile(directMetaLead);
+  assert.equal(profile.hasData, true);
+  assert.equal(profile.sourceKind, 'meta_direct');
+  assert.equal(profile.sourceFormName, 'Arias Group — Directo CRM');
+  assert.equal(profile.urgencyLevel, 'high');
+  assert.equal(profile.values.cargo, 'Propietario');
+  assert.equal(profile.values.facturas_anual, 'De 500 a 2,000');
+  assert.equal(profile.values.metodo_actual, 'Manualmente (Excel, papel, etc.)');
+  assert.equal(profile.values.punto_de_mejora, 'Inventarios y productos');
+  assert.equal(profile.values.urgencia, 'Lo antes posible');
+  assert.equal(profile.entries.some((e) => e.isExtra), false);
+  assert.equal(mod.isAutoSheetIntakeNote(directMetaLead.next_action_notes), true);
+});

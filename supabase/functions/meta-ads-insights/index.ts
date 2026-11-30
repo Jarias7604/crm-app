@@ -22,6 +22,7 @@ import {
   formatMetaGraphError,
   isMetaLeadgenTosError,
   normalizeAdAccountId,
+  normalizeMetaFormQuestions,
   parseDataUrlToBase64,
   resolveWonDealAmount,
   type CrmAttributionLeadInput,
@@ -329,8 +330,14 @@ async function syncCompanyCrmDirectLeads(params: {
       (r: any) => r.platform === 'meta_ads' && String(r.account_id || '') === camp.ad_account_id,
     );
     const defaultAdAcc = (accRows || []).find((r: any) => r.platform === 'meta_ads');
+    const primaryAdToken = String(adAccRow?.access_token || defaultAdAcc?.access_token || '').trim();
+    const freshPageToken =
+      camp.page_id && primaryAdToken
+        ? await resolvePageAccessTokenForCompany(supabase, companyId, String(camp.page_id), primaryAdToken)
+        : '';
 
     const tokens = [...new Set([
+      freshPageToken,
       adAccRow?.access_token,
       defaultAdAcc?.access_token,
       fbRow?.access_token,
@@ -340,25 +347,36 @@ async function syncCompanyCrmDirectLeads(params: {
     if (tokens.length === 0) continue;
 
     let leadsList: any[] | null = null;
+    let fetchedByAdId = Boolean(camp.ad_id && String(camp.ad_id).trim() === targetId);
     for (const tok of tokens) {
-      const candidateUrls =
+      const candidateTargets: Array<{ url: string; byAdId: boolean }> =
         camp.match_scope === 'ad_only' && camp.ad_id
           ? [
-              `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.ad_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+              {
+                url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.ad_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                byAdId: true,
+              },
               ...(camp.form_id
                 ? [
-                    `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.form_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                    {
+                      url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.form_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                      byAdId: false,
+                    },
                   ]
                 : []),
             ]
           : [
-              `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+              {
+                url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                byAdId: Boolean(camp.ad_id && targetId === String(camp.ad_id).trim()),
+              },
             ];
 
-      for (const pollUrl of candidateUrls) {
-        const res = await fetchJsonWithTimeout(pollUrl);
+      for (const target of candidateTargets) {
+        const res = await fetchJsonWithTimeout(target.url);
         if (res.ok && !res.data?.error && Array.isArray(res.data?.data)) {
           leadsList = res.data.data;
+          fetchedByAdId = target.byAdId;
           break;
         }
         const errObj = res.data?.error;
@@ -378,8 +396,8 @@ async function syncCompanyCrmDirectLeads(params: {
     let createdForCampaign = 0;
     for (const leadRow of leadsList) {
       const matched = matchesCrmDirectCampaign([camp], {
-        campaign_id: leadRow?.campaign_id || (!camp.ad_id ? null : camp.campaign_id),
-        ad_id: leadRow?.ad_id || (camp.ad_id ? camp.ad_id : null),
+        campaign_id: leadRow?.campaign_id || (fetchedByAdId ? camp.campaign_id : null),
+        ad_id: leadRow?.ad_id || (fetchedByAdId ? camp.ad_id : null),
         form_id: leadRow?.form_id || camp.form_id,
       });
       if (!matched) {
@@ -617,7 +635,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads en Estadísticas o Conexiones.' }, 400);
       }
 
-      const [permRes, socialAccountsRes, socialPostsRes, aiFlyersRes, studioFlyersRes, existingCampRes] = await Promise.all([
+      const [permRes, socialAccountsRes, socialPostsRes, aiFlyersRes, studioFlyersRes, existingCampRes, crmFormsRes] = await Promise.all([
         fetchJsonWithTimeout(
           `https://graph.facebook.com/${META_API_VERSION}/me/permissions?access_token=${encodeURIComponent(activeAcc.access_token)}`,
         ),
@@ -650,6 +668,10 @@ Deno.serve(async (req: Request) => {
         fetchJsonWithTimeout(
           `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns?fields=${encodeURIComponent('id,name,objective,status,effective_status,daily_budget,lifetime_budget,adsets{id,name,status,effective_status,daily_budget,lifetime_budget,optimization_goal,promoted_object}')}&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
         ),
+        supabase
+          .from('meta_crm_campaigns')
+          .select('form_id')
+          .eq('company_id', companyId),
       ]);
 
       let hasWritePermission = activeAcc.metadata?.connection_mode === 'token';
@@ -688,18 +710,37 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      const crmFormIdSet = new Set<string>(
+        (crmFormsRes?.data || [])
+          .map((r: any) => String(r?.form_id || '').trim())
+          .filter(Boolean),
+      );
+      const resolveFormOrigin = (id: string, name: string): 'crm_created' | 'meta_existing' =>
+        crmFormIdSet.has(id) || /directo crm/i.test(name) ? 'crm_created' : 'meta_existing';
+
       const targetPageId = String(payload?.page_id || pages[0]?.id || '').trim();
       let leadForms: ExtractedLeadFormOption[] = [];
       let leadgenTosAccepted: boolean | null = null;
 
       const mapPageApiForms = (rows: any[]): ExtractedLeadFormOption[] =>
-        rows.map((f: any) => ({
-          id: String(f.id),
-          name: String(f.name || 'Formulario Meta'),
-          status: String(f.status || 'ACTIVE'),
-          leads_count: typeof f.leads_count === 'number' ? f.leads_count : undefined,
-          source: 'page_api' as const,
-        }));
+        rows
+          .filter((f: any) => {
+            const st = String(f?.status || 'ACTIVE').toUpperCase().trim();
+            return st !== 'ARCHIVED' && st !== 'DELETED';
+          })
+          .map((f: any) => {
+            const id = String(f.id);
+            const name = String(f.name || 'Formulario Meta');
+            return {
+              id,
+              name,
+              status: String(f.status || 'ACTIVE'),
+              leads_count: typeof f.leads_count === 'number' ? f.leads_count : undefined,
+              source: 'page_api' as const,
+              origin: resolveFormOrigin(id, name),
+              questions: normalizeMetaFormQuestions(f.questions),
+            };
+          });
 
       if (targetPageId) {
         const dbPageMatch = dbPages.find((p: any) => p.id === targetPageId);
@@ -728,7 +769,7 @@ Deno.serve(async (req: Request) => {
         if (pageTokRes.ok && pageTokRes.data?.access_token) {
           freshPageToken = String(pageTokRes.data.access_token);
           const formsRes = await fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(freshPageToken)}`,
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count,questions&limit=25&access_token=${encodeURIComponent(freshPageToken)}`,
           );
           if (formsRes.ok && Array.isArray(formsRes.data?.data) && formsRes.data.data.length > 0) {
             leadForms = mapPageApiForms(formsRes.data.data);
@@ -738,7 +779,7 @@ Deno.serve(async (req: Request) => {
         // Tier 2: Direct call using active ad account token (Business Manager System User tokens)
         if (leadForms.length === 0) {
           const formsRes = await fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count,questions&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
           );
           if (formsRes.ok && Array.isArray(formsRes.data?.data) && formsRes.data.data.length > 0) {
             leadForms = mapPageApiForms(formsRes.data.data);
@@ -748,7 +789,7 @@ Deno.serve(async (req: Request) => {
         // Tier 3: Fallback to stored Facebook page token
         if (leadForms.length === 0 && dbPageMatch?.access_token) {
           const formsRes = await fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count&limit=25&access_token=${encodeURIComponent(dbPageMatch.access_token)}`,
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}/leadgen_forms?fields=id,name,status,leads_count,questions&limit=25&access_token=${encodeURIComponent(dbPageMatch.access_token)}`,
           );
           if (formsRes.ok && Array.isArray(formsRes.data?.data) && formsRes.data.data.length > 0) {
             leadForms = mapPageApiForms(formsRes.data.data);
@@ -767,7 +808,7 @@ Deno.serve(async (req: Request) => {
               await Promise.all(
                 leadForms.slice(0, 5).map(async (f) => {
                   const detailRes = await fetchJsonWithTimeout(
-                    `https://graph.facebook.com/${META_API_VERSION}/${f.id}?fields=id,name,status,leads_count&access_token=${encodeURIComponent(enrichToken)}`,
+                    `https://graph.facebook.com/${META_API_VERSION}/${f.id}?fields=id,name,status,leads_count,questions&access_token=${encodeURIComponent(enrichToken)}`,
                     5000,
                   );
                   if (detailRes.ok && detailRes.data?.name) {
@@ -776,9 +817,17 @@ Deno.serve(async (req: Request) => {
                     if (typeof detailRes.data.leads_count === 'number') {
                       f.leads_count = detailRes.data.leads_count;
                     }
+                    if (Array.isArray(detailRes.data.questions)) {
+                      f.questions = normalizeMetaFormQuestions(detailRes.data.questions);
+                    }
                   }
+                  f.origin = resolveFormOrigin(f.id, f.name);
                 }),
               );
+              leadForms = leadForms.filter((f) => {
+                const st = String(f.status || 'ACTIVE').toUpperCase().trim();
+                return st !== 'ARCHIVED' && st !== 'DELETED';
+              });
               const nameCounts = new Map<string, number>();
               for (const f of leadForms) {
                 nameCounts.set(f.name, (nameCounts.get(f.name) || 0) + 1);
@@ -1739,7 +1788,10 @@ Responde SOLO JSON válido con esta estructura exacta:
           id: String(formRes.data.id),
           name: formName,
           status: 'ACTIVE',
+          leads_count: 0,
           source: 'page_api',
+          origin: 'crm_created',
+          questions: normalizeMetaFormQuestions(questions),
         },
       });
     }

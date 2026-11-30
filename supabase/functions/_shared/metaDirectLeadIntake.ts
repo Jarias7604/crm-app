@@ -11,13 +11,18 @@ export interface NormalizedMetaDirectLead {
   phoneDisplay: string | null;
   phoneMatchKey: string | null;
   role: string;
+  rawIndustry: string | null;
+  mappedIndustry: string | null;
   improvementArea: string;
   urgency: string;
   volume: string;
   currentMethod: string;
+  projectsCount: string;
   comments: string;
-  priority: 'very_high' | 'high' | 'medium';
+  productHint: 'ERP' | 'SIPLE' | null;
+  priority: 'very_high' | 'high' | 'medium' | 'low';
   rawFields: Record<string, string>;
+  metaRawFields: Record<string, string>;
 }
 
 export interface DirectMetaCampaignMatchInput {
@@ -45,6 +50,65 @@ function normKey(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+export function mapMetaIndustryToCrm(input: {
+  rawIndustry?: string | null;
+  companyName?: string | null;
+  roleTitle?: string | null;
+  productLabel?: string | null;
+}): string | null {
+  const rawTrim = String(input.rawIndustry || '').trim();
+  const rawNorm = normKey(rawTrim);
+  const company = String(input.companyName || '').trim();
+  const role = String(input.roleTitle || '').trim();
+  const combinedHint = `${company} ${role}`.trim();
+
+  if (rawNorm === 'comercio y tiendas') {
+    if (/farmacia/i.test(company)) return 'Farmacia';
+    if (/ferreter/i.test(company)) return 'Ferreteria';
+    if (/calzado|ropa|boutique|accesorio|zapato/i.test(company)) return 'Almacen/Boutique';
+    return 'Tienda/ Abarroteria/Supermercados';
+  }
+
+  if (rawNorm === 'distribucion y ventas al por mayor') {
+    return 'Distribuidores/Importadores/Mayoristas';
+  }
+
+  if (rawNorm === 'restaurantes y alimentos') {
+    return 'Restaurante/Cafeteria/Bar';
+  }
+
+  if (rawNorm === 'servicios profesionales') {
+    if (/contad|contab/i.test(combinedHint)) return 'Despacho contable';
+    if (/imprenta|\bprint\b/i.test(combinedHint)) return 'Imprentas';
+    if (/jur[ií]dic|abogad/i.test(combinedHint)) return 'Actividades juridicas';
+    return 'Consultores';
+  }
+
+  if (!rawTrim || rawNorm === 'otro') {
+    if (/farmacia/i.test(combinedHint)) return 'Farmacia';
+    if (/ferreter/i.test(combinedHint)) return 'Ferreteria';
+    if (/cl[ií]nic/i.test(combinedHint)) return 'Clinicas';
+    if (/fundaci[oó]n|asociaci[oó]n/i.test(combinedHint)) return 'Fundaciones/Asociaciones';
+    if (/imprenta|\bprint\b/i.test(combinedHint)) return 'Imprentas';
+    if (/jur[ií]dic|abogad/i.test(combinedHint)) return 'Actividades juridicas';
+    if (/contad|contab/i.test(combinedHint)) return 'Despacho contable';
+    if (/agro|agr[ií]col/i.test(combinedHint)) return 'Venta de productos agricolas';
+    if (/transporte|log[ií]stic/i.test(combinedHint)) {
+      return 'Transporte de carga/ mensajeria/logistica';
+    }
+  }
+
+  if (input.productLabel === 'SIPLE' && (!rawTrim || rawNorm === 'otro')) {
+    return 'Inmobiliarias/Lotificadoras/Administradoras';
+  }
+
+  if (rawTrim && rawNorm !== 'otro') {
+    return rawTrim;
+  }
+
+  return null;
 }
 
 export function normalizeMetaPhone(raw?: unknown): NormalizedMetaPhone {
@@ -77,7 +141,7 @@ export function normalizeMetaDirectLead(
   leadData: any,
   metaCtx?: { campaignName?: string | null; adName?: string | null; formName?: string | null; platform?: string | null },
 ): NormalizedMetaDirectLead {
-  const rawFields: Record<string, string> = {};
+  const metaRawFields: Record<string, string> = {};
   const fieldEntries: Array<{ keyNorm: string; label: string; value: string }> = [];
 
   for (const field of Array.isArray(leadData?.field_data) ? leadData.field_data : []) {
@@ -86,20 +150,27 @@ export function normalizeMetaDirectLead(
       ? field.values.map((v: any) => String(v ?? '').trim()).filter(Boolean).join(', ')
       : String(field?.value ?? '').trim();
     if (!label || !val) continue;
-    rawFields[label] = val;
+    metaRawFields[label] = val;
     fieldEntries.push({ keyNorm: normKey(label), label, value: val });
   }
 
+  const consumedNormKeys = new Set<string>();
   const pickByPatterns = (patterns: string[]): string => {
     for (const pat of patterns) {
       const pNorm = normKey(pat);
       const exact = fieldEntries.find((f) => f.keyNorm === pNorm);
-      if (exact) return exact.value;
+      if (exact) {
+        consumedNormKeys.add(exact.keyNorm);
+        return exact.value;
+      }
     }
     for (const pat of patterns) {
       const pNorm = normKey(pat);
       const partial = fieldEntries.find((f) => f.keyNorm.includes(pNorm));
-      if (partial) return partial.value;
+      if (partial) {
+        consumedNormKeys.add(partial.keyNorm);
+        return partial.value;
+      }
     }
     return '';
   };
@@ -117,39 +188,131 @@ export function normalizeMetaDirectLead(
   const emailRaw = pickByPatterns(['email', 'correo electronico', 'correo', 'work_email']);
   const phoneRaw = pickByPatterns(['phone_number', 'whatsapp', 'telefono', 'celular', 'phone', 'numero']);
   const role = pickByPatterns(['job_title', 'cargo', 'puesto', 'rol']);
+  const rawIndustryRaw = pickByPatterns([
+    'rubro_industria',
+    'rubro o industria',
+    'rubro',
+    'industria',
+    'sector',
+    'giro',
+  ]);
+  const volume = pickByPatterns([
+    'facturas_anuales',
+    'facturas anual',
+    'facturas anuales',
+    'facturas o documentos',
+    'cuantas facturas',
+    'volumen',
+    'empleados',
+    'tamano',
+  ]);
+  const currentMethod = pickByPatterns([
+    'metodo_actual',
+    'metodo de gestion actual',
+    'metodo actual',
+    'sistema actual',
+    'gestionas actualmente',
+    'operaciones de tu negocio',
+    'llevas actualmente',
+  ]);
   const improvementArea = pickByPatterns([
+    'punto_de_mejora',
     'punto de mejora',
     'area de mejora',
     'principal punto',
+    'interesa mejorar',
+    'area de tu negocio',
     'necesidad',
     'problema',
     'objetivo',
   ]);
-  const urgency = pickByPatterns(['urgencia de proyecto', 'urgencia', 'plazo', 'cuando']);
-  const volume = pickByPatterns(['facturas anual', 'facturas anuales', 'volumen', 'empleados', 'tamano']);
-  const currentMethod = pickByPatterns(['metodo de gestion actual', 'metodo actual', 'sistema actual']);
-  const comments = pickByPatterns(['comentarios', 'notas', 'mensaje', 'detalles']);
+  const urgency = pickByPatterns([
+    'urgencia_de_proyecto',
+    'urgencia de proyecto',
+    'urgencia',
+    'plazo',
+    'cuando te gustaria',
+    'cuando planeas',
+    'implementar',
+    'cuando',
+  ]);
+  const projectsCount = pickByPatterns([
+    'proyectos_disponibles',
+    'proyectos de lotificacion',
+    'cantidad de proyectos disponibles',
+    'cantidad de proyectos',
+    'proyectos disponibles',
+    'lotificacion',
+    'proyectos',
+  ]);
+  const comments = pickByPatterns(['comentarios', 'notas', 'mensaje', 'detalles', 'algo mas']);
 
   const phone = normalizeMetaPhone(phoneRaw);
   const email = normalizeMetaEmail(emailRaw);
   const companyName = companyNameRaw || null;
   const composedName = fullName || `${firstName} ${lastName}`.trim() || companyName || phone.display || 'Lead Meta Ads';
+  const rawIndustry = rawIndustryRaw || null;
 
-  if (improvementArea && !rawFields['PUNTO DE MEJORA']) rawFields['PUNTO DE MEJORA'] = improvementArea;
-  if (role && !rawFields['CARGO']) rawFields['CARGO'] = role;
-  if (urgency && !rawFields['URGENCIA DE PROYECTO']) rawFields['URGENCIA DE PROYECTO'] = urgency;
-  if (volume && !rawFields['FACTURAS ANUAL']) rawFields['FACTURAS ANUAL'] = volume;
-  if (currentMethod && !rawFields['METODO DE GESTION ACTUAL']) {
-    rawFields['METODO DE GESTION ACTUAL'] = currentMethod;
-  }
-  const adContextLabel = String(leadData?.ad_name || metaCtx?.adName || leadData?.campaign_name || metaCtx?.campaignName || '').trim();
-  if (adContextLabel && !rawFields['ANUNCIO DE CONVERSION']) {
-    rawFields['ANUNCIO DE CONVERSION'] = adContextLabel;
+  const adContextLabel = String(
+    leadData?.ad_name || metaCtx?.adName || leadData?.campaign_name || metaCtx?.campaignName || '',
+  ).trim();
+  const contextText = [
+    adContextLabel,
+    metaCtx?.campaignName || '',
+    metaCtx?.formName || '',
+    urgency,
+    improvementArea,
+    projectsCount,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  let productHint: 'ERP' | 'SIPLE' | null = null;
+  if (Boolean(projectsCount) || /siple|\blotes?\b|lotific|inmobili/i.test(contextText)) {
+    productHint = 'SIPLE';
+  } else if (
+    Boolean(volume) ||
+    Boolean(improvementArea) ||
+    /\berp\b|toma\s+control\s+de\s+tu\s+negocio|conoce\s+tu\s+negocio|facturaci|dte/i.test(contextText)
+  ) {
+    productHint = 'ERP';
   }
 
-  let priority: 'very_high' | 'high' | 'medium' = 'medium';
+  const mappedIndustry = mapMetaIndustryToCrm({
+    rawIndustry,
+    companyName,
+    roleTitle: role,
+    productLabel: productHint,
+  });
+
+  // Build canonical Google Sheet-compatible fields map so CRM Diagnostic Card & Qualifier AI stay 100% consistent
+  const rawFields: Record<string, string> = {};
+  if (composedName) rawFields['NOMBRE COMPLETO'] = composedName;
+  if (phone.display || phoneRaw) rawFields['TELEFONO'] = phone.display || phoneRaw;
+  if (email) rawFields['CORREO ELECTRONICO'] = email;
+  if (companyName) rawFields['EMPRESA'] = companyName;
+  if (role) rawFields['CARGO'] = role;
+  if (rawIndustry) rawFields['INDUSTRIA'] = rawIndustry;
+  if (volume) rawFields['FACTURAS ANUAL'] = volume;
+  if (currentMethod) rawFields['METODO DE GESTION ACTUAL'] = currentMethod;
+  if (improvementArea) rawFields['PUNTO DE MEJORA'] = improvementArea;
+  if (urgency) rawFields['URGENCIA DE PROYECTO'] = urgency;
+  if (projectsCount) rawFields['CANTIDAD DE PROYECTOS DISPONIBLES'] = projectsCount;
+  if (adContextLabel) rawFields['ANUNCIO DE CONVERSION'] = adContextLabel;
+  if (comments) rawFields['COMENTARIOS SOBRE PROSPECTO'] = comments;
+  if (leadData?.created_time) rawFields['FECHA DE INGRESO'] = String(leadData.created_time).trim();
+
+  for (const entry of fieldEntries) {
+    if (!consumedNormKeys.has(entry.keyNorm) && !(entry.label in rawFields)) {
+      rawFields[entry.label] = entry.value;
+    }
+  }
+
+  let priority: 'very_high' | 'high' | 'medium' | 'low' = 'medium';
   if (/inmediat|urgente|hoy|lo\s+antes\s+posible|esta\s+semana/i.test(urgency)) {
     priority = 'very_high';
+  } else if (/solo\s+(?:estoy\s+)?buscando|solo\s+informaci|evaluando|sin\s+prisa/i.test(urgency)) {
+    priority = 'low';
   } else if (role || companyName || improvementArea) {
     priority = 'high';
   }
@@ -162,13 +325,18 @@ export function normalizeMetaDirectLead(
     phoneDisplay: phone.display,
     phoneMatchKey: phone.matchKey,
     role,
+    rawIndustry,
+    mappedIndustry,
     improvementArea,
     urgency,
     volume,
     currentMethod,
+    projectsCount,
     comments,
+    productHint,
     priority,
     rawFields,
+    metaRawFields,
   };
 }
 
@@ -221,39 +389,65 @@ export function buildDirectMetaLeadNotes(
   norm: NormalizedMetaDirectLead,
   metaCtx?: { campaignName?: string | null; adName?: string | null; formName?: string | null; formId?: string | null },
 ): string {
+  const industryLine =
+    norm.rawIndustry && norm.mappedIndustry && norm.mappedIndustry !== norm.rawIndustry
+      ? `${norm.rawIndustry} (CRM: ${norm.mappedIndustry})`
+      : norm.mappedIndustry || norm.rawIndustry;
+
   const lines = [
-    'Entrada directa Meta Ads → Arias CRM (sin Google Sheet)',
-    metaCtx?.campaignName ? `Campaña: ${metaCtx.campaignName}` : '',
-    metaCtx?.adName ? `Anuncio: ${metaCtx.adName}` : '',
+    '📋 Entrada directa Meta Ads → Arias CRM (sin Google Sheet)',
+    metaCtx?.campaignName ? `• Campaña: ${metaCtx.campaignName}` : '',
+    metaCtx?.adName ? `• Anuncio: ${metaCtx.adName}` : '',
     metaCtx?.formName || metaCtx?.formId
-      ? `Formulario: ${metaCtx?.formName || metaCtx?.formId}`
+      ? `• Formulario: ${metaCtx?.formName || metaCtx?.formId}`
       : '',
-    norm.role ? `Cargo: ${norm.role}` : '',
-    norm.improvementArea ? `Punto de Mejora: ${norm.improvementArea}` : '',
-    norm.volume ? `Facturas anuales: ${norm.volume}` : '',
-    norm.currentMethod ? `Método actual: ${norm.currentMethod}` : '',
-    norm.urgency ? `Urgencia: ${norm.urgency}` : '',
-    norm.comments ? `Comentarios: ${norm.comments}` : '',
+    norm.role ? `• Cargo: ${norm.role}` : '',
+    norm.productHint ? `• Producto detectado: ${norm.productHint}` : '',
+    industryLine ? `• Industria: ${industryLine}` : '',
+    norm.volume ? `• Facturas anuales: ${norm.volume}` : '',
+    norm.projectsCount ? `• Proyectos disponibles: ${norm.projectsCount}` : '',
+    norm.currentMethod ? `• Gestión actual: ${norm.currentMethod}` : '',
+    norm.improvementArea ? `• Punto de Mejora: ${norm.improvementArea}` : '',
+    norm.urgency ? `• Urgencia: ${norm.urgency}` : '',
+    norm.comments ? `• Comentarios: ${norm.comments}` : '',
   ].filter(Boolean);
   return lines.join('\n');
 }
 
 export function buildDirectMetaAiMemoryFacts(
   norm: NormalizedMetaDirectLead,
-  metaCtx?: { campaignName?: string | null; adName?: string | null; syncedAt?: string },
+  metaCtx?: { campaignName?: string | null; adName?: string | null; formName?: string | null; syncedAt?: string },
 ): Record<string, unknown> {
+  const syncedAt = metaCtx?.syncedAt || new Date().toISOString();
+  const resolvedIndustry = norm.mappedIndustry || norm.rawIndustry || null;
+  const resolvedAd = metaCtx?.adName || metaCtx?.campaignName || null;
+
   return {
     source: 'meta_direct',
     leadgen_id: norm.leadgenId || null,
     campaign_name: metaCtx?.campaignName || null,
     ad_name: metaCtx?.adName || null,
+    form_name: metaCtx?.formName || null,
     role: norm.role || null,
     improvement_area: norm.improvementArea || null,
     urgency: norm.urgency || null,
     annual_volume: norm.volume || null,
     current_method: norm.currentMethod || null,
     comments: norm.comments || null,
-    synced_at: metaCtx?.syncedAt || new Date().toISOString(),
+    synced_at: syncedAt,
+    // Google Sheet / Qualifier AI canonical Spanish memory parity
+    prioridad_urgencia: norm.priority,
+    raw_form_fields: norm.rawFields,
+    ...(norm.role ? { cargo: norm.role } : {}),
+    ...(norm.volume ? { facturas_anual: norm.volume } : {}),
+    ...(norm.currentMethod ? { metodo_actual: norm.currentMethod } : {}),
+    ...(norm.improvementArea ? { punto_de_mejora: norm.improvementArea } : {}),
+    ...(norm.urgency ? { urgencia: norm.urgency } : {}),
+    ...(norm.projectsCount ? { proyectos_disponibles: norm.projectsCount } : {}),
+    ...(resolvedAd ? { anuncio: resolvedAd } : {}),
+    ...(norm.productHint ? { producto_interes: norm.productHint } : {}),
+    ...(resolvedIndustry ? { industria: resolvedIndustry } : {}),
+    ...(norm.comments ? { comentarios: norm.comments } : {}),
   };
 }
 
@@ -377,6 +571,10 @@ export async function ingestDirectMetaLead(
               leadgen_id: leadgenId || null,
               campaign_name: metaCtx.campaignName,
               ad_name: metaCtx.adName,
+              product: norm.productHint,
+              urgency: norm.urgency || null,
+              improvement_area: norm.improvementArea || null,
+              comments: norm.comments || null,
               fields: norm.rawFields,
             },
           ],
@@ -384,6 +582,31 @@ export async function ingestDirectMetaLead(
         updated_at: nowIso,
       })
       .eq('id', existing.id);
+
+    try {
+      const { data: prevMem } = await supabase
+        .from('lead_ai_memory')
+        .select('known_facts, conversation_stage, next_action')
+        .eq('lead_id', existing.id)
+        .maybeSingle();
+
+      const prevFacts =
+        prevMem?.known_facts && typeof prevMem.known_facts === 'object' ? prevMem.known_facts : {};
+      const incomingFacts = buildDirectMetaAiMemoryFacts(norm, metaCtx);
+      await supabase.from('lead_ai_memory').upsert(
+        {
+          lead_id: existing.id,
+          company_id: companyId,
+          known_facts: { ...prevFacts, ...incomingFacts },
+          conversation_stage: prevMem?.conversation_stage || 'nuevo',
+          next_action: prevMem?.next_action || 'calificar',
+          updated_at: nowIso,
+        },
+        { onConflict: 'lead_id' },
+      );
+    } catch {
+      // non-blocking
+    }
 
     try {
       await supabase.from('lead_notes').insert({
@@ -399,7 +622,7 @@ export async function ingestDirectMetaLead(
     return { action: 'existing_noted', leadId: existing.id };
   }
 
-  // 3) Resolve interested product from company's active lead_products
+  // 3) Resolve interested product from company's active lead_products (explicit hint first)
   let interestedProductId: string | null = null;
   try {
     const { data: products } = await supabase
@@ -410,11 +633,18 @@ export async function ingestDirectMetaLead(
       .limit(20);
 
     if (Array.isArray(products) && products.length > 0) {
-      const haystack = normKey(
-        `${metaCtx.campaignName || ''} ${metaCtx.adName || ''} ${norm.improvementArea} ${Object.values(norm.rawFields).join(' ')}`,
-      );
-      const hit = products.find((p: any) => p?.name && haystack.includes(normKey(p.name)));
-      interestedProductId = hit?.id || products[0]?.id || null;
+      const hintHit = norm.productHint
+        ? products.find((p: any) => p?.name && normKey(p.name).includes(normKey(norm.productHint!)))
+        : null;
+      if (hintHit?.id) {
+        interestedProductId = hintHit.id;
+      } else {
+        const haystack = normKey(
+          `${metaCtx.campaignName || ''} ${metaCtx.adName || ''} ${norm.improvementArea} ${Object.values(norm.rawFields).join(' ')}`,
+        );
+        const hit = products.find((p: any) => p?.name && haystack.includes(normKey(p.name)));
+        interestedProductId = hit?.id || products[0]?.id || null;
+      }
     }
   } catch {
     // non-blocking
@@ -436,10 +666,10 @@ export async function ingestDirectMetaLead(
     contact_count: 0,
     engagement_score: 0,
     es_cliente: false,
+    industry: norm.mappedIndustry,
     interested_product_id: interestedProductId,
     meta_campaign_name: metaCtx.campaignName,
     next_action_notes: notesText,
-    notes: notesText,
     raw_meta_payload: {
       source: 'meta_direct',
       intake_mode: 'crm_direct',
@@ -453,6 +683,7 @@ export async function ingestDirectMetaLead(
       form_name: metaCtx.formName,
       platform,
       fields: norm.rawFields,
+      meta_raw_fields: norm.metaRawFields,
       synced_at: nowIso,
     },
     created_at: nowIso,

@@ -1634,12 +1634,100 @@ export function buildStandardizedCampaignName(
   return `${slug}_${objTag}_${modeTag}_${country}`;
 }
 
+export interface MetaLeadFormQuestionSummary {
+  kind: 'standard' | 'custom';
+  type: string;
+  key: string;
+  label: string;
+  crm_target: string;
+  options?: string[];
+}
+
 export interface ExtractedLeadFormOption {
   id: string;
   name: string;
   status: string;
   leads_count?: number;
   source?: 'page_api' | 'ad_creative' | 'crm_history';
+  origin?: 'crm_created' | 'meta_existing';
+  questions?: MetaLeadFormQuestionSummary[];
+}
+
+const STANDARD_META_QUESTION_MAP: Record<string, { label: string; crm_target: string }> = {
+  FULL_NAME: { label: 'Nombre completo', crm_target: 'Nombre' },
+  FIRST_NAME: { label: 'Nombre', crm_target: 'Nombre' },
+  LAST_NAME: { label: 'Apellido', crm_target: 'Nombre' },
+  PHONE: { label: 'WhatsApp / Teléfono', crm_target: 'WhatsApp' },
+  PHONE_NUMBER: { label: 'WhatsApp / Teléfono', crm_target: 'WhatsApp' },
+  EMAIL: { label: 'Correo electrónico', crm_target: 'Email' },
+  WORK_EMAIL: { label: 'Correo laboral', crm_target: 'Email' },
+  COMPANY_NAME: { label: 'Empresa o negocio', crm_target: 'Empresa' },
+  JOB_TITLE: { label: 'Cargo o puesto', crm_target: 'Cargo' },
+  CITY: { label: 'Ciudad / Depto.', crm_target: 'Ciudad' },
+};
+
+function inferCustomQuestionCrmTarget(rawKey: string, rawLabel: string): string {
+  const txt = `${rawKey} ${rawLabel}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  if (/rubro|industria|sector|giro/.test(txt)) return 'Industria';
+  if (/factura|documento|volumen|empleados|tamano/.test(txt)) return 'Facturas Anuales';
+  if (/gestion|metodo|operaciones|sistema actual|llevas actualmente/.test(txt)) return 'Gestión Actual';
+  if (/mejorar|punto_de_mejora|area|dolor|necesidad|problema/.test(txt)) return 'Dolor + IA';
+  if (/urgencia|cuando|plazo|implementar/.test(txt)) return 'Prioridad IA';
+  if (/proyecto|lotific/.test(txt)) return 'Proyectos SIPLE';
+  if (/comentario|nota|algo mas|detalle/.test(txt)) return 'Notas CRM';
+  return 'Diagnóstico CRM';
+}
+
+export function normalizeMetaFormQuestions(
+  rawQuestions?: any[] | null,
+): MetaLeadFormQuestionSummary[] {
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) return [];
+  const out: MetaLeadFormQuestionSummary[] = [];
+
+  for (const q of rawQuestions) {
+    if (!q || typeof q !== 'object') continue;
+    const rawType = String(q.type || '').toUpperCase().trim();
+    const rawKey = String(q.key || '').trim();
+    const rawLabel = String(q.label || '').trim();
+
+    const stdMeta = STANDARD_META_QUESTION_MAP[rawType];
+    if (stdMeta) {
+      out.push({
+        kind: 'standard',
+        type: rawType === 'PHONE_NUMBER' ? 'PHONE' : rawType,
+        key: rawKey || rawType.toLowerCase(),
+        label: stdMeta.label,
+        crm_target: stdMeta.crm_target,
+      });
+      continue;
+    }
+
+    const options = Array.isArray(q.options)
+      ? q.options
+          .map((o: any) =>
+            typeof o === 'string'
+              ? o.trim()
+              : String(o?.value || o?.label || '').trim(),
+          )
+          .filter(Boolean)
+      : [];
+
+    const label = rawLabel || rawKey || 'Pregunta personalizada';
+    out.push({
+      kind: 'custom',
+      type: rawType || 'CUSTOM',
+      key: rawKey || 'custom',
+      label,
+      crm_target: inferCustomQuestionCrmTarget(rawKey, label),
+      ...(options.length > 0 ? { options } : {}),
+    });
+  }
+
+  return out;
 }
 
 export function extractLeadFormsFromAds(ads: any[], targetPageId?: string): ExtractedLeadFormOption[] {
@@ -2495,7 +2583,7 @@ export function buildMetaLeadFormQuestions(
         seenCustomKeys.add(cleanKey);
 
         const cleanOptions = Array.isArray(f.options)
-          ? f.options.map((o) => String(o || '').trim()).filter(Boolean).slice(0, 8)
+          ? f.options.map((o) => String(o || '').trim()).filter(Boolean).slice(0, 12)
           : [];
 
         if (cleanOptions.length >= 2) {

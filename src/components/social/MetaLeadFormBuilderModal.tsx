@@ -32,10 +32,12 @@ interface MetaLeadFormBuilderModalProps {
 
 type StandardMetaKey = 'FULL_NAME' | 'PHONE' | 'EMAIL' | 'COMPANY_NAME' | 'JOB_TITLE' | 'CITY';
 type CustomCrmKey =
-    | 'punto_de_mejora'
-    | 'urgencia_de_proyecto'
+    | 'rubro_industria'
     | 'facturas_anuales'
     | 'metodo_actual'
+    | 'punto_de_mejora'
+    | 'urgencia_de_proyecto'
+    | 'proyectos_disponibles'
     | 'comentarios';
 
 interface StandardFieldCatalogItem {
@@ -75,18 +77,18 @@ const STANDARD_FIELDS: StandardFieldCatalogItem[] = [
         previewPlaceholder: '+503 7890-1234',
     },
     {
-        meta_type: 'COMPANY_NAME',
-        label: 'Empresa o negocio',
-        crmTarget: 'Empresa',
-        hint: 'Te dice al instante si escribe desde un negocio real y filtra curiosos personales. Recomendado en B2B.',
-        previewPlaceholder: 'Distribuidora Méndez S.A.',
-    },
-    {
         meta_type: 'EMAIL',
         label: 'Correo electrónico',
         crmTarget: 'Email',
         hint: 'Útil para enviar cotizaciones PDF, contratos y recordatorios formales por correo.',
         previewPlaceholder: 'carlos@empresa.com',
+    },
+    {
+        meta_type: 'COMPANY_NAME',
+        label: 'Empresa o negocio',
+        crmTarget: 'Empresa',
+        hint: 'Te dice al instante si escribe desde un negocio real y filtra curiosos personales. Recomendado en B2B.',
+        previewPlaceholder: 'Distribuidora Méndez S.A.',
     },
     {
         meta_type: 'JOB_TITLE',
@@ -104,38 +106,93 @@ const STANDARD_FIELDS: StandardFieldCatalogItem[] = [
     },
 ];
 
+const ERP_URGENCY_LABEL = '¿Cuándo te gustaría implementar un sistema ERP?';
+const SIPLE_URGENCY_LABEL = '¿Cuándo te gustaría implementar un sistema SIPLE?';
+
 const CUSTOM_CRM_FIELDS: CustomFieldCatalogItem[] = [
     {
-        key: 'punto_de_mejora',
-        shortName: 'Punto de mejora (Dolor)',
-        defaultLabel: '¿Cuál es tu principal punto de mejora hoy?',
-        crmTarget: 'Dolor + IA',
-        hint: 'Dispara el argumento exacto del Calificador IA según la necesidad real (Facturación DTE, Inventarios, POS o CRM). Opciones cerradas evitan respuestas basura.',
-        defaultOptions: 'Facturación DTE, Inventarios y compras, Punto de venta, Contabilidad y CRM',
-    },
-    {
-        key: 'urgencia_de_proyecto',
-        shortName: 'Urgencia del proyecto',
-        defaultLabel: '¿Cuándo planeas implementarlo?',
-        crmTarget: 'Prioridad IA',
-        hint: 'Permite priorizar automáticamente como Muy Alta a quienes responden Inmediato o Este mes.',
-        defaultOptions: 'Lo antes posible (inmediato), Este mes, En 1 a 3 meses, Solo estoy cotizando',
+        key: 'rubro_industria',
+        shortName: 'Rubro / Industria',
+        defaultLabel: '¿A qué rubro o industria pertenece tu negocio?',
+        crmTarget: 'Industria',
+        hint: 'Mapea automáticamente el sector exacto del prospecto en el CRM (Comercio, Mayoristas, Alimentos, Servicios, Manufactura).',
+        defaultOptions: [
+            'Comercio y tiendas',
+            'Distribución y ventas al por mayor',
+            'Restaurantes y alimentos',
+            'Servicios profesionales',
+            'Manufactura e industria',
+            'Otro',
+        ].join('\n'),
     },
     {
         key: 'facturas_anuales',
         shortName: 'Facturas anuales / Volumen',
-        defaultLabel: '¿Cuántas facturas o documentos emites al mes?',
-        crmTarget: 'Volumen / Plan',
-        hint: 'Ayuda al asesor y a la IA a cotizar desde el inicio el plan correcto (Pyme vs Empresarial).',
-        defaultOptions: 'Menos de 200/mes, 200 a 1,000/mes, Más de 1,000/mes',
+        defaultLabel: '¿Cuántas facturas o documentos emite tu empresa aproximadamente al año?',
+        crmTarget: 'Facturas Anuales',
+        hint: 'Ayuda al asesor y al Calificador IA a cotizar desde el inicio el plan correcto según el volumen DTE anual.',
+        defaultOptions: [
+            'Menos de 500',
+            'De 500 a 2,000',
+            'De 2,001 a 5,000',
+            'De 5,001 a 10,000',
+            'Más de 10,000',
+            'No conozco el dato exacto',
+        ].join('\n'),
     },
     {
         key: 'metodo_actual',
-        shortName: 'Sistema o método actual',
-        defaultLabel: '¿Cómo llevas actualmente tu control?',
-        crmTarget: 'Método actual',
-        hint: 'Revela si migra de Excel, papel o de otro software para preparar la demostración exacta.',
-        defaultOptions: 'Excel o manual, Otro sistema contable, Aún no tenemos sistema',
+        shortName: 'Método de gestión actual',
+        defaultLabel: '¿Cómo gestionas actualmente las operaciones de tu negocio?',
+        crmTarget: 'Gestión Actual',
+        hint: 'Revela si migra de Excel/papel o de otro sistema propio o arrendado para preparar la demostración exacta.',
+        defaultOptions: [
+            'Manualmente (Excel, papel, etc.)',
+            'Con un sistema propio',
+            'Con un sistema contratado o arrendado',
+            'Combinamos procesos manuales y digitales',
+        ].join('\n'),
+    },
+    {
+        key: 'punto_de_mejora',
+        shortName: 'Punto de mejora (Dolor)',
+        defaultLabel: '¿Qué área de tu negocio te interesa mejorar principalmente?',
+        crmTarget: 'Dolor + IA',
+        hint: 'Dispara el argumento exacto del Calificador IA según la necesidad real (Facturación electrónica, Inventarios, Ventas/Compras o Contabilidad).',
+        defaultOptions: [
+            'Facturación electrónica',
+            'Inventarios y productos',
+            'Ventas y compras',
+            'Contabilidad y finanzas',
+            'Control integral del negocio',
+        ].join('\n'),
+    },
+    {
+        key: 'urgencia_de_proyecto',
+        shortName: 'Urgencia del proyecto',
+        defaultLabel: ERP_URGENCY_LABEL,
+        crmTarget: 'Prioridad IA',
+        hint: 'Prioriza automáticamente como Altísima o Alta en /leads a quienes responden Lo antes posible y alerta a tu equipo.',
+        defaultOptions: [
+            'Lo antes posible',
+            'En los próximos 1 a 3 meses',
+            'En los próximos 3 a 6 meses',
+            'Por ahora solo estoy buscando información',
+        ].join('\n'),
+    },
+    {
+        key: 'proyectos_disponibles',
+        shortName: 'Proyectos disponibles (SIPLE)',
+        defaultLabel: '¿Cuántos proyectos de lotificación tienes disponibles?',
+        crmTarget: 'Proyectos SIPLE',
+        hint: 'Campo específico para campañas SIPLE / inmobiliarias: detecta automáticamente el producto SIPLE y su escala de lotificaciones.',
+        defaultOptions: [
+            '1 a 3 proyectos',
+            '4 a 6 proyectos',
+            '7 a 9 proyectos',
+            '10 a 15 proyectos',
+            'Más de 15 proyectos',
+        ].join('\n'),
     },
     {
         key: 'comentarios',
@@ -148,7 +205,7 @@ const CUSTOM_CRM_FIELDS: CustomFieldCatalogItem[] = [
     },
 ];
 
-type PresetId = 'b2b_qualified' | 'fast_volume' | 'high_intent';
+type PresetId = 'erp_google_sheet' | 'siple_lotificacion' | 'b2b_agile' | 'fast_volume';
 
 const PRESETS: Record<
     PresetId,
@@ -160,65 +217,100 @@ const PRESETS: Record<
         custom: Record<CustomCrmKey, boolean>;
     }
 > = {
-    b2b_qualified: {
-        label: 'B2B Calificado',
+    erp_google_sheet: {
+        label: 'ERP Completo (Sheet)',
         badge: 'Recomendado',
-        description: 'Balance ideal entre volumen y calidad: datos clave + dolor + urgencia.',
+        description: 'Copia exacta de las 10 preguntas probadas de tu Google Sheet ERP (5 contacto + 5 calificación).',
         standard: {
             FULL_NAME: true,
             PHONE: true,
-            COMPANY_NAME: true,
             EMAIL: true,
-            JOB_TITLE: false,
-            CITY: false,
-        },
-        custom: {
-            punto_de_mejora: true,
-            urgencia_de_proyecto: true,
-            facturas_anuales: false,
-            metodo_actual: false,
-            comentarios: false,
-        },
-    },
-    fast_volume: {
-        label: 'Rápido (Más leads)',
-        description: 'Solo 3 campos para reducir fricción al mínimo cuando buscas máximo volumen.',
-        standard: {
-            FULL_NAME: true,
-            PHONE: true,
             COMPANY_NAME: true,
-            EMAIL: false,
-            JOB_TITLE: false,
-            CITY: false,
-        },
-        custom: {
-            punto_de_mejora: false,
-            urgencia_de_proyecto: false,
-            facturas_anuales: false,
-            metodo_actual: false,
-            comentarios: false,
-        },
-    },
-    high_intent: {
-        label: 'Alto filtro (ERP)',
-        description: 'Filtra curiosos pidiendo cargo, volumen y método actual antes de agendar.',
-        standard: {
-            FULL_NAME: true,
-            PHONE: true,
-            COMPANY_NAME: true,
-            EMAIL: true,
             JOB_TITLE: true,
             CITY: false,
         },
         custom: {
-            punto_de_mejora: true,
-            urgencia_de_proyecto: true,
+            rubro_industria: true,
             facturas_anuales: true,
             metodo_actual: true,
+            punto_de_mejora: true,
+            urgencia_de_proyecto: true,
+            proyectos_disponibles: false,
+            comentarios: false,
+        },
+    },
+    siple_lotificacion: {
+        label: 'SIPLE Lotificaciones',
+        description: 'Copia exacta de los 8 campos probados de SIPLE para lotificaciones e inmobiliarias.',
+        standard: {
+            FULL_NAME: true,
+            PHONE: true,
+            EMAIL: true,
+            COMPANY_NAME: true,
+            JOB_TITLE: true,
+            CITY: false,
+        },
+        custom: {
+            rubro_industria: false,
+            facturas_anuales: false,
+            metodo_actual: true,
+            punto_de_mejora: false,
+            urgencia_de_proyecto: true,
+            proyectos_disponibles: true,
+            comentarios: false,
+        },
+    },
+    b2b_agile: {
+        label: 'B2B Ágil',
+        description: 'Versión más liviana con datos clave + dolor principal + urgencia.',
+        standard: {
+            FULL_NAME: true,
+            PHONE: true,
+            EMAIL: true,
+            COMPANY_NAME: true,
+            JOB_TITLE: false,
+            CITY: false,
+        },
+        custom: {
+            rubro_industria: false,
+            facturas_anuales: false,
+            metodo_actual: false,
+            punto_de_mejora: true,
+            urgencia_de_proyecto: true,
+            proyectos_disponibles: false,
+            comentarios: false,
+        },
+    },
+    fast_volume: {
+        label: 'Rápido',
+        description: 'Solo 3 campos para reducir fricción al mínimo cuando buscas máximo volumen.',
+        standard: {
+            FULL_NAME: true,
+            PHONE: true,
+            EMAIL: false,
+            COMPANY_NAME: true,
+            JOB_TITLE: false,
+            CITY: false,
+        },
+        custom: {
+            rubro_industria: false,
+            facturas_anuales: false,
+            metodo_actual: false,
+            punto_de_mejora: false,
+            urgencia_de_proyecto: false,
+            proyectos_disponibles: false,
             comentarios: false,
         },
     },
 };
+
+function parseLineOptions(raw: string): string[] {
+    return String(raw || '')
+        .split(/\r?\n|;/)
+        .map((o) => o.trim())
+        .filter(Boolean)
+        .slice(0, 12);
+}
 
 function ToggleSwitch({
     checked,
@@ -270,27 +362,31 @@ export function MetaLeadFormBuilderModal({
 }: MetaLeadFormBuilderModalProps) {
     const cleanPageName = (pageName && pageName !== 'Tu Página' ? pageName : 'Arias Group').trim();
 
-    const [activePreset, setActivePreset] = useState<PresetId | 'custom'>('b2b_qualified');
+    const [activePreset, setActivePreset] = useState<PresetId | 'custom'>('erp_google_sheet');
     const [formName, setFormName] = useState(`${cleanPageName} — Directo CRM`);
     const [headline, setHeadline] = useState('Confirma tus datos reales para contactarte por WhatsApp');
     const [standardEnabled, setStandardEnabled] = useState<Record<StandardMetaKey, boolean>>(
-        PRESETS.b2b_qualified.standard,
+        PRESETS.erp_google_sheet.standard,
     );
     const [customEnabled, setCustomEnabled] = useState<Record<CustomCrmKey, boolean>>(
-        PRESETS.b2b_qualified.custom,
+        PRESETS.erp_google_sheet.custom,
     );
     const [customLabels, setCustomLabels] = useState<Record<CustomCrmKey, string>>(() => ({
-        punto_de_mejora: CUSTOM_CRM_FIELDS[0].defaultLabel,
-        urgencia_de_proyecto: CUSTOM_CRM_FIELDS[1].defaultLabel,
-        facturas_anuales: CUSTOM_CRM_FIELDS[2].defaultLabel,
-        metodo_actual: CUSTOM_CRM_FIELDS[3].defaultLabel,
-        comentarios: CUSTOM_CRM_FIELDS[4].defaultLabel,
+        rubro_industria: CUSTOM_CRM_FIELDS[0].defaultLabel,
+        facturas_anuales: CUSTOM_CRM_FIELDS[1].defaultLabel,
+        metodo_actual: CUSTOM_CRM_FIELDS[2].defaultLabel,
+        punto_de_mejora: CUSTOM_CRM_FIELDS[3].defaultLabel,
+        urgencia_de_proyecto: CUSTOM_CRM_FIELDS[4].defaultLabel,
+        proyectos_disponibles: CUSTOM_CRM_FIELDS[5].defaultLabel,
+        comentarios: CUSTOM_CRM_FIELDS[6].defaultLabel,
     }));
     const [customOptionsText, setCustomOptionsText] = useState<Record<CustomCrmKey, string>>(() => ({
-        punto_de_mejora: CUSTOM_CRM_FIELDS[0].defaultOptions,
-        urgencia_de_proyecto: CUSTOM_CRM_FIELDS[1].defaultOptions,
-        facturas_anuales: CUSTOM_CRM_FIELDS[2].defaultOptions,
-        metodo_actual: CUSTOM_CRM_FIELDS[3].defaultOptions,
+        rubro_industria: CUSTOM_CRM_FIELDS[0].defaultOptions,
+        facturas_anuales: CUSTOM_CRM_FIELDS[1].defaultOptions,
+        metodo_actual: CUSTOM_CRM_FIELDS[2].defaultOptions,
+        punto_de_mejora: CUSTOM_CRM_FIELDS[3].defaultOptions,
+        urgencia_de_proyecto: CUSTOM_CRM_FIELDS[4].defaultOptions,
+        proyectos_disponibles: CUSTOM_CRM_FIELDS[5].defaultOptions,
         comentarios: '',
     }));
     const [creating, setCreating] = useState(false);
@@ -306,6 +402,15 @@ export function MetaLeadFormBuilderModal({
         setActivePreset(id);
         setStandardEnabled({ ...PRESETS[id].standard });
         setCustomEnabled({ ...PRESETS[id].custom });
+        setCustomLabels((prev) => {
+            if (id === 'siple_lotificacion' && prev.urgencia_de_proyecto === ERP_URGENCY_LABEL) {
+                return { ...prev, urgencia_de_proyecto: SIPLE_URGENCY_LABEL };
+            }
+            if (id !== 'siple_lotificacion' && prev.urgencia_de_proyecto === SIPLE_URGENCY_LABEL) {
+                return { ...prev, urgencia_de_proyecto: ERP_URGENCY_LABEL };
+            }
+            return prev;
+        });
     };
 
     const enabledStandardList = STANDARD_FIELDS.filter((f) => standardEnabled[f.meta_type]);
@@ -322,13 +427,13 @@ export function MetaLeadFormBuilderModal({
             : totalFieldsCount <= 6
             ? {
                   tone: 'emerald' as const,
-                  title: `Balance óptimo B2B (${totalFieldsCount} campos):`,
-                  text: 'Meta pre-llena los datos de contacto en 1 toque y solo 1–2 clics extra califican dolor/urgencia antes de entrar a /leads.',
+                  title: `Balance ágil B2B (${totalFieldsCount} campos):`,
+                  text: 'Meta pre-llena los datos de contacto en 1 toque y solo 1–2 clics extra califican dolor y urgencia antes de entrar a /leads.',
               }
             : {
-                  tone: 'blue' as const,
-                  title: `Alto filtro comercial (${totalFieldsCount} campos):`,
-                  text: 'Reduce volumen total de envíos pero cada lead entra súper perfilado para demostraciones y cotizaciones ERP de alto ticket.',
+                  tone: 'emerald' as const,
+                  title: `Perfilamiento completo estilo Google Sheet (${totalFieldsCount} campos):`,
+                  text: 'Captura Industria, Volumen de facturas, Gestión actual, Dolor y Urgencia igual que tu hoja actual para el Calificador IA y /leads.',
               };
 
     const pageInitials =
@@ -355,13 +460,7 @@ export function MetaLeadFormBuilderModal({
         }
         for (const cf of enabledCustomList) {
             const label = customLabels[cf.key]?.trim() || cf.defaultLabel;
-            const parsedOpts = cf.isOpenText
-                ? []
-                : String(customOptionsText[cf.key] || '')
-                      .split(',')
-                      .map((o) => o.trim())
-                      .filter(Boolean)
-                      .slice(0, 8);
+            const parsedOpts = cf.isOpenText ? [] : parseLineOptions(customOptionsText[cf.key] || '');
             fields.push({
                 kind: 'custom',
                 key: cf.key,
@@ -643,23 +742,28 @@ export function MetaLeadFormBuilderModal({
                                                             placeholder="Pregunta para el cliente..."
                                                         />
                                                         {!field.isOpenText && (
-                                                            <div className="flex items-center gap-1.5">
-                                                                <input
-                                                                    type="text"
-                                                                    value={customOptionsText[field.key]}
-                                                                    onChange={(e) =>
-                                                                        setCustomOptionsText((prev) => ({
-                                                                            ...prev,
-                                                                            [field.key]: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[10.5px] text-slate-600"
-                                                                    placeholder="Opciones separadas por coma..."
-                                                                />
-                                                                <InfoHint
-                                                                    align="right"
-                                                                    text="Separa las opciones con comas. En Facebook saldrán como botones para que el cliente elija sin escribir y evitar leads erróneos."
-                                                                />
+                                                            <div className="space-y-1">
+                                                                <div className="flex items-start gap-1.5">
+                                                                    <textarea
+                                                                        rows={3}
+                                                                        value={customOptionsText[field.key]}
+                                                                        onChange={(e) =>
+                                                                            setCustomOptionsText((prev) => ({
+                                                                                ...prev,
+                                                                                [field.key]: e.target.value,
+                                                                            }))
+                                                                        }
+                                                                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[10.5px] text-slate-600 leading-relaxed resize-y"
+                                                                        placeholder="1 opción por línea..."
+                                                                    />
+                                                                    <InfoHint
+                                                                        align="right"
+                                                                        text="Escribe 1 opción por línea. Puedes usar comas dentro de una opción (ej. De 500 a 2,000 o Excel, papel, etc.) sin que se parta."
+                                                                    />
+                                                                </div>
+                                                                <p className="text-[10px] text-slate-400">
+                                                                    1 opción por línea ({parseLineOptions(customOptionsText[field.key] || '').length} opciones)
+                                                                </p>
                                                             </div>
                                                         )}
                                                     </div>
@@ -731,11 +835,7 @@ export function MetaLeadFormBuilderModal({
                                         {enabledCustomList.map((cf) => {
                                             const opts = cf.isOpenText
                                                 ? []
-                                                : String(customOptionsText[cf.key] || '')
-                                                      .split(',')
-                                                      .map((o) => o.trim())
-                                                      .filter(Boolean)
-                                                      .slice(0, 4);
+                                                : parseLineOptions(customOptionsText[cf.key] || '').slice(0, 6);
                                             return (
                                                 <div
                                                     key={cf.key}
