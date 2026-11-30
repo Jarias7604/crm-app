@@ -389,6 +389,28 @@ export interface MetaFlyerOption {
     created_at: string;
 }
 
+export interface MetaExistingAdSetOption {
+    id: string;
+    name: string;
+    status: string;
+    effective_status: string;
+    daily_budget_usd: number;
+    lifetime_budget_usd: number;
+    optimization_goal?: string | null;
+    page_id?: string | null;
+}
+
+export interface MetaExistingCampaignOption {
+    id: string;
+    name: string;
+    objective: string;
+    status: string;
+    effective_status: string;
+    daily_budget_usd: number;
+    lifetime_budget_usd: number;
+    adsets: MetaExistingAdSetOption[];
+}
+
 export interface MetaLaunchResourcesResponse {
     ok: boolean;
     has_write_permission: boolean;
@@ -402,6 +424,7 @@ export interface MetaLaunchResourcesResponse {
     pages: MetaLaunchPageOption[];
     lead_forms: MetaLeadFormOption[];
     flyers: MetaFlyerOption[];
+    existing_campaigns?: MetaExistingCampaignOption[];
 }
 
 export interface AiCampaignVariation {
@@ -587,6 +610,10 @@ export const metaAdsService = {
         companyId: string,
         payload: {
             ad_account_id?: string | null;
+            launch_mode?: 'existing_budget' | 'new_campaign';
+            existing_campaign_id?: string;
+            existing_adset_id?: string;
+            existing_campaign_name?: string;
             page_id: string;
             campaign_name: string;
             objective: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT';
@@ -617,6 +644,7 @@ export const metaAdsService = {
         ad_id: string;
         campaign_name: string;
         status: 'PAUSED' | 'ACTIVE';
+        shared_budget?: boolean;
         crm_direct_registered?: boolean;
         webhook_subscribed?: boolean;
     }> {

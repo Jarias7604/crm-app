@@ -341,3 +341,80 @@ test('7. isMetaLeadgenTosError & formatMetaGraphError detect LeadGen TOS across 
   const unrelatedErr = { error_subcode: 999999, message: 'Invalid budget amount' };
   assert.equal(helpersMod.isMetaLeadgenTosError(unrelatedErr), false);
 });
+
+test('8. matchesCrmDirectCampaign with match_scope=ad_only isolates CRM ads inside shared agency campaigns', () => {
+  const mixedRecords = [
+    {
+      id: 'shared-crm-1',
+      campaign_id: '52579508984031',
+      ad_id: '999000111222',
+      form_id: 'form-crm-direct',
+      intake_mode: 'crm_direct',
+      match_scope: 'ad_only',
+    },
+    {
+      id: 'shared-crm-2',
+      campaign_id: '52579508984031',
+      ad_id: '999000111333',
+      form_id: 'form-crm-direct-2',
+      intake_mode: 'crm_direct',
+      match_scope: 'ad_only',
+    },
+    {
+      id: 'standalone-crm',
+      campaign_id: '777888999000',
+      ad_id: '777888999111',
+      form_id: 'form-standalone',
+      intake_mode: 'crm_direct',
+      match_scope: 'campaign',
+    },
+  ];
+
+  // CRM ad #1 and #2 inside the SAME shared campaign match their exact rows
+  assert.equal(
+    mod.matchesCrmDirectCampaign(mixedRecords, {
+      campaign_id: '52579508984031',
+      ad_id: '999000111222',
+      form_id: 'form-crm-direct',
+    })?.id,
+    'shared-crm-1',
+  );
+  assert.equal(
+    mod.matchesCrmDirectCampaign(mixedRecords, {
+      campaign_id: '52579508984031',
+      ad_id: '999000111333',
+      form_id: 'form-crm-direct-2',
+    })?.id,
+    'shared-crm-2',
+  );
+
+  // External agency's ad inside the EXACT SAME shared campaign MUST be rejected
+  assert.equal(
+    mod.matchesCrmDirectCampaign(mixedRecords, {
+      campaign_id: '52579508984031',
+      ad_id: '52579554093999',
+      form_id: 'form-agency-sheet',
+    }),
+    null,
+  );
+
+  // Even without ad_id, campaign_id match alone MUST NOT hijack external ads in an ad_only shared campaign
+  assert.equal(
+    mod.matchesCrmDirectCampaign(mixedRecords, {
+      campaign_id: '52579508984031',
+      ad_id: null,
+      form_id: 'form-crm-direct',
+    }),
+    null,
+  );
+
+  // Standalone CRM campaign still matches by campaign_id
+  assert.equal(
+    mod.matchesCrmDirectCampaign(mixedRecords, {
+      campaign_id: '777888999000',
+      ad_id: '777888999222',
+      form_id: 'form-standalone',
+    })?.id,
+    'standalone-crm',
+  );
+});

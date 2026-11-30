@@ -69,6 +69,8 @@ export function initiateMetaOAuth(companyId: string) {
 export const META_ADS_SCOPES = [
     'ads_read',
     'ads_management',
+    'leads_retrieval',
+    'pages_manage_ads',
     'business_management',
     'pages_show_list',
     'pages_read_engagement',

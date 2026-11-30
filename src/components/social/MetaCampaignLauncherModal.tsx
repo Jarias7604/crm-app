@@ -26,6 +26,7 @@ import {
     metaAdsService,
     type AiCampaignProposal,
     type MetaAdsCampaignPoint,
+    type MetaExistingCampaignOption,
     type MetaFlyerOption,
     type MetaLaunchPageOption,
     type MetaLeadFormOption,
@@ -87,6 +88,10 @@ export function MetaCampaignLauncherModal({
     const [creatingForm, setCreatingForm] = useState(false);
 
     // Step 1: Strategy & Budget
+    const [launchMode, setLaunchMode] = useState<'existing_budget' | 'new_campaign'>('existing_budget');
+    const [existingCampaigns, setExistingCampaigns] = useState<MetaExistingCampaignOption[]>([]);
+    const [existingCampaignId, setExistingCampaignId] = useState('');
+    const [existingAdSetId, setExistingAdSetId] = useState('');
     const [objective, setObjective] = useState<'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT'>('OUTCOME_LEADS');
     const [strategyMode, setStrategyMode] = useState<'always_on' | 'scheduled_relay'>('always_on');
     const [campaignName, setCampaignName] = useState('CRM_LEADS_ALWAYS_ON_SV');
@@ -172,9 +177,13 @@ export function MetaCampaignLauncherModal({
 
         let restoredPageId = '';
         let restoredFormId = '';
+        let restoredLaunchMode: 'existing_budget' | 'new_campaign' | null = null;
+        let restoredExtCampId = '';
+        let restoredExtAdSetId = '';
 
         if (relaySourceCampaign) {
             setStep(1);
+            setLaunchMode('new_campaign');
             const isEng = String(relaySourceCampaign.objective || '').includes('ENGAGEMENT');
             setObjective(isEng ? 'OUTCOME_ENGAGEMENT' : 'OUTCOME_LEADS');
             setCampaignName(
@@ -206,6 +215,18 @@ export function MetaCampaignLauncherModal({
                 }
                 if (parsedDraft.objective === 'OUTCOME_ENGAGEMENT' || parsedDraft.objective === 'OUTCOME_LEADS') {
                     setObjective(parsedDraft.objective);
+                }
+                if (parsedDraft.launchMode === 'existing_budget' || parsedDraft.launchMode === 'new_campaign') {
+                    restoredLaunchMode = parsedDraft.launchMode;
+                    setLaunchMode(parsedDraft.launchMode);
+                }
+                if (typeof parsedDraft.existingCampaignId === 'string') {
+                    restoredExtCampId = parsedDraft.existingCampaignId;
+                    setExistingCampaignId(parsedDraft.existingCampaignId);
+                }
+                if (typeof parsedDraft.existingAdSetId === 'string') {
+                    restoredExtAdSetId = parsedDraft.existingAdSetId;
+                    setExistingAdSetId(parsedDraft.existingAdSetId);
                 }
                 if (parsedDraft.strategyMode === 'scheduled_relay' || parsedDraft.strategyMode === 'always_on') {
                     setStrategyMode(parsedDraft.strategyMode);
@@ -288,6 +309,34 @@ export function MetaCampaignLauncherModal({
                 setFlyers(res.flyers || []);
                 setGalleryFilter('all');
 
+                const extCamps = res.existing_campaigns || [];
+                setExistingCampaigns(extCamps);
+                if (!relaySourceCampaign) {
+                    if (extCamps.length === 0) {
+                        setLaunchMode('new_campaign');
+                    } else {
+                        setLaunchMode(restoredLaunchMode || 'existing_budget');
+                        const matchedCamp =
+                            extCamps.find((c) => c.id === restoredExtCampId) ||
+                            extCamps.find(
+                                (c) => c.effective_status === 'ACTIVE' && c.objective === 'OUTCOME_LEADS',
+                            ) ||
+                            extCamps.find((c) => c.effective_status === 'ACTIVE') ||
+                            extCamps[0];
+                        if (matchedCamp) {
+                            setExistingCampaignId(matchedCamp.id);
+                            if (matchedCamp.objective === 'OUTCOME_ENGAGEMENT' || matchedCamp.objective === 'OUTCOME_LEADS') {
+                                setObjective(matchedCamp.objective);
+                            }
+                            const matchedAdSet =
+                                matchedCamp.adsets.find((a) => a.id === restoredExtAdSetId) ||
+                                matchedCamp.adsets.find((a) => a.status === 'ACTIVE') ||
+                                matchedCamp.adsets[0];
+                            setExistingAdSetId(matchedAdSet?.id || '');
+                        }
+                    }
+                }
+
                 const matchedPreferred = preferredPageId && res.pages?.find((p) => p.id === preferredPageId);
                 const hasRestoredPage = restoredPageId && res.pages?.some((p) => p.id === restoredPageId);
                 if (matchedPreferred) {
@@ -321,6 +370,9 @@ export function MetaCampaignLauncherModal({
         try {
             const payload = {
                 step,
+                launchMode,
+                existingCampaignId,
+                existingAdSetId,
                 objective,
                 strategyMode,
                 campaignName,
@@ -354,6 +406,9 @@ export function MetaCampaignLauncherModal({
         companyId,
         relaySourceCampaign,
         step,
+        launchMode,
+        existingCampaignId,
+        existingAdSetId,
         objective,
         strategyMode,
         campaignName,
@@ -526,13 +581,20 @@ export function MetaCampaignLauncherModal({
 
     const validateStep = (fromStep: LauncherStep): boolean => {
         if (fromStep === 1) {
-            if (!campaignName.trim()) {
-                toast.error('Escribe el nombre de la campaña');
-                return false;
-            }
-            if (!(Number(dailyBudgetUsd) >= 2)) {
-                toast.error('El presupuesto mínimo diario es de $2 USD');
-                return false;
+            if (launchMode === 'existing_budget') {
+                if (!existingCampaignId || !existingAdSetId) {
+                    toast.error('Selecciona la campaña activa y el conjunto de anuncios donde quieres agregar este anuncio');
+                    return false;
+                }
+            } else {
+                if (!campaignName.trim()) {
+                    toast.error('Escribe el nombre de la campaña');
+                    return false;
+                }
+                if (!(Number(dailyBudgetUsd) >= 2)) {
+                    toast.error('El presupuesto mínimo diario es de $2 USD');
+                    return false;
+                }
             }
             if (!pageId) {
                 toast.error('Selecciona la página de Facebook que anuncia');
@@ -596,10 +658,19 @@ export function MetaCampaignLauncherModal({
         setCreating(true);
         try {
             const isCarousel = creativeMode === 'carousel';
+            const selectedExisting = existingCampaigns.find((c) => c.id === existingCampaignId) || null;
             const res = await metaAdsService.createMetaCampaign(companyId, {
                 ad_account_id: selectedAdAccountId,
+                launch_mode: launchMode,
+                ...(launchMode === 'existing_budget'
+                    ? {
+                          existing_campaign_id: existingCampaignId,
+                          existing_adset_id: existingAdSetId,
+                          existing_campaign_name: selectedExisting?.name || campaignName.trim(),
+                      }
+                    : {}),
                 page_id: pageId,
-                campaign_name: campaignName.trim(),
+                campaign_name: campaignName.trim() || headline.trim(),
                 objective,
                 daily_budget_usd: Math.max(2, Number(dailyBudgetUsd) || 10),
                 countries: [countryCode],
@@ -631,7 +702,9 @@ export function MetaCampaignLauncherModal({
                 // ignore
             }
             toast.success(
-                res.status === 'ACTIVE'
+                res.shared_budget
+                    ? `Anuncio agregado al presupuesto compartido de "${res.campaign_name}" (${res.status === 'ACTIVE' ? 'activo' : 'pausado'})`
+                    : res.status === 'ACTIVE'
                     ? `Campaña "${res.campaign_name}" creada y activada en Meta`
                     : `Borrador "${res.campaign_name}" guardado en Meta (pausado y listo)`,
             );
@@ -678,12 +751,23 @@ export function MetaCampaignLauncherModal({
         .map((w) => w[0]?.toUpperCase() || '')
         .join('') || 'AR';
 
-    const step1Complete = Boolean(
-        campaignName.trim() &&
-            Number(dailyBudgetUsd) >= 2 &&
-            pageId &&
-            (objective !== 'OUTCOME_LEADS' || leadFormId.trim()),
-    );
+    const selectedExistingCampaign = existingCampaigns.find((c) => c.id === existingCampaignId) || null;
+    const selectedExistingAdSet = selectedExistingCampaign?.adsets.find((a) => a.id === existingAdSetId) || null;
+
+    const step1Complete =
+        launchMode === 'existing_budget'
+            ? Boolean(
+                  existingCampaignId &&
+                      existingAdSetId &&
+                      pageId &&
+                      (objective !== 'OUTCOME_LEADS' || leadFormId.trim()),
+              )
+            : Boolean(
+                  campaignName.trim() &&
+                      Number(dailyBudgetUsd) >= 2 &&
+                      pageId &&
+                      (objective !== 'OUTCOME_LEADS' || leadFormId.trim()),
+              );
     const step2Complete = Boolean(
         headline.trim() &&
             primaryText.trim() &&
@@ -918,217 +1002,408 @@ export function MetaCampaignLauncherModal({
                     {/* STEP 1 */}
                     {step === 1 && (
                         <div className="space-y-4">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1.5">
-                                        <label className="font-semibold text-slate-700">Objetivo</label>
+                            {existingCampaigns.length > 0 && (
+                                <div className="space-y-2">
+                                    <div className="flex items-center gap-1">
+                                        <label className="font-semibold text-slate-700">Presupuesto y destino</label>
                                         <InfoHint
                                             align="left"
-                                            text="Clientes Potenciales abre un formulario rápido para que te dejen nombre y WhatsApp. Crecimiento sirve para conseguir visitas y seguidores en tus redes."
+                                            text="Recomendado: agrega tu nuevo anuncio dentro de una campaña existente para compartir exactamente el mismo presupuesto ($0 extra) con la agencia, sin competir con presupuesto aparte. Solo los leads de tu anuncio entrarán directo a /leads."
                                         />
                                     </div>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {[
-                                            { id: 'OUTCOME_LEADS' as const, label: 'Clientes Potenciales' },
-                                            { id: 'OUTCOME_ENGAGEMENT' as const, label: 'Crecimiento' },
-                                        ].map((o) => (
-                                            <button
-                                                key={o.id}
-                                                type="button"
-                                                onClick={() => setObjective(o.id)}
-                                                className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
-                                                    objective === o.id
-                                                        ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                                                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                                                }`}
-                                            >
-                                                {o.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1.5">
-                                        <label className="font-semibold text-slate-700">Ritmo de campaña</label>
-                                        <InfoHint
-                                            align="right"
-                                            text="Siempre activa (Always-On) evita que la campaña muera a fin de mes y conserve su aprendizaje en Meta; solo cambias el anuncio por dentro cuando sube de 2.5x."
-                                        />
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                         <button
                                             type="button"
-                                            onClick={() => setStrategyMode('always_on')}
-                                            className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
-                                                strategyMode === 'always_on'
-                                                    ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                                                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                            onClick={() => {
+                                                setLaunchMode('existing_budget');
+                                                if (!existingCampaignId && existingCampaigns[0]) {
+                                                    const c = existingCampaigns[0];
+                                                    setExistingCampaignId(c.id);
+                                                    const as = c.adsets.find((a) => a.status === 'ACTIVE') || c.adsets[0];
+                                                    setExistingAdSetId(as?.id || '');
+                                                }
+                                            }}
+                                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                                                launchMode === 'existing_budget'
+                                                    ? 'border-emerald-600 bg-emerald-50/70'
+                                                    : 'border-slate-200 hover:bg-slate-50'
                                             }`}
                                         >
-                                            Siempre activa
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-bold text-slate-900">
+                                                    Usar mismo presupuesto ($0 extra)
+                                                </span>
+                                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold shrink-0">
+                                                    Recomendado
+                                                </span>
+                                            </div>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">
+                                                Sube tu anuncio dentro de una campaña existente sin agregar presupuesto
+                                            </p>
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => setStrategyMode('scheduled_relay')}
-                                            className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
-                                                strategyMode === 'scheduled_relay'
-                                                    ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                                                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                            onClick={() => setLaunchMode('new_campaign')}
+                                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                                                launchMode === 'new_campaign'
+                                                    ? 'border-[#1D4ED8] bg-[#EFF6FF]'
+                                                    : 'border-slate-200 hover:bg-slate-50'
                                             }`}
                                         >
-                                            Con fecha fin
+                                            <span className="font-bold text-slate-900">
+                                                Nueva campaña (presupuesto aparte)
+                                            </span>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">
+                                                Crea campaña, público y presupuesto diario nuevo desde cero
+                                            </p>
                                         </button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {strategyMode === 'scheduled_relay' && (
-                                <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                                    <div>
-                                        <label className="block text-[11px] font-medium text-slate-600 mb-1">Inicio</label>
-                                        <input
-                                            type="date"
-                                            value={startDate}
-                                            onChange={(e) => setStartDate(e.target.value)}
-                                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-[11px] font-medium text-slate-600 mb-1">Fin programado</label>
-                                        <input
-                                            type="date"
-                                            value={stopDate}
-                                            onChange={(e) => setStopDate(e.target.value)}
-                                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
-                                        />
                                     </div>
                                 </div>
                             )}
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div className="sm:col-span-2">
-                                    <div className="flex items-center gap-1 mb-1">
-                                        <label className="font-semibold text-slate-700">Nombre estándar en Meta y CRM</label>
-                                        <InfoHint
-                                            align="left"
-                                            text="Usamos un nombre limpio sin mes para que cada lead y cada venta cerrada se emparejen automáticamente en Rendimiento comercial."
-                                        />
-                                    </div>
-                                    <input
-                                        type="text"
-                                        value={campaignName}
-                                        onChange={(e) => setCampaignName(e.target.value)}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-800"
-                                    />
-                                </div>
+                            {launchMode === 'existing_budget' && existingCampaigns.length > 0 ? (
+                                <div className="space-y-3">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Campaña existente (mismo presupuesto)</label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Elige la campaña que ya tiene presupuesto en Meta (ej. Clientes Potenciales Octubre/Noviembre). Tu anuncio usará ese mismo presupuesto sin crear gasto adicional."
+                                                />
+                                            </div>
+                                            <select
+                                                value={existingCampaignId}
+                                                onChange={(e) => {
+                                                    const nextId = e.target.value;
+                                                    setExistingCampaignId(nextId);
+                                                    const camp = existingCampaigns.find((c) => c.id === nextId);
+                                                    if (camp) {
+                                                        const bestAdSet =
+                                                            camp.adsets.find((a) => a.status === 'ACTIVE') ||
+                                                            camp.adsets[0];
+                                                        setExistingAdSetId(bestAdSet?.id || '');
+                                                        if (
+                                                            camp.objective === 'OUTCOME_ENGAGEMENT' ||
+                                                            camp.objective === 'OUTCOME_LEADS'
+                                                        ) {
+                                                            setObjective(camp.objective);
+                                                        }
+                                                    } else {
+                                                        setExistingAdSetId('');
+                                                    }
+                                                }}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-800"
+                                            >
+                                                {existingCampaigns.map((c) => {
+                                                    const stLabel = c.effective_status === 'ACTIVE' ? 'Activa' : 'Pausada';
+                                                    const budgetStr =
+                                                        c.daily_budget_usd > 0
+                                                            ? ` · $${c.daily_budget_usd}/día`
+                                                            : c.lifetime_budget_usd > 0
+                                                            ? ` · $${c.lifetime_budget_usd} total`
+                                                            : '';
+                                                    return (
+                                                        <option key={c.id} value={c.id}>
+                                                            [{stLabel}] {c.name}
+                                                            {budgetStr}
+                                                        </option>
+                                                    );
+                                                })}
+                                            </select>
+                                        </div>
 
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1">
-                                        <label className="font-semibold text-slate-700">Presupuesto / día</label>
-                                        <InfoHint
-                                            align="right"
-                                            text="Meta cobra por día dentro de este límite. Estimado mensual = presupuesto diario × 30 días."
-                                        />
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Conjunto de anuncios (público)</label>
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Es la audiencia donde entrará tu anuncio (ej. ERP | audiencia intereses B2B). Meta reparte el presupuesto al anuncio ganador."
+                                                />
+                                            </div>
+                                            <select
+                                                value={existingAdSetId}
+                                                onChange={(e) => setExistingAdSetId(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-800"
+                                            >
+                                                {(selectedExistingCampaign?.adsets || []).map((as) => {
+                                                    const asSt = as.status === 'ACTIVE' ? 'Activo' : 'Pausado';
+                                                    const asBudget =
+                                                        as.daily_budget_usd > 0
+                                                            ? ` · $${as.daily_budget_usd}/día`
+                                                            : as.lifetime_budget_usd > 0
+                                                            ? ` · $${as.lifetime_budget_usd} total`
+                                                            : '';
+                                                    return (
+                                                        <option key={as.id} value={as.id}>
+                                                            [{asSt}] {as.name}
+                                                            {asBudget}
+                                                        </option>
+                                                    );
+                                                })}
+                                            </select>
+                                        </div>
                                     </div>
-                                    <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-semibold">$</span>
-                                        <input
-                                            type="number"
-                                            min={2}
-                                            step={1}
-                                            value={dailyBudgetUsd}
-                                            onChange={(e) => setDailyBudgetUsd(e.target.value)}
-                                            className="w-full pl-6 pr-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
-                                        />
+
+                                    <div className="rounded-xl bg-emerald-50/75 border border-emerald-200/80 px-3.5 py-2.5 text-[11px] text-emerald-950 leading-relaxed">
+                                        <strong>Mismo presupuesto compartido ($0 extra):</strong> Meta compite tu anuncio con los existentes y asigna más dinero al ganador. <strong>Solo los leads de TU anuncio</strong> entran directo a <code>/leads</code> + Calificador IA; los de la agencia externa siguen yendo a su Google Sheet sin duplicados.
                                     </div>
-                                    <p className="text-[10.5px] text-slate-400 mt-1">~${monthlyEst.toLocaleString()} USD/mes</p>
-                                    {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
-                                        <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8]">
-                                            <span>Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes</span>
-                                            <InfoHint
-                                                align="right"
-                                                text={`Cálculo basado en ${estimateBasis}. Al renovar creatividades y bajar la fatiga, el costo por lead tiende a bajar y acercarse al rango alto.`}
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Nombre de tu anuncio en Meta</label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Nombre interno para identificar tu anuncio en Meta Ads y medir su rendimiento exacto en el CRM."
+                                                />
+                                            </div>
+                                            <input
+                                                type="text"
+                                                value={campaignName}
+                                                onChange={(e) => setCampaignName(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-800"
                                             />
                                         </div>
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Página que anuncia</label>
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Es la página de Facebook (e Instagram vinculado) que verán tus clientes arriba del anuncio y desde donde llegan los leads."
+                                                />
+                                            </div>
+                                            <select
+                                                value={pageId}
+                                                onChange={(e) => handlePageChange(e.target.value)}
+                                                disabled={loadingRes}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
+                                            >
+                                                {pages.length === 0 && <option value="">Sin páginas conectadas</option>}
+                                                {pages.map((p) => (
+                                                    <option key={p.id} value={p.id}>
+                                                        {p.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1.5">
+                                                <label className="font-semibold text-slate-700">Objetivo</label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Clientes Potenciales abre un formulario rápido para que te dejen nombre y WhatsApp. Crecimiento sirve para conseguir visitas y seguidores en tus redes."
+                                                />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                {[
+                                                    { id: 'OUTCOME_LEADS' as const, label: 'Clientes Potenciales' },
+                                                    { id: 'OUTCOME_ENGAGEMENT' as const, label: 'Crecimiento' },
+                                                ].map((o) => (
+                                                    <button
+                                                        key={o.id}
+                                                        type="button"
+                                                        onClick={() => setObjective(o.id)}
+                                                        className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
+                                                            objective === o.id
+                                                                ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                        }`}
+                                                    >
+                                                        {o.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1.5">
+                                                <label className="font-semibold text-slate-700">Ritmo de campaña</label>
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Siempre activa (Always-On) evita que la campaña muera a fin de mes y conserve su aprendizaje en Meta; solo cambias el anuncio por dentro cuando sube de 2.5x."
+                                                />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setStrategyMode('always_on')}
+                                                    className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
+                                                        strategyMode === 'always_on'
+                                                            ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    Siempre activa
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setStrategyMode('scheduled_relay')}
+                                                    className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
+                                                        strategyMode === 'scheduled_relay'
+                                                            ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    Con fecha fin
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {strategyMode === 'scheduled_relay' && (
+                                        <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-600 mb-1">Inicio</label>
+                                                <input
+                                                    type="date"
+                                                    value={startDate}
+                                                    onChange={(e) => setStartDate(e.target.value)}
+                                                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-600 mb-1">Fin programado</label>
+                                                <input
+                                                    type="date"
+                                                    value={stopDate}
+                                                    onChange={(e) => setStopDate(e.target.value)}
+                                                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                                                />
+                                            </div>
+                                        </div>
                                     )}
-                                </div>
-                            </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1">
-                                        <label className="font-semibold text-slate-700">Página que anuncia</label>
-                                        <InfoHint
-                                            align="left"
-                                            text="Es la página de Facebook (e Instagram vinculado) que verán tus clientes arriba del anuncio y desde donde llegan los leads."
-                                        />
-                                    </div>
-                                    <select
-                                        value={pageId}
-                                        onChange={(e) => handlePageChange(e.target.value)}
-                                        disabled={loadingRes}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
-                                    >
-                                        {pages.length === 0 && <option value="">Sin páginas conectadas</option>}
-                                        {pages.map((p) => (
-                                            <option key={p.id} value={p.id}>
-                                                {p.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <div className="sm:col-span-2">
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Nombre estándar en Meta y CRM</label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Usamos un nombre limpio sin mes para que cada lead y cada venta cerrada se emparejen automáticamente en Rendimiento comercial."
+                                                />
+                                            </div>
+                                            <input
+                                                type="text"
+                                                value={campaignName}
+                                                onChange={(e) => setCampaignName(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-800"
+                                            />
+                                        </div>
 
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1">
-                                        <label className="font-semibold text-slate-700">País</label>
-                                        <InfoHint
-                                            align="center"
-                                            text="El país donde Meta mostrará tu anuncio y buscará compradores o clientes potenciales."
-                                        />
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Presupuesto / día</label>
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Meta cobra por día dentro de este límite. Estimado mensual = presupuesto diario × 30 días."
+                                                />
+                                            </div>
+                                            <div className="relative">
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-semibold">$</span>
+                                                <input
+                                                    type="number"
+                                                    min={2}
+                                                    step={1}
+                                                    value={dailyBudgetUsd}
+                                                    onChange={(e) => setDailyBudgetUsd(e.target.value)}
+                                                    className="w-full pl-6 pr-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                                                />
+                                            </div>
+                                            <p className="text-[10.5px] text-slate-400 mt-1">~${monthlyEst.toLocaleString()} USD/mes</p>
+                                            {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
+                                                <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8]">
+                                                    <span>Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes</span>
+                                                    <InfoHint
+                                                        align="right"
+                                                        text={`Cálculo basado en ${estimateBasis}. Al renovar creatividades y bajar la fatiga, el costo por lead tiende a bajar y acercarse al rango alto.`}
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
-                                    <select
-                                        value={countryCode}
-                                        onChange={(e) => setCountryCode(e.target.value)}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
-                                    >
-                                        <option value="SV">El Salvador (SV)</option>
-                                        <option value="GT">Guatemala (GT)</option>
-                                        <option value="HN">Honduras (HN)</option>
-                                        <option value="CR">Costa Rica (CR)</option>
-                                        <option value="US">Estados Unidos (US)</option>
-                                    </select>
-                                </div>
 
-                                <div>
-                                    <div className="flex items-center gap-1 mb-1">
-                                        <label className="font-semibold text-slate-700">Edad objetivo</label>
-                                        <InfoHint
-                                            align="right"
-                                            text="Rango de edad de las personas que verán tu anuncio (ej. 24 a 60 años para dueños y gerentes)."
-                                        />
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Página que anuncia</label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Es la página de Facebook (e Instagram vinculado) que verán tus clientes arriba del anuncio y desde donde llegan los leads."
+                                                />
+                                            </div>
+                                            <select
+                                                value={pageId}
+                                                onChange={(e) => handlePageChange(e.target.value)}
+                                                disabled={loadingRes}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
+                                            >
+                                                {pages.length === 0 && <option value="">Sin páginas conectadas</option>}
+                                                {pages.map((p) => (
+                                                    <option key={p.id} value={p.id}>
+                                                        {p.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">País</label>
+                                                <InfoHint
+                                                    align="center"
+                                                    text="El país donde Meta mostrará tu anuncio y buscará compradores o clientes potenciales."
+                                                />
+                                            </div>
+                                            <select
+                                                value={countryCode}
+                                                onChange={(e) => setCountryCode(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
+                                            >
+                                                <option value="SV">El Salvador (SV)</option>
+                                                <option value="GT">Guatemala (GT)</option>
+                                                <option value="HN">Honduras (HN)</option>
+                                                <option value="CR">Costa Rica (CR)</option>
+                                                <option value="US">Estados Unidos (US)</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Edad objetivo</label>
+                                                <InfoHint
+                                                    align="right"
+                                                    text="Rango de edad de las personas que verán tu anuncio (ej. 24 a 60 años para dueños y gerentes)."
+                                                />
+                                            </div>
+                                            <div className="flex items-center gap-1.5">
+                                                <input
+                                                    type="number"
+                                                    min={18}
+                                                    max={65}
+                                                    value={ageMin}
+                                                    onChange={(e) => setAgeMin(Number(e.target.value) || 24)}
+                                                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-center font-medium"
+                                                />
+                                                <span className="text-slate-400">–</span>
+                                                <input
+                                                    type="number"
+                                                    min={ageMin}
+                                                    max={65}
+                                                    value={ageMax}
+                                                    onChange={(e) => setAgeMax(Number(e.target.value) || 60)}
+                                                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-center font-medium"
+                                                />
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <input
-                                            type="number"
-                                            min={18}
-                                            max={65}
-                                            value={ageMin}
-                                            onChange={(e) => setAgeMin(Number(e.target.value) || 24)}
-                                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-center font-medium"
-                                        />
-                                        <span className="text-slate-400">–</span>
-                                        <input
-                                            type="number"
-                                            min={18}
-                                            max={65}
-                                            value={ageMax}
-                                            onChange={(e) => setAgeMax(Number(e.target.value) || 60)}
-                                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-center font-medium"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
+                                </>
+                            )}
 
                             {objective === 'OUTCOME_LEADS' && (
                                 <div className="space-y-2">
@@ -1704,31 +1979,54 @@ export function MetaCampaignLauncherModal({
                     {/* STEP 3 */}
                     {step === 3 && (
                         <div className="space-y-4">
-                            <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                <div>
-                                    <span className="text-[10.5px] text-slate-500">Campaña</span>
-                                    <p className="font-bold text-slate-900 truncate mt-0.5">{campaignName}</p>
-                                </div>
-                                <div>
-                                    <span className="text-[10.5px] text-slate-500">Presupuesto</span>
-                                    <p className="font-bold text-[#1D4ED8] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst.toLocaleString()}/mes)</p>
-                                    {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
-                                        <p className="text-[10.5px] font-medium text-slate-600 mt-0.5">
-                                            Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes
+                            {launchMode === 'existing_budget' && selectedExistingCampaign ? (
+                                <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Campaña destino</span>
+                                        <p className="font-bold text-slate-900 truncate mt-0.5">{selectedExistingCampaign.name}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Presupuesto</span>
+                                        <p className="font-bold text-emerald-700 mt-0.5">Compartido ($0 extra)</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Conjunto / público</span>
+                                        <p className="font-bold text-slate-900 truncate mt-0.5">
+                                            {selectedExistingAdSet?.name || 'Conjunto activo'}
                                         </p>
-                                    )}
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Tu anuncio</span>
+                                        <p className="font-bold text-slate-900 truncate mt-0.5">{campaignName || headline}</p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <span className="text-[10.5px] text-slate-500">Ritmo</span>
-                                    <p className="font-bold text-slate-900 mt-0.5">
-                                        {strategyMode === 'always_on' ? 'Siempre activa' : `${startDate || 'Hoy'} → ${stopDate || 'Sin fin'}`}
-                                    </p>
+                            ) : (
+                                <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Campaña</span>
+                                        <p className="font-bold text-slate-900 truncate mt-0.5">{campaignName}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Presupuesto</span>
+                                        <p className="font-bold text-[#1D4ED8] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst.toLocaleString()}/mes)</p>
+                                        {objective === 'OUTCOME_LEADS' && monthlyEst > 0 && (
+                                            <p className="text-[10.5px] font-medium text-slate-600 mt-0.5">
+                                                Est. ~{estLeadsLow}–{estLeadsHigh} leads/mes
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Ritmo</span>
+                                        <p className="font-bold text-slate-900 mt-0.5">
+                                            {strategyMode === 'always_on' ? 'Siempre activa' : `${startDate || 'Hoy'} → ${stopDate || 'Sin fin'}`}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500">Público</span>
+                                        <p className="font-bold text-slate-900 mt-0.5">{countryCode} · {ageMin}–{ageMax} años</p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <span className="text-[10.5px] text-slate-500">Público</span>
-                                    <p className="font-bold text-slate-900 mt-0.5">{countryCode} · {ageMin}–{ageMax} años</p>
-                                </div>
-                            </div>
+                            )}
 
                             {/* Visual Facebook Ad Preview (Full Uncropped Image, Playable Video, or Interactive Carousel) */}
                             <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
@@ -1908,7 +2206,13 @@ export function MetaCampaignLauncherModal({
                             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                         >
                             {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            {publishStatus === 'ACTIVE' ? 'Crear y activar en Meta' : 'Crear borrador en Meta'}
+                            {launchMode === 'existing_budget'
+                                ? publishStatus === 'ACTIVE'
+                                    ? 'Agregar y activar anuncio'
+                                    : 'Agregar borrador (pausado)'
+                                : publishStatus === 'ACTIVE'
+                                ? 'Crear y activar en Meta'
+                                : 'Crear borrador en Meta'}
                         </button>
                     )}
                 </div>

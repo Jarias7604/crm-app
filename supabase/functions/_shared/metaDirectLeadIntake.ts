@@ -26,6 +26,18 @@ export interface DirectMetaCampaignMatchInput {
   form_id?: string | null;
 }
 
+export interface CrmDirectCampaignRecord {
+  id?: string;
+  campaign_id: string;
+  ad_id?: string | null;
+  form_id?: string | null;
+  intake_mode: 'crm_direct' | 'external_sheet' | string;
+  match_scope?: 'campaign' | 'ad_only' | string | null;
+  campaign_name?: string | null;
+  form_name?: string | null;
+  leads_synced_count?: number | null;
+}
+
 function normKey(raw: string): string {
   return String(raw || '')
     .normalize('NFD')
@@ -161,9 +173,12 @@ export function normalizeMetaDirectLead(
 }
 
 /**
- * Strictly matches ONLY campaigns registered with `intake_mode === 'crm_direct'`.
- * When `incoming.campaign_id` or `incoming.ad_id` is known and belongs to an external
- * agency campaign, it NEVER falls back to `form_id`, avoiding collisions with Google Sheets.
+ * Strictly matches ONLY records registered with `intake_mode === 'crm_direct'`.
+ * - Shared-budget ads (`match_scope === 'ad_only'`) match ONLY by exact `ad_id`
+ *   so external agency ads in the same Meta campaign stay isolated on Google Sheets.
+ * - Standalone CRM campaigns (`match_scope === 'campaign'` or null) match by `ad_id`
+ *   or `campaign_id`.
+ * - NEVER falls back to `form_id` when `campaign_id` or `ad_id` was supplied.
  */
 export function matchesCrmDirectCampaign(
   crmCampaigns: any[],
@@ -177,18 +192,25 @@ export function matchesCrmDirectCampaign(
   const incAdId = String(incoming?.ad_id || '').trim();
   const incFormId = String(incoming?.form_id || '').trim();
 
-  if (incCampId) {
-    const campHit = directRows.find((c) => String(c.campaign_id || '').trim() === incCampId);
-    if (campHit) return campHit;
-  }
+  // 1. Exact ad_id match always wins (works for both 'campaign' and shared 'ad_only')
   if (incAdId) {
     const adHit = directRows.find((c) => String(c.ad_id || '').trim() === incAdId);
     if (adHit) return adHit;
   }
 
-  // Only allow form_id fallback when Meta did not supply campaign_id or ad_id at all
+  // 2. Campaign-level match ONLY for standalone CRM campaigns (never for shared 'ad_only')
+  if (incCampId) {
+    const campHit = directRows.find(
+      (c) => String(c.match_scope || 'campaign') !== 'ad_only' && String(c.campaign_id || '').trim() === incCampId,
+    );
+    if (campHit) return campHit;
+  }
+
+  // 3. Only allow form_id fallback when Meta did not supply campaign_id or ad_id at all
   if (!incCampId && !incAdId && incFormId) {
-    const formHit = directRows.find((c) => String(c.form_id || '').trim() === incFormId);
+    const formHit = directRows.find(
+      (c) => String(c.match_scope || 'campaign') !== 'ad_only' && String(c.form_id || '').trim() === incFormId,
+    );
     if (formHit) return formHit;
   }
 

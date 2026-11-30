@@ -340,21 +340,36 @@ async function syncCompanyCrmDirectLeads(params: {
 
     let leadsList: any[] | null = null;
     for (const tok of tokens) {
-      const res = await fetchJsonWithTimeout(
-        `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
-      );
-      if (res.ok && !res.data?.error && Array.isArray(res.data?.data)) {
-        leadsList = res.data.data;
-        break;
+      const candidateUrls =
+        camp.match_scope === 'ad_only' && camp.ad_id
+          ? [
+              `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.ad_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+              ...(camp.form_id
+                ? [
+                    `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.form_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                  ]
+                : []),
+            ]
+          : [
+              `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+            ];
+
+      for (const pollUrl of candidateUrls) {
+        const res = await fetchJsonWithTimeout(pollUrl);
+        if (res.ok && !res.data?.error && Array.isArray(res.data?.data)) {
+          leadsList = res.data.data;
+          break;
+        }
+        const errObj = res.data?.error;
+        if (isMetaPermissionError(errObj) || /leads_retrieval|pages_manage_ads/i.test(String(errObj?.message || ''))) {
+          needsLeadsPermission = true;
+          errorHint = formatMetaGraphError(
+            errObj,
+            'Tu Token Permanente de Meta Ads necesita habilitar los permisos leads_retrieval y pages_manage_ads para sincronizar leads directo.',
+          );
+        }
       }
-      const errObj = res.data?.error;
-      if (isMetaPermissionError(errObj) || /leads_retrieval|pages_manage_ads/i.test(String(errObj?.message || ''))) {
-        needsLeadsPermission = true;
-        errorHint = formatMetaGraphError(
-          errObj,
-          'Tu Token Permanente de Meta Ads necesita habilitar los permisos leads_retrieval y pages_manage_ads para sincronizar leads directo.',
-        );
-      }
+      if (leadsList) break;
     }
 
     if (!leadsList) continue;
@@ -601,7 +616,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads en Estadísticas o Conexiones.' }, 400);
       }
 
-      const [permRes, socialAccountsRes, socialPostsRes, aiFlyersRes, studioFlyersRes] = await Promise.all([
+      const [permRes, socialAccountsRes, socialPostsRes, aiFlyersRes, studioFlyersRes, existingCampRes] = await Promise.all([
         fetchJsonWithTimeout(
           `https://graph.facebook.com/${META_API_VERSION}/me/permissions?access_token=${encodeURIComponent(activeAcc.access_token)}`,
         ),
@@ -631,6 +646,9 @@ Deno.serve(async (req: Request) => {
           .eq('company_id', companyId)
           .order('created_at', { ascending: false })
           .limit(40),
+        fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns?fields=${encodeURIComponent('id,name,objective,status,effective_status,daily_budget,lifetime_budget,adsets{id,name,status,effective_status,daily_budget,lifetime_budget,optimization_goal,promoted_object}')}&limit=25&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+        ),
       ]);
 
       let hasWritePermission = activeAcc.metadata?.connection_mode === 'token';
@@ -813,6 +831,46 @@ Deno.serve(async (req: Request) => {
         studioFlyers: studioFlyersRes.data || [],
       });
 
+      const existingCampaigns = (existingCampRes?.ok && Array.isArray(existingCampRes.data?.data) ? existingCampRes.data.data : [])
+        .filter((c: any) => c?.id && !['ARCHIVED', 'DELETED'].includes(String(c?.effective_status || c?.status || '').toUpperCase()))
+        .map((c: any) => {
+          const effStatus = String(c?.effective_status || c?.status || 'PAUSED').toUpperCase();
+          const rawAdsets = Array.isArray(c?.adsets?.data) ? c.adsets.data : [];
+          const adsets = rawAdsets
+            .filter((as: any) => as?.id && !['ARCHIVED', 'DELETED'].includes(String(as?.effective_status || as?.status || '').toUpperCase()))
+            .map((as: any) => {
+              const asEff = String(as?.effective_status || as?.status || 'PAUSED').toUpperCase();
+              const asDaily = Number(as?.daily_budget) > 0 ? Number((Number(as.daily_budget) / 100).toFixed(2)) : 0;
+              const asLifetime = Number(as?.lifetime_budget) > 0 ? Number((Number(as.lifetime_budget) / 100).toFixed(2)) : 0;
+              return {
+                id: String(as.id),
+                name: String(as.name || 'Conjunto de anuncios'),
+                status: String(as?.status || 'PAUSED').toUpperCase(),
+                effective_status: asEff,
+                daily_budget_usd: asDaily,
+                lifetime_budget_usd: asLifetime,
+                optimization_goal: as?.optimization_goal ? String(as.optimization_goal) : null,
+                page_id: as?.promoted_object?.page_id ? String(as.promoted_object.page_id) : null,
+              };
+            })
+            .sort((a: any, b: any) => Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE'));
+
+          const cDaily = Number(c?.daily_budget) > 0 ? Number((Number(c.daily_budget) / 100).toFixed(2)) : 0;
+          const cLifetime = Number(c?.lifetime_budget) > 0 ? Number((Number(c.lifetime_budget) / 100).toFixed(2)) : 0;
+          return {
+            id: String(c.id),
+            name: String(c.name || 'Campaña Meta'),
+            objective: c?.objective ? String(c.objective) : 'OUTCOME_LEADS',
+            status: String(c?.status || 'PAUSED').toUpperCase(),
+            effective_status: effStatus,
+            daily_budget_usd: cDaily,
+            lifetime_budget_usd: cLifetime,
+            adsets,
+          };
+        })
+        .filter((c: any) => c.adsets.length > 0)
+        .sort((a: any, b: any) => Number(b.effective_status === 'ACTIVE') - Number(a.effective_status === 'ACTIVE'));
+
       return json({
         ok: true,
         has_write_permission: hasWritePermission,
@@ -826,6 +884,7 @@ Deno.serve(async (req: Request) => {
         pages,
         lead_forms: leadForms,
         flyers,
+        existing_campaigns: existingCampaigns,
       });
     }
 
@@ -1205,6 +1264,13 @@ Responde SOLO JSON válido con esta estructura exacta:
         return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 400);
       }
 
+      const launchMode: 'existing_budget' | 'new_campaign' =
+        payload?.launch_mode === 'existing_budget' ? 'existing_budget' : 'new_campaign';
+      const existingCampaignId = String(payload?.existing_campaign_id || '').trim();
+      const existingAdSetId = String(payload?.existing_adset_id || '').trim();
+      const existingCampaignName = String(payload?.existing_campaign_name || '').trim();
+      const isExistingBudget = launchMode === 'existing_budget';
+
       const campaignName = String(payload?.campaign_name || '').trim();
       const pageId = String(payload?.page_id || '').trim();
       const objective = payload?.objective === 'OUTCOME_ENGAGEMENT' ? 'OUTCOME_ENGAGEMENT' : 'OUTCOME_LEADS';
@@ -1233,7 +1299,10 @@ Responde SOLO JSON válido con esta estructura exacta:
           : 'image';
       const destinationUrl = String(payload?.destination_url || 'https://ariascrm.com').trim();
 
-      if (!campaignName) return json({ ok: false, error: 'Escribe el nombre de la campaña.' }, 400);
+      if (isExistingBudget && (!existingCampaignId || !existingAdSetId)) {
+        return json({ ok: false, error: 'Selecciona la campaña activa y el conjunto de anuncios donde quieres agregar este anuncio.' }, 400);
+      }
+      if (!isExistingBudget && !campaignName) return json({ ok: false, error: 'Escribe el nombre de la campaña.' }, 400);
       if (!pageId) return json({ ok: false, error: 'Selecciona la página de Facebook que publicará el anuncio.' }, 400);
       if (objective === 'OUTCOME_LEADS' && !leadFormId) {
         return json({ ok: false, error: 'Selecciona el Formulario Instantáneo de Meta para recibir los leads.' }, 400);
@@ -1250,9 +1319,10 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       const token = activeAcc.access_token;
       const adAccountId = activeAcc.account_id;
+      const effectiveLabel = (isExistingBudget ? existingCampaignName || campaignName : campaignName) || headline;
 
       const rollbackOrphanCampaign = async (campId: string) => {
-        if (!campId) return;
+        if (isExistingBudget || !campId) return;
         try {
           await fetch(
             `https://graph.facebook.com/${META_API_VERSION}/${campId}?access_token=${encodeURIComponent(token)}`,
@@ -1263,71 +1333,76 @@ Responde SOLO JSON válido con esta estructura exacta:
         }
       };
 
-      // 1) Always create campaign PAUSED first for safe atomic setup
-      const campRes = await postMetaForm(
-        `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/campaigns`,
-        {
-          name: campaignName,
-          objective,
-          status: 'PAUSED',
-          special_ad_categories: '[]',
-          is_adset_budget_sharing_enabled: 'false',
-          access_token: token,
-        },
-      );
-      if (!campRes.ok || !campRes.data?.id) {
-        const errObj = campRes.data?.error;
-        if (isMetaPermissionError(errObj)) {
-          return json(
-            {
-              ok: false,
-              needs_write_permission: true,
-              error:
-                'Tu conexión actual de Meta Ads solo tiene permiso de lectura (ads_read). Reconecta habilitando ads_management para crear campañas desde el CRM.',
-            },
-            403,
-          );
+      let createdCampaignId = existingCampaignId;
+      let createdAdSetId = existingAdSetId;
+
+      if (!isExistingBudget) {
+        // 1) Always create campaign PAUSED first for safe atomic setup
+        const campRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/campaigns`,
+          {
+            name: campaignName,
+            objective,
+            status: 'PAUSED',
+            special_ad_categories: '[]',
+            is_adset_budget_sharing_enabled: 'false',
+            access_token: token,
+          },
+        );
+        if (!campRes.ok || !campRes.data?.id) {
+          const errObj = campRes.data?.error;
+          if (isMetaPermissionError(errObj)) {
+            return json(
+              {
+                ok: false,
+                needs_write_permission: true,
+                error:
+                  'Tu conexión actual de Meta Ads solo tiene permiso de lectura (ads_read). Reconecta habilitando ads_management para crear campañas desde el CRM.',
+              },
+              403,
+            );
+          }
+          return json({ ok: false, error: formatMetaGraphError(errObj, 'Meta rechazó crear la campaña.') }, 400);
         }
-        return json({ ok: false, error: formatMetaGraphError(errObj, 'Meta rechazó crear la campaña.') }, 400);
-      }
-      const createdCampaignId = String(campRes.data.id);
+        createdCampaignId = String(campRes.data.id);
 
-      // 2) Create AdSet (with Marketing API v22.0 required fields)
-      const adSetParams: Record<string, string> = {
-        name: `${campaignName} - Conjunto 1`,
-        campaign_id: createdCampaignId,
-        daily_budget: String(Math.round(dailyBudgetUsd * 100)),
-        billing_event: 'IMPRESSIONS',
-        optimization_goal: objective === 'OUTCOME_LEADS' ? 'LEAD_GENERATION' : 'POST_ENGAGEMENT',
-        ...(objective === 'OUTCOME_LEADS' ? { destination_type: 'ON_AD' } : {}),
-        bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
-        targeting: JSON.stringify({
-          geo_locations: { countries },
-          age_min: ageMin,
-          age_max: ageMax,
-          targeting_automation: { advantage_audience: 0 },
-        }),
-        promoted_object: JSON.stringify({ page_id: pageId }),
-        status: 'PAUSED',
-        access_token: token,
-      };
-      if (payload?.start_time) adSetParams.start_time = String(payload.start_time);
-      if (payload?.stop_time) adSetParams.end_time = String(payload.stop_time);
+        // 2) Create AdSet (with Marketing API v22.0 required fields)
+        const adSetParams: Record<string, string> = {
+          name: `${campaignName} - Conjunto 1`,
+          campaign_id: createdCampaignId,
+          daily_budget: String(Math.round(dailyBudgetUsd * 100)),
+          billing_event: 'IMPRESSIONS',
+          optimization_goal: objective === 'OUTCOME_LEADS' ? 'LEAD_GENERATION' : 'POST_ENGAGEMENT',
+          ...(objective === 'OUTCOME_LEADS' ? { destination_type: 'ON_AD' } : {}),
+          bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+          targeting: JSON.stringify({
+            geo_locations: { countries },
+            age_min: ageMin,
+            age_max: ageMax,
+            targeting_automation: { advantage_audience: 0 },
+          }),
+          promoted_object: JSON.stringify({ page_id: pageId }),
+          status: 'PAUSED',
+          access_token: token,
+        };
+        if (payload?.start_time) adSetParams.start_time = String(payload.start_time);
+        if (payload?.stop_time) adSetParams.end_time = String(payload.stop_time);
 
-      const adSetRes = await postMetaForm(
-        `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adsets`,
-        adSetParams,
-      );
-      if (!adSetRes.ok || !adSetRes.data?.id) {
-        await rollbackOrphanCampaign(createdCampaignId);
-        const needsTos = isMetaLeadgenTosError(adSetRes.data?.error);
-        return json({
-          ok: false,
-          ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/legal/leadgen/tos/' } : {}),
-          error: `Error en Conjunto de Anuncios: ${formatMetaGraphError(adSetRes.data?.error, 'Error en AdSet')}`,
-        }, 400);
+        const adSetRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adsets`,
+          adSetParams,
+        );
+        if (!adSetRes.ok || !adSetRes.data?.id) {
+          await rollbackOrphanCampaign(createdCampaignId);
+          const needsTos = isMetaLeadgenTosError(adSetRes.data?.error);
+          return json({
+            ok: false,
+            ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/legal/leadgen/tos/' } : {}),
+            error: `Error en Conjunto de Anuncios: ${formatMetaGraphError(adSetRes.data?.error, 'Error en AdSet')}`,
+          }, 400);
+        }
+        createdAdSetId = String(adSetRes.data.id);
       }
-      const createdAdSetId = String(adSetRes.data.id);
 
       // 3) Upload Media (Video URL -> advideos OR Carousel/Image -> adimages)
       const ctaLink = objective === 'OUTCOME_LEADS' && leadFormId ? 'https://fb.me/' : destinationUrl;
@@ -1457,15 +1532,17 @@ Responde SOLO JSON válido con esta estructura exacta:
       const creativeRes = await postMetaForm(
         `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/adcreatives`,
         {
-          name: `${campaignName} - Creativo`,
+          name: `${campaignName || effectiveLabel} - Creativo`,
           object_story_spec: JSON.stringify(creativeStorySpec),
           access_token: token,
         },
       );
       if (!creativeRes.ok || !creativeRes.data?.id) {
         await rollbackOrphanCampaign(createdCampaignId);
+        const needsTos = isMetaLeadgenTosError(creativeRes.data?.error);
         return json({
           ok: false,
+          ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/legal/leadgen/tos/' } : {}),
           error: `Error al armar el Creativo en Meta: ${formatMetaGraphError(creativeRes.data?.error, 'Error en AdCreative')}`,
         }, 400);
       }
@@ -1473,7 +1550,7 @@ Responde SOLO JSON válido con esta estructura exacta:
       const adRes = await postMetaForm(
         `https://graph.facebook.com/${META_API_VERSION}/${adAccountId}/ads`,
         {
-          name: `${campaignName} - Anuncio 1`,
+          name: isExistingBudget ? (campaignName || headline) : `${campaignName} - Anuncio 1`,
           adset_id: createdAdSetId,
           creative: JSON.stringify({ creative_id: String(creativeRes.data.id) }),
           status: 'PAUSED',
@@ -1482,32 +1559,41 @@ Responde SOLO JSON válido con esta estructura exacta:
       );
       if (!adRes.ok || !adRes.data?.id) {
         await rollbackOrphanCampaign(createdCampaignId);
+        const needsTos = isMetaLeadgenTosError(adRes.data?.error);
         return json({
           ok: false,
+          ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/legal/leadgen/tos/' } : {}),
           error: `Error al publicar el Anuncio en Meta: ${formatMetaGraphError(adRes.data?.error, 'Error en Ad')}`,
         }, 400);
       }
       const createdAdId = String(adRes.data.id);
 
-      // 5) Optionally activate if user picked ACTIVE
+      // 5) Optionally activate if user picked ACTIVE (in shared mode, activate only the new Ad)
       if (publishStatus === 'ACTIVE') {
-        await Promise.all([
-          postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
+        if (isExistingBudget) {
+          await postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
             status: 'ACTIVE',
             access_token: token,
-          }),
-          postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdSetId}`, {
-            status: 'ACTIVE',
-            access_token: token,
-          }),
-          postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdCampaignId}`, {
-            status: 'ACTIVE',
-            access_token: token,
-          }),
-        ]);
+          });
+        } else {
+          await Promise.all([
+            postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
+              status: 'ACTIVE',
+              access_token: token,
+            }),
+            postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdSetId}`, {
+              status: 'ACTIVE',
+              access_token: token,
+            }),
+            postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdCampaignId}`, {
+              status: 'ACTIVE',
+              access_token: token,
+            }),
+          ]);
+        }
       }
 
-      // 6) Register as CRM-Direct campaign + subscribe Page leadgen webhook (strictly isolated from Google Sheet)
+      // 6) Register as CRM-Direct campaign/ad + subscribe Page leadgen webhook (strictly isolated from Google Sheet)
       let webhookSubscribed = false;
       try {
         const pageTok = await resolvePageAccessTokenForCompany(supabase, companyId, pageId, token);
@@ -1525,28 +1611,29 @@ Responde SOLO JSON válido con esta estructura exacta:
       }
 
       const leadFormName = payload?.lead_form_name ? String(payload.lead_form_name).trim() : null;
-      await supabase
+      const { error: regErr } = await supabase
         .from('meta_crm_campaigns')
-        .upsert(
-          {
-            company_id: companyId,
-            created_by: auth.userId,
-            ad_account_id: adAccountId,
-            page_id: pageId,
-            campaign_id: createdCampaignId,
-            campaign_name: campaignName,
-            adset_id: createdAdSetId,
-            ad_id: createdAdId,
-            creative_id: String(creativeRes.data.id),
-            form_id: leadFormId || null,
-            form_name: leadFormName,
-            objective,
-            intake_mode: 'crm_direct',
-            webhook_subscribed: webhookSubscribed,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'company_id,campaign_id' },
-        );
+        .insert({
+          company_id: companyId,
+          created_by: auth.userId,
+          ad_account_id: adAccountId,
+          page_id: pageId,
+          campaign_id: createdCampaignId,
+          campaign_name: effectiveLabel,
+          adset_id: createdAdSetId,
+          ad_id: createdAdId,
+          creative_id: String(creativeRes.data.id),
+          form_id: leadFormId || null,
+          form_name: leadFormName,
+          objective,
+          intake_mode: 'crm_direct',
+          match_scope: isExistingBudget ? 'ad_only' : 'campaign',
+          webhook_subscribed: webhookSubscribed,
+          updated_at: new Date().toISOString(),
+        });
+      if (regErr) {
+        console.error('[meta-ads-insights] meta_crm_campaigns insert warning:', regErr);
+      }
 
       return json({
         ok: true,
@@ -1554,9 +1641,10 @@ Responde SOLO JSON válido con esta estructura exacta:
         adset_id: createdAdSetId,
         creative_id: String(creativeRes.data.id),
         ad_id: createdAdId,
-        campaign_name: campaignName,
+        campaign_name: effectiveLabel,
         status: publishStatus,
-        crm_direct_registered: true,
+        shared_budget: isExistingBudget,
+        crm_direct_registered: !regErr,
         webhook_subscribed: webhookSubscribed,
       });
     }
@@ -2377,7 +2465,7 @@ Responde SOLO JSON válido con esta estructura exacta:
 
     const { data: crmDirectRows } = await supabase
       .from('meta_crm_campaigns')
-      .select('campaign_id, intake_mode, form_id, webhook_subscribed, leads_synced_count, last_lead_sync_at')
+      .select('campaign_id, ad_id, match_scope, intake_mode, form_id, webhook_subscribed, leads_synced_count, last_lead_sync_at')
       .eq('company_id', companyId)
       .eq('intake_mode', 'crm_direct');
 
