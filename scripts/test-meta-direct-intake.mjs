@@ -580,3 +580,54 @@ test('12. normalizeMetaFormQuestions formats Meta questions & buildMetaLeadFormQ
   assert.equal(metodo.options[0].value, 'Manualmente (Excel, papel, etc.)');
   assert.equal(facturas.options[1].value, 'De 500 a 2,000');
 });
+
+test('13. buildMetaLeadFormQuestions strictSelection supports toggleable Obligatorio/Opcional fields without leaking invalid keys to Meta', () => {
+  // User disables FULL_NAME and marks custom question optional while keeping PHONE + EMAIL required
+  const strictBuilt = helpersMod.buildMetaLeadFormQuestions(
+    [
+      { kind: 'standard', meta_type: 'PHONE', required: true },
+      { kind: 'standard', meta_type: 'EMAIL', required: true },
+      { kind: 'standard', meta_type: 'COMPANY_NAME', required: false },
+      {
+        kind: 'custom',
+        key: 'punto_de_mejora',
+        label: '¿Qué área de tu negocio te interesa mejorar principalmente?',
+        required: true,
+        options: ['Facturación electrónica', 'Inventarios y productos'],
+      },
+      {
+        kind: 'custom',
+        key: 'facturas_anuales',
+        label: '¿Cuántas facturas emites al año?',
+        required: false,
+        options: ['Menos de 500', 'Más de 500'],
+      },
+    ],
+    undefined,
+    { strictSelection: true },
+  );
+
+  assert.deepEqual(
+    strictBuilt.filter((q) => q.type !== 'CUSTOM').map((q) => q.type),
+    ['PHONE', 'EMAIL', 'COMPANY_NAME'],
+  );
+
+  const reqCustom = strictBuilt.find((q) => q.key === 'punto_de_mejora');
+  assert.equal(reqCustom.label, '¿Qué área de tu negocio te interesa mejorar principalmente?');
+  assert.equal(reqCustom.options.length, 2);
+
+  const optCustom = strictBuilt.find((q) => q.key === 'facturas_anuales');
+  assert.equal(optCustom.label, '¿Cuántas facturas emites al año? (Opcional)');
+  assert.equal(optCustom.options[2].value, 'Prefiero no responder');
+
+  // Guardrail: never leak unsupported `required` property into Meta Graph API objects
+  assert.equal(strictBuilt.some((q) => 'required' in q), false);
+
+  // Guardrail: if user disables both PHONE and EMAIL in strict mode, PHONE is restored automatically
+  const contactGuard = helpersMod.buildMetaLeadFormQuestions(
+    [{ kind: 'standard', meta_type: 'FULL_NAME', required: true }],
+    undefined,
+    { strictSelection: true },
+  );
+  assert.deepEqual(contactGuard.map((q) => q.type), ['PHONE', 'FULL_NAME']);
+});

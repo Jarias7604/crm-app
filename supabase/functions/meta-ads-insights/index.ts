@@ -1724,7 +1724,9 @@ Responde SOLO JSON válido con esta estructura exacta:
       const thankYouBody =
         String(payload?.thank_you_body || '').trim() ||
         'Un asesor te escribirá por WhatsApp en unos minutos.';
-      const questions = buildMetaLeadFormQuestions(payload?.fields, payload?.custom_question);
+      const questions = buildMetaLeadFormQuestions(payload?.fields, payload?.custom_question, {
+        strictSelection: Boolean(payload?.strict_fields),
+      });
 
       const formRes = await postMetaForm(
         `https://graph.facebook.com/${META_API_VERSION}/${pageId}/leadgen_forms`,

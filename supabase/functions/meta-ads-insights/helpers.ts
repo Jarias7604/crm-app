@@ -2541,6 +2541,7 @@ export interface MetaLeadFormFieldSpec {
   key?: string;
   label?: string;
   options?: string[];
+  required?: boolean;
 }
 
 const ALLOWED_META_STANDARD_TYPES = new Set([
@@ -2555,9 +2556,11 @@ const ALLOWED_META_STANDARD_TYPES = new Set([
 export function buildMetaLeadFormQuestions(
   fields?: MetaLeadFormFieldSpec[] | null,
   legacyCustomQuestion?: string | null,
+  opts?: { strictSelection?: boolean },
 ): Array<Record<string, any>> {
-  const out: Array<Record<string, any>> = [{ type: 'FULL_NAME' }, { type: 'PHONE' }];
-  const seenStandard = new Set<string>(['FULL_NAME', 'PHONE']);
+  const strict = Boolean(opts?.strictSelection);
+  const out: Array<Record<string, any>> = strict ? [] : [{ type: 'FULL_NAME' }, { type: 'PHONE' }];
+  const seenStandard = new Set<string>(strict ? [] : ['FULL_NAME', 'PHONE']);
   const seenCustomKeys = new Set<string>();
 
   if (Array.isArray(fields) && fields.length > 0) {
@@ -2578,13 +2581,28 @@ export function buildMetaLeadFormQuestions(
           .replace(/[^a-z0-9_]+/g, '_')
           .replace(/^_+|_+$/g, '')
           .slice(0, 48);
-        const cleanLabel = String(f.label || '').trim().slice(0, 140);
+        let cleanLabel = String(f.label || '').trim().slice(0, 140);
         if (!cleanKey || !cleanLabel || seenCustomKeys.has(cleanKey)) continue;
         seenCustomKeys.add(cleanKey);
+
+        const isOptional = f.required === false;
+        if (isOptional && !/\(?\s*opcional\s*\)?/i.test(cleanLabel)) {
+          const suffix = ' (Opcional)';
+          cleanLabel = `${cleanLabel.slice(0, 140 - suffix.length).trimEnd()}${suffix}`;
+        }
 
         const cleanOptions = Array.isArray(f.options)
           ? f.options.map((o) => String(o || '').trim()).filter(Boolean).slice(0, 12)
           : [];
+
+        if (
+          isOptional &&
+          cleanOptions.length >= 2 &&
+          cleanOptions.length < 12 &&
+          !cleanOptions.some((opt) => /no\s+aplica|prefiero\s+no|omitir|n\/a/i.test(opt))
+        ) {
+          cleanOptions.push('Prefiero no responder');
+        }
 
         if (cleanOptions.length >= 2) {
           out.push({
@@ -2605,10 +2623,15 @@ export function buildMetaLeadFormQuestions(
         }
       }
     }
+
+    if (strict && !seenStandard.has('PHONE') && !seenStandard.has('EMAIL')) {
+      seenStandard.add('PHONE');
+      out.unshift({ type: 'PHONE' });
+    }
     return out;
   }
 
-  for (const defType of ['EMAIL', 'COMPANY_NAME', 'JOB_TITLE']) {
+  for (const defType of strict ? ['FULL_NAME', 'PHONE', 'EMAIL', 'COMPANY_NAME', 'JOB_TITLE'] : ['EMAIL', 'COMPANY_NAME', 'JOB_TITLE']) {
     if (!seenStandard.has(defType)) {
       seenStandard.add(defType);
       out.push({ type: defType });

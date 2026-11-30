@@ -45,7 +45,6 @@ interface StandardFieldCatalogItem {
     label: string;
     crmTarget: string;
     hint: string;
-    locked?: boolean;
     previewPlaceholder: string;
 }
 
@@ -64,23 +63,21 @@ const STANDARD_FIELDS: StandardFieldCatalogItem[] = [
         meta_type: 'FULL_NAME',
         label: 'Nombre completo',
         crmTarget: 'Nombre',
-        hint: 'Meta lo rellena automáticamente desde el perfil del cliente. Es obligatorio para identificar al prospecto.',
-        locked: true,
+        hint: 'Meta lo rellena automáticamente desde el perfil del cliente. Obligatorio por defecto (puedes cambiarlo a Opcional haciendo clic en su etiqueta).',
         previewPlaceholder: 'Carlos Méndez',
     },
     {
         meta_type: 'PHONE',
         label: 'WhatsApp / Teléfono',
         crmTarget: 'WhatsApp',
-        hint: 'Necesario para que el Calificador IA escriba al cliente en minutos. Sin teléfono válido el lead se marca como erróneo.',
-        locked: true,
+        hint: 'Necesario para que el Calificador IA escriba al cliente en minutos. Obligatorio por defecto (puedes cambiarlo haciendo clic en su etiqueta).',
         previewPlaceholder: '+503 7890-1234',
     },
     {
         meta_type: 'EMAIL',
         label: 'Correo electrónico',
         crmTarget: 'Email',
-        hint: 'Útil para enviar cotizaciones PDF, contratos y recordatorios formales por correo.',
+        hint: 'Obligatorio por defecto para asegurar envío de cotizaciones PDF, contratos y deduplicación en /leads. Puedes hacerlo opcional si buscas menor fricción.',
         previewPlaceholder: 'carlos@empresa.com',
     },
     {
@@ -283,12 +280,12 @@ const PRESETS: Record<
     },
     fast_volume: {
         label: 'Rápido',
-        description: 'Solo 3 campos para reducir fricción al mínimo cuando buscas máximo volumen.',
+        description: 'Solo los 3 datos de contacto obligatorios (Nombre, WhatsApp y Correo) para máximo volumen.',
         standard: {
             FULL_NAME: true,
             PHONE: true,
-            EMAIL: false,
-            COMPANY_NAME: true,
+            EMAIL: true,
+            COMPANY_NAME: false,
             JOB_TITLE: false,
             CITY: false,
         },
@@ -304,6 +301,25 @@ const PRESETS: Record<
     },
 };
 
+const DEFAULT_STANDARD_REQUIRED: Record<StandardMetaKey, boolean> = {
+    FULL_NAME: true,
+    PHONE: true,
+    EMAIL: true,
+    COMPANY_NAME: false,
+    JOB_TITLE: false,
+    CITY: false,
+};
+
+const DEFAULT_CUSTOM_REQUIRED: Record<CustomCrmKey, boolean> = {
+    rubro_industria: true,
+    facturas_anuales: true,
+    metodo_actual: true,
+    punto_de_mejora: true,
+    urgencia_de_proyecto: true,
+    proyectos_disponibles: true,
+    comentarios: false,
+};
+
 function parseLineOptions(raw: string): string[] {
     return String(raw || '')
         .split(/\r?\n|;/)
@@ -316,11 +332,13 @@ function ToggleSwitch({
     checked,
     disabled,
     label,
+    title,
     onChange,
 }: {
     checked: boolean;
     disabled?: boolean;
     label: string;
+    title?: string;
     onChange: (next: boolean) => void;
 }) {
     return (
@@ -329,6 +347,7 @@ function ToggleSwitch({
             role="switch"
             aria-checked={checked}
             aria-label={label}
+            title={title}
             disabled={disabled}
             onClick={() => !disabled && onChange(!checked)}
             className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full transition-colors focus:outline-none ${
@@ -344,6 +363,34 @@ function ToggleSwitch({
                     checked ? 'translate-x-5' : 'translate-x-0.5'
                 }`}
             />
+        </button>
+    );
+}
+
+function RequiredBadgeButton({
+    required,
+    onToggle,
+}: {
+    required: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onToggle}
+            title={
+                required
+                    ? 'Campo obligatorio · Clic para cambiarlo a Opcional'
+                    : 'Campo opcional · Clic para hacerlo Obligatorio'
+            }
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-semibold transition cursor-pointer ${
+                required
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100/70'
+                    : 'bg-white border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+            }`}
+        >
+            {required && <Lock className="w-2.5 h-2.5" />}
+            <span>{required ? 'Obligatorio' : 'Opcional'}</span>
         </button>
     );
 }
@@ -368,8 +415,14 @@ export function MetaLeadFormBuilderModal({
     const [standardEnabled, setStandardEnabled] = useState<Record<StandardMetaKey, boolean>>(
         PRESETS.erp_google_sheet.standard,
     );
+    const [standardRequired, setStandardRequired] = useState<Record<StandardMetaKey, boolean>>(
+        DEFAULT_STANDARD_REQUIRED,
+    );
     const [customEnabled, setCustomEnabled] = useState<Record<CustomCrmKey, boolean>>(
         PRESETS.erp_google_sheet.custom,
+    );
+    const [customRequired, setCustomRequired] = useState<Record<CustomCrmKey, boolean>>(
+        DEFAULT_CUSTOM_REQUIRED,
     );
     const [customLabels, setCustomLabels] = useState<Record<CustomCrmKey, string>>(() => ({
         rubro_industria: CUSTOM_CRM_FIELDS[0].defaultLabel,
@@ -401,7 +454,9 @@ export function MetaLeadFormBuilderModal({
     const applyPreset = (id: PresetId) => {
         setActivePreset(id);
         setStandardEnabled({ ...PRESETS[id].standard });
+        setStandardRequired({ ...DEFAULT_STANDARD_REQUIRED });
         setCustomEnabled({ ...PRESETS[id].custom });
+        setCustomRequired({ ...DEFAULT_CUSTOM_REQUIRED });
         setCustomLabels((prev) => {
             if (id === 'siple_lotificacion' && prev.urgencia_de_proyecto === ERP_URGENCY_LABEL) {
                 return { ...prev, urgencia_de_proyecto: SIPLE_URGENCY_LABEL };
@@ -416,6 +471,9 @@ export function MetaLeadFormBuilderModal({
     const enabledStandardList = STANDARD_FIELDS.filter((f) => standardEnabled[f.meta_type]);
     const enabledCustomList = CUSTOM_CRM_FIELDS.filter((f) => customEnabled[f.key]);
     const totalFieldsCount = enabledStandardList.length + enabledCustomList.length;
+    const mandatoryFieldsCount =
+        enabledStandardList.filter((f) => standardRequired[f.meta_type]).length +
+        enabledCustomList.filter((f) => customRequired[f.key]).length;
 
     const recommendationNote =
         totalFieldsCount <= 3
@@ -453,10 +511,18 @@ export function MetaLeadFormBuilderModal({
             toast.error('Escribe un nombre para identificar tu formulario.');
             return;
         }
+        if (!standardEnabled.PHONE && !standardEnabled.EMAIL) {
+            toast.error('Activa al menos WhatsApp/Teléfono o Correo electrónico para poder contactar al lead.');
+            return;
+        }
 
         const fields: MetaLeadFormFieldInput[] = [];
         for (const sf of enabledStandardList) {
-            fields.push({ kind: 'standard', meta_type: sf.meta_type });
+            fields.push({
+                kind: 'standard',
+                meta_type: sf.meta_type,
+                required: Boolean(standardRequired[sf.meta_type]),
+            });
         }
         for (const cf of enabledCustomList) {
             const label = customLabels[cf.key]?.trim() || cf.defaultLabel;
@@ -465,6 +531,7 @@ export function MetaLeadFormBuilderModal({
                 kind: 'custom',
                 key: cf.key,
                 label,
+                required: Boolean(customRequired[cf.key]),
                 ...(parsedOpts.length >= 2 ? { options: parsedOpts } : {}),
             });
         }
@@ -478,6 +545,7 @@ export function MetaLeadFormBuilderModal({
                 form_name: formName.trim(),
                 headline: headline.trim(),
                 fields,
+                strict_fields: true,
             });
             toast.success(`Formulario "${res.form.name}" creado en Meta y listo`);
             onCreated(res.form);
@@ -645,6 +713,7 @@ export function MetaLeadFormBuilderModal({
                                 <div className="divide-y divide-slate-100">
                                     {STANDARD_FIELDS.map((field) => {
                                         const isOn = Boolean(standardEnabled[field.meta_type]);
+                                        const isReq = isOn && Boolean(standardRequired[field.meta_type]);
                                         return (
                                             <div
                                                 key={field.meta_type}
@@ -658,17 +727,38 @@ export function MetaLeadFormBuilderModal({
                                                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
                                                             CRM → {field.crmTarget}
                                                         </span>
-                                                        {field.locked && (
-                                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                                                                <Lock className="w-2.5 h-2.5" /> Obligatorio
-                                                            </span>
-                                                        )}
+                                                        <RequiredBadgeButton
+                                                            required={isReq}
+                                                            onToggle={() => {
+                                                                setActivePreset('custom');
+                                                                if (!isOn) {
+                                                                    setStandardEnabled((prev) => ({
+                                                                        ...prev,
+                                                                        [field.meta_type]: true,
+                                                                    }));
+                                                                    setStandardRequired((prev) => ({
+                                                                        ...prev,
+                                                                        [field.meta_type]: true,
+                                                                    }));
+                                                                    return;
+                                                                }
+                                                                setStandardRequired((prev) => ({
+                                                                    ...prev,
+                                                                    [field.meta_type]: !prev[field.meta_type],
+                                                                }));
+                                                            }}
+                                                        />
                                                         <InfoHint align="left" text={field.hint} />
                                                     </div>
                                                 </div>
                                                 <ToggleSwitch
                                                     checked={isOn}
-                                                    disabled={field.locked}
+                                                    disabled={isReq}
+                                                    title={
+                                                        isReq
+                                                            ? 'Haz clic en "Obligatorio" para cambiarlo a Opcional y poder desactivarlo'
+                                                            : undefined
+                                                    }
                                                     label={field.label}
                                                     onChange={(next) => {
                                                         setActivePreset('custom');
@@ -676,6 +766,12 @@ export function MetaLeadFormBuilderModal({
                                                             ...prev,
                                                             [field.meta_type]: next,
                                                         }));
+                                                        if (!next) {
+                                                            setStandardRequired((prev) => ({
+                                                                ...prev,
+                                                                [field.meta_type]: false,
+                                                            }));
+                                                        }
                                                     }}
                                                 />
                                             </div>
@@ -702,6 +798,7 @@ export function MetaLeadFormBuilderModal({
                                 <div className="divide-y divide-slate-100">
                                     {CUSTOM_CRM_FIELDS.map((field) => {
                                         const isOn = Boolean(customEnabled[field.key]);
+                                        const isReq = isOn && Boolean(customRequired[field.key]);
                                         return (
                                             <div key={field.key} className="py-2.5 space-y-2">
                                                 <div className="flex items-center justify-between gap-3">
@@ -712,10 +809,28 @@ export function MetaLeadFormBuilderModal({
                                                         <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-semibold">
                                                             CRM → {field.crmTarget}
                                                         </span>
+                                                        {isOn && (
+                                                            <RequiredBadgeButton
+                                                                required={isReq}
+                                                                onToggle={() => {
+                                                                    setActivePreset('custom');
+                                                                    setCustomRequired((prev) => ({
+                                                                        ...prev,
+                                                                        [field.key]: !prev[field.key],
+                                                                    }));
+                                                                }}
+                                                            />
+                                                        )}
                                                         <InfoHint align="left" text={field.hint} />
                                                     </div>
                                                     <ToggleSwitch
                                                         checked={isOn}
+                                                        disabled={isReq}
+                                                        title={
+                                                            isReq
+                                                                ? 'Haz clic en "Obligatorio" para cambiarlo a Opcional y poder desactivarlo'
+                                                                : undefined
+                                                        }
                                                         label={field.shortName}
                                                         onChange={(next) => {
                                                             setActivePreset('custom');
@@ -723,6 +838,12 @@ export function MetaLeadFormBuilderModal({
                                                                 ...prev,
                                                                 [field.key]: next,
                                                             }));
+                                                            if (!next) {
+                                                                setCustomRequired((prev) => ({
+                                                                    ...prev,
+                                                                    [field.key]: false,
+                                                                }));
+                                                            }
                                                         }}
                                                     />
                                                 </div>
@@ -797,7 +918,7 @@ export function MetaLeadFormBuilderModal({
                                         Vista previa en celular
                                     </span>
                                     <span className="text-[10px] font-semibold text-slate-400">
-                                        {totalFieldsCount} campos activos
+                                        {totalFieldsCount} campos · {mandatoryFieldsCount} obligatorios
                                     </span>
                                 </div>
 
@@ -817,32 +938,54 @@ export function MetaLeadFormBuilderModal({
                                     </p>
 
                                     <div className="space-y-2 pt-1">
-                                        {enabledStandardList.map((sf) => (
-                                            <div
-                                                key={sf.meta_type}
-                                                className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2"
-                                            >
-                                                <div className="flex items-center justify-between text-[10px] text-slate-500">
-                                                    <span>{sf.label}</span>
-                                                    <span className="text-slate-400">Auto-llenado</span>
+                                        {enabledStandardList.map((sf) => {
+                                            const isReq = Boolean(standardRequired[sf.meta_type]);
+                                            return (
+                                                <div
+                                                    key={sf.meta_type}
+                                                    className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2"
+                                                >
+                                                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                                        <span>
+                                                            {sf.label}{' '}
+                                                            {isReq ? (
+                                                                <span className="text-rose-500 font-bold">*</span>
+                                                            ) : (
+                                                                <span className="text-slate-400">(Opcional)</span>
+                                                            )}
+                                                        </span>
+                                                        <span className="text-slate-400">Auto-llenado</span>
+                                                    </div>
+                                                    <p className="text-[11px] font-medium text-slate-400 mt-0.5">
+                                                        {sf.previewPlaceholder}
+                                                    </p>
                                                 </div>
-                                                <p className="text-[11px] font-medium text-slate-400 mt-0.5">
-                                                    {sf.previewPlaceholder}
-                                                </p>
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
 
                                         {enabledCustomList.map((cf) => {
-                                            const opts = cf.isOpenText
+                                            const isReq = Boolean(customRequired[cf.key]);
+                                            const baseOpts = cf.isOpenText
                                                 ? []
                                                 : parseLineOptions(customOptionsText[cf.key] || '').slice(0, 6);
+                                            const opts =
+                                                !isReq &&
+                                                baseOpts.length >= 2 &&
+                                                !baseOpts.some((o) => /no\s+aplica|prefiero\s+no|omitir|n\/a/i.test(o))
+                                                    ? [...baseOpts.slice(0, 5), 'Prefiero no responder']
+                                                    : baseOpts;
                                             return (
                                                 <div
                                                     key={cf.key}
                                                     className="rounded-xl border border-blue-100 bg-[#F8FAFC] px-3 py-2 space-y-1.5"
                                                 >
                                                     <p className="text-[10.5px] font-semibold text-slate-800 leading-snug">
-                                                        {customLabels[cf.key] || cf.defaultLabel}
+                                                        {customLabels[cf.key] || cf.defaultLabel}{' '}
+                                                        {isReq ? (
+                                                            <span className="text-rose-500 font-bold">*</span>
+                                                        ) : (
+                                                            <span className="text-slate-400 font-normal">(Opcional)</span>
+                                                        )}
                                                     </p>
                                                     {opts.length >= 2 ? (
                                                         <div className="flex flex-wrap gap-1">

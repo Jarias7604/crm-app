@@ -378,6 +378,7 @@ export interface MetaLeadFormFieldInput {
     key?: string;
     label?: string;
     options?: string[];
+    required?: boolean;
 }
 
 export interface MetaLeadFormQuestionSummary {
@@ -684,6 +685,7 @@ export const metaAdsService = {
             headline?: string | null;
             custom_question?: string | null;
             fields?: MetaLeadFormFieldInput[];
+            strict_fields?: boolean;
             thank_you_title?: string | null;
             thank_you_body?: string | null;
         },
