@@ -393,6 +393,7 @@ export interface MetaLaunchResourcesResponse {
     ok: boolean;
     has_write_permission: boolean;
     has_leads_permission?: boolean;
+    leadgen_tos_accepted?: boolean | null;
     ad_account: {
         account_id: string;
         account_name: string;
@@ -445,29 +446,41 @@ export const metaAdsService = {
             let detailedMessage = '';
             let needsWrite = false;
             let needsLeads = false;
+            let needsTos = false;
+            let tosUrl = '';
             try {
                 const errJson = await (error as any).context?.json?.();
                 detailedMessage = String(errJson?.error || errJson?.message || '').trim();
                 needsWrite = Boolean(errJson?.needs_write_permission);
                 needsLeads = Boolean(errJson?.needs_leads_permission);
+                needsTos = Boolean(errJson?.needs_leadgen_tos);
+                tosUrl = String(errJson?.leadgen_tos_url || '').trim();
             } catch {
                 // Ignore response body parse failure
             }
             const err = new Error(detailedMessage || error.message || 'Error al consultar Meta Ads') as Error & {
                 needs_write_permission?: boolean;
                 needs_leads_permission?: boolean;
+                needs_leadgen_tos?: boolean;
+                leadgen_tos_url?: string;
             };
             if (needsWrite) err.needs_write_permission = true;
             if (needsLeads) err.needs_leads_permission = true;
+            if (needsTos) err.needs_leadgen_tos = true;
+            if (tosUrl) err.leadgen_tos_url = tosUrl;
             throw err;
         }
         if (data && data.ok === false) {
             const err = new Error(data.error || 'Error en Meta Ads') as Error & {
                 needs_write_permission?: boolean;
                 needs_leads_permission?: boolean;
+                needs_leadgen_tos?: boolean;
+                leadgen_tos_url?: string;
             };
             if (data.needs_write_permission) err.needs_write_permission = true;
             if (data.needs_leads_permission) err.needs_leads_permission = true;
+            if (data.needs_leadgen_tos) err.needs_leadgen_tos = true;
+            if (data.leadgen_tos_url) err.leadgen_tos_url = String(data.leadgen_tos_url);
             throw err;
         }
         return data as T;

@@ -19,6 +19,7 @@ import {
   extractMetaLinkClicks,
   filterLibraryMediaByPage,
   formatMetaGraphError,
+  isMetaLeadgenTosError,
   normalizeAdAccountId,
   parseDataUrlToBase64,
   resolveWonDealAmount,
@@ -670,6 +671,7 @@ Deno.serve(async (req: Request) => {
 
       const targetPageId = String(payload?.page_id || pages[0]?.id || '').trim();
       let leadForms: ExtractedLeadFormOption[] = [];
+      let leadgenTosAccepted: boolean | null = null;
 
       const mapPageApiForms = (rows: any[]): ExtractedLeadFormOption[] =>
         rows.map((f: any) => ({
@@ -684,10 +686,26 @@ Deno.serve(async (req: Request) => {
         const dbPageMatch = dbPages.find((p: any) => p.id === targetPageId);
         let freshPageToken = '';
 
-        // Tier 1: Ask Graph API for a page access token via active ad account token
-        const pageTokRes = await fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}?fields=access_token&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+        // Tier 1: Ask Graph API for a page access token & LeadGen TOS status via active ad account token
+        let pageTokRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}?fields=access_token,leadgen_tos_accepted&access_token=${encodeURIComponent(activeAcc.access_token)}`,
         );
+        if (!pageTokRes.ok) {
+          pageTokRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}?fields=access_token&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          );
+        }
+        if (typeof pageTokRes.data?.leadgen_tos_accepted === 'boolean') {
+          leadgenTosAccepted = pageTokRes.data.leadgen_tos_accepted;
+        } else if (dbPageMatch?.access_token) {
+          const dbTosRes = await fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${targetPageId}?fields=leadgen_tos_accepted&access_token=${encodeURIComponent(dbPageMatch.access_token)}`,
+            4000,
+          );
+          if (typeof dbTosRes.data?.leadgen_tos_accepted === 'boolean') {
+            leadgenTosAccepted = dbTosRes.data.leadgen_tos_accepted;
+          }
+        }
         if (pageTokRes.ok && pageTokRes.data?.access_token) {
           freshPageToken = String(pageTokRes.data.access_token);
           const formsRes = await fetchJsonWithTimeout(
@@ -799,6 +817,7 @@ Deno.serve(async (req: Request) => {
         ok: true,
         has_write_permission: hasWritePermission,
         has_leads_permission: hasLeadsPermission,
+        leadgen_tos_accepted: leadgenTosAccepted,
         ad_account: {
           account_id: activeAcc.account_id,
           account_name: activeAcc.display_name || activeAcc.account_name || activeAcc.account_id,
@@ -1301,8 +1320,10 @@ Responde SOLO JSON válido con esta estructura exacta:
       );
       if (!adSetRes.ok || !adSetRes.data?.id) {
         await rollbackOrphanCampaign(createdCampaignId);
+        const needsTos = isMetaLeadgenTosError(adSetRes.data?.error);
         return json({
           ok: false,
+          ...(needsTos ? { needs_leadgen_tos: true, leadgen_tos_url: 'https://www.facebook.com/ads/leadgen/tos' } : {}),
           error: `Error en Conjunto de Anuncios: ${formatMetaGraphError(adSetRes.data?.error, 'Error en AdSet')}`,
         }, 400);
       }

@@ -2064,12 +2064,24 @@ export function buildAiCampaignContext(input: {
   };
 }
 
+export function isMetaLeadgenTosError(errObj: any): boolean {
+  if (!errObj || typeof errObj !== 'object') return false;
+  const subcode = Number(errObj?.error_subcode);
+  if ([1885183, 1487390, 1815195, 1885316].includes(subcode)) return true;
+  const combined = [errObj?.error_user_msg, errObj?.error_user_title, errObj?.message]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .join(' ');
+  return /leadgen.*tos|terms of service|lead.*generation.*terms|condiciones del servicio.*clientes potenciales|aceptar las condiciones.*clientes potenciales/i.test(
+    combined,
+  );
+}
+
 export function formatMetaGraphError(errObj: any, fallback: string): string {
   const baseMsg = String(
     errObj?.error_user_msg || errObj?.error_user_title || errObj?.message || fallback,
   ).trim() || fallback;
-  if (errObj?.error_subcode === 1885183 || /leadgen.*tos|terms of service/i.test(baseMsg)) {
-    return `${baseMsg} Acepta los términos de formularios de Meta para esta página en https://www.facebook.com/ads/leadgen/tos`;
+  if (isMetaLeadgenTosError(errObj)) {
+    return `${baseMsg} Acepta las condiciones de clientes potenciales para esta página en https://www.facebook.com/ads/leadgen/tos y verifica en Business Manager que el Usuario del Sistema tenga asignada esta página.`;
   }
   return baseMsg;
 }

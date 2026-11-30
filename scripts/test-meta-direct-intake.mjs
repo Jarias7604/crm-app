@@ -319,3 +319,25 @@ test('6. filterLibraryMediaByPage isolates creatives strictly to the selected Fa
   });
   assert.deepEqual(singleTenantRes.map((i) => i.id), ['ai_f1', 'st_s1']);
 });
+
+test('7. isMetaLeadgenTosError & formatMetaGraphError detect LeadGen TOS across Spanish, English, and Meta subcodes', () => {
+  const spanishErr = {
+    error_subcode: 1487390,
+    error_user_msg:
+      'No puedes publicar anuncios para clientes potenciales hasta que tu página de Facebook acepte las Condiciones del servicio de generación de clientes potenciales de Facebook.',
+  };
+  assert.equal(helpersMod.isMetaLeadgenTosError(spanishErr), true);
+  assert.match(helpersMod.formatMetaGraphError(spanishErr, 'fallback'), /leadgen\/tos/);
+
+  const englishSubcodeErr = { error_subcode: 1885183, message: 'Lead generation TOS not accepted' };
+  assert.equal(helpersMod.isMetaLeadgenTosError(englishSubcodeErr), true);
+  assert.match(helpersMod.formatMetaGraphError(englishSubcodeErr, 'fallback'), /leadgen\/tos/);
+
+  const spanishNoSubcode = {
+    message: 'Falta aceptar las Condiciones del servicio de generación de clientes potenciales',
+  };
+  assert.equal(helpersMod.isMetaLeadgenTosError(spanishNoSubcode), true);
+
+  const unrelatedErr = { error_subcode: 999999, message: 'Invalid budget amount' };
+  assert.equal(helpersMod.isMetaLeadgenTosError(unrelatedErr), false);
+});

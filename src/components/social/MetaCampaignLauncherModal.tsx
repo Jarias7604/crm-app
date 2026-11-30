@@ -6,6 +6,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Copy,
+    ExternalLink,
     Eye,
     Image as ImageIcon,
     Layers,
@@ -125,6 +126,8 @@ export function MetaCampaignLauncherModal({
     const [publishStatus, setPublishStatus] = useState<'PAUSED' | 'ACTIVE'>('PAUSED');
     const [creating, setCreating] = useState(false);
     const [needsWriteUpgrade, setNeedsWriteUpgrade] = useState(false);
+    const [needsLeadgenTos, setNeedsLeadgenTos] = useState(false);
+    const [checkingTos, setCheckingTos] = useState(false);
 
     const resetDraft = () => {
         if (companyId) {
@@ -278,6 +281,7 @@ export function MetaCampaignLauncherModal({
                 setHasWritePermission(Boolean(res.has_write_permission));
                 setHasLeadsPermission(res.has_leads_permission !== false);
                 setNeedsWriteUpgrade(!res.has_write_permission);
+                setNeedsLeadgenTos(res.leadgen_tos_accepted === false);
                 setAccountName(res.ad_account?.account_name || '');
                 setPages(res.pages || []);
                 setLeadForms(res.lead_forms || []);
@@ -387,6 +391,7 @@ export function MetaCampaignLauncherModal({
             const nextUrls = new Set(nextFlyers.map((f) => f.url));
             setFlyers(nextFlyers);
             setGalleryFilter('all');
+            setNeedsLeadgenTos(res.leadgen_tos_accepted === false);
             setLeadForms(res.lead_forms || []);
             setLeadFormId(res.lead_forms?.[0]?.id || '');
             if (mediaUrl && !nextUrls.has(mediaUrl)) {
@@ -636,6 +641,9 @@ export function MetaCampaignLauncherModal({
             if (err?.needs_write_permission) {
                 setNeedsWriteUpgrade(true);
             }
+            if (err?.needs_leadgen_tos) {
+                setNeedsLeadgenTos(true);
+            }
             toast.error(err?.message || 'No se pudo crear la campaña en Meta');
         } finally {
             setCreating(false);
@@ -704,7 +712,7 @@ export function MetaCampaignLauncherModal({
                             {relaySourceCampaign ? 'Crear relevo de campaña' : 'Nueva campaña en Meta Ads'}
                         </h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                            {accountName && accountName.toLowerCase() !== selectedPageName.toLowerCase()
+                            {accountName.trim() && accountName.trim().toLowerCase() !== selectedPageName.trim().toLowerCase()
                                 ? `${selectedPageName} · Cuenta ${accountName}`
                                 : selectedPageName}{' '}
                             · Sin salir del CRM y con trazabilidad automática de ROI
@@ -817,6 +825,62 @@ export function MetaCampaignLauncherModal({
                                         Token
                                     </button>
                                 )}
+                            </div>
+                        </div>
+                    )}
+
+                    {objective === 'OUTCOME_LEADS' && needsLeadgenTos && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 space-y-2.5">
+                            <div className="flex items-start gap-2.5">
+                                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                <div className="text-[11px] text-amber-950 leading-relaxed">
+                                    <p className="font-bold">
+                                        Falta aceptar condiciones de Meta para {selectedPageName}
+                                    </p>
+                                    <p className="mt-0.5 text-amber-900">
+                                        No se creó ninguna campaña ni se gastó $0. Meta exige aceptar 1 sola vez las Condiciones de Clientes Potenciales en Facebook (y si usas Token Permanente, asignar la página <strong>{selectedPageName}</strong> al Usuario del Sistema en Business Manager → Usuarios del sistema → Agregar activos).
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 pl-6">
+                                <a
+                                    href="https://www.facebook.com/ads/leadgen/tos"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0081FB] hover:bg-[#006FE0] text-white text-[11px] font-semibold"
+                                >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    Aceptar condiciones en Facebook
+                                </a>
+                                <button
+                                    type="button"
+                                    disabled={checkingTos}
+                                    onClick={async () => {
+                                        if (!pageId) return;
+                                        setCheckingTos(true);
+                                        try {
+                                            const res = await metaAdsService.getLaunchResources(companyId, {
+                                                ad_account_id: selectedAdAccountId,
+                                                page_id: pageId,
+                                            });
+                                            const stillBlocked = res.leadgen_tos_accepted === false;
+                                            setNeedsLeadgenTos(stillBlocked);
+                                            if (stillBlocked) {
+                                                toast.error(`Meta sigue reportando condiciones pendientes para ${selectedPageName}.`);
+                                            } else {
+                                                toast.success('Verificado. Ya puedes hacer clic en el botón de publicar.');
+                                            }
+                                        } catch (err: any) {
+                                            toast.error(err?.message || 'No se pudo verificar el estado en Meta');
+                                        } finally {
+                                            setCheckingTos(false);
+                                        }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 text-amber-950 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                                >
+                                    {checkingTos && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    Ya lo acepté, verificar
+                                </button>
                             </div>
                         </div>
                     )}
