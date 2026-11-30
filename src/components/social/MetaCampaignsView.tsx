@@ -1011,8 +1011,11 @@ export function MetaCampaignsView({
                 since={since}
                 until={until}
                 selectedAdAccountId={selectedAdAccountId}
+                canManageMetaAds={canManageMetaAds}
                 onClose={() => setSelectedCampaign(null)}
                 onOpenLead={onOpenLead}
+                onCampaignMutated={onRefresh}
+                onOpenConnect={onOpenConnect}
             />
 
             {/* Minimalist SaaS 3-Step Meta Campaign Launcher */}

@@ -3467,3 +3467,528 @@ export function buildGuardrailWhatsAppText(input: {
   lines.push('Ver: https://www.ariascrm.com/marketing/planning');
   return lines.join('\n');
 }
+
+// ── Paso 2: AdSet & Ad-level breakdown + daily budget edit validation ─────────
+
+export type AdPerformanceTag = 'winner' | 'loser' | 'issue' | 'paused' | null;
+
+export interface MetaAdSetPerformance {
+  id: string;
+  name: string;
+  status: string;
+  effective_status: string;
+  normalized_status: CampaignNormalizedStatus;
+  daily_budget: number | null;
+  lifetime_budget: number | null;
+  can_edit_daily_budget: boolean;
+  start_time: string | null;
+  end_time: string | null;
+  optimization_goal: string | null;
+  spend: number;
+  today_spend: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  link_clicks: number;
+  ctr: number;
+  cpc: number;
+  cpm: number;
+  frequency: number;
+  meta_leads: number;
+  today_leads: number;
+  cpl: number;
+  results: number;
+  result_label: string;
+  cost_per_result: number;
+  click_to_lead_pct: number;
+  ads_count: number;
+  ads_active_count: number;
+  delivery_issue: string | null;
+}
+
+export interface MetaAdPerformance {
+  id: string;
+  name: string;
+  adset_id: string | null;
+  adset_name: string | null;
+  status: string;
+  effective_status: string;
+  normalized_status: CampaignNormalizedStatus;
+  thumbnail_url: string | null;
+  headline: string | null;
+  primary_text: string | null;
+  spend: number;
+  today_spend: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  link_clicks: number;
+  ctr: number;
+  cpc: number;
+  cpm: number;
+  frequency: number;
+  meta_leads: number;
+  today_leads: number;
+  cpl: number;
+  results: number;
+  result_label: string;
+  cost_per_result: number;
+  click_to_lead_pct: number;
+  crm_leads: number;
+  crm_valid_leads: number;
+  crm_erroneous_leads: number;
+  crm_won_deals: number;
+  crm_won_amount: number;
+  roas: number | null;
+  performance_tag: AdPerformanceTag;
+  performance_reason: string | null;
+  delivery_issue: string | null;
+}
+
+export interface BudgetEditValidationResult {
+  ok: boolean;
+  error: string | null;
+  daily_budget_usd: number;
+  daily_budget_cents: number;
+  learning_reset_warning: string | null;
+}
+
+/**
+ * Validates editing daily_budget on a Meta Campaign (CBO) or AdSet (ABO).
+ * Enforces [$2, $500] range, blocks lifetime-only objects cleanly, and warns on >30% jumps.
+ */
+export function validateEntityBudgetEdit(input: {
+  currentDailyBudget?: number | null;
+  currentLifetimeBudget?: number | null;
+  nextDailyBudgetUsd: number;
+  minUsd?: number;
+  maxUsd?: number;
+}): BudgetEditValidationResult {
+  const minUsd = Number(input.minUsd) > 0 ? Number(input.minUsd) : 2;
+  const maxUsd = Number(input.maxUsd) > 0 ? Number(input.maxUsd) : 500;
+  const nextVal = Number(input.nextDailyBudgetUsd);
+
+  if (!Number.isFinite(nextVal) || nextVal < minUsd || nextVal > maxUsd) {
+    return {
+      ok: false,
+      error: `Define un presupuesto diario válido entre $${minUsd} y $${maxUsd} USD.`,
+      daily_budget_usd: 0,
+      daily_budget_cents: 0,
+      learning_reset_warning: null,
+    };
+  }
+
+  const curDaily = Number(input.currentDailyBudget) || 0;
+  const curLifetime = Number(input.currentLifetimeBudget) || 0;
+  if (curLifetime > 0 && curDaily <= 0) {
+    return {
+      ok: false,
+      error:
+        'Esta campaña/conjunto usa presupuesto total (lifetime). Meta no permite cambiarlo a diario en vivo; pausa este y crea uno nuevo con presupuesto diario ($5/día).',
+      daily_budget_usd: 0,
+      daily_budget_cents: 0,
+      learning_reset_warning: null,
+    };
+  }
+
+  const cleanUsd = round2(nextVal);
+  const cents = Math.round(cleanUsd * 100);
+  let warning: string | null = null;
+  if (curDaily > 0) {
+    const pctDelta = ((cleanUsd - curDaily) / curDaily) * 100;
+    if (pctDelta > 30) {
+      warning = `Aumento de +${Math.round(pctDelta)}% ($${curDaily.toFixed(2)} → $${cleanUsd.toFixed(2)}/día). Meta puede reiniciar la fase de aprendizaje si subes más de 30% de golpe.`;
+    }
+  }
+
+  return {
+    ok: true,
+    error: null,
+    daily_budget_usd: cleanUsd,
+    daily_budget_cents: cents,
+    learning_reset_warning: warning,
+  };
+}
+
+export interface AdLevelCrmLeadInput {
+  id: string;
+  status: string;
+  amount: number;
+  is_won: boolean;
+  ad_id?: string | null;
+  ad_name?: string | null;
+}
+
+export function buildCampaignEntityBreakdown(input: {
+  campaignMeta?: {
+    id?: string | null;
+    name?: string | null;
+    status?: string | null;
+    effective_status?: string | null;
+    objective?: string | null;
+    daily_budget?: string | number | null;
+    lifetime_budget?: string | number | null;
+    stop_time?: string | null;
+  } | null;
+  adsetsMeta?: Array<Record<string, any>>;
+  adsetsInsights?: Array<MetaInsightRowLike & { adset_id?: string | null; adset_name?: string | null }>;
+  adsetsToday?: Array<MetaInsightRowLike & { adset_id?: string | null }>;
+  adsMeta?: Array<Record<string, any>>;
+  adsInsights?: Array<MetaInsightRowLike & { ad_id?: string | null; ad_name?: string | null; adset_id?: string | null }>;
+  adsToday?: Array<MetaInsightRowLike & { ad_id?: string | null }>;
+  crmLeads?: AdLevelCrmLeadInput[];
+  wonLeads?: AdLevelCrmLeadInput[];
+  objective?: string | null;
+  campaignName?: string | null;
+  now?: Date;
+}): {
+  budget_level: 'campaign' | 'adset' | 'unknown';
+  campaign_daily_budget: number | null;
+  campaign_lifetime_budget: number | null;
+  can_edit_campaign_budget: boolean;
+  adsets: MetaAdSetPerformance[];
+  ads: MetaAdPerformance[];
+} {
+  const now = input.now || new Date();
+  const objective = input.campaignMeta?.objective || input.objective || null;
+  const campaignName = String(input.campaignMeta?.name || input.campaignName || '').trim();
+  const parseCents = (val: unknown): number | null => {
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? round2(n / 100) : null;
+  };
+
+  const cboDaily = parseCents(input.campaignMeta?.daily_budget);
+  const cboLifetime = parseCents(input.campaignMeta?.lifetime_budget);
+  const isCbo = Boolean((cboDaily && cboDaily > 0) || (cboLifetime && cboLifetime > 0));
+
+  const adsetInsMap = new Map<string, MetaInsightRowLike>();
+  for (const r of input.adsetsInsights || []) {
+    if (r?.adset_id) adsetInsMap.set(String(r.adset_id), r);
+  }
+  const adsetTodayMap = new Map<string, { spend: number; leads: number }>();
+  for (const r of input.adsetsToday || []) {
+    if (!r?.adset_id) continue;
+    adsetTodayMap.set(String(r.adset_id), {
+      spend: round2(Number(r.spend) || 0),
+      leads: extractMetaLeadCount(r.actions),
+    });
+  }
+
+  const adInsMap = new Map<string, MetaInsightRowLike>();
+  for (const r of input.adsInsights || []) {
+    if (r?.ad_id) adInsMap.set(String(r.ad_id), r);
+  }
+  const adTodayMap = new Map<string, { spend: number; leads: number }>();
+  for (const r of input.adsToday || []) {
+    if (!r?.ad_id) continue;
+    adTodayMap.set(String(r.ad_id), {
+      spend: round2(Number(r.spend) || 0),
+      leads: extractMetaLeadCount(r.actions),
+    });
+  }
+
+  // Count ads per AdSet and resolve AdSet names
+  const adsetNameById = new Map<string, string>();
+  const adsCountByAdSet = new Map<string, { total: number; active: number }>();
+  for (const ad of input.adsMeta || []) {
+    const asId = String(ad?.adset_id || '').trim();
+    if (!asId) continue;
+    const prev = adsCountByAdSet.get(asId) || { total: 0, active: 0 };
+    prev.total++;
+    if (String(ad?.effective_status || '').toUpperCase() === 'ACTIVE') prev.active++;
+    adsCountByAdSet.set(asId, prev);
+  }
+
+  const adsets: MetaAdSetPerformance[] = (input.adsetsMeta || [])
+    .filter((as) => as?.id && !['DELETED', 'ARCHIVED'].includes(String(as?.effective_status || '').toUpperCase()))
+    .map((as) => {
+      const id = String(as.id);
+      const name = String(as.name || 'Conjunto de anuncios');
+      adsetNameById.set(id, name);
+      const status = String(as.status || 'UNKNOWN').toUpperCase();
+      const effective_status = String(as.effective_status || status).toUpperCase();
+      const endTime = as.end_time ? String(as.end_time) : null;
+      const { normalized_status } = normalizeCampaignStatus(effective_status, status, endTime, now);
+      const daily_budget = parseCents(as.daily_budget);
+      const lifetime_budget = parseCents(as.lifetime_budget);
+
+      const ins = adsetInsMap.get(id);
+      const today = adsetTodayMap.get(id) || { spend: 0, leads: 0 };
+      const spend = round2(Number(ins?.spend) || 0);
+      const impressions = Math.round(Number(ins?.impressions) || 0);
+      const reach = Math.round(Number(ins?.reach) || 0);
+      const clicks = Math.round(Number(ins?.clicks) || 0);
+      const link_clicks = extractMetaLinkClicks(ins);
+      const meta_leads = extractMetaLeadCount(ins?.actions);
+      const ctr = impressions > 0 ? round2((clicks / impressions) * 100) : 0;
+      const cpc = clicks > 0 ? round2(spend / clicks) : 0;
+      const rawCpm = Number(ins?.cpm);
+      const cpm = Number.isFinite(rawCpm) && rawCpm > 0 ? round2(rawCpm) : impressions > 0 ? round2((spend / impressions) * 1000) : 0;
+      const rawFreq = Number(ins?.frequency);
+      const frequency = Number.isFinite(rawFreq) && rawFreq > 0 ? round2(rawFreq) : reach > 0 ? round2(impressions / reach) : 0;
+      const cpl = meta_leads > 0 ? round2(spend / meta_leads) : 0;
+      const clickDenom = link_clicks > 0 ? link_clicks : clicks;
+      const click_to_lead_pct = clickDenom > 0 && meta_leads > 0 ? round2((meta_leads / clickDenom) * 100) : 0;
+      const primary = ins
+        ? extractCampaignPrimaryResult(ins, objective, name || campaignName)
+        : {
+            result_type: 'leads' as CampaignResultType,
+            result_label: 'Leads (Form)',
+            results: 0,
+            cost_per_result: 0,
+            cost_per_result_label: 'Costo por lead',
+          };
+
+      const issueLabel = ISSUE_EFFECTIVE_STATUS_LABELS[effective_status]?.label || null;
+      const issueDetail = summarizeIssuesInfo(as.issues_info);
+      const delivery_issue =
+        status !== 'PAUSED' && (issueLabel || issueDetail)
+          ? [issueLabel, issueDetail].filter(Boolean).join(' · ')
+          : null;
+
+      const counts = adsCountByAdSet.get(id) || { total: 0, active: 0 };
+      return {
+        id,
+        name,
+        status,
+        effective_status,
+        normalized_status,
+        daily_budget,
+        lifetime_budget,
+        can_edit_daily_budget: !isCbo && Boolean(daily_budget && daily_budget > 0) && normalized_status !== 'completed',
+        start_time: as.start_time ? String(as.start_time) : null,
+        end_time: endTime,
+        optimization_goal: as.optimization_goal ? String(as.optimization_goal) : null,
+        spend,
+        today_spend: today.spend,
+        impressions,
+        reach,
+        clicks,
+        link_clicks,
+        ctr,
+        cpc,
+        cpm,
+        frequency,
+        meta_leads,
+        today_leads: today.leads,
+        cpl,
+        results: primary.results,
+        result_label: primary.result_label,
+        cost_per_result: primary.cost_per_result,
+        click_to_lead_pct,
+        ads_count: counts.total,
+        ads_active_count: counts.active,
+        delivery_issue,
+      };
+    })
+    .sort((a, b) => b.spend - a.spend || (a.normalized_status === 'active' ? -1 : 1));
+
+  // Build Ad-level rows
+  const ads: MetaAdPerformance[] = (input.adsMeta || [])
+    .filter((ad) => ad?.id && !['DELETED', 'ARCHIVED'].includes(String(ad?.effective_status || '').toUpperCase()))
+    .map((ad) => {
+      const id = String(ad.id);
+      const name = String(ad.name || 'Anuncio');
+      const adset_id = ad.adset_id ? String(ad.adset_id) : null;
+      const adset_name = adset_id ? adsetNameById.get(adset_id) || null : null;
+      const status = String(ad.configured_status || ad.status || 'UNKNOWN').toUpperCase();
+      const effective_status = String(ad.effective_status || status).toUpperCase();
+      const { normalized_status } = normalizeCampaignStatus(effective_status, status, null, now);
+      const creative = ad.creative && typeof ad.creative === 'object' ? ad.creative : null;
+      const thumbnail_url = creative?.thumbnail_url || creative?.image_url || null;
+      const headline = creative?.title ? String(creative.title).trim().slice(0, 120) : null;
+      const primary_text = creative?.body ? String(creative.body).trim().slice(0, 180) : null;
+
+      const ins = adInsMap.get(id);
+      const today = adTodayMap.get(id) || { spend: 0, leads: 0 };
+      const spend = round2(Number(ins?.spend) || 0);
+      const impressions = Math.round(Number(ins?.impressions) || 0);
+      const reach = Math.round(Number(ins?.reach) || 0);
+      const clicks = Math.round(Number(ins?.clicks) || 0);
+      const link_clicks = extractMetaLinkClicks(ins);
+      const meta_leads = extractMetaLeadCount(ins?.actions);
+      const ctr = impressions > 0 ? round2((clicks / impressions) * 100) : 0;
+      const cpc = clicks > 0 ? round2(spend / clicks) : 0;
+      const rawCpm = Number(ins?.cpm);
+      const cpm = Number.isFinite(rawCpm) && rawCpm > 0 ? round2(rawCpm) : impressions > 0 ? round2((spend / impressions) * 1000) : 0;
+      const rawFreq = Number(ins?.frequency);
+      const frequency = Number.isFinite(rawFreq) && rawFreq > 0 ? round2(rawFreq) : reach > 0 ? round2(impressions / reach) : 0;
+      const cpl = meta_leads > 0 ? round2(spend / meta_leads) : 0;
+      const clickDenom = link_clicks > 0 ? link_clicks : clicks;
+      const click_to_lead_pct = clickDenom > 0 && meta_leads > 0 ? round2((meta_leads / clickDenom) * 100) : 0;
+      const primary = ins
+        ? extractCampaignPrimaryResult(ins, objective, name || campaignName)
+        : {
+            result_type: 'leads' as CampaignResultType,
+            result_label: 'Leads (Form)',
+            results: 0,
+            cost_per_result: 0,
+            cost_per_result_label: 'Costo por lead',
+          };
+
+      const issueLabel = ISSUE_EFFECTIVE_STATUS_LABELS[effective_status]?.label || null;
+      const issueDetail = summarizeIssuesInfo(ad.issues_info) || summarizeReviewFeedback(ad.ad_review_feedback);
+      const delivery_issue =
+        status !== 'PAUSED' && (issueLabel || issueDetail)
+          ? [issueLabel, issueDetail].filter(Boolean).join(' · ')
+          : null;
+
+      return {
+        id,
+        name,
+        adset_id,
+        adset_name,
+        status,
+        effective_status,
+        normalized_status,
+        thumbnail_url,
+        headline,
+        primary_text,
+        spend,
+        today_spend: today.spend,
+        impressions,
+        reach,
+        clicks,
+        link_clicks,
+        ctr,
+        cpc,
+        cpm,
+        frequency,
+        meta_leads,
+        today_leads: today.leads,
+        cpl,
+        results: primary.results,
+        result_label: primary.result_label,
+        cost_per_result: primary.cost_per_result,
+        click_to_lead_pct,
+        crm_leads: 0,
+        crm_valid_leads: 0,
+        crm_erroneous_leads: 0,
+        crm_won_deals: 0,
+        crm_won_amount: 0,
+        roas: null,
+        performance_tag: null as AdPerformanceTag,
+        performance_reason: null as string | null,
+        delivery_issue,
+      };
+    });
+
+  // Attribute CRM leads and won deals per Ad (exact ad_id first, then ad_name match)
+  const adById = new Map(ads.map((a) => [a.id, a]));
+  const matchAd = (item: AdLevelCrmLeadInput): MetaAdPerformance | undefined => {
+    const cleanId = String(item.ad_id || '').trim();
+    if (cleanId && adById.has(cleanId)) return adById.get(cleanId);
+    const lbl = String(item.ad_name || '').trim();
+    if (!lbl) return undefined;
+    const exact = ads.find((a) => normalizeCampaignKey(a.name) === normalizeCampaignKey(lbl));
+    if (exact) return exact;
+    return ads.find((a) => matchCampaignLabel(lbl, a.name));
+  };
+
+  const wonIdsByAd = new Map<string, Set<string>>(ads.map((a) => [a.id, new Set<string>()]));
+  for (const lead of input.crmLeads || []) {
+    const target = matchAd(lead);
+    if (!target) continue;
+    target.crm_leads++;
+    const stage = classifyLeadPipelineStage(lead.status);
+    if (stage === 'erroneous') target.crm_erroneous_leads++;
+    else target.crm_valid_leads++;
+    if (lead.is_won) {
+      const set = wonIdsByAd.get(target.id)!;
+      if (!set.has(lead.id)) {
+        set.add(lead.id);
+        target.crm_won_deals++;
+        target.crm_won_amount = round2(target.crm_won_amount + (Number(lead.amount) || 0));
+      }
+    }
+  }
+  for (const won of input.wonLeads || []) {
+    const target = matchAd(won);
+    if (!target) continue;
+    const set = wonIdsByAd.get(target.id)!;
+    if (!set.has(won.id)) {
+      set.add(won.id);
+      target.crm_won_deals++;
+      target.crm_won_amount = round2(target.crm_won_amount + (Number(won.amount) || 0));
+    }
+  }
+
+  for (const ad of ads) {
+    if (ad.spend > 0 && ad.crm_won_amount > 0) {
+      ad.roas = round2(ad.crm_won_amount / ad.spend);
+    }
+  }
+
+  // Tag winner / loser / issue / paused deterministically
+  const leadAds = ads.filter((a) => a.meta_leads > 0 && a.spend > 0);
+  const totalLeadAdSpend = leadAds.reduce((acc, a) => acc + a.spend, 0);
+  const totalLeadAdCount = leadAds.reduce((acc, a) => acc + a.meta_leads, 0);
+  const avgAdCpl = totalLeadAdCount > 0 ? totalLeadAdSpend / totalLeadAdCount : 0;
+
+  let winnerAdId: string | null = null;
+  const adsWithSales = ads.filter((a) => a.crm_won_amount > 0 && a.spend > 0);
+  if (adsWithSales.length > 0) {
+    const best = [...adsWithSales].sort((a, b) => (b.roas || 0) - (a.roas || 0) || b.crm_won_amount - a.crm_won_amount)[0];
+    winnerAdId = best.id;
+    best.performance_tag = 'winner';
+    best.performance_reason = `Ganador · ROAS ${best.roas}x (${best.crm_won_deals} venta${best.crm_won_deals === 1 ? '' : 's'} CRM)`;
+  } else if (leadAds.length >= 2) {
+    const multi = leadAds.filter((a) => a.meta_leads >= 2);
+    const pool = multi.length > 0 ? multi : leadAds;
+    const best = [...pool].sort((a, b) => a.cpl - b.cpl || b.meta_leads - a.meta_leads)[0];
+    winnerAdId = best.id;
+    best.performance_tag = 'winner';
+    best.performance_reason = `Mejor CPL ($${best.cpl.toFixed(2)} · ${best.meta_leads} leads)`;
+  }
+
+  const isLeadsObj =
+    String(objective || '').toUpperCase() === 'OUTCOME_LEADS' ||
+    String(objective || '').toUpperCase() === 'LEAD_GENERATION' ||
+    totalLeadAdCount > 0;
+
+  for (const ad of ads) {
+    if (ad.delivery_issue) {
+      ad.performance_tag = 'issue';
+      ad.performance_reason = ad.delivery_issue;
+      continue;
+    }
+    if (ad.id === winnerAdId) continue;
+    if (ad.status === 'PAUSED') {
+      ad.performance_tag = 'paused';
+      ad.performance_reason = 'Pausado manualmente';
+      continue;
+    }
+    if (isLeadsObj && ad.spend >= 15 && ad.meta_leads === 0) {
+      ad.performance_tag = 'loser';
+      ad.performance_reason = `Gastó $${ad.spend.toFixed(2)} sin leads — conviene pausar`;
+    } else if (isLeadsObj && ad.meta_leads > 0 && avgAdCpl > 0 && ad.cpl >= Math.max(avgAdCpl * 1.4, 18)) {
+      ad.performance_tag = 'loser';
+      ad.performance_reason = `CPL alto ($${ad.cpl.toFixed(2)} vs prom. $${avgAdCpl.toFixed(2)})`;
+    } else if (ad.spend >= 10 && ad.frequency >= 3.0) {
+      ad.performance_tag = 'loser';
+      ad.performance_reason = `Fatiga creativa (${ad.frequency}x) — rotar anuncio`;
+    }
+  }
+
+  ads.sort((a, b) => b.spend - a.spend || (a.normalized_status === 'active' ? -1 : 1));
+
+  const hasAdSetBudget = adsets.some((as) => (as.daily_budget || 0) > 0 || (as.lifetime_budget || 0) > 0);
+  const budget_level: 'campaign' | 'adset' | 'unknown' = isCbo ? 'campaign' : hasAdSetBudget ? 'adset' : 'unknown';
+
+  return {
+    budget_level,
+    campaign_daily_budget: cboDaily,
+    campaign_lifetime_budget: cboLifetime,
+    can_edit_campaign_budget:
+      budget_level === 'campaign' &&
+      Boolean(cboDaily && cboDaily > 0) &&
+      normalizeCampaignStatus(
+        input.campaignMeta?.effective_status,
+        input.campaignMeta?.status,
+        input.campaignMeta?.stop_time,
+        now,
+      ).normalized_status !== 'completed',
+    adsets,
+    ads,
+  };
+}

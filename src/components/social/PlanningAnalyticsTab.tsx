@@ -2513,8 +2513,11 @@ export function PlanningAnalyticsTab({
                 since={since}
                 until={until}
                 selectedAdAccountId={selectedAdAccountId}
+                canManageMetaAds={canManageMetaAds}
                 onClose={() => setOverviewSelectedCampaign(null)}
                 onOpenLead={openLeadInCrm}
+                onCampaignMutated={loadInsights}
+                onOpenConnect={onOpenConnect}
             />
 
             <MetaGuardrailModal

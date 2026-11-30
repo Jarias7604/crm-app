@@ -1368,3 +1368,104 @@ test('29. escapeHtml, canManageMetaAdsRole, normalizeWhatsAppDigits and WhatsApp
   });
   assert.ok(txt.includes('auto-pausada') && txt.includes('$25.50') && txt.includes('PAUSED'));
 });
+
+test('30. validateEntityBudgetEdit enforces $2-$500, blocks lifetime-only, and warns on >30% jump', () => {
+  const { validateEntityBudgetEdit } = mod;
+
+  const low = validateEntityBudgetEdit({ currentDailyBudget: 5, nextDailyBudgetUsd: 1 });
+  assert.equal(low.ok, false);
+
+  const high = validateEntityBudgetEdit({ currentDailyBudget: 5, nextDailyBudgetUsd: 600 });
+  assert.equal(high.ok, false);
+
+  const lifetimeBlocked = validateEntityBudgetEdit({ currentDailyBudget: null, currentLifetimeBudget: 150, nextDailyBudgetUsd: 8 });
+  assert.equal(lifetimeBlocked.ok, false);
+  assert.ok(lifetimeBlocked.error.includes('lifetime'));
+
+  const safeStep = validateEntityBudgetEdit({ currentDailyBudget: 5, nextDailyBudgetUsd: 6 });
+  assert.equal(safeStep.ok, true);
+  assert.equal(safeStep.daily_budget_cents, 600);
+  assert.equal(safeStep.learning_reset_warning, null);
+
+  const bigJump = validateEntityBudgetEdit({ currentDailyBudget: 5, nextDailyBudgetUsd: 8.5 });
+  assert.equal(bigJump.ok, true);
+  assert.equal(bigJump.daily_budget_usd, 8.5);
+  assert.equal(bigJump.daily_budget_cents, 850);
+  assert.ok(bigJump.learning_reset_warning && bigJump.learning_reset_warning.includes('+70%'));
+});
+
+test('31. buildCampaignEntityBreakdown attributes CRM sales/erroneous per Ad and flags winner, loser, issue, paused', () => {
+  const { buildCampaignEntityBreakdown } = mod;
+  const out = buildCampaignEntityBreakdown({
+    campaignMeta: { id: 'c1', name: 'ERP LEADS', status: 'ACTIVE', effective_status: 'ACTIVE', objective: 'OUTCOME_LEADS' },
+    adsetsMeta: [
+      { id: 'as1', name: 'AdSet B2B', status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget: '500' },
+    ],
+    adsetsInsights: [
+      { adset_id: 'as1', spend: '100', impressions: '10000', reach: '6000', clicks: '200', inline_link_clicks: '150', actions: [{ action_type: 'lead', value: '8' }] },
+    ],
+    adsetsToday: [{ adset_id: 'as1', spend: '4.50', actions: [{ action_type: 'lead', value: '1' }] }],
+    adsMeta: [
+      { id: 'ad1', name: 'Video ERP DTE', adset_id: 'as1', status: 'ACTIVE', effective_status: 'ACTIVE', creative: { thumbnail_url: 'https://img/1.jpg', title: 'ERP SV' } },
+      { id: 'ad2', name: 'Flyer Quemado', adset_id: 'as1', status: 'ACTIVE', effective_status: 'ACTIVE' },
+      { id: 'ad3', name: 'Flyer Rechazado', adset_id: 'as1', status: 'ACTIVE', effective_status: 'DISAPPROVED', ad_review_feedback: { global: { POLICY: 'Rechazo' } } },
+      { id: 'ad4', name: 'Video Viejo', adset_id: 'as1', status: 'PAUSED', effective_status: 'PAUSED' },
+    ],
+    adsInsights: [
+      { ad_id: 'ad1', spend: '50', impressions: '5000', reach: '3500', clicks: '120', inline_link_clicks: '100', actions: [{ action_type: 'lead', value: '8' }] },
+      { ad_id: 'ad2', spend: '25', impressions: '2500', reach: '1500', clicks: '40', actions: [] },
+    ],
+    adsToday: [{ ad_id: 'ad1', spend: '3.25', actions: [{ action_type: 'lead', value: '1' }] }],
+    crmLeads: [
+      { id: 'l1', status: 'Cerrado', amount: 400, is_won: true, ad_id: 'ad1', ad_name: 'Video ERP DTE' },
+      { id: 'l2', status: 'Erróneo', amount: 0, is_won: false, ad_id: null, ad_name: 'Video ERP DTE' },
+    ],
+    wonLeads: [
+      { id: 'l1', status: 'Cerrado', amount: 400, is_won: true, ad_id: 'ad1', ad_name: 'Video ERP DTE' },
+    ],
+    now: new Date('2026-11-30T18:00:00Z'),
+  });
+
+  assert.equal(out.budget_level, 'adset');
+  assert.equal(out.can_edit_campaign_budget, false);
+  assert.equal(out.adsets[0].can_edit_daily_budget, true);
+  assert.equal(out.adsets[0].daily_budget, 5);
+  assert.equal(out.adsets[0].today_spend, 4.5);
+
+  const ad1 = out.ads.find((a) => a.id === 'ad1');
+  const ad2 = out.ads.find((a) => a.id === 'ad2');
+  const ad3 = out.ads.find((a) => a.id === 'ad3');
+  const ad4 = out.ads.find((a) => a.id === 'ad4');
+  assert.equal(ad1.performance_tag, 'winner');
+  assert.equal(ad1.crm_won_deals, 1);
+  assert.equal(ad1.crm_won_amount, 400);
+  assert.equal(ad1.crm_erroneous_leads, 1);
+  assert.equal(ad1.roas, 8);
+  assert.equal(ad1.today_spend, 3.25);
+  assert.equal(ad2.performance_tag, 'loser');
+  assert.equal(ad3.performance_tag, 'issue');
+  assert.equal(ad4.performance_tag, 'paused');
+});
+
+test('32. buildCampaignEntityBreakdown distinguishes CBO daily vs ABO lifetime editability', () => {
+  const { buildCampaignEntityBreakdown } = mod;
+  const cbo = buildCampaignEntityBreakdown({
+    campaignMeta: { id: 'c1', name: 'CBO', status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget: '1000' },
+    adsetsMeta: [{ id: 'as1', name: 'S1', status: 'ACTIVE', effective_status: 'ACTIVE' }],
+    now: new Date('2026-11-30T18:00:00Z'),
+  });
+  assert.equal(cbo.budget_level, 'campaign');
+  assert.equal(cbo.campaign_daily_budget, 10);
+  assert.equal(cbo.can_edit_campaign_budget, true);
+  assert.equal(cbo.adsets[0].can_edit_daily_budget, false);
+
+  const aboLifetime = buildCampaignEntityBreakdown({
+    campaignMeta: { id: 'c2', name: 'ABO LT', status: 'ACTIVE', effective_status: 'ACTIVE' },
+    adsetsMeta: [{ id: 'as2', name: 'S2', status: 'ACTIVE', effective_status: 'ACTIVE', lifetime_budget: '15000' }],
+    now: new Date('2026-11-30T18:00:00Z'),
+  });
+  assert.equal(aboLifetime.budget_level, 'adset');
+  assert.equal(aboLifetime.can_edit_campaign_budget, false);
+  assert.equal(aboLifetime.adsets[0].can_edit_daily_budget, false);
+  assert.equal(aboLifetime.adsets[0].lifetime_budget, 150);
+});

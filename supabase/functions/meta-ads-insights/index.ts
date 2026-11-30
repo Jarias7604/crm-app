@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   aggregateMetaInsights,
   buildAiCampaignContext,
+  buildCampaignEntityBreakdown,
   buildCarouselChildAttachments,
   buildGuardrailWhatsAppText,
   buildMetaLeadFormQuestions,
@@ -36,6 +37,8 @@ import {
   parseDataUrlToBase64,
   resolveEffectiveCampaignBudget,
   resolveWonDealAmount,
+  validateEntityBudgetEdit,
+  type AdLevelCrmLeadInput,
   type CampaignTodayMetrics,
   type CrmAttributionLeadInput,
   type ExtractedLeadFormOption,
@@ -2006,6 +2009,220 @@ Responde SOLO JSON válido con esta estructura exacta:
       });
     }
 
+    // ── ACTION: toggle_entity_status (Pause/Activate individual AdSet or Ad) ────
+    if (action === 'toggle_entity_status') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const entityType = payload?.entity_type === 'adset' ? 'adset' : payload?.entity_type === 'ad' ? 'ad' : '';
+      const entityId = String(payload?.entity_id || '').trim();
+      const nextStatus = payload?.status === 'ACTIVE' ? 'ACTIVE' : payload?.status === 'PAUSED' ? 'PAUSED' : '';
+      if (!entityType || !/^\d+$/.test(entityId) || !nextStatus) {
+        return json({ ok: false, error: 'Parámetros inválidos (entity_type, entity_id, status).' }, 400);
+      }
+
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Cuenta Meta Ads no encontrada' }, 404);
+      }
+      const tokenParam = encodeURIComponent(activeAcc.access_token);
+
+      // Ownership check: ensure entity belongs to this company's connected Ad Account (anti-IDOR)
+      const preRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${entityId}?fields=id,account_id,name,status,effective_status&access_token=${tokenParam}`,
+        8000,
+      );
+      if (!preRes.ok || preRes.data?.error) {
+        return json({
+          ok: false,
+          error: formatMetaGraphError(preRes.data?.error, `No se pudo leer el ${entityType === 'ad' ? 'anuncio' : 'conjunto'} en Meta.`),
+        }, 400);
+      }
+      const ownerAccId = normalizeAdAccountId(preRes.data?.account_id);
+      if (ownerAccId && ownerAccId !== activeAcc.account_id) {
+        return json({ ok: false, error: 'El elemento no pertenece a la cuenta publicitaria activa.' }, 403);
+      }
+
+      const updateRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${entityId}`,
+        { status: nextStatus, access_token: activeAcc.access_token },
+      );
+      if (!updateRes.ok || updateRes.data?.error) {
+        const errObj = updateRes.data?.error;
+        if (isMetaPermissionError(errObj)) {
+          return json(
+            {
+              ok: false,
+              needs_write_permission: true,
+              error: 'Tu conexión Meta Ads necesita permiso ads_management para activar o pausar anuncios y conjuntos.',
+            },
+            403,
+          );
+        }
+        return json({
+          ok: false,
+          error: formatMetaGraphError(errObj, `Meta rechazó actualizar el ${entityType === 'ad' ? 'anuncio' : 'conjunto'}.`),
+        }, 400);
+      }
+
+      // Live read-back verification from Meta
+      const verifyRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${entityId}?fields=status,effective_status&access_token=${tokenParam}`,
+        6000,
+      ).catch(() => null);
+      const verifiedOk = Boolean(verifyRes?.ok && !verifyRes?.data?.error && verifyRes?.data?.status);
+      const verifiedStatus = verifiedOk ? String(verifyRes!.data.status).toUpperCase() : 'UNVERIFIED';
+      const verifiedEffectiveStatus = verifiedOk
+        ? String(verifyRes!.data.effective_status || verifiedStatus).toUpperCase()
+        : 'UNVERIFIED';
+
+      if (verifiedOk && verifiedStatus !== nextStatus) {
+        return json(
+          {
+            ok: false,
+            error: `Meta devolvió estado ${verifiedStatus} en lugar de ${nextStatus}. Revisa en Meta Ads Manager.`,
+            verified_status: verifiedStatus,
+          },
+          409,
+        );
+      }
+
+      return json({
+        ok: true,
+        entity_type: entityType,
+        entity_id: entityId,
+        entity_name: String(preRes.data?.name || ''),
+        status: nextStatus,
+        verified_status: verifiedStatus,
+        verified_effective_status: verifiedEffectiveStatus,
+      });
+    }
+
+    // ── ACTION: update_entity_budget (Edit daily_budget on Campaign [CBO] or AdSet [ABO]) ──
+    if (action === 'update_entity_budget') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const entityType = payload?.entity_type === 'campaign' ? 'campaign' : payload?.entity_type === 'adset' ? 'adset' : '';
+      const entityId = String(payload?.entity_id || '').trim();
+      const nextBudgetRaw = Number(payload?.daily_budget_usd);
+      if (!entityType || !/^\d+$/.test(entityId)) {
+        return json({ ok: false, error: 'Parámetros inválidos (entity_type, entity_id).' }, 400);
+      }
+
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Cuenta Meta Ads no encontrada' }, 404);
+      }
+      const tokenParam = encodeURIComponent(activeAcc.access_token);
+
+      const fields = entityType === 'adset'
+        ? 'id,account_id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id'
+        : 'id,account_id,name,status,effective_status,daily_budget,lifetime_budget';
+      const preRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${entityId}?fields=${encodeURIComponent(fields)}&access_token=${tokenParam}`,
+        8000,
+      );
+      if (!preRes.ok || preRes.data?.error) {
+        return json({
+          ok: false,
+          error: formatMetaGraphError(preRes.data?.error, 'No se pudo leer el presupuesto actual en Meta.'),
+        }, 400);
+      }
+      const ownerAccId = normalizeAdAccountId(preRes.data?.account_id);
+      if (ownerAccId && ownerAccId !== activeAcc.account_id) {
+        return json({ ok: false, error: 'El elemento no pertenece a la cuenta publicitaria activa.' }, 403);
+      }
+
+      const curDaily = Number(preRes.data?.daily_budget) > 0 ? Number((Number(preRes.data.daily_budget) / 100).toFixed(2)) : null;
+      const curLifetime = Number(preRes.data?.lifetime_budget) > 0 ? Number((Number(preRes.data.lifetime_budget) / 100).toFixed(2)) : null;
+      const validation = validateEntityBudgetEdit({
+        currentDailyBudget: curDaily,
+        currentLifetimeBudget: curLifetime,
+        nextDailyBudgetUsd: nextBudgetRaw,
+      });
+      if (!validation.ok) {
+        return json({ ok: false, error: validation.error }, 400);
+      }
+
+      const updateRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${entityId}`,
+        { daily_budget: String(validation.daily_budget_cents), access_token: activeAcc.access_token },
+      );
+      if (!updateRes.ok || updateRes.data?.error) {
+        const errObj = updateRes.data?.error;
+        if (isMetaPermissionError(errObj)) {
+          return json(
+            {
+              ok: false,
+              needs_write_permission: true,
+              error: 'Tu conexión Meta Ads necesita permiso ads_management para editar presupuestos.',
+            },
+            403,
+          );
+        }
+        return json({
+          ok: false,
+          error: formatMetaGraphError(errObj, 'Meta rechazó actualizar el presupuesto diario.'),
+        }, 400);
+      }
+
+      // Live read-back verification from Meta
+      const verifyRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${entityId}?fields=id,daily_budget,lifetime_budget,status,effective_status&access_token=${tokenParam}`,
+        6000,
+      ).catch(() => null);
+      const verifiedCents = Number(verifyRes?.data?.daily_budget);
+      const verifiedDailyUsd =
+        verifyRes?.ok && Number.isFinite(verifiedCents) && verifiedCents > 0
+          ? Number((verifiedCents / 100).toFixed(2))
+          : validation.daily_budget_usd;
+
+      if (verifyRes?.ok && Number.isFinite(verifiedCents) && verifiedCents !== validation.daily_budget_cents) {
+        return json(
+          {
+            ok: false,
+            error: `Meta reportó $${verifiedDailyUsd.toFixed(2)}/día en lugar de $${validation.daily_budget_usd.toFixed(2)}/día. Revisa en Meta Ads Manager.`,
+            verified_daily_budget_usd: verifiedDailyUsd,
+          },
+          409,
+        );
+      }
+
+      // Keep meta_crm_campaigns.daily_budget_usd in sync so the 15-min guardrail uses the new budget
+      const parentCampaignId = entityType === 'campaign' ? entityId : String(preRes.data?.campaign_id || '').trim();
+      if (parentCampaignId) {
+        try {
+          let syncedCampaignDaily = verifiedDailyUsd;
+          if (entityType === 'adset') {
+            const siblingRes = await fetchJsonWithTimeout(
+              `https://graph.facebook.com/${META_API_VERSION}/${parentCampaignId}/adsets?fields=id,status,effective_status,daily_budget&limit=50&access_token=${tokenParam}`,
+              8000,
+            ).catch(() => null);
+            if (siblingRes?.ok && Array.isArray(siblingRes.data?.data)) {
+              const activeSum = siblingRes.data.data
+                .filter((s: any) => String(s?.effective_status || s?.status || '').toUpperCase() === 'ACTIVE')
+                .reduce((acc: number, s: any) => acc + (Number(s?.daily_budget) > 0 ? Number(s.daily_budget) / 100 : 0), 0);
+              if (activeSum > 0) syncedCampaignDaily = Number(activeSum.toFixed(2));
+            }
+          }
+          await supabase
+            .from('meta_crm_campaigns')
+            .update({ daily_budget_usd: syncedCampaignDaily, updated_at: new Date().toISOString() })
+            .eq('company_id', companyId)
+            .eq('campaign_id', parentCampaignId);
+        } catch (syncErr: any) {
+          console.warn('[meta-ads-insights] guardrail budget sync warning:', syncErr?.message || syncErr);
+        }
+      }
+
+      return json({
+        ok: true,
+        entity_type: entityType,
+        entity_id: entityId,
+        entity_name: String(preRes.data?.name || ''),
+        previous_daily_budget_usd: curDaily,
+        verified_daily_budget_usd: verifiedDailyUsd,
+        learning_reset_warning: validation.learning_reset_warning,
+      });
+    }
+
     // ── ACTION: get_guardrail_status / save_guardrail_rule / run_guardrail_check_now / acknowledge_guardrail_event ──
     if (action === 'get_guardrail_status') {
       const [{ data: rules }, { data: events }, { data: heartbeat }] = await Promise.all([
@@ -2826,12 +3043,107 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       const timeRangeParam = encodeURIComponent(JSON.stringify({ since, until }));
       const tokenParam = encodeURIComponent(activeAcc.access_token || '');
+      const sinceTs = `${since}T00:00:00-06:00`;
+      const untilTs = `${until}T23:59:59.999-06:00`;
+
       const detailUrl =
         `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/insights` +
         `?fields=date_start,date_stop,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions` +
         `&time_range=${timeRangeParam}&time_increment=1&limit=120&access_token=${tokenParam}`;
 
-      const detailRes = await fetchJsonWithTimeout(detailUrl);
+      const campMetaUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}` +
+        `?fields=id,name,status,effective_status,objective,daily_budget,lifetime_budget,stop_time&access_token=${tokenParam}`;
+
+      const adsetsMetaUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/adsets` +
+        `?fields=${encodeURIComponent('id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal,issues_info')}&limit=50&access_token=${tokenParam}`;
+
+      const adsetsInsUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/insights` +
+        `?level=adset&fields=adset_id,adset_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions` +
+        `&time_range=${timeRangeParam}&limit=100&access_token=${tokenParam}`;
+
+      const adsetsTodayUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/insights` +
+        `?level=adset&fields=adset_id,spend,actions&date_preset=today&limit=100&access_token=${tokenParam}`;
+
+      const adsMetaFullUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/ads` +
+        `?fields=${encodeURIComponent('id,name,adset_id,status,configured_status,effective_status,issues_info,ad_review_feedback,creative{id,thumbnail_url,image_url,title,body}')}&limit=100&access_token=${tokenParam}`;
+
+      const adsInsUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/insights` +
+        `?level=ad&fields=ad_id,ad_name,adset_id,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions` +
+        `&time_range=${timeRangeParam}&limit=100&access_token=${tokenParam}`;
+
+      const adsTodayUrl =
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/insights` +
+        `?level=ad&fields=ad_id,spend,actions&date_preset=today&limit=100&access_token=${tokenParam}`;
+
+      const [
+        detailRes,
+        campMetaRes,
+        adsetsMetaRes,
+        adsetsInsRes,
+        adsetsTodayRes,
+        adsMetaResPrimary,
+        adsInsRes,
+        adsTodayRes,
+        crmLeadsRes,
+        wonLeadsRes,
+      ] = await Promise.all([
+        fetchJsonWithTimeout(detailUrl),
+        fetchJsonWithTimeout(campMetaUrl, 8000).catch(() => null),
+        fetchJsonWithTimeout(adsetsMetaUrl, 8000).catch(() => null),
+        fetchJsonWithTimeout(adsetsInsUrl, 10000).catch(() => null),
+        fetchJsonWithTimeout(adsetsTodayUrl, 8000).catch(() => null),
+        fetchJsonWithTimeout(adsMetaFullUrl, 10000).catch(() => null),
+        fetchJsonWithTimeout(adsInsUrl, 10000).catch(() => null),
+        fetchJsonWithTimeout(adsTodayUrl, 8000).catch(() => null),
+        supabase
+          .from('leads')
+          .select('id, status, value, closing_amount, meta_campaign_name, raw_meta_payload')
+          .eq('company_id', companyId)
+          .gte('created_at', sinceTs)
+          .lte('created_at', untilTs)
+          .limit(3000),
+        supabase
+          .from('leads')
+          .select('id, status, value, closing_amount, meta_campaign_name, raw_meta_payload')
+          .eq('company_id', companyId)
+          .in('status', ['Cerrado', 'Cliente'])
+          .gte('internal_won_date', sinceTs)
+          .lte('internal_won_date', untilTs)
+          .limit(1000),
+      ]);
+
+      let adsetsMetaRows: any[] = [];
+      if (adsetsMetaRes?.ok && !adsetsMetaRes?.data?.error && Array.isArray(adsetsMetaRes?.data?.data)) {
+        adsetsMetaRows = adsetsMetaRes.data.data;
+      } else {
+        const adsetsMetaFallbackUrl =
+          `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/adsets` +
+          `?fields=${encodeURIComponent('id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal')}&limit=50&access_token=${tokenParam}`;
+        const fallbackAsRes = await fetchJsonWithTimeout(adsetsMetaFallbackUrl, 8000).catch(() => null);
+        if (fallbackAsRes?.ok && !fallbackAsRes?.data?.error && Array.isArray(fallbackAsRes?.data?.data)) {
+          adsetsMetaRows = fallbackAsRes.data.data;
+        }
+      }
+
+      let adsMetaRows: any[] = [];
+      if (adsMetaResPrimary?.ok && !adsMetaResPrimary?.data?.error && Array.isArray(adsMetaResPrimary?.data?.data)) {
+        adsMetaRows = adsMetaResPrimary.data.data;
+      } else {
+        const adsMetaFallbackUrl =
+          `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/ads` +
+          `?fields=${encodeURIComponent('id,name,adset_id,status,effective_status,creative{thumbnail_url,image_url}')}&limit=100&access_token=${tokenParam}`;
+        const fallbackRes = await fetchJsonWithTimeout(adsMetaFallbackUrl, 8000).catch(() => null);
+        if (fallbackRes?.ok && !fallbackRes?.data?.error && Array.isArray(fallbackRes?.data?.data)) {
+          adsMetaRows = fallbackRes.data.data;
+        }
+      }
+
       let metaError: string | null = null;
       if (!detailRes.ok || detailRes.data?.error) {
         metaError = detailRes.data?.error?.message || `Meta API HTTP ${detailRes.status}`;
@@ -2879,12 +3191,45 @@ Responde SOLO JSON válido con esta estructura exacta:
         .filter(Boolean)
         .sort((a: any, b: any) => a.date.localeCompare(b.date));
 
+      const mapCrmLeadForAd = (l: any): AdLevelCrmLeadInput => {
+        const rawMeta = l?.raw_meta_payload && typeof l.raw_meta_payload === 'object' ? l.raw_meta_payload : null;
+        return {
+          id: String(l.id),
+          status: String(l.status || 'Nuevo'),
+          amount: resolveWonDealAmount(l),
+          is_won: l.status === 'Cerrado' || l.status === 'Cliente',
+          ad_id: rawMeta?.ad_id ? String(rawMeta.ad_id) : null,
+          ad_name: rawMeta?.ad_name || rawMeta?.fields?.['ANUNCIO DE CONVERSION'] || l.meta_campaign_name || null,
+        };
+      };
+
+      const breakdown = buildCampaignEntityBreakdown({
+        campaignMeta: campMetaRes?.ok && !campMetaRes?.data?.error ? campMetaRes.data : null,
+        adsetsMeta: adsetsMetaRows,
+        adsetsInsights: Array.isArray(adsetsInsRes?.data?.data) ? adsetsInsRes.data.data : [],
+        adsetsToday: Array.isArray(adsetsTodayRes?.data?.data) ? adsetsTodayRes.data.data : [],
+        adsMeta: adsMetaRows,
+        adsInsights: Array.isArray(adsInsRes?.data?.data) ? adsInsRes.data.data : [],
+        adsToday: Array.isArray(adsTodayRes?.data?.data) ? adsTodayRes.data.data : [],
+        crmLeads: (crmLeadsRes?.data || []).map(mapCrmLeadForAd),
+        wonLeads: (wonLeadsRes?.data || []).map(mapCrmLeadForAd),
+        objective,
+        campaignName: campMetaRes?.data?.name || null,
+      });
+
       return json({
         ok: true,
         campaign_id: campaignId,
         since,
         until,
         daily,
+        budget_level: breakdown.budget_level,
+        campaign_daily_budget: breakdown.campaign_daily_budget,
+        campaign_lifetime_budget: breakdown.campaign_lifetime_budget,
+        can_edit_campaign_budget: breakdown.can_edit_campaign_budget,
+        adsets: breakdown.adsets,
+        ads: breakdown.ads,
+        can_manage_meta_ads: auth.canManageMetaAds,
         ...(metaError ? { meta_error: metaError } : {}),
       });
     }

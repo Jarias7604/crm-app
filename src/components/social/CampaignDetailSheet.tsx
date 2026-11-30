@@ -1,5 +1,17 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, Clock, ExternalLink, Loader2, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+    AlertTriangle,
+    Award,
+    Check,
+    Clock,
+    ExternalLink,
+    Loader2,
+    Pause,
+    Pencil,
+    Play,
+    X,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
 import {
     Area,
     Bar,
@@ -12,8 +24,11 @@ import {
 } from 'recharts';
 import {
     metaAdsService,
+    type MetaAdPerformance,
+    type MetaAdSetPerformance,
     type MetaAdsCampaignPoint,
     type MetaCampaignDailyPoint,
+    type MetaCampaignDetailResponse,
 } from '../../services/social/metaAdsService';
 import { MetaAdsIcon } from './SocialBrandKit';
 import {
@@ -30,8 +45,99 @@ interface CampaignDetailSheetProps {
     since: string;
     until: string;
     selectedAdAccountId?: string;
+    canManageMetaAds?: boolean;
     onClose: () => void;
     onOpenLead: (leadId: string) => void;
+    onCampaignMutated?: () => void;
+    onOpenConnect?: () => void;
+}
+
+const QUICK_BUDGET_PRESETS = [5, 8, 10, 15, 20];
+
+function InlineDailyBudgetEditor({
+    currentUsd,
+    saving,
+    onSave,
+    onCancel,
+}: {
+    currentUsd: number;
+    saving: boolean;
+    onSave: (nextUsd: number) => void;
+    onCancel: () => void;
+}) {
+    const [val, setVal] = useState(String(Math.round(currentUsd) || 5));
+    const num = Number(val);
+    const valid = Number.isFinite(num) && num >= 2 && num <= 500;
+    const pctJump = currentUsd > 0 && valid ? ((num - currentUsd) / currentUsd) * 100 : 0;
+
+    return (
+        <div
+            onClick={(e) => e.stopPropagation()}
+            className="mt-2 rounded-xl border border-blue-200 bg-blue-50/60 p-2.5 space-y-2"
+            data-testid="inline-budget-editor"
+        >
+            <div className="flex flex-wrap items-center gap-1.5">
+                <div className="relative w-24">
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">$</span>
+                    <input
+                        type="number"
+                        min={2}
+                        max={500}
+                        step={1}
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        aria-label="Nuevo presupuesto diario USD"
+                        className="w-full pl-5 pr-2 py-1 rounded-lg border border-blue-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                </div>
+                <div className="flex items-center gap-1">
+                    {QUICK_BUDGET_PRESETS.map((p) => (
+                        <button
+                            key={p}
+                            type="button"
+                            onClick={() => setVal(String(p))}
+                            className={`px-2 py-1 rounded-md text-[10.5px] font-bold cursor-pointer transition ${
+                                Number(val) === p
+                                    ? 'bg-[#1D4ED8] text-white'
+                                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                            }`}
+                        >
+                            ${p}
+                        </button>
+                    ))}
+                </div>
+                <div className="flex items-center gap-1 ml-auto">
+                    <button
+                        type="button"
+                        disabled={!valid || saving}
+                        onClick={() => valid && onSave(Number(num.toFixed(2)))}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                        {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                        Guardar
+                    </button>
+                    <button
+                        type="button"
+                        disabled={saving}
+                        onClick={onCancel}
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[10.5px] font-semibold text-slate-600 cursor-pointer"
+                    >
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+            {pctJump > 30 && (
+                <p className="text-[10px] text-amber-800 font-medium">
+                    Aviso: subir +{Math.round(pctJump)}% de golpe puede reiniciar la fase de aprendizaje de Meta.
+                </p>
+            )}
+            {!valid && (
+                <p className="text-[10px] text-rose-700 font-medium">
+                    Ingresa un presupuesto diario entre $2 y $500 USD.
+                </p>
+            )}
+        </div>
+    );
 }
 
 export function CampaignThumbnail({
@@ -87,53 +193,60 @@ export function CampaignDetailSheet({
     since,
     until,
     selectedAdAccountId,
+    canManageMetaAds = true,
     onClose,
     onOpenLead,
+    onCampaignMutated,
+    onOpenConnect,
 }: CampaignDetailSheetProps) {
     const [daily, setDaily] = useState<MetaCampaignDailyPoint[]>([]);
+    const [detailData, setDetailData] = useState<MetaCampaignDetailResponse | null>(null);
     const [loadingDaily, setLoadingDaily] = useState(false);
     const [detailError, setDetailError] = useState<string | null>(null);
     const [leadStageFilter, setLeadStageFilter] = useState<'all' | 'won' | 'open' | 'erroneous'>('all');
+    const [adStatusFilter, setAdStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+    const [togglingEntityKey, setTogglingEntityKey] = useState<string | null>(null);
+    const [editingBudgetKey, setEditingBudgetKey] = useState<string | null>(null);
+    const [savingBudgetKey, setSavingBudgetKey] = useState<string | null>(null);
 
     useEffect(() => {
         setLeadStageFilter('all');
+        setAdStatusFilter('all');
+        setEditingBudgetKey(null);
     }, [campaign?.campaign_id]);
 
-    useEffect(() => {
+    const fetchDetail = useCallback(async () => {
         if (!campaign) return;
-        let cancelled = false;
         const canQueryMeta = /^\d+$/.test(campaign.campaign_id) && Boolean(companyId);
         if (!canQueryMeta) {
             setDaily([]);
+            setDetailData(null);
             setDetailError(null);
             return;
         }
         setLoadingDaily(true);
         setDetailError(null);
-        metaAdsService
-            .getCampaignDetail(companyId, {
+        try {
+            const res = await metaAdsService.getCampaignDetail(companyId, {
                 campaign_id: campaign.campaign_id,
                 since,
                 until,
                 objective: campaign.objective,
                 ad_account_id: selectedAdAccountId || undefined,
-            })
-            .then((res) => {
-                if (cancelled) return;
-                setDaily(res.daily || []);
-                if (res.meta_error) setDetailError(res.meta_error);
-            })
-            .catch((err: any) => {
-                if (cancelled) return;
-                setDetailError(err?.message || 'No se pudo cargar la serie diaria');
-            })
-            .finally(() => {
-                if (!cancelled) setLoadingDaily(false);
             });
-        return () => {
-            cancelled = true;
-        };
+            setDaily(res.daily || []);
+            setDetailData(res);
+            if (res.meta_error) setDetailError(res.meta_error);
+        } catch (err: any) {
+            setDetailError(err?.message || 'No se pudo cargar el detalle de campaña');
+        } finally {
+            setLoadingDaily(false);
+        }
     }, [campaign, companyId, since, until, selectedAdAccountId]);
+
+    useEffect(() => {
+        fetchDetail();
+    }, [fetchDetail]);
 
     useEffect(() => {
         if (!campaign) return;
@@ -145,6 +258,81 @@ export function CampaignDetailSheet({
     }, [campaign, onClose]);
 
     if (!campaign) return null;
+
+    const effectiveCanManage =
+        typeof detailData?.can_manage_meta_ads === 'boolean'
+            ? detailData.can_manage_meta_ads
+            : canManageMetaAds;
+
+    const handleToggleEntity = async (
+        entityType: 'adset' | 'ad',
+        entityId: string,
+        entityName: string,
+        currentStatus: string,
+    ) => {
+        if (!companyId || !effectiveCanManage) {
+            toast.error('Solo un administrador puede activar o pausar elementos en Meta.');
+            return;
+        }
+        const nextStatus: 'ACTIVE' | 'PAUSED' = currentStatus === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+        const key = `${entityType}:${entityId}`;
+        setTogglingEntityKey(key);
+        try {
+            const res = await metaAdsService.toggleEntityStatus(companyId, {
+                entity_type: entityType,
+                entity_id: entityId,
+                status: nextStatus,
+                ad_account_id: selectedAdAccountId || undefined,
+            });
+            const label = entityType === 'ad' ? 'Anuncio' : 'Conjunto';
+            toast.success(
+                `${label} "${entityName}" ${nextStatus === 'PAUSED' ? 'pausado' : 'activado'} y verificado en Meta (${res.verified_status || nextStatus})`,
+            );
+            await fetchDetail();
+            onCampaignMutated?.();
+        } catch (err: any) {
+            toast.error(err?.message || 'Meta rechazó cambiar el estado');
+            if (err?.needs_write_permission) onOpenConnect?.();
+        } finally {
+            setTogglingEntityKey(null);
+        }
+    };
+
+    const handleSaveBudget = async (
+        entityType: 'campaign' | 'adset',
+        entityId: string,
+        entityName: string,
+        nextDailyUsd: number,
+    ) => {
+        if (!companyId || !effectiveCanManage) {
+            toast.error('Solo un administrador puede editar presupuestos en Meta.');
+            return;
+        }
+        const key = `${entityType}:${entityId}`;
+        setSavingBudgetKey(key);
+        try {
+            const res = await metaAdsService.updateEntityBudget(companyId, {
+                entity_type: entityType,
+                entity_id: entityId,
+                daily_budget_usd: nextDailyUsd,
+                ad_account_id: selectedAdAccountId || undefined,
+            });
+            toast.success(
+                `Presupuesto de "${entityName}" actualizado y verificado en Meta: $${res.verified_daily_budget_usd.toFixed(2)}/día`,
+            );
+            if (res.learning_reset_warning) {
+                toast(res.learning_reset_warning, { icon: '⚠️', duration: 6000 });
+            }
+            setEditingBudgetKey(null);
+            await fetchDetail();
+            onCampaignMutated?.();
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo actualizar el presupuesto en Meta');
+            if (err?.needs_write_permission) onOpenConnect?.();
+        } finally {
+            setSavingBudgetKey(null);
+        }
+    };
 
     const statusMeta = getStatusMeta(campaign.normalized_status);
     const resultsCount = campaign.results ?? campaign.meta_leads;
@@ -165,7 +353,19 @@ export function CampaignDetailSheet({
     const freq = campaign.frequency ?? 0;
     const cpm = campaign.cpm ?? 0;
     const budgetSummary = formatCampaignBudgetSummary(campaign);
-    const adsetsList = campaign.adsets_summary || [];
+    const fallbackAdSets = campaign.adsets_summary || [];
+    const detailedAdSets: MetaAdSetPerformance[] = detailData?.adsets || [];
+    const detailedAds: MetaAdPerformance[] = detailData?.ads || [];
+    const adCounts = {
+        all: detailedAds.length,
+        active: detailedAds.filter((a) => a.status === 'ACTIVE').length,
+        paused: detailedAds.filter((a) => a.status === 'PAUSED').length,
+    };
+    const filteredAds = detailedAds.filter((a) => {
+        if (adStatusFilter === 'active') return a.status === 'ACTIVE';
+        if (adStatusFilter === 'paused') return a.status === 'PAUSED';
+        return true;
+    });
     const clickToLeadPct = campaign.click_to_lead_pct ?? 0;
 
     const filteredCrmSample = crmSample.filter((lead) => {
@@ -230,7 +430,7 @@ export function CampaignDetailSheet({
         >
             <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full md:max-w-[540px] max-h-[90vh] md:max-h-none md:h-full bg-white rounded-t-3xl md:rounded-none md:border-l border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+                className="w-full md:max-w-[660px] max-h-[90vh] md:max-h-none md:h-full bg-white rounded-t-3xl md:rounded-none md:border-l border-slate-200 shadow-2xl flex flex-col overflow-hidden"
             >
                 {/* Mobile drag handle */}
                 <div className="flex justify-center pt-2.5 pb-1 md:hidden">
@@ -302,58 +502,90 @@ export function CampaignDetailSheet({
                     )}
 
                     {/* Foto 4 Soft Summary Band */}
-                    <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                        <div>
-                            <div className="text-[11px] font-medium text-slate-500">Gastado</div>
-                            <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
-                                {fmtUsd(campaign.spend)}
-                            </div>
-                            {typeof campaign.today_spend === 'number' && campaign.today_spend > 0 && (
-                                <div className="text-[10.5px] font-semibold text-slate-500">
-                                    Hoy: {fmtUsd(campaign.today_spend)}
+                    <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 space-y-2.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                            <div>
+                                <div className="text-[11px] font-medium text-slate-500">Gastado</div>
+                                <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                                    {fmtUsd(campaign.spend)}
                                 </div>
-                            )}
-                        </div>
-                        <div>
-                            <div className="text-[11px] font-medium text-slate-500 truncate">Presupuesto</div>
-                            <div className="text-base font-black text-slate-900 mt-0.5 tabular-nums">
-                                {budgetSummary.primary}
-                            </div>
-                            {typeof campaign.lifetime_remaining_usd === 'number' && (campaign.lifetime_budget || 0) > 0 ? (
-                                <div className="text-[10.5px] font-medium text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
-                                    Quedan {fmtUsd(campaign.lifetime_remaining_usd)}
-                                    {typeof campaign.lifetime_spend_usd === 'number'
-                                        ? ` · gastado total ${fmtUsd(campaign.lifetime_spend_usd)}`
-                                        : ''}
-                                </div>
-                            ) : (
-                                budgetSummary.secondary && (
-                                    <div className="text-[10.5px] font-medium text-slate-500">
-                                        {budgetSummary.secondary}
+                                {typeof campaign.today_spend === 'number' && campaign.today_spend > 0 && (
+                                    <div className="text-[10.5px] font-semibold text-slate-500">
+                                        Hoy: {fmtUsd(campaign.today_spend)}
                                     </div>
-                                )
-                            )}
-                        </div>
-                        <div>
-                            <div className="text-[11px] font-medium text-slate-500 truncate">{costPerResultLabel}</div>
-                            <div className="text-lg font-black text-[#1D4ED8] mt-0.5 tabular-nums">
-                                {resultsCount > 0 ? fmtUsd(costPerResult) : '—'}
+                                )}
                             </div>
-                            <div className="text-[10.5px] font-medium text-slate-500">
-                                {fmtCompactMetric(resultsCount)} {resultLabel}
-                            </div>
-                        </div>
-                        <div>
-                            <div className="text-[11px] font-medium text-slate-500">Ventas CRM</div>
-                            <div className="text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
-                                {crmWonAmount > 0 ? fmtUsd(crmWonAmount) : `${crmWonDeals}`}
-                            </div>
-                            {campaign.roas !== null && campaign.roas !== undefined && (
-                                <div className="text-[10.5px] font-bold text-emerald-700">
-                                    ROAS {campaign.roas}x
+                            <div>
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-[11px] font-medium text-slate-500 truncate">Presupuesto</span>
+                                    {effectiveCanManage && detailData?.can_edit_campaign_budget && (detailData.campaign_daily_budget || 0) > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setEditingBudgetKey(
+                                                    editingBudgetKey === `campaign:${campaign.campaign_id}`
+                                                        ? null
+                                                        : `campaign:${campaign.campaign_id}`,
+                                                )
+                                            }
+                                            data-testid="edit-campaign-budget-btn"
+                                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                                        >
+                                            <Pencil className="w-2.5 h-2.5" /> Editar
+                                        </button>
+                                    )}
                                 </div>
-                            )}
+                                <div className="text-base font-black text-slate-900 mt-0.5 tabular-nums">
+                                    {detailData?.campaign_daily_budget && detailData.campaign_daily_budget > 0
+                                        ? `${fmtUsd(detailData.campaign_daily_budget)}/día`
+                                        : budgetSummary.primary}
+                                </div>
+                                {typeof campaign.lifetime_remaining_usd === 'number' && (campaign.lifetime_budget || 0) > 0 ? (
+                                    <div className="text-[10.5px] font-medium text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
+                                        Quedan {fmtUsd(campaign.lifetime_remaining_usd)}
+                                        {typeof campaign.lifetime_spend_usd === 'number'
+                                            ? ` · gastado total ${fmtUsd(campaign.lifetime_spend_usd)}`
+                                            : ''}
+                                    </div>
+                                ) : (
+                                    budgetSummary.secondary && (
+                                        <div className="text-[10.5px] font-medium text-slate-500">
+                                            {budgetSummary.secondary}
+                                        </div>
+                                    )
+                                )}
+                            </div>
+                            <div>
+                                <div className="text-[11px] font-medium text-slate-500 truncate">{costPerResultLabel}</div>
+                                <div className="text-lg font-black text-[#1D4ED8] mt-0.5 tabular-nums">
+                                    {resultsCount > 0 ? fmtUsd(costPerResult) : '—'}
+                                </div>
+                                <div className="text-[10.5px] font-medium text-slate-500">
+                                    {fmtCompactMetric(resultsCount)} {resultLabel}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] font-medium text-slate-500">Ventas CRM</div>
+                                <div className="text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
+                                    {crmWonAmount > 0 ? fmtUsd(crmWonAmount) : `${crmWonDeals}`}
+                                </div>
+                                {campaign.roas !== null && campaign.roas !== undefined && (
+                                    <div className="text-[10.5px] font-bold text-emerald-700">
+                                        ROAS {campaign.roas}x
+                                    </div>
+                                )}
+                            </div>
                         </div>
+                        {editingBudgetKey === `campaign:${campaign.campaign_id}` && (detailData?.campaign_daily_budget || 0) > 0 && (
+                            <InlineDailyBudgetEditor
+                                currentUsd={detailData!.campaign_daily_budget!}
+                                saving={savingBudgetKey === `campaign:${campaign.campaign_id}`}
+                                onSave={(nextUsd) =>
+                                    handleSaveBudget('campaign', campaign.campaign_id, campaign.campaign_name, nextUsd)
+                                }
+                                onCancel={() => setEditingBudgetKey(null)}
+                            />
+                        )}
                     </div>
 
                     {(campaign.delivery_issues?.length || 0) > 0 && (
@@ -389,38 +621,360 @@ export function CampaignDetailSheet({
                         </div>
                     )}
 
-                    {adsetsList.length > 0 && (
-                        <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+                    {/* Conjuntos de anuncios (AdSets) con métricas reales, edición $/día y pausa/activación */}
+                    {(detailedAdSets.length > 0 || fallbackAdSets.length > 0) && (
+                        <div
+                            data-testid="campaign-adsets-section"
+                            className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
+                        >
                             <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
-                                <h4 className="text-xs font-bold text-slate-900">
-                                    Conjuntos de anuncios y presupuestos ({adsetsList.length})
-                                </h4>
+                                <div>
+                                    <h4 className="text-xs font-bold text-slate-900">
+                                        Conjuntos de anuncios y presupuestos ({detailedAdSets.length || fallbackAdSets.length})
+                                    </h4>
+                                    <p className="text-[10.5px] text-slate-400">
+                                        {detailData?.budget_level === 'campaign'
+                                            ? 'Presupuesto compartido a nivel campaña (CBO) · Control individual de conjuntos'
+                                            : 'Edita presupuesto diario ($/día) o pausa conjuntos sin abrir Meta'}
+                                    </p>
+                                </div>
                                 {campaign.lifetime_rush_risk && (
-                                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold">
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold shrink-0">
                                         Riesgo de quemado final
                                     </span>
                                 )}
                             </div>
-                            <div className="divide-y divide-slate-100 text-[11px]">
-                                {adsetsList.map((as) => (
-                                    <div key={as.id || as.name} className="px-4 py-2.5 flex items-center justify-between gap-3">
-                                        <div className="min-w-0">
-                                            <div className="font-semibold text-slate-800 truncate">{as.name}</div>
-                                            <div className="text-[10.5px] text-slate-400">
-                                                {as.effective_status === 'ACTIVE' ? 'Activo' : as.effective_status}
-                                                {as.end_time ? ` · Fin ${formatShortDateEs(as.end_time)}` : ' · Sin fecha fin'}
+
+                            {detailedAdSets.length > 0 ? (
+                                <div className="divide-y divide-slate-100 text-[11px]">
+                                    {detailedAdSets.map((as) => {
+                                        const asStatus = getStatusMeta(as.normalized_status);
+                                        const editKey = `adset:${as.id}`;
+                                        const isEditing = editingBudgetKey === editKey;
+                                        const isToggling = togglingEntityKey === editKey;
+                                        const canToggle = effectiveCanManage && /^\d+$/.test(as.id) && as.normalized_status !== 'completed';
+                                        const isOn = as.status === 'ACTIVE';
+
+                                        return (
+                                            <div key={as.id} className="px-4 py-3 space-y-1.5">
+                                                <div className="flex items-start justify-between gap-2.5">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="font-bold text-slate-900 truncate">{as.name}</span>
+                                                            <span
+                                                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${asStatus.pillClass}`}
+                                                            >
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${asStatus.dotClass}`} />
+                                                                {asStatus.label}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-[10px] text-slate-400 mt-0.5">
+                                                            {as.ads_count > 0 ? `${as.ads_active_count}/${as.ads_count} anuncios activos` : 'Sin anuncios'}
+                                                            {as.end_time ? ` · Fin ${formatShortDateEs(as.end_time)}` : ' · Sin fecha fin'}
+                                                        </div>
+                                                        {as.delivery_issue && (
+                                                            <div className="text-[10px] text-rose-700 font-semibold mt-0.5">
+                                                                {as.delivery_issue}
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                        <div className="text-right">
+                                                            <div className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                                                {as.daily_budget && as.daily_budget > 0
+                                                                    ? `${fmtUsd(as.daily_budget)}/día`
+                                                                    : as.lifetime_budget && as.lifetime_budget > 0
+                                                                      ? `${fmtUsd(as.lifetime_budget)} total`
+                                                                      : 'Hereda CBO'}
+                                                            </div>
+                                                            {effectiveCanManage && as.can_edit_daily_budget && (as.daily_budget || 0) > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setEditingBudgetKey(isEditing ? null : editKey)}
+                                                                    data-testid={`edit-adset-budget-${as.id}`}
+                                                                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                                                                >
+                                                                    <Pencil className="w-2.5 h-2.5" /> Editar $/día
+                                                                </button>
+                                                            )}
+                                                            {!as.can_edit_daily_budget && (as.lifetime_budget || 0) > 0 && (
+                                                                <div className="text-[9.5px] text-slate-400">Lifetime</div>
+                                                            )}
+                                                        </div>
+                                                        {canToggle && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={isToggling}
+                                                                onClick={() => handleToggleEntity('adset', as.id, as.name, as.status)}
+                                                                title={isOn ? 'Pausar conjunto en Meta' : 'Activar conjunto en Meta'}
+                                                                data-testid={`toggle-adset-${as.id}`}
+                                                                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer disabled:opacity-50"
+                                                            >
+                                                                {isToggling ? (
+                                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                                ) : isOn ? (
+                                                                    <Pause className="w-3 h-3" />
+                                                                ) : (
+                                                                    <Play className="w-3 h-3 text-emerald-600" />
+                                                                )}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <div className="grid grid-cols-4 gap-2 pt-1 text-[10.5px] bg-slate-50/70 rounded-lg px-2.5 py-1.5 tabular-nums">
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">Gastado</span>
+                                                        <span className="font-bold text-slate-900">{fmtUsd(as.spend)}</span>
+                                                        {as.today_spend > 0 && (
+                                                            <span className="text-[9.5px] text-slate-500"> · Hoy {fmtUsd(as.today_spend)}</span>
+                                                        )}
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">{as.result_label}</span>
+                                                        <span className="font-bold text-slate-900">{fmtCompactMetric(as.results)}</span>
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">Costo / res.</span>
+                                                        <span className="font-bold text-[#1D4ED8]">
+                                                            {as.results > 0 ? fmtUsd(as.cost_per_result) : '—'}
+                                                        </span>
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">CTR · Frec.</span>
+                                                        <span className="font-semibold text-slate-700">
+                                                            {as.ctr}%{as.frequency > 0 ? ` · ${as.frequency}x` : ''}
+                                                        </span>
+                                                    </div>
+                                                </div>
+
+                                                {isEditing && (as.daily_budget || 0) > 0 && (
+                                                    <InlineDailyBudgetEditor
+                                                        currentUsd={as.daily_budget!}
+                                                        saving={savingBudgetKey === editKey}
+                                                        onSave={(nextUsd) => handleSaveBudget('adset', as.id, as.name, nextUsd)}
+                                                        onCancel={() => setEditingBudgetKey(null)}
+                                                    />
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="divide-y divide-slate-100 text-[11px]">
+                                    {fallbackAdSets.map((as) => (
+                                        <div key={as.id || as.name} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <div className="font-semibold text-slate-800 truncate">{as.name}</div>
+                                                <div className="text-[10.5px] text-slate-400">
+                                                    {as.effective_status === 'ACTIVE' ? 'Activo' : as.effective_status}
+                                                    {as.end_time ? ` · Fin ${formatShortDateEs(as.end_time)}` : ' · Sin fecha fin'}
+                                                </div>
+                                            </div>
+                                            <div className="font-bold text-slate-900 whitespace-nowrap tabular-nums">
+                                                {as.daily_budget && as.daily_budget > 0
+                                                    ? `${fmtUsd(as.daily_budget)}/día`
+                                                    : as.lifetime_budget && as.lifetime_budget > 0
+                                                      ? `${fmtUsd(as.lifetime_budget)} total`
+                                                      : 'Hereda CBO'}
                                             </div>
                                         </div>
-                                        <div className="font-bold text-slate-900 whitespace-nowrap tabular-nums">
-                                            {as.daily_budget && as.daily_budget > 0
-                                                ? `${fmtUsd(as.daily_budget)}/día`
-                                                : as.lifetime_budget && as.lifetime_budget > 0
-                                                  ? `${fmtUsd(as.lifetime_budget)} total`
-                                                  : 'Hereda CBO'}
-                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Rendimiento por Anuncio (creativos ganadores vs perdedores + pausa/activación individual) */}
+                    {(loadingDaily || detailedAds.length > 0) && (
+                        <div
+                            data-testid="campaign-ads-section"
+                            className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
+                        >
+                            <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/60 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <h4 className="text-xs font-bold text-slate-900">
+                                            Rendimiento por Anuncio ({detailedAds.length})
+                                        </h4>
+                                        <p className="text-[10.5px] text-slate-400">
+                                            Identifica qué creativo trae leads baratos y ventas CRM, y pausa perdedores en 1 clic
+                                        </p>
                                     </div>
-                                ))}
+                                    {loadingDaily && detailedAds.length === 0 && (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                                    )}
+                                </div>
+                                {detailedAds.length > 1 && (
+                                    <div className="flex items-center gap-1.5">
+                                        {[
+                                            { id: 'all' as const, label: `Todos (${adCounts.all})` },
+                                            { id: 'active' as const, label: `Activos (${adCounts.active})` },
+                                            { id: 'paused' as const, label: `Pausados (${adCounts.paused})` },
+                                        ].map((f) => (
+                                            <button
+                                                key={f.id}
+                                                type="button"
+                                                onClick={() => setAdStatusFilter(f.id)}
+                                                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer transition ${
+                                                    adStatusFilter === f.id
+                                                        ? 'bg-slate-900 text-white'
+                                                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                }`}
+                                            >
+                                                {f.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
+
+                            {loadingDaily && detailedAds.length === 0 ? (
+                                <div className="px-4 py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Cargando anuncios y creativos…
+                                </div>
+                            ) : filteredAds.length === 0 ? (
+                                <div className="px-4 py-5 text-center text-xs text-slate-400">
+                                    No hay anuncios en este filtro.
+                                </div>
+                            ) : (
+                                <div className="divide-y divide-slate-100 text-[11px]">
+                                    {filteredAds.map((ad: MetaAdPerformance) => {
+                                        const adStatus = getStatusMeta(ad.normalized_status);
+                                        const key = `ad:${ad.id}`;
+                                        const isToggling = togglingEntityKey === key;
+                                        const isOn = ad.status === 'ACTIVE';
+                                        const canToggle = effectiveCanManage && /^\d+$/.test(ad.id) && campaign.normalized_status !== 'completed';
+
+                                        return (
+                                            <div key={ad.id} className="px-4 py-3 space-y-2">
+                                                <div className="flex items-start justify-between gap-2.5">
+                                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                                        <CampaignThumbnail
+                                                            thumbnailUrl={ad.thumbnail_url}
+                                                            name={ad.name}
+                                                            statusDotClass={adStatus.dotClass}
+                                                            sizeClass="w-10 h-10"
+                                                        />
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <span className="font-bold text-slate-900 truncate max-w-[270px]" title={ad.name}>
+                                                                    {ad.name}
+                                                                </span>
+                                                                {ad.performance_tag === 'winner' && (
+                                                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
+                                                                        <Award className="w-2.5 h-2.5" /> Ganador
+                                                                    </span>
+                                                                )}
+                                                                {ad.performance_tag === 'loser' && (
+                                                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[9.5px] font-bold">
+                                                                        <AlertTriangle className="w-2.5 h-2.5" /> Revisar
+                                                                    </span>
+                                                                )}
+                                                                {ad.performance_tag === 'issue' && (
+                                                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9.5px] font-bold">
+                                                                        Error Meta
+                                                                    </span>
+                                                                )}
+                                                                {ad.performance_tag === 'paused' && (
+                                                                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[9.5px] font-semibold">
+                                                                        Pausado
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                                                {ad.adset_name ? `Conjunto: ${ad.adset_name}` : adStatus.label}
+                                                            </div>
+                                                            {ad.performance_reason && (
+                                                                <div
+                                                                    className={`text-[10px] font-semibold mt-0.5 ${
+                                                                        ad.performance_tag === 'winner'
+                                                                            ? 'text-emerald-700'
+                                                                            : ad.performance_tag === 'loser' || ad.performance_tag === 'issue'
+                                                                              ? 'text-rose-700'
+                                                                              : 'text-slate-500'
+                                                                    }`}
+                                                                >
+                                                                    {ad.performance_reason}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {canToggle && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={isToggling}
+                                                            onClick={() => handleToggleEntity('ad', ad.id, ad.name, ad.status)}
+                                                            title={isOn ? 'Pausar solo este anuncio en Meta' : 'Activar solo este anuncio en Meta'}
+                                                            data-testid={`toggle-ad-${ad.id}`}
+                                                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer transition disabled:opacity-50 ${
+                                                                isOn && ad.performance_tag === 'loser'
+                                                                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                                                    : isOn
+                                                                      ? 'border border-slate-200 bg-white hover:bg-slate-100 text-slate-700'
+                                                                      : 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                                                            }`}
+                                                        >
+                                                            {isToggling ? (
+                                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                            ) : isOn ? (
+                                                                <Pause className="w-3 h-3" />
+                                                            ) : (
+                                                                <Play className="w-3 h-3" />
+                                                            )}
+                                                            {isOn ? 'Pausar' : 'Activar'}
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] bg-slate-50/70 rounded-lg px-2.5 py-1.5 tabular-nums">
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">Gastado</span>
+                                                        <span className="font-bold text-slate-900">{fmtUsd(ad.spend)}</span>
+                                                        {ad.today_spend > 0 && (
+                                                            <span className="text-[9.5px] text-slate-500"> · Hoy {fmtUsd(ad.today_spend)}</span>
+                                                        )}
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">{ad.result_label}</span>
+                                                        <span className="font-bold text-[#1D4ED8]">
+                                                            {ad.results > 0 ? `${fmtCompactMetric(ad.results)} · ${fmtUsd(ad.cost_per_result)}` : '0'}
+                                                        </span>
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">CTR · Conv · Frec</span>
+                                                        <span className="font-semibold text-slate-700">
+                                                            {ad.ctr}%
+                                                            {ad.click_to_lead_pct > 0 ? ` · ${ad.click_to_lead_pct}%` : ''}
+                                                            {ad.frequency > 0 ? ` · ${ad.frequency}x` : ''}
+                                                        </span>
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-slate-400 block text-[9.5px]">CRM / Ventas</span>
+                                                        {ad.crm_won_deals > 0 ? (
+                                                            <span className="font-bold text-emerald-700">
+                                                                {ad.crm_won_deals} vta · {fmtUsd(ad.crm_won_amount)}
+                                                                {ad.roas ? ` (${ad.roas}x)` : ''}
+                                                            </span>
+                                                        ) : ad.crm_leads > 0 ? (
+                                                            <span className="font-semibold text-slate-800">
+                                                                {ad.crm_leads} CRM
+                                                                {ad.crm_erroneous_leads > 0 && (
+                                                                    <span className="text-rose-600"> · {ad.crm_erroneous_leads} err.</span>
+                                                                )}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-slate-400">—</span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     )}
 

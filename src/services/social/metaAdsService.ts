@@ -354,6 +354,81 @@ export interface MetaAdsCampaignPoint {
     insight_note?: string | null;
 }
 
+export type AdPerformanceTag = 'winner' | 'loser' | 'issue' | 'paused' | null;
+
+export interface MetaAdSetPerformance {
+    id: string;
+    name: string;
+    status: string;
+    effective_status: string;
+    normalized_status: CampaignNormalizedStatus;
+    daily_budget: number | null;
+    lifetime_budget: number | null;
+    can_edit_daily_budget: boolean;
+    start_time: string | null;
+    end_time: string | null;
+    optimization_goal: string | null;
+    spend: number;
+    today_spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    link_clicks: number;
+    ctr: number;
+    cpc: number;
+    cpm: number;
+    frequency: number;
+    meta_leads: number;
+    today_leads: number;
+    cpl: number;
+    results: number;
+    result_label: string;
+    cost_per_result: number;
+    click_to_lead_pct: number;
+    ads_count: number;
+    ads_active_count: number;
+    delivery_issue: string | null;
+}
+
+export interface MetaAdPerformance {
+    id: string;
+    name: string;
+    adset_id: string | null;
+    adset_name: string | null;
+    status: string;
+    effective_status: string;
+    normalized_status: CampaignNormalizedStatus;
+    thumbnail_url: string | null;
+    headline: string | null;
+    primary_text: string | null;
+    spend: number;
+    today_spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    link_clicks: number;
+    ctr: number;
+    cpc: number;
+    cpm: number;
+    frequency: number;
+    meta_leads: number;
+    today_leads: number;
+    cpl: number;
+    results: number;
+    result_label: string;
+    cost_per_result: number;
+    click_to_lead_pct: number;
+    crm_leads: number;
+    crm_valid_leads: number;
+    crm_erroneous_leads: number;
+    crm_won_deals: number;
+    crm_won_amount: number;
+    roas: number | null;
+    performance_tag: AdPerformanceTag;
+    performance_reason: string | null;
+    delivery_issue: string | null;
+}
+
 export interface MetaCampaignDailyPoint {
     date: string;
     spend: number;
@@ -373,6 +448,13 @@ export interface MetaCampaignDetailResponse {
     since: string;
     until: string;
     daily: MetaCampaignDailyPoint[];
+    budget_level?: 'campaign' | 'adset' | 'unknown';
+    campaign_daily_budget?: number | null;
+    campaign_lifetime_budget?: number | null;
+    can_edit_campaign_budget?: boolean;
+    adsets?: MetaAdSetPerformance[];
+    ads?: MetaAdPerformance[];
+    can_manage_meta_ads?: boolean;
     meta_error?: string | null;
 }
 
@@ -867,6 +949,60 @@ export const metaAdsService = {
             company_id: companyId,
             campaign_id: params.campaign_id,
             status: params.status,
+            ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+        });
+    },
+
+    async toggleEntityStatus(
+        companyId: string,
+        params: {
+            entity_type: 'adset' | 'ad';
+            entity_id: string;
+            status: 'ACTIVE' | 'PAUSED';
+            ad_account_id?: string | null;
+        },
+    ): Promise<{
+        ok: boolean;
+        entity_type: 'adset' | 'ad';
+        entity_id: string;
+        entity_name?: string;
+        status: 'ACTIVE' | 'PAUSED';
+        verified_status?: string;
+        verified_effective_status?: string;
+    }> {
+        return this.invoke({
+            action: 'toggle_entity_status',
+            company_id: companyId,
+            entity_type: params.entity_type,
+            entity_id: params.entity_id,
+            status: params.status,
+            ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+        });
+    },
+
+    async updateEntityBudget(
+        companyId: string,
+        params: {
+            entity_type: 'campaign' | 'adset';
+            entity_id: string;
+            daily_budget_usd: number;
+            ad_account_id?: string | null;
+        },
+    ): Promise<{
+        ok: boolean;
+        entity_type: 'campaign' | 'adset';
+        entity_id: string;
+        entity_name?: string;
+        previous_daily_budget_usd?: number | null;
+        verified_daily_budget_usd: number;
+        learning_reset_warning?: string | null;
+    }> {
+        return this.invoke({
+            action: 'update_entity_budget',
+            company_id: companyId,
+            entity_type: params.entity_type,
+            entity_id: params.entity_id,
+            daily_budget_usd: params.daily_budget_usd,
             ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
         });
     },
