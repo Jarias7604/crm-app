@@ -21,7 +21,14 @@ export default function ProtectedRoute() {
             return;
         }
 
+        let cancelled = false;
+        const failsafeTimer = setTimeout(() => {
+            if (!cancelled) setSubChecked(true);
+        }, 4000);
+
         Promise.resolve(supabase.rpc('get_company_subscription')).then(({ data }) => {
+            clearTimeout(failsafeTimer);
+            if (cancelled) return;
             if (data && data[0]) {
                 const sub = data[0];
                 const now = new Date();
@@ -47,7 +54,15 @@ export default function ProtectedRoute() {
                 }
             }
             setSubChecked(true);
-        }).catch(() => setSubChecked(true)); // On error, let through — never block on network issues
+        }).catch(() => {
+            clearTimeout(failsafeTimer);
+            if (!cancelled) setSubChecked(true); // On error, let through — never block on network issues
+        });
+
+        return () => {
+            cancelled = true;
+            clearTimeout(failsafeTimer);
+        };
     }, [profile?.company_id, profile?.role, location.pathname]);
 
     if (loading || !subChecked) {

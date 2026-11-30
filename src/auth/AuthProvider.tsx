@@ -64,6 +64,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const prevUserIdRef = useRef<string | null>(null);
     // Track current profile for use in realtime callbacks without stale closure
     const profileRef = useRef<Profile | null>(null);
+    const inFlightProfileRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
+    const loadingFailsafeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const warmCachedUserIdRef = useRef<string | null>(null);
 
 
     const handleSetSimulatedCompanyId = (id: string | null) => {
@@ -110,6 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     localStorage.removeItem('crm_cached_profile_v1');
                 } else if (cachedProfile?.id) {
                     cachedProfile.full_name = sanitizeUserFullName(cachedProfile.full_name, cachedProfile.email);
+                    warmCachedUserIdRef.current = cachedProfile.id;
                     setProfile(cachedProfile);
                 }
             } catch {
@@ -117,24 +121,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
         }
 
-        // Failsafe: never let the app hang on a spinner if getSession() stalls.
-        const failsafe = setTimeout(() => setLoading(false), 8000);
+        // Failsafe: never let the app hang on a spinner if getSession() or fetchProfile() stalls.
+        loadingFailsafeRef.current = setTimeout(() => setLoading(false), 6000);
 
         // Get initial session & revalidate in background
         supabase.auth.getSession().then(({ data: { session } }) => {
-            clearTimeout(failsafe);
             setSession(session);
             setUser(session?.user ?? null);
             if (session?.user) {
+                if (warmCachedUserIdRef.current === session.user.id) {
+                    if (loadingFailsafeRef.current) {
+                        clearTimeout(loadingFailsafeRef.current);
+                        loadingFailsafeRef.current = null;
+                    }
+                    setLoading(false);
+                }
                 // Pasamos el email directamente para evitar carrera con el estado 'session'
                 fetchProfile(session.user.id, session.user.email);
             } else {
+                if (loadingFailsafeRef.current) {
+                    clearTimeout(loadingFailsafeRef.current);
+                    loadingFailsafeRef.current = null;
+                }
                 sessionStorage.removeItem('crm_cached_profile_v1');
                 setProfile(null);
                 setLoading(false);
             }
         }).catch(() => {
-            clearTimeout(failsafe);
+            if (loadingFailsafeRef.current) {
+                clearTimeout(loadingFailsafeRef.current);
+                loadingFailsafeRef.current = null;
+            }
             setLoading(false);
         });
 
@@ -155,15 +172,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setUser(session?.user ?? null);
 
             if (session?.user) {
+                if (warmCachedUserIdRef.current === session.user.id) {
+                    setLoading(false);
+                }
                 fetchProfile(session.user.id, session.user.email);
             } else {
+                if (loadingFailsafeRef.current) {
+                    clearTimeout(loadingFailsafeRef.current);
+                    loadingFailsafeRef.current = null;
+                }
                 setProfile(null);
                 setLoading(false);
             }
         });
 
         return () => {
-            clearTimeout(failsafe);
+            if (loadingFailsafeRef.current) {
+                clearTimeout(loadingFailsafeRef.current);
+                loadingFailsafeRef.current = null;
+            }
             subscription.unsubscribe();
         };
     }, []);
@@ -275,7 +302,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
     }, [user?.id]);
 
-    const fetchProfile = async (userId: string, _userEmail?: string) => {
+    const fetchProfile = (userId: string, _userEmail?: string): Promise<void> => {
+        if (inFlightProfileRef.current?.userId === userId) {
+            return inFlightProfileRef.current.promise;
+        }
+
+        const profileTimer = setTimeout(() => setLoading(false), 6000);
+        const run = (async () => {
         try {
             // 1. FETCH PROFILE (using maybeSingle to gracefully handle brand new registrations without profile rows)
             let { data, error } = await supabase
@@ -647,8 +680,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
             console.error('Unexpected error fetching profile:', err);
         } finally {
+            clearTimeout(profileTimer);
+            if (loadingFailsafeRef.current) {
+                clearTimeout(loadingFailsafeRef.current);
+                loadingFailsafeRef.current = null;
+            }
+            if (inFlightProfileRef.current?.userId === userId) {
+                inFlightProfileRef.current = null;
+            }
             setLoading(false);
         }
+        })();
+
+        inFlightProfileRef.current = { userId, promise: run };
+        return run;
     };
 
     const signOut = async () => {
