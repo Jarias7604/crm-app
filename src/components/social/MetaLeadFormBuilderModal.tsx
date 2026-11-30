@@ -1,0 +1,817 @@
+import { useEffect, useState } from 'react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Loader2,
+    Lock,
+    Smartphone,
+    Sparkles,
+    X,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import {
+    metaAdsService,
+    type MetaLeadFormFieldInput,
+    type MetaLeadFormOption,
+} from '../../services/social/metaAdsService';
+import { InfoHint } from '../InfoHint';
+import { initiateMetaAdsOAuth } from './SocialBrandKit';
+
+interface MetaLeadFormBuilderModalProps {
+    open: boolean;
+    companyId: string;
+    adAccountId?: string;
+    pageId: string;
+    pageName: string;
+    hasLeadsPermission: boolean;
+    onClose: () => void;
+    onCreated: (form: MetaLeadFormOption) => void;
+    onRequirePermission?: () => void;
+    onRequireTos?: () => void;
+}
+
+type StandardMetaKey = 'FULL_NAME' | 'PHONE' | 'EMAIL' | 'COMPANY_NAME' | 'JOB_TITLE' | 'CITY';
+type CustomCrmKey =
+    | 'punto_de_mejora'
+    | 'urgencia_de_proyecto'
+    | 'facturas_anuales'
+    | 'metodo_actual'
+    | 'comentarios';
+
+interface StandardFieldCatalogItem {
+    meta_type: StandardMetaKey;
+    label: string;
+    crmTarget: string;
+    hint: string;
+    locked?: boolean;
+    previewPlaceholder: string;
+}
+
+interface CustomFieldCatalogItem {
+    key: CustomCrmKey;
+    shortName: string;
+    defaultLabel: string;
+    crmTarget: string;
+    hint: string;
+    defaultOptions: string;
+    isOpenText?: boolean;
+}
+
+const STANDARD_FIELDS: StandardFieldCatalogItem[] = [
+    {
+        meta_type: 'FULL_NAME',
+        label: 'Nombre completo',
+        crmTarget: 'Nombre',
+        hint: 'Meta lo rellena automáticamente desde el perfil del cliente. Es obligatorio para identificar al prospecto.',
+        locked: true,
+        previewPlaceholder: 'Carlos Méndez',
+    },
+    {
+        meta_type: 'PHONE',
+        label: 'WhatsApp / Teléfono',
+        crmTarget: 'WhatsApp',
+        hint: 'Necesario para que el Calificador IA escriba al cliente en minutos. Sin teléfono válido el lead se marca como erróneo.',
+        locked: true,
+        previewPlaceholder: '+503 7890-1234',
+    },
+    {
+        meta_type: 'COMPANY_NAME',
+        label: 'Empresa o negocio',
+        crmTarget: 'Empresa',
+        hint: 'Te dice al instante si escribe desde un negocio real y filtra curiosos personales. Recomendado en B2B.',
+        previewPlaceholder: 'Distribuidora Méndez S.A.',
+    },
+    {
+        meta_type: 'EMAIL',
+        label: 'Correo electrónico',
+        crmTarget: 'Email',
+        hint: 'Útil para enviar cotizaciones PDF, contratos y recordatorios formales por correo.',
+        previewPlaceholder: 'carlos@empresa.com',
+    },
+    {
+        meta_type: 'JOB_TITLE',
+        label: 'Cargo o puesto',
+        crmTarget: 'Cargo',
+        hint: 'Permite detectar si quien llena es Dueño / Gerente (alta prioridad de cierre) o empleado operativo.',
+        previewPlaceholder: 'Gerente General',
+    },
+    {
+        meta_type: 'CITY',
+        label: 'Ciudad / Departamento',
+        crmTarget: 'Ciudad',
+        hint: 'Ayuda cuando asignas asesores de campo o rutas por zona geográfica.',
+        previewPlaceholder: 'San Salvador',
+    },
+];
+
+const CUSTOM_CRM_FIELDS: CustomFieldCatalogItem[] = [
+    {
+        key: 'punto_de_mejora',
+        shortName: 'Punto de mejora (Dolor)',
+        defaultLabel: '¿Cuál es tu principal punto de mejora hoy?',
+        crmTarget: 'Dolor + IA',
+        hint: 'Dispara el argumento exacto del Calificador IA según la necesidad real (Facturación DTE, Inventarios, POS o CRM). Opciones cerradas evitan respuestas basura.',
+        defaultOptions: 'Facturación DTE, Inventarios y compras, Punto de venta, Contabilidad y CRM',
+    },
+    {
+        key: 'urgencia_de_proyecto',
+        shortName: 'Urgencia del proyecto',
+        defaultLabel: '¿Cuándo planeas implementarlo?',
+        crmTarget: 'Prioridad IA',
+        hint: 'Permite priorizar automáticamente como Muy Alta a quienes responden Inmediato o Este mes.',
+        defaultOptions: 'Lo antes posible (inmediato), Este mes, En 1 a 3 meses, Solo estoy cotizando',
+    },
+    {
+        key: 'facturas_anuales',
+        shortName: 'Facturas anuales / Volumen',
+        defaultLabel: '¿Cuántas facturas o documentos emites al mes?',
+        crmTarget: 'Volumen / Plan',
+        hint: 'Ayuda al asesor y a la IA a cotizar desde el inicio el plan correcto (Pyme vs Empresarial).',
+        defaultOptions: 'Menos de 200/mes, 200 a 1,000/mes, Más de 1,000/mes',
+    },
+    {
+        key: 'metodo_actual',
+        shortName: 'Sistema o método actual',
+        defaultLabel: '¿Cómo llevas actualmente tu control?',
+        crmTarget: 'Método actual',
+        hint: 'Revela si migra de Excel, papel o de otro software para preparar la demostración exacta.',
+        defaultOptions: 'Excel o manual, Otro sistema contable, Aún no tenemos sistema',
+    },
+    {
+        key: 'comentarios',
+        shortName: 'Comentarios adicionales',
+        defaultLabel: '¿Algo más que debamos saber para tu demo?',
+        crmTarget: 'Notas CRM',
+        hint: 'Pregunta abierta opcional. Recomendamos activarla solo cuando necesites alto filtro para no frenar el envío en celular.',
+        defaultOptions: '',
+        isOpenText: true,
+    },
+];
+
+type PresetId = 'b2b_qualified' | 'fast_volume' | 'high_intent';
+
+const PRESETS: Record<
+    PresetId,
+    {
+        label: string;
+        badge?: string;
+        description: string;
+        standard: Record<StandardMetaKey, boolean>;
+        custom: Record<CustomCrmKey, boolean>;
+    }
+> = {
+    b2b_qualified: {
+        label: 'B2B Calificado',
+        badge: 'Recomendado',
+        description: 'Balance ideal entre volumen y calidad: datos clave + dolor + urgencia.',
+        standard: {
+            FULL_NAME: true,
+            PHONE: true,
+            COMPANY_NAME: true,
+            EMAIL: true,
+            JOB_TITLE: false,
+            CITY: false,
+        },
+        custom: {
+            punto_de_mejora: true,
+            urgencia_de_proyecto: true,
+            facturas_anuales: false,
+            metodo_actual: false,
+            comentarios: false,
+        },
+    },
+    fast_volume: {
+        label: 'Rápido (Más leads)',
+        description: 'Solo 3 campos para reducir fricción al mínimo cuando buscas máximo volumen.',
+        standard: {
+            FULL_NAME: true,
+            PHONE: true,
+            COMPANY_NAME: true,
+            EMAIL: false,
+            JOB_TITLE: false,
+            CITY: false,
+        },
+        custom: {
+            punto_de_mejora: false,
+            urgencia_de_proyecto: false,
+            facturas_anuales: false,
+            metodo_actual: false,
+            comentarios: false,
+        },
+    },
+    high_intent: {
+        label: 'Alto filtro (ERP)',
+        description: 'Filtra curiosos pidiendo cargo, volumen y método actual antes de agendar.',
+        standard: {
+            FULL_NAME: true,
+            PHONE: true,
+            COMPANY_NAME: true,
+            EMAIL: true,
+            JOB_TITLE: true,
+            CITY: false,
+        },
+        custom: {
+            punto_de_mejora: true,
+            urgencia_de_proyecto: true,
+            facturas_anuales: true,
+            metodo_actual: true,
+            comentarios: false,
+        },
+    },
+};
+
+function ToggleSwitch({
+    checked,
+    disabled,
+    label,
+    onChange,
+}: {
+    checked: boolean;
+    disabled?: boolean;
+    label: string;
+    onChange: (next: boolean) => void;
+}) {
+    return (
+        <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            aria-label={label}
+            disabled={disabled}
+            onClick={() => !disabled && onChange(!checked)}
+            className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full transition-colors focus:outline-none ${
+                disabled
+                    ? 'bg-emerald-500/80 cursor-not-allowed'
+                    : checked
+                    ? 'bg-[#1D4ED8] cursor-pointer'
+                    : 'bg-slate-200 hover:bg-slate-300 cursor-pointer'
+            }`}
+        >
+            <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    checked ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+            />
+        </button>
+    );
+}
+
+export function MetaLeadFormBuilderModal({
+    open,
+    companyId,
+    adAccountId,
+    pageId,
+    pageName,
+    hasLeadsPermission,
+    onClose,
+    onCreated,
+    onRequirePermission,
+    onRequireTos,
+}: MetaLeadFormBuilderModalProps) {
+    const cleanPageName = (pageName && pageName !== 'Tu Página' ? pageName : 'Arias Group').trim();
+
+    const [activePreset, setActivePreset] = useState<PresetId | 'custom'>('b2b_qualified');
+    const [formName, setFormName] = useState(`${cleanPageName} — Directo CRM`);
+    const [headline, setHeadline] = useState('Confirma tus datos reales para contactarte por WhatsApp');
+    const [standardEnabled, setStandardEnabled] = useState<Record<StandardMetaKey, boolean>>(
+        PRESETS.b2b_qualified.standard,
+    );
+    const [customEnabled, setCustomEnabled] = useState<Record<CustomCrmKey, boolean>>(
+        PRESETS.b2b_qualified.custom,
+    );
+    const [customLabels, setCustomLabels] = useState<Record<CustomCrmKey, string>>(() => ({
+        punto_de_mejora: CUSTOM_CRM_FIELDS[0].defaultLabel,
+        urgencia_de_proyecto: CUSTOM_CRM_FIELDS[1].defaultLabel,
+        facturas_anuales: CUSTOM_CRM_FIELDS[2].defaultLabel,
+        metodo_actual: CUSTOM_CRM_FIELDS[3].defaultLabel,
+        comentarios: CUSTOM_CRM_FIELDS[4].defaultLabel,
+    }));
+    const [customOptionsText, setCustomOptionsText] = useState<Record<CustomCrmKey, string>>(() => ({
+        punto_de_mejora: CUSTOM_CRM_FIELDS[0].defaultOptions,
+        urgencia_de_proyecto: CUSTOM_CRM_FIELDS[1].defaultOptions,
+        facturas_anuales: CUSTOM_CRM_FIELDS[2].defaultOptions,
+        metodo_actual: CUSTOM_CRM_FIELDS[3].defaultOptions,
+        comentarios: '',
+    }));
+    const [creating, setCreating] = useState(false);
+
+    useEffect(() => {
+        if (!open) return;
+        setFormName(`${cleanPageName} — Directo CRM`);
+    }, [open, cleanPageName]);
+
+    if (!open) return null;
+
+    const applyPreset = (id: PresetId) => {
+        setActivePreset(id);
+        setStandardEnabled({ ...PRESETS[id].standard });
+        setCustomEnabled({ ...PRESETS[id].custom });
+    };
+
+    const enabledStandardList = STANDARD_FIELDS.filter((f) => standardEnabled[f.meta_type]);
+    const enabledCustomList = CUSTOM_CRM_FIELDS.filter((f) => customEnabled[f.key]);
+    const totalFieldsCount = enabledStandardList.length + enabledCustomList.length;
+
+    const recommendationNote =
+        totalFieldsCount <= 3
+            ? {
+                  tone: 'amber' as const,
+                  title: `Formulario rápido (${totalFieldsCount} campos):`,
+                  text: 'Maximiza cantidad de leads y baja el costo por clic, pero puede traer más curiosos. Ideal si el Calificador IA filtra rápido por WhatsApp.',
+              }
+            : totalFieldsCount <= 6
+            ? {
+                  tone: 'emerald' as const,
+                  title: `Balance óptimo B2B (${totalFieldsCount} campos):`,
+                  text: 'Meta pre-llena los datos de contacto en 1 toque y solo 1–2 clics extra califican dolor/urgencia antes de entrar a /leads.',
+              }
+            : {
+                  tone: 'blue' as const,
+                  title: `Alto filtro comercial (${totalFieldsCount} campos):`,
+                  text: 'Reduce volumen total de envíos pero cada lead entra súper perfilado para demostraciones y cotizaciones ERP de alto ticket.',
+              };
+
+    const pageInitials =
+        cleanPageName
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('') || 'AR';
+
+    const handleCreate = async () => {
+        if (!pageId) {
+            toast.error('Selecciona primero la página que anuncia.');
+            return;
+        }
+        if (!formName.trim()) {
+            toast.error('Escribe un nombre para identificar tu formulario.');
+            return;
+        }
+
+        const fields: MetaLeadFormFieldInput[] = [];
+        for (const sf of enabledStandardList) {
+            fields.push({ kind: 'standard', meta_type: sf.meta_type });
+        }
+        for (const cf of enabledCustomList) {
+            const label = customLabels[cf.key]?.trim() || cf.defaultLabel;
+            const parsedOpts = cf.isOpenText
+                ? []
+                : String(customOptionsText[cf.key] || '')
+                      .split(',')
+                      .map((o) => o.trim())
+                      .filter(Boolean)
+                      .slice(0, 8);
+            fields.push({
+                kind: 'custom',
+                key: cf.key,
+                label,
+                ...(parsedOpts.length >= 2 ? { options: parsedOpts } : {}),
+            });
+        }
+
+        setCreating(true);
+        try {
+            const res = await metaAdsService.createLeadForm(companyId, {
+                ad_account_id: adAccountId,
+                page_id: pageId,
+                page_name: cleanPageName,
+                form_name: formName.trim(),
+                headline: headline.trim(),
+                fields,
+            });
+            toast.success(`Formulario "${res.form.name}" creado en Meta y listo`);
+            onCreated(res.form);
+            onClose();
+        } catch (err: any) {
+            if (err?.needs_leads_permission) {
+                onRequirePermission?.();
+            }
+            if (err?.needs_leadgen_tos) {
+                onRequireTos?.();
+            }
+            toast.error(err?.message || 'No se pudo crear el formulario en Meta');
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    return (
+        <div
+            className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+            onClick={onClose}
+        >
+            <div
+                className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+            >
+                {/* Header */}
+                <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
+                    <div>
+                        <div className="flex items-center gap-1.5">
+                            <h3 className="text-base font-black text-slate-900">
+                                Diseñar Formulario Directo CRM
+                            </h3>
+                            <InfoHint
+                                align="left"
+                                text="Elige con un switch qué campos de tu CRM pedir en Meta. Cada lead entrará directo a /leads con estos campos completos y activará el Calificador IA sin pasar por Google Sheets."
+                            />
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                            Página <strong className="text-slate-700">{cleanPageName}</strong> · Sincronización directa a Leads y Calificador IA
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                {/* Preset Bar */}
+                <div className="px-6 py-2.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <span className="font-semibold text-slate-700">Plantillas recomendadas:</span>
+                        <InfoHint
+                            align="left"
+                            text="Carga en 1 clic la combinación de campos recomendada según tu objetivo: más volumen o clientes más calificados."
+                        />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {(Object.keys(PRESETS) as PresetId[]).map((pid) => {
+                            const p = PRESETS[pid];
+                            const isSelected = activePreset === pid;
+                            return (
+                                <button
+                                    key={pid}
+                                    type="button"
+                                    title={p.description}
+                                    onClick={() => applyPreset(pid)}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-[11px] font-semibold transition cursor-pointer ${
+                                        isSelected
+                                            ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <span>{p.label}</span>
+                                    {p.badge && (
+                                        <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-700 text-[9.5px] font-bold">
+                                            {p.badge}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto bg-[#F8FAFC] px-6 py-5 text-xs">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                        {/* Left Column: Config & Switches */}
+                        <div className="lg:col-span-7 space-y-4">
+                            {!hasLeadsPermission && (
+                                <div className="rounded-2xl border border-amber-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                                        <div className="text-[11px] text-slate-700 leading-relaxed">
+                                            <strong className="text-slate-900">Falta autorizar formularios en Meta:</strong>{' '}
+                                            para crear el formulario desde aquí sin error, autoriza los permisos con Facebook en 1 clic.
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => initiateMetaAdsOAuth(companyId)}
+                                        className="px-3 py-1.5 rounded-xl bg-[#0081FB] hover:bg-[#006FE0] text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                                    >
+                                        Autorizar con Facebook
+                                    </button>
+                                </div>
+                            )}
+
+                            {/* Identity card */}
+                            <div className="rounded-2xl bg-white border border-slate-200/90 p-4 space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <div className="flex items-center gap-1 mb-1">
+                                            <label className="font-semibold text-slate-700">Nombre del formulario</label>
+                                            <InfoHint
+                                                align="left"
+                                                text="Nombre interno para reconocer este formulario en Meta Ads Manager y en tu CRM."
+                                            />
+                                        </div>
+                                        <input
+                                            type="text"
+                                            value={formName}
+                                            onChange={(e) => setFormName(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800"
+                                        />
+                                    </div>
+                                    <div>
+                                        <div className="flex items-center gap-1 mb-1">
+                                            <label className="font-semibold text-slate-700">Título al cliente</label>
+                                            <InfoHint
+                                                align="right"
+                                                text="Frase breve que lee el cliente arriba del formulario cuando toca tu anuncio en Facebook o Instagram."
+                                            />
+                                        </div>
+                                        <input
+                                            type="text"
+                                            value={headline}
+                                            onChange={(e) => setHeadline(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Card A: Meta Standard Fields */}
+                            <div className="rounded-2xl bg-white border border-slate-200/90 p-4 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="font-bold text-slate-900">1. Datos de contacto (Estándar Meta)</span>
+                                        <InfoHint
+                                            align="left"
+                                            text="Meta auto-completa estos campos con la información real del perfil del usuario para que envíe sus datos en 2 segundos."
+                                        />
+                                    </div>
+                                    <span className="text-[10.5px] font-semibold text-slate-400">
+                                        Auto-llenado en celular
+                                    </span>
+                                </div>
+
+                                <div className="divide-y divide-slate-100">
+                                    {STANDARD_FIELDS.map((field) => {
+                                        const isOn = Boolean(standardEnabled[field.meta_type]);
+                                        return (
+                                            <div
+                                                key={field.meta_type}
+                                                className="py-2.5 flex items-center justify-between gap-3"
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="font-semibold text-slate-800">
+                                                            {field.label}
+                                                        </span>
+                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
+                                                            CRM → {field.crmTarget}
+                                                        </span>
+                                                        {field.locked && (
+                                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                                                                <Lock className="w-2.5 h-2.5" /> Obligatorio
+                                                            </span>
+                                                        )}
+                                                        <InfoHint align="left" text={field.hint} />
+                                                    </div>
+                                                </div>
+                                                <ToggleSwitch
+                                                    checked={isOn}
+                                                    disabled={field.locked}
+                                                    label={field.label}
+                                                    onChange={(next) => {
+                                                        setActivePreset('custom');
+                                                        setStandardEnabled((prev) => ({
+                                                            ...prev,
+                                                            [field.meta_type]: next,
+                                                        }));
+                                                    }}
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Card B: CRM Qualification Fields */}
+                            <div className="rounded-2xl bg-white border border-slate-200/90 p-4 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="font-bold text-slate-900">2. Calificación inteligente de tu CRM</span>
+                                        <InfoHint
+                                            align="left"
+                                            text="Estos campos llenan automáticamente el perfil de cada lead en /leads y entrenan al Calificador IA de WhatsApp antes del primer mensaje."
+                                        />
+                                    </div>
+                                    <span className="text-[10.5px] font-semibold text-[#1D4ED8]">
+                                        Conectado al Calificador IA
+                                    </span>
+                                </div>
+
+                                <div className="divide-y divide-slate-100">
+                                    {CUSTOM_CRM_FIELDS.map((field) => {
+                                        const isOn = Boolean(customEnabled[field.key]);
+                                        return (
+                                            <div key={field.key} className="py-2.5 space-y-2">
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                                                        <span className="font-semibold text-slate-800">
+                                                            {field.shortName}
+                                                        </span>
+                                                        <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-semibold">
+                                                            CRM → {field.crmTarget}
+                                                        </span>
+                                                        <InfoHint align="left" text={field.hint} />
+                                                    </div>
+                                                    <ToggleSwitch
+                                                        checked={isOn}
+                                                        label={field.shortName}
+                                                        onChange={(next) => {
+                                                            setActivePreset('custom');
+                                                            setCustomEnabled((prev) => ({
+                                                                ...prev,
+                                                                [field.key]: next,
+                                                            }));
+                                                        }}
+                                                    />
+                                                </div>
+
+                                                {isOn && (
+                                                    <div className="pl-2 space-y-1.5 border-l-2 border-blue-100">
+                                                        <input
+                                                            type="text"
+                                                            value={customLabels[field.key]}
+                                                            onChange={(e) =>
+                                                                setCustomLabels((prev) => ({
+                                                                    ...prev,
+                                                                    [field.key]: e.target.value,
+                                                                }))
+                                                            }
+                                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-[11px] text-slate-800"
+                                                            placeholder="Pregunta para el cliente..."
+                                                        />
+                                                        {!field.isOpenText && (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <input
+                                                                    type="text"
+                                                                    value={customOptionsText[field.key]}
+                                                                    onChange={(e) =>
+                                                                        setCustomOptionsText((prev) => ({
+                                                                            ...prev,
+                                                                            [field.key]: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                    className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[10.5px] text-slate-600"
+                                                                    placeholder="Opciones separadas por coma..."
+                                                                />
+                                                                <InfoHint
+                                                                    align="right"
+                                                                    text="Separa las opciones con comas. En Facebook saldrán como botones para que el cliente elija sin escribir y evitar leads erróneos."
+                                                                />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Recommendation Banner */}
+                            <div
+                                className={`rounded-2xl border px-4 py-3 text-[11px] leading-relaxed ${
+                                    recommendationNote.tone === 'emerald'
+                                        ? 'bg-emerald-50/70 border-emerald-200/80 text-emerald-950'
+                                        : recommendationNote.tone === 'amber'
+                                        ? 'bg-amber-50/70 border-amber-200/80 text-amber-950'
+                                        : 'bg-[#F4F7FC] border-blue-200/80 text-slate-800'
+                                }`}
+                            >
+                                <strong>{recommendationNote.title}</strong> {recommendationNote.text}
+                            </div>
+                        </div>
+
+                        {/* Right Column: Live Mobile Preview */}
+                        <div className="lg:col-span-5 lg:sticky lg:top-0">
+                            <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-xs">
+                                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                                        <Smartphone className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                                        Vista previa en celular
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-slate-400">
+                                        {totalFieldsCount} campos activos
+                                    </span>
+                                </div>
+
+                                <div className="p-4 space-y-3 bg-white">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-full bg-[#1877F2] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                                            {pageInitials}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-slate-900 truncate">{cleanPageName}</p>
+                                            <p className="text-[10px] text-slate-400">Formulario Instantáneo Meta</p>
+                                        </div>
+                                    </div>
+
+                                    <p className="text-[11.5px] font-semibold text-slate-800 leading-snug">
+                                        {headline || 'Confirma tus datos reales para contactarte por WhatsApp'}
+                                    </p>
+
+                                    <div className="space-y-2 pt-1">
+                                        {enabledStandardList.map((sf) => (
+                                            <div
+                                                key={sf.meta_type}
+                                                className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2"
+                                            >
+                                                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                                    <span>{sf.label}</span>
+                                                    <span className="text-slate-400">Auto-llenado</span>
+                                                </div>
+                                                <p className="text-[11px] font-medium text-slate-400 mt-0.5">
+                                                    {sf.previewPlaceholder}
+                                                </p>
+                                            </div>
+                                        ))}
+
+                                        {enabledCustomList.map((cf) => {
+                                            const opts = cf.isOpenText
+                                                ? []
+                                                : String(customOptionsText[cf.key] || '')
+                                                      .split(',')
+                                                      .map((o) => o.trim())
+                                                      .filter(Boolean)
+                                                      .slice(0, 4);
+                                            return (
+                                                <div
+                                                    key={cf.key}
+                                                    className="rounded-xl border border-blue-100 bg-[#F8FAFC] px-3 py-2 space-y-1.5"
+                                                >
+                                                    <p className="text-[10.5px] font-semibold text-slate-800 leading-snug">
+                                                        {customLabels[cf.key] || cf.defaultLabel}
+                                                    </p>
+                                                    {opts.length >= 2 ? (
+                                                        <div className="flex flex-wrap gap-1">
+                                                            {opts.map((opt, idx) => (
+                                                                <span
+                                                                    key={idx}
+                                                                    className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-[9.5px] font-medium text-slate-600"
+                                                                >
+                                                                    {opt}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-400">
+                                                            Respuesta escrita del cliente...
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div className="pt-1 space-y-2">
+                                        <div className="w-full py-2 rounded-xl bg-[#1877F2] text-white text-center text-[11.5px] font-bold opacity-95">
+                                            Enviar solicitud
+                                        </div>
+                                        <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-emerald-700">
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                            <span>Entrada directa a /leads + Calificador IA</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Footer */}
+                <div className="px-6 py-3.5 border-t border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                        Cancelar
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                        {!hasLeadsPermission && (
+                            <button
+                                type="button"
+                                onClick={() => initiateMetaAdsOAuth(companyId)}
+                                className="px-3.5 py-2 rounded-xl border border-blue-200 bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] text-xs font-semibold cursor-pointer"
+                            >
+                                Autorizar con Facebook
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={handleCreate}
+                            disabled={creating}
+                            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                        >
+                            {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            Crear formulario en Meta
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}

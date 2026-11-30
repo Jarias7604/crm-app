@@ -2446,3 +2446,89 @@ export function buildCarouselChildAttachments(input: {
     },
   }));
 }
+
+export interface MetaLeadFormFieldSpec {
+  kind: 'standard' | 'custom';
+  meta_type?: 'FULL_NAME' | 'PHONE' | 'EMAIL' | 'COMPANY_NAME' | 'JOB_TITLE' | 'CITY' | string;
+  key?: string;
+  label?: string;
+  options?: string[];
+}
+
+const ALLOWED_META_STANDARD_TYPES = new Set([
+  'FULL_NAME',
+  'PHONE',
+  'EMAIL',
+  'COMPANY_NAME',
+  'JOB_TITLE',
+  'CITY',
+]);
+
+export function buildMetaLeadFormQuestions(
+  fields?: MetaLeadFormFieldSpec[] | null,
+  legacyCustomQuestion?: string | null,
+): Array<Record<string, any>> {
+  const out: Array<Record<string, any>> = [{ type: 'FULL_NAME' }, { type: 'PHONE' }];
+  const seenStandard = new Set<string>(['FULL_NAME', 'PHONE']);
+  const seenCustomKeys = new Set<string>();
+
+  if (Array.isArray(fields) && fields.length > 0) {
+    for (const f of fields) {
+      if (!f || typeof f !== 'object') continue;
+      if (f.kind === 'standard') {
+        const metaType = String(f.meta_type || '').toUpperCase().trim();
+        if (!ALLOWED_META_STANDARD_TYPES.has(metaType) || seenStandard.has(metaType)) continue;
+        seenStandard.add(metaType);
+        out.push({ type: metaType });
+        continue;
+      }
+      if (f.kind === 'custom') {
+        const cleanKey = String(f.key || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9_]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 48);
+        const cleanLabel = String(f.label || '').trim().slice(0, 140);
+        if (!cleanKey || !cleanLabel || seenCustomKeys.has(cleanKey)) continue;
+        seenCustomKeys.add(cleanKey);
+
+        const cleanOptions = Array.isArray(f.options)
+          ? f.options.map((o) => String(o || '').trim()).filter(Boolean).slice(0, 8)
+          : [];
+
+        if (cleanOptions.length >= 2) {
+          out.push({
+            type: 'CUSTOM',
+            key: cleanKey,
+            label: cleanLabel,
+            options: cleanOptions.map((val, idx) => ({
+              value: val.slice(0, 80),
+              key: `${cleanKey}_opt_${idx + 1}`,
+            })),
+          });
+        } else {
+          out.push({
+            type: 'CUSTOM',
+            key: cleanKey,
+            label: cleanLabel,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  for (const defType of ['EMAIL', 'COMPANY_NAME', 'JOB_TITLE']) {
+    if (!seenStandard.has(defType)) {
+      seenStandard.add(defType);
+      out.push({ type: defType });
+    }
+  }
+  const cleanLegacy = String(legacyCustomQuestion || '').trim().slice(0, 140);
+  if (cleanLegacy) {
+    out.push({ type: 'CUSTOM', key: 'punto_de_mejora', label: cleanLegacy });
+  }
+  return out;
+}

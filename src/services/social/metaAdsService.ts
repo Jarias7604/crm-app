@@ -372,6 +372,14 @@ export interface MetaLaunchPageOption {
     avatar_url?: string | null;
 }
 
+export interface MetaLeadFormFieldInput {
+    kind: 'standard' | 'custom';
+    meta_type?: 'FULL_NAME' | 'PHONE' | 'EMAIL' | 'COMPANY_NAME' | 'JOB_TITLE' | 'CITY';
+    key?: string;
+    label?: string;
+    options?: string[];
+}
+
 export interface MetaLeadFormOption {
     id: string;
     name: string;
@@ -662,7 +670,11 @@ export const metaAdsService = {
             page_id: string;
             page_name?: string | null;
             form_name?: string | null;
+            headline?: string | null;
             custom_question?: string | null;
+            fields?: MetaLeadFormFieldInput[];
+            thank_you_title?: string | null;
+            thank_you_body?: string | null;
         },
     ): Promise<{ ok: boolean; form: MetaLeadFormOption }> {
         return this.invoke({

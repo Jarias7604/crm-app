@@ -3,6 +3,7 @@ import {
   aggregateMetaInsights,
   buildAiCampaignContext,
   buildCarouselChildAttachments,
+  buildMetaLeadFormQuestions,
   buildStandardizedCampaignName,
   classifyLeadOrigin,
   classifyLeadPipelineStage,
@@ -1665,18 +1666,16 @@ Responde SOLO JSON válido con esta estructura exacta:
       const formName =
         String(payload?.form_name || '').trim() ||
         `${pageName || 'Arias CRM'} — Directo CRM (${svToday})`;
-      const customQuestion = String(payload?.custom_question || '').trim();
-
-      const questions: Array<Record<string, string>> = [
-        { type: 'FULL_NAME' },
-        { type: 'PHONE' },
-        { type: 'EMAIL' },
-        { type: 'COMPANY_NAME' },
-        { type: 'JOB_TITLE' },
-      ];
-      if (customQuestion) {
-        questions.push({ type: 'CUSTOM', key: 'punto_de_mejora', label: customQuestion });
-      }
+      const headlineText =
+        String(payload?.headline || '').trim() ||
+        'Confirma tus datos reales para contactarte por WhatsApp';
+      const thankYouTitle =
+        String(payload?.thank_you_title || '').trim() ||
+        '¡Gracias! Recibimos tu solicitud';
+      const thankYouBody =
+        String(payload?.thank_you_body || '').trim() ||
+        'Un asesor te escribirá por WhatsApp en unos minutos.';
+      const questions = buildMetaLeadFormQuestions(payload?.fields, payload?.custom_question);
 
       const formRes = await postMetaForm(
         `https://graph.facebook.com/${META_API_VERSION}/${pageId}/leadgen_forms`,
@@ -1688,11 +1687,11 @@ Responde SOLO JSON válido con esta estructura exacta:
             url: 'https://www.ariascrm.com/privacy-policy',
             link_text: 'Política de privacidad',
           }),
-          question_page_custom_headline: 'Confirma tus datos reales para contactarte por WhatsApp',
+          question_page_custom_headline: headlineText,
           questions: JSON.stringify(questions),
           thank_you_page: JSON.stringify({
-            title: '¡Gracias! Recibimos tu solicitud',
-            body: 'Un asesor te escribirá por WhatsApp en unos minutos.',
+            title: thankYouTitle,
+            body: thankYouBody,
             button_text: 'Visitar sitio',
             button_type: 'VIEW_WEBSITE',
             website_url: 'https://www.ariascrm.com',
@@ -1703,13 +1702,27 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       if (!formRes.ok || !formRes.data?.id) {
         const errObj = formRes.data?.error;
+        if (isMetaLeadgenTosError(errObj)) {
+          return json(
+            {
+              ok: false,
+              needs_leadgen_tos: true,
+              leadgen_tos_url: 'https://www.facebook.com/legal/leadgen/tos/',
+              error: formatMetaGraphError(
+                errObj,
+                'Acepta las condiciones de clientes potenciales para esta página en https://www.facebook.com/legal/leadgen/tos/',
+              ),
+            },
+            400,
+          );
+        }
         if (isMetaPermissionError(errObj) || /pages_manage_ads|leads_retrieval/i.test(String(errObj?.message || ''))) {
           return json(
             {
               ok: false,
               needs_leads_permission: true,
               error:
-                'Para crear formularios directo desde el CRM, agrega los permisos pages_manage_ads y leads_retrieval en tu Token Permanente de Business Manager.',
+                'Falta autorizar los permisos de formularios en Meta (pages_manage_ads y leads_retrieval). Haz clic en "Autorizar con Facebook" para activarlos en 1 clic.',
             },
             403,
           );

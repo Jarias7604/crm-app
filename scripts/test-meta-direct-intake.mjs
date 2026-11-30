@@ -418,3 +418,45 @@ test('8. matchesCrmDirectCampaign with match_scope=ad_only isolates CRM ads insi
     'standalone-crm',
   );
 });
+
+test('9. buildMetaLeadFormQuestions builds valid Meta Instant Form questions from switch toggles & fallback', () => {
+  // Always enforces FULL_NAME and PHONE first without duplicates, plus selected standard & custom choice questions
+  const built = helpersMod.buildMetaLeadFormQuestions([
+    { kind: 'standard', meta_type: 'EMAIL' },
+    { kind: 'standard', meta_type: 'PHONE' },
+    { kind: 'standard', meta_type: 'COMPANY_NAME' },
+    {
+      kind: 'custom',
+      key: 'punto_de_mejora',
+      label: '¿Cuál es tu principal punto de mejora hoy?',
+      options: ['Facturación DTE', 'Inventarios', 'CRM'],
+    },
+    {
+      kind: 'custom',
+      key: 'comentarios',
+      label: '¿Algo más para tu demo?',
+    },
+  ]);
+
+  assert.equal(built[0].type, 'FULL_NAME');
+  assert.equal(built[1].type, 'PHONE');
+  assert.equal(built[2].type, 'EMAIL');
+  assert.equal(built[3].type, 'COMPANY_NAME');
+  assert.equal(built[4].type, 'CUSTOM');
+  assert.equal(built[4].key, 'punto_de_mejora');
+  assert.deepEqual(built[4].options, [
+    { value: 'Facturación DTE', key: 'punto_de_mejora_opt_1' },
+    { value: 'Inventarios', key: 'punto_de_mejora_opt_2' },
+    { value: 'CRM', key: 'punto_de_mejora_opt_3' },
+  ]);
+  assert.deepEqual(built[5], {
+    type: 'CUSTOM',
+    key: 'comentarios',
+    label: '¿Algo más para tu demo?',
+  });
+
+  // Fallback when fields are omitted
+  const fallback = helpersMod.buildMetaLeadFormQuestions(undefined, '¿Qué área deseas optimizar?');
+  assert.deepEqual(fallback.map((q) => q.type), ['FULL_NAME', 'PHONE', 'EMAIL', 'COMPANY_NAME', 'JOB_TITLE', 'CUSTOM']);
+  assert.equal(fallback[5].key, 'punto_de_mejora');
+});
