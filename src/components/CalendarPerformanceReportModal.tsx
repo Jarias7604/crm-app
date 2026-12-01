@@ -26,6 +26,7 @@ import {
 import { supabase } from '../services/supabase';
 import { isAutoWhatsAppCampaignFollowUp } from '../services/leads';
 import { formatTimeInZone, localToUtcISO } from '../utils/timezone';
+import { evaluateFollowUpStatus, isFollowUpCompletedOnTime } from '../utils/followUpStatus';
 
 type PeriodMode = 'day' | 'week' | '1m' | '2m' | '3m' | '6m' | '9m' | '12m' | 'custom';
 
@@ -534,7 +535,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
             );
 
             const scheduledTotal = sch.length;
-            const scheduledCompleted = sch.filter(f => f.completed).length;
+            const scheduledCompleted = sch.filter(f => isFollowUpCompletedOnTime(f, companyTimezone)).length;
             const scheduledPending = scheduledTotal - scheduledCompleted;
             const agendaPct = scheduledTotal > 0 ? Math.round((scheduledCompleted / scheduledTotal) * 100) : 0;
 
@@ -548,6 +549,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                 if (isScheduledDemoFollowUp(f.action_type, f.notes, Boolean(f.lead?.id))) {
                     const key = f.lead?.id ? `lead-${f.lead.id}` : `fu-${f.id}`;
                     const zonedDt = utcToZonedDateTime(f.date, companyTimezone);
+                    const isDoneOnTime = isFollowUpCompletedOnTime(f, companyTimezone);
                     demosMap.set(key, {
                         id: f.id,
                         leadId: f.lead?.id || null,
@@ -558,8 +560,8 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                                 : format(zonedDt, 'd MMM · hh:mm a', { locale: es }),
                         source: f.notes ? `Agenda CRM: ${f.notes}` : 'Demo Agendada (CRM)',
                         notes: f.notes,
-                        completed: f.completed,
-                        origin: f.completed ? 'executed' : 'scheduled_crm',
+                        completed: isDoneOnTime,
+                        origin: isDoneOnTime ? 'executed' : 'scheduled_crm',
                     });
                 }
             });
@@ -1506,6 +1508,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                                                                     <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                                                                         {m.scheduledItems.map(item => {
                                                                             const Icon = getActionIcon(item.action_type);
+                                                                            const fuStatus = evaluateFollowUpStatus(item, companyTimezone);
                                                                             return (
                                                                                 <div
                                                                                     key={item.id}
@@ -1515,9 +1518,11 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                                                                                     <div className="flex items-center gap-2 min-w-0">
                                                                                         <div
                                                                                             className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                                                                                                item.completed
+                                                                                                fuStatus.isCompletedOnTime
                                                                                                     ? 'bg-emerald-50 text-emerald-600'
-                                                                                                    : 'bg-amber-50 text-amber-600'
+                                                                                                    : fuStatus.isOverdue
+                                                                                                        ? 'bg-rose-50 text-rose-600'
+                                                                                                        : 'bg-amber-50 text-amber-600'
                                                                                             }`}
                                                                                         >
                                                                                             <Icon className="w-3.5 h-3.5" />
@@ -1535,12 +1540,20 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                                                                                     <div className="text-right shrink-0">
                                                                                         <span
                                                                                             className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black ${
-                                                                                                item.completed
+                                                                                                fuStatus.isCompletedOnTime
                                                                                                     ? 'bg-emerald-50 text-emerald-700'
-                                                                                                    : 'bg-amber-50 text-amber-700'
+                                                                                                    : fuStatus.isOverdue
+                                                                                                        ? 'bg-rose-50 text-rose-700'
+                                                                                                        : 'bg-amber-50 text-amber-700'
                                                                                             }`}
                                                                                         >
-                                                                                            {item.completed ? 'Cumplido' : 'Pendiente'}
+                                                                                            {fuStatus.isCompletedOnTime
+                                                                                                ? 'Cumplido'
+                                                                                                : fuStatus.status === 'completed_late'
+                                                                                                    ? 'Fuera de fecha'
+                                                                                                    : fuStatus.isOverdue
+                                                                                                        ? 'Vencido'
+                                                                                                        : 'Pendiente'}
                                                                                         </span>
                                                                                         <span className="block text-[10px] text-slate-400 font-medium mt-0.5">
                                                                                             {formatTimeInZone(item.date, companyTimezone)}

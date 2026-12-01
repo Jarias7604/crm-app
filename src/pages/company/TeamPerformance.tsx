@@ -27,6 +27,7 @@ import { callActivityService, type CallActivitySummary, type CallGoal, type Cont
 import { leadsService, isAutoWhatsAppCampaignFollowUp } from '../../services/leads';
 import { supabase } from '../../services/supabase';
 import { DEFAULT_TIMEZONE } from '../../utils/timezone';
+import { isFollowUpCompletedOnTime } from '../../utils/followUpStatus';
 
 // === WEEKDAY UTILS ===
 const getActiveWeekdaysForUser = (companyId: string, userId: string): number[] => {
@@ -2690,7 +2691,7 @@ function CallActivitySection({
 
                 let sqListQ = supabase
                     .from('follow_ups')
-                    .select('assigned_to, completed, notes')
+                    .select('assigned_to, date, completed, completed_at, notes')
                     .eq('company_id', companyId)
                     .limit(3000);
                 if (utcFrom) sqListQ = sqListQ.gte('date', utcFrom);
@@ -2699,17 +2700,20 @@ function CallActivitySection({
                 const [sqR, cpR, ovR, sqListR] = await Promise.all([sqQ, cpQ, ovQ, sqListQ]);
                 const cleanRows = (sqListR.data || []).filter((r: any) => !isAutoWhatsAppCampaignFollowUp(r.notes));
                 const byAdvisor: Record<string, { scheduled: number; completed: number }> = {};
+                let onTimeCompletedCount = 0;
                 cleanRows.forEach((r: any) => {
+                    const doneOnTime = isFollowUpCompletedOnTime(r, tz);
+                    if (doneOnTime) onTimeCompletedCount += 1;
                     const uid = r.assigned_to;
                     if (!uid) return;
                     if (!byAdvisor[uid]) byAdvisor[uid] = { scheduled: 0, completed: 0 };
                     byAdvisor[uid].scheduled += 1;
-                    if (r.completed) byAdvisor[uid].completed += 1;
+                    if (doneOnTime) byAdvisor[uid].completed += 1;
                 });
                 setAdvisorAgendaStats(byAdvisor);
                 setFollowUpStats({
                     scheduled: sqListR.data ? cleanRows.length : (sqR.count ?? 0),
-                    completed: cpR.count ?? 0,
+                    completed: sqListR.data ? onTimeCompletedCount : (cpR.count ?? 0),
                     overdue:   ovR.count ?? 0,
                 });
             } catch (err) {

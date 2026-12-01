@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
     format, addMonths, subMonths, startOfMonth, endOfMonth,
     startOfWeek, endOfWeek, isSameMonth, isSameDay,
-    eachDayOfInterval, addWeeks, subWeeks, addDays, subDays, isToday, isBefore
+    eachDayOfInterval, addWeeks, subWeeks, addDays, subDays, isToday
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
@@ -19,6 +19,14 @@ import { companyCalendarsService } from '../services/companyCalendars';
 import { useAuth } from '../auth/AuthProvider';
 import { useTimezone } from '../hooks/useTimezone';
 import { formatTimeInZone, utcToLocalDate, getHourAndMinuteInZone, DEFAULT_TIMEZONE, localToUtcISO } from '../utils/timezone';
+import {
+    evaluateFollowUpStatus,
+    getDayBoundsUtc,
+    getLocalDayKey,
+    isCalendarDayPast,
+    isCalendarDayToday,
+    isFollowUpCompletedOnTime,
+} from '../utils/followUpStatus';
 import GoogleMeetScheduler from '../components/GoogleMeetScheduler';
 import NewFollowUpModal from '../components/NewFollowUpModal';
 import { CalendarPerformanceReportModal } from '../components/CalendarPerformanceReportModal';
@@ -167,6 +175,7 @@ export default function Calendar() {
     // New Follow-up modal
     const [showNewFollowUpModal, setShowNewFollowUpModal] = useState(false);
     const [newFollowUpDate, setNewFollowUpDate] = useState<Date | undefined>(undefined);
+    const [newFollowUpLead, setNewFollowUpLead] = useState<{ id: string; name: string } | null>(null);
     const [showPerformanceReport, setShowPerformanceReport] = useState(false);
 
     // Responsable filter — admins o roles con permiso de ver calendario de equipo
@@ -177,21 +186,21 @@ export default function Calendar() {
     const calendarCollabRef = useRef<HTMLDivElement>(null);
     const queryClient = useQueryClient();
 
-    // Ventana = mes actual exacto (66% menos datos que ventana ±1 mes)
+    // Ventana = mes actual exacto en zona horaria de empresa (cubre hasta 23:59:59 del último día)
     const windowStart = useMemo(() =>
-        startOfMonth(currentDate).toISOString(),
-        [currentDate]
+        getDayBoundsUtc(format(startOfMonth(currentDate), 'yyyy-MM-dd'), companyTimezone).startIso,
+        [currentDate, companyTimezone]
     );
     const windowEnd = useMemo(() =>
-        endOfMonth(currentDate).toISOString(),
-        [currentDate]
+        getDayBoundsUtc(format(endOfMonth(currentDate), 'yyyy-MM-dd'), companyTimezone).endIso,
+        [currentDate, companyTimezone]
     );
 
     // Meses adyacentes para prefetch silencioso
-    const prevMonthStart = useMemo(() => startOfMonth(subMonths(currentDate, 1)).toISOString(), [currentDate]);
-    const prevMonthEnd   = useMemo(() => endOfMonth(subMonths(currentDate, 1)).toISOString(),   [currentDate]);
-    const nextMonthStart = useMemo(() => startOfMonth(addMonths(currentDate, 1)).toISOString(), [currentDate]);
-    const nextMonthEnd   = useMemo(() => endOfMonth(addMonths(currentDate, 1)).toISOString(),   [currentDate]);
+    const prevMonthStart = useMemo(() => getDayBoundsUtc(format(startOfMonth(subMonths(currentDate, 1)), 'yyyy-MM-dd'), companyTimezone).startIso, [currentDate, companyTimezone]);
+    const prevMonthEnd   = useMemo(() => getDayBoundsUtc(format(endOfMonth(subMonths(currentDate, 1)), 'yyyy-MM-dd'), companyTimezone).endIso,   [currentDate, companyTimezone]);
+    const nextMonthStart = useMemo(() => getDayBoundsUtc(format(startOfMonth(addMonths(currentDate, 1)), 'yyyy-MM-dd'), companyTimezone).startIso, [currentDate, companyTimezone]);
+    const nextMonthEnd   = useMemo(() => getDayBoundsUtc(format(endOfMonth(addMonths(currentDate, 1)), 'yyyy-MM-dd'), companyTimezone).endIso,   [currentDate, companyTimezone]);
 
     // When collaborator cannot view team calendar, strictly lock queries to their own profile id
     const effectiveCalendarAssigneeId = canViewAllCalendar ? selectedCalendarCollabId : profile?.id;
@@ -466,23 +475,33 @@ export default function Calendar() {
     const nextWeek = () => { setCurrentDate(addWeeks(currentDate, 1)); setSelectedDate(addWeeks(selectedDate, 1)); };
     const prevWeek = () => { setCurrentDate(subWeeks(currentDate, 1)); setSelectedDate(subWeeks(selectedDate, 1)); };
 
-    // Toggle completion on a follow-up — optimistic update via React Query cache
-    const handleToggleComplete = useCallback(async (evId: string, currentCompleted: boolean) => {
+    // Toggle completion on a follow-up — enforces full-day (until 23:59:59) rule
+    // Completing on the scheduled day (at any hour) marks it green; past-day overdue items stay missed.
+    const handleToggleComplete = useCallback(async (evId: string, currentCompleted: boolean, scheduledDate?: string | null) => {
+        if (!currentCompleted && scheduledDate && isCalendarDayPast(scheduledDate, companyTimezone)) {
+            toast.error('Este seguimiento venció a las 11:59 p.m. de su día y queda como no realizado. Agenda un nuevo seguimiento para hoy.');
+            return;
+        }
         try {
-            await leadsService.markFollowUpCompleted(evId, !currentCompleted);
-            // Optimistic update: mutar el cache directamente sin recargar de la DB
-            queryClient.setQueryData<CalendarEvent[]>(['calendar-follow-ups'], (prev) =>
-                (prev ?? []).map(ev =>
-                    ev.id === evId
-                        ? { ...ev, completed: !currentCompleted, completed_at: !currentCompleted ? new Date().toISOString() : null }
-                        : ev
-                )
+            const nextCompleted = !currentCompleted;
+            const completedAtIso = nextCompleted ? new Date().toISOString() : null;
+            await leadsService.markFollowUpCompleted(evId, nextCompleted);
+            // Optimistic update on active query key + invalidate for full consistency
+            queryClient.setQueryData<CalendarEvent[]>(
+                ['calendar-follow-ups', windowStart, windowEnd, effectiveCalendarAssigneeId],
+                (prev) =>
+                    (prev ?? []).map(ev =>
+                        ev.id === evId
+                            ? { ...ev, completed: nextCompleted, completed_at: completedAtIso }
+                            : ev
+                    )
             );
-            toast.success(!currentCompleted ? '✅ Seguimiento completado' : '↩️ Marcado como pendiente');
+            queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+            toast.success(nextCompleted ? '✅ Seguimiento completado' : '↩️ Marcado como pendiente');
         } catch (err) {
             toast.error('Error al actualizar seguimiento');
         }
-    }, [queryClient]);
+    }, [queryClient, companyTimezone, windowStart, windowEnd, effectiveCalendarAssigneeId]);
 
     // Delete follow-up and update React Query cache
     const handleDeleteFollowUp = useCallback(async (evId: string) => {
@@ -540,12 +559,15 @@ export default function Calendar() {
         return callActivitiesByDay.get(format(date, 'yyyy-MM-dd')) ?? [];
     }, [callActivitiesByDay]);
 
-    /* Summary: count per action type across all UPCOMING events */
+    /* Summary: count per action type across all TODAY & UPCOMING events (valid all day until 23:59:59) */
     const actionSummary = useMemo(() => {
-        const today = new Date();
+        const todayKey = getLocalDayKey(new Date(), companyTimezone);
         const counts: Record<string, CalendarEvent[]> = {};
         filteredEvents
-            .filter(ev => ev.date && !isBefore(utcToLocalDate(ev.date, companyTimezone), today))
+            .filter(ev => {
+                const evKey = getLocalDayKey(ev.date, companyTimezone);
+                return Boolean(evKey && todayKey && evKey >= todayKey);
+            })
             .forEach(ev => {
                 const t = ev.action_type || 'call';
                 if (!counts[t]) counts[t] = [];
@@ -554,14 +576,14 @@ export default function Calendar() {
         return counts;
     }, [filteredEvents, companyTimezone]);
 
-    /* Helper: get completion stats for a day — now O(1) via eventsByDay map */
+    /* Helper: get completion stats for a day — full-day rule (00:00 → 23:59:59 in companyTimezone) */
     const getDayProgress = useCallback((date: Date) => {
         const dayEvts = getDailyEvents(date);
         const total = dayEvts.length;
-        const completed = dayEvts.filter(ev => ev.completed).length;
-        const isPast = isBefore(date, new Date()) && !isToday(date);
+        const completed = dayEvts.filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone)).length;
+        const isPast = isCalendarDayPast(date, companyTimezone);
         return { total, completed, isPast };
-    }, [getDailyEvents]);
+    }, [getDailyEvents, companyTimezone]);
 
     /* Unique assignees for the selected day — used by mobile filter */
     const dayAssignees = useMemo(() => {
@@ -811,11 +833,20 @@ export default function Calendar() {
                     if (!grouped[t]) grouped[t] = [];
                     grouped[t].push(ev);
                 });
-                const completedCount = dayEvts.filter(ev => ev.completed).length;
+                const completedCount = dayEvts.filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone)).length;
                 const totalCount = dayEvts.length;
                 const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-                const barColor = pct === 100 ? 'bg-emerald-500' : pct > 50 ? 'bg-amber-500' : pct > 0 ? 'bg-red-500' : 'bg-gray-200';
-                const textColor = pct === 100 ? 'text-emerald-600' : pct > 50 ? 'text-amber-600' : pct > 0 ? 'text-red-600' : 'text-gray-400';
+                const isSelectedPast = isCalendarDayPast(selectedDate, companyTimezone);
+                const barColor = pct === 100
+                    ? 'bg-emerald-500'
+                    : !isSelectedPast
+                        ? (pct > 0 ? 'bg-indigo-500' : 'bg-gray-200')
+                        : pct > 50 ? 'bg-amber-500' : pct > 0 ? 'bg-red-500' : 'bg-red-300';
+                const textColor = pct === 100
+                    ? 'text-emerald-600'
+                    : !isSelectedPast
+                        ? 'text-indigo-600'
+                        : pct > 50 ? 'text-amber-600' : 'text-red-600';
                 const extraExecuted = Math.max(0, dayActs.length - completedCount);
 
                 return (
@@ -874,7 +905,7 @@ export default function Calendar() {
                                 .filter(([type]) => (grouped[type] || []).length > 0)
                                 .map(([type, cfg]) => {
                                     const evs = grouped[type] || [];
-                                    const doneCount = evs.filter(e => e.completed).length;
+                                    const doneCount = evs.filter(e => isFollowUpCompletedOnTime(e, companyTimezone)).length;
                                     const leadIds = Array.from(new Set(
                                         evs
                                             .map(e => (e.lead?.id && !String(e.lead.id).startsWith('g') ? e.lead.id : null))
@@ -918,13 +949,13 @@ export default function Calendar() {
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                                 <span className="text-[11px] text-gray-600">Completado</span>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2" title="Solo vence al terminar el día (11:59 p.m.) sin haberse hecho">
                                 <Circle className="w-3.5 h-3.5 text-red-400 shrink-0" />
                                 <span className="text-[11px] text-gray-600">Vencido sin hacer</span>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2" title="Vigente todo el día agendado hasta las 11:59 p.m.">
                                 <div className="w-3.5 h-3.5 rounded-full bg-indigo-500 shrink-0" />
-                                <span className="text-[11px] text-gray-600">Pendiente (agendado)</span>
+                                <span className="text-[11px] text-gray-600">Pendiente (hasta 11:59 p.m.)</span>
                             </div>
                         </div>
                     </div>
@@ -1087,7 +1118,7 @@ export default function Calendar() {
                         const dayEvents = getDailyEvents(day);
                         const { total, completed, isPast } = getDayProgress(day);
                         const inMonth = isSameMonth(day, monthStart);
-                        const isDayToday = isToday(day);
+                        const isDayToday = isCalendarDayToday(day, companyTimezone);
                         const MAX_VISIBLE = 4;
                         const isDaySelected = isSameDay(day, selectedDate);
                         return (
@@ -1138,7 +1169,7 @@ export default function Calendar() {
                                                     ));
                                                     const completedLeadIds = Array.from(new Set(
                                                         dayEvents
-                                                            .filter(ev => ev.completed)
+                                                            .filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone))
                                                             .map(ev => (ev.lead?.id && !String(ev.lead.id).startsWith('g') ? ev.lead.id : null))
                                                             .filter(Boolean) as string[]
                                                     ));
@@ -1170,7 +1201,9 @@ export default function Calendar() {
                                     {dayEvents.slice(0, MAX_VISIBLE).map(ev => {
                                         const cfg = getActionCfg(ev.action_type);
                                         const timeStr = formatTimeInZone(ev.date, companyTimezone);
-                                        const isOverdue = !ev.completed && isBefore(utcToLocalDate(ev.date, companyTimezone), new Date()) && !isToday(utcToLocalDate(ev.date, companyTimezone));
+                                        const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                                        const isDone = fuStatus.isCompletedOnTime;
+                                        const isOverdue = fuStatus.isOverdue;
                                         return (
                                             <button
                                                 key={ev.id}
@@ -1180,21 +1213,21 @@ export default function Calendar() {
                                                     if (ev.action_type === 'outlook_calendar') { return; }
                                                     setSelectedCrmEvent(ev);
                                                 }}
-                                                title={`${ev.lead?.name ?? ev.notes ?? 'Reunión'} · ${timeStr}${ev.completed ? ' ✅' : isOverdue ? ' ⚠️ Vencido' : ''}`}
+                                                title={`${ev.lead?.name ?? ev.notes ?? 'Reunión'} · ${timeStr}${isDone ? ' ✅ Completado' : fuStatus.status === 'completed_late' ? ' ⚠️ Vencido (hecho día posterior)' : isOverdue ? ' ⚠️ Vencido sin hacer' : ' · Vigente hasta 11:59 p.m.'}`}
                                                 className={`w-full text-left px-1.5 py-1 rounded-md transition-all flex items-center gap-1 ${
-                                                    ev.completed
+                                                    isDone
                                                         ? 'bg-emerald-50 text-emerald-600 border-l-2 border-emerald-400 opacity-70'
                                                         : isOverdue
                                                             ? 'bg-red-50 text-red-700 border-l-2 border-red-400'
                                                             : cfg.pill
                                                 }`}
                                             >
-                                                {ev.completed ? (
+                                                {isDone ? (
                                                     <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
                                                 ) : isOverdue ? (
                                                     <Circle className="w-3 h-3 text-red-400 shrink-0" />
                                                 ) : null}
-                                                <span className={`text-[10px] font-medium leading-tight flex-1 truncate ${ev.completed ? 'line-through' : ''}`}>
+                                                <span className={`text-[10px] font-medium leading-tight flex-1 truncate ${isDone ? 'line-through' : ''}`}>
                                                     {ev.lead?.name ?? ev.notes ?? 'Reunión'}
                                                 </span>
                                                 {/* Meet link badge — shows if event has a Google Meet link */}
@@ -1279,7 +1312,7 @@ export default function Calendar() {
                 <div className="grid grid-cols-8 border-b border-gray-100 sticky top-0 bg-white z-10">
                     <div className="py-3 px-2 border-r border-gray-100 bg-gray-50"></div>
                     {weekDays.map(d => {
-                        const isDayToday = isToday(d);
+                        const isDayToday = isCalendarDayToday(d, companyTimezone);
                         const isSelected = isSameDay(d, selectedDate);
                         return (
                             <div key={d.toISOString()} onClick={() => setSelectedDate(d)} className={`py-3 text-center flex flex-col items-center justify-center border-r border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${isDayToday ? 'bg-indigo-50/30' : ''} ${isSelected ? 'border-b-2 border-b-indigo-500' : ''}`}>
@@ -1312,13 +1345,15 @@ export default function Calendar() {
                                 const height = 50; // fixed height for event block
                                 const cfg = getActionCfg(ev.action_type);
                                 const Icon = cfg.Icon;
-                                const isOverdue = !ev.completed && isBefore(utcToLocalDate(ev.date, companyTimezone), new Date()) && !isToday(utcToLocalDate(ev.date, companyTimezone));
+                                const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                                const isDone = fuStatus.isCompletedOnTime;
+                                const isOverdue = fuStatus.isOverdue;
                                 return (
                                     <div 
                                         key={ev.id}
                                         onClick={(e) => { e.stopPropagation(); if (ev.action_type === 'google_calendar') { setSelectedGoogleEvent(ev); return; } if (ev.action_type === 'outlook_calendar') { return; } setSelectedCrmEvent(ev); }}
                                         className={`absolute rounded-xl p-2 text-[10px] leading-snug overflow-hidden cursor-pointer hover:z-20 transition-all hover:scale-[1.02] hover:shadow-md border flex flex-col justify-between ${
-                                            ev.completed 
+                                            isDone 
                                                 ? 'opacity-55 bg-gray-50 border-gray-200 text-gray-400' 
                                                 : isOverdue
                                                     ? 'bg-rose-50/90 border-rose-200 text-rose-800 hover:bg-rose-100/90'
@@ -1339,7 +1374,7 @@ export default function Calendar() {
                                         </div>
                                         <div className="flex items-center justify-between text-[8px] font-bold opacity-75 mt-0.5">
                                             <span>{formatTimeInZone(ev.date, companyTimezone)}</span>
-                                            {ev.completed && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-500 shrink-0" />}
+                                            {isDone && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-500 shrink-0" />}
                                         </div>
                                     </div>
                                 );
@@ -1383,13 +1418,15 @@ export default function Calendar() {
                             const height = 70; 
                             const cfg = getActionCfg(ev.action_type);
                             const Icon = cfg.Icon;
-                            const isOverdue = !ev.completed && isBefore(utcToLocalDate(ev.date, companyTimezone), new Date()) && !isToday(utcToLocalDate(ev.date, companyTimezone));
+                            const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                            const isDone = fuStatus.isCompletedOnTime;
+                            const isOverdue = fuStatus.isOverdue;
                             return (
                                 <div 
                                     key={ev.id}
                                     onClick={(e) => { e.stopPropagation(); if (ev.action_type === 'google_calendar') { setSelectedGoogleEvent(ev); return; } if (ev.action_type === 'outlook_calendar') { return; } setSelectedCrmEvent(ev); }}
                                     className={`absolute left-24 right-4 rounded-2xl p-3.5 cursor-pointer shadow-sm hover:shadow-md hover:scale-[1.005] transition-all flex flex-col justify-between border ${
-                                        ev.completed 
+                                        isDone 
                                             ? 'opacity-55 bg-gray-50 border-gray-200 text-gray-400 font-medium' 
                                             : isOverdue
                                                 ? 'bg-rose-50/90 border-rose-200 text-rose-800 hover:bg-rose-100/90'
@@ -1402,7 +1439,7 @@ export default function Calendar() {
                                 >
                                     <div className="flex justify-between items-start gap-4">
                                         <div className="flex items-center gap-2 min-w-0">
-                                            <div className={`p-1.5 rounded-lg shrink-0 ${ev.completed ? 'bg-gray-100 text-gray-400' : 'bg-white/60 shadow-sm text-indigo-600'}`}>
+                                            <div className={`p-1.5 rounded-lg shrink-0 ${isDone ? 'bg-gray-100 text-gray-400' : 'bg-white/60 shadow-sm text-indigo-600'}`}>
                                                 <Icon className="w-4 h-4" />
                                             </div>
                                             <div className="min-w-0">
@@ -1418,7 +1455,7 @@ export default function Calendar() {
                                         </div>
                                         <div className="flex items-center gap-1.5 shrink-0">
                                             <span className="text-xs font-black text-gray-700 bg-white/50 px-2 py-0.5 rounded-lg shadow-sm border border-gray-100">{formatTimeInZone(ev.date, companyTimezone)}</span>
-                                            {ev.completed && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                                            {isDone && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
                                         </div>
                                     </div>
                                 </div>
@@ -1458,7 +1495,7 @@ export default function Calendar() {
                     <div className="flex justify-between px-2 py-3">
                         {weekDays.map(day => {
                             const isSelected = isSameDay(day, selectedDate);
-                            const isDayToday = isToday(day);
+                            const isDayToday = isCalendarDayToday(day, companyTimezone);
                             const hasEvents = getDailyEvents(day).length > 0;
 
                             return (
@@ -1494,10 +1531,15 @@ export default function Calendar() {
                             : 'Sin eventos'}
                     </h3>
                     {todaysEvents.length > 0 && (() => {
-                        const completed = todaysEvents.filter(ev => ev.completed).length;
+                        const completed = todaysEvents.filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone)).length;
                         const total = todaysEvents.length;
                         const pct = Math.round((completed / total) * 100);
-                        const color = pct === 100 ? 'text-emerald-600 bg-emerald-50' : pct > 50 ? 'text-amber-600 bg-amber-50' : 'text-red-600 bg-red-50';
+                        const isSelectedPast = isCalendarDayPast(selectedDate, companyTimezone);
+                        const color = pct === 100
+                            ? 'text-emerald-600 bg-emerald-50'
+                            : !isSelectedPast
+                                ? 'text-indigo-600 bg-indigo-50'
+                                : pct > 50 ? 'text-amber-600 bg-amber-50' : 'text-red-600 bg-red-50';
                         return (
                             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-black ${color}`}>
                                 {pct === 100 && <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -1518,15 +1560,17 @@ export default function Calendar() {
                             const cfg = getActionCfg(ev.action_type);
                             const timeStr = formatTimeInZone(ev.date, companyTimezone);
                             const Icon = cfg.Icon;
-                            const isOverdue = !ev.completed && isBefore(utcToLocalDate(ev.date, companyTimezone), new Date()) && !isToday(utcToLocalDate(ev.date, companyTimezone));
+                            const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                            const isDone = fuStatus.isCompletedOnTime;
+                            const isOverdue = fuStatus.isOverdue;
 
                             return (
                                 <div key={ev.id} className="relative pl-10">
-                                    {/* Timeline dot — green if completed, red if overdue */}
+                                    {/* Timeline dot — green if completed on time, red if overdue (past 11:59 PM) */}
                                     <div className={`absolute left-2 top-4 w-4 h-4 rounded-full shadow-md ring-2 ring-white z-10 flex items-center justify-center ${
-                                        ev.completed ? 'bg-emerald-500' : isOverdue ? 'bg-red-500' : cfg.dotColor
+                                        isDone ? 'bg-emerald-500' : isOverdue ? 'bg-red-500' : cfg.dotColor
                                     }`}>
-                                        {ev.completed ? (
+                                        {isDone ? (
                                             <CheckCircle2 className="w-2.5 h-2.5 text-white" />
                                         ) : (
                                             <Icon className="w-2.5 h-2.5 text-white" />
@@ -1537,7 +1581,7 @@ export default function Calendar() {
                                     <div
                                         onClick={() => { if (ev.action_type === 'google_calendar') { setSelectedGoogleEvent(ev); return; } if (ev.action_type === 'outlook_calendar') { return; } setSelectedCrmEvent(ev); }}
                                         className={`relative p-4 rounded-2xl border shadow-sm active:scale-[0.98] transition-transform cursor-pointer ${
-                                            ev.completed
+                                            isDone
                                                 ? 'bg-emerald-50/50 border-emerald-200'
                                                 : isOverdue
                                                     ? 'bg-red-50/30 border-red-200'
@@ -1549,10 +1593,10 @@ export default function Calendar() {
                                             <div className="flex items-center gap-2">
                                                 <span className={`
                                                     inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide
-                                                    ${ev.completed ? 'bg-emerald-100 border border-emerald-200 text-emerald-700' : cfg.badge + ' ' + cfg.badgeText}
+                                                    ${isDone ? 'bg-emerald-100 border border-emerald-200 text-emerald-700' : isOverdue ? 'bg-red-100 border border-red-200 text-red-700' : cfg.badge + ' ' + cfg.badgeText}
                                                 `}>
-                                                    {ev.completed ? <CheckCircle2 className="w-2.5 h-2.5" /> : <Icon className="w-2.5 h-2.5" />}
-                                                    {ev.completed ? 'Hecho' : isOverdue ? '⚠ Vencido' : cfg.label}
+                                                    {isDone ? <CheckCircle2 className="w-2.5 h-2.5" /> : <Icon className="w-2.5 h-2.5" />}
+                                                    {isDone ? 'Hecho' : fuStatus.status === 'completed_late' ? '⚠ Fuera de fecha' : isOverdue ? '⚠ Vencido' : cfg.label}
                                                 </span>
                                             </div>
                                             <span className="flex items-center gap-1 text-xs font-bold text-gray-400">
@@ -1562,7 +1606,7 @@ export default function Calendar() {
                                         </div>
 
                                         {/* Lead info */}
-                                        <h4 className={`font-black text-base leading-tight mb-0.5 ${ev.completed ? 'text-emerald-800 line-through opacity-70' : 'text-gray-900'}`}>
+                                        <h4 className={`font-black text-base leading-tight mb-0.5 ${isDone ? 'text-emerald-800 line-through opacity-70' : 'text-gray-900'}`}>
                                             {ev.lead?.name ?? ev.notes ?? '—'}
                                         </h4>
                                         {ev.lead?.company_name && (
@@ -1576,22 +1620,36 @@ export default function Calendar() {
 
                                         {/* Quick actions row */}
                                         <div className="flex items-center gap-2 mt-3">
-                                            {/* Complete / Undo button */}
-                                            <button
-                                                onClick={(e) => { e.stopPropagation(); handleToggleComplete(ev.id, ev.completed); }}
-                                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 ${
-                                                    ev.completed
-                                                        ? 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                                                        : 'bg-emerald-500 text-white shadow-md shadow-emerald-200 hover:bg-emerald-600'
-                                                }`}
-                                            >
-                                                {ev.completed ? (
-                                                    <><RotateCcw className="w-3 h-3" /> Deshacer</>
-                                                ) : (
-                                                    <><CheckCircle2 className="w-3 h-3" /> Completar</>
-                                                )}
-                                            </button>
-                                            {!ev.completed && ev.lead?.phone && (
+                                            {/* Complete / Undo button — blocked for past-day overdue items */}
+                                            {isOverdue ? (
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setNewFollowUpDate(new Date());
+                                                        setNewFollowUpLead(ev.lead?.id ? { id: ev.lead.id, name: ev.lead.name } : null);
+                                                        setShowNewFollowUpModal(true);
+                                                    }}
+                                                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                                                >
+                                                    <CalendarDays className="w-3 h-3" /> Reagendar hoy
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    onClick={(e) => { e.stopPropagation(); handleToggleComplete(ev.id, isDone, ev.date); }}
+                                                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+                                                        isDone
+                                                            ? 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                                                            : 'bg-emerald-500 text-white shadow-md shadow-emerald-200 hover:bg-emerald-600'
+                                                    }`}
+                                                >
+                                                    {isDone ? (
+                                                        <><RotateCcw className="w-3 h-3" /> Deshacer</>
+                                                    ) : (
+                                                        <><CheckCircle2 className="w-3 h-3" /> Completar</>
+                                                    )}
+                                                </button>
+                                            )}
+                                            {!isDone && ev.lead?.phone && (
                                                 <a
                                                     href={`tel:${ev.lead.phone}`}
                                                     onClick={e => e.stopPropagation()}
@@ -1601,7 +1659,7 @@ export default function Calendar() {
                                                     Llamar
                                                 </a>
                                             )}
-                                            {!ev.completed && ev.lead?.email && (
+                                            {!isDone && ev.lead?.email && (
                                                 <a
                                                     href={`mailto:${ev.lead.email}`}
                                                     onClick={e => e.stopPropagation()}
@@ -1789,11 +1847,12 @@ export default function Calendar() {
             {dayDetailDate && (() => {
                 const dayEvts = getDailyEvents(dayDetailDate);
                 const dayActs = getDailyCallActivities(dayDetailDate);
-                const doneCount = dayEvts.filter(e => e.completed).length;
+                const doneCount = dayEvts.filter(e => isFollowUpCompletedOnTime(e, companyTimezone)).length;
                 const totalCount = dayEvts.length;
                 const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
-                const pctColor = pct === 100 ? 'text-emerald-600' : pct > 50 ? 'text-amber-600' : 'text-red-600';
-                const barColor = pct === 100 ? 'bg-emerald-500' : pct > 50 ? 'bg-amber-500' : 'bg-red-500';
+                const isDetailPast = isCalendarDayPast(dayDetailDate, companyTimezone);
+                const pctColor = pct === 100 ? 'text-emerald-600' : !isDetailPast ? 'text-indigo-600' : pct > 50 ? 'text-amber-600' : 'text-red-600';
+                const barColor = pct === 100 ? 'bg-emerald-500' : !isDetailPast ? 'bg-indigo-500' : pct > 50 ? 'bg-amber-500' : 'bg-red-500';
                 const profileLookup = new Map<string, { full_name: string; avatar_url: string | null }>();
                 calendarCollabProfiles.forEach(p => {
                     profileLookup.set(p.id, { full_name: p.full_name || 'Asesor', avatar_url: p.avatar_url || null });
@@ -1863,11 +1922,13 @@ export default function Calendar() {
                                         const cfg = getActionCfg(ev.action_type);
                                         const Icon = cfg.Icon;
                                         const timeStr = formatTimeInZone(ev.date, companyTimezone);
-                                        const isOverdue = !ev.completed && isBefore(utcToLocalDate(ev.date, companyTimezone), new Date()) && !isToday(utcToLocalDate(ev.date, companyTimezone));
+                                        const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                                        const isDone = fuStatus.isCompletedOnTime;
+                                        const isOverdue = fuStatus.isOverdue;
 
                                         return (
                                             <div key={ev.id} className={`flex items-center gap-3 p-3 rounded-xl border transition-all ${
-                                                ev.completed
+                                                isDone
                                                     ? 'bg-emerald-50/50 border-emerald-200'
                                                     : isOverdue
                                                         ? 'bg-red-50/30 border-red-200'
@@ -1875,17 +1936,17 @@ export default function Calendar() {
                                             }`}>
                                                 {/* Status icon */}
                                                 <button
-                                                    onClick={() => handleToggleComplete(ev.id, ev.completed)}
+                                                    onClick={() => handleToggleComplete(ev.id, isDone, ev.date)}
                                                     className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-all ${
-                                                        ev.completed
+                                                        isDone
                                                             ? 'bg-emerald-500 text-white'
                                                             : isOverdue
                                                                 ? 'bg-red-100 text-red-500 hover:bg-red-200'
                                                                 : 'bg-gray-100 text-gray-400 hover:bg-emerald-100 hover:text-emerald-500'
                                                     }`}
-                                                    title={ev.completed ? 'Desmarcar' : 'Marcar como completado'}
+                                                    title={isDone ? 'Desmarcar' : isOverdue ? 'Venció a las 11:59 p.m. de su día (no realizado)' : 'Marcar como completado'}
                                                 >
-                                                    {ev.completed ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+                                                    {isDone ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
                                                 </button>
 
                                                 {/* Info */}
@@ -1901,15 +1962,15 @@ export default function Calendar() {
                                                             ev.lead && navigate('/leads', { state: { leadId: ev.lead.id } }); 
                                                         }}
                                                         className={`text-sm font-bold text-left hover:text-indigo-600 transition-colors ${
-                                                            ev.completed ? 'text-emerald-700 line-through opacity-70' : 'text-gray-900'
+                                                            isDone ? 'text-emerald-700 line-through opacity-70' : 'text-gray-900'
                                                         }`}
                                                     >
                                                         {ev.lead?.name ?? '—'}
                                                     </button>
                                                     <div className="flex items-center gap-2 mt-0.5">
-                                                        <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${ev.completed ? 'text-emerald-600' : cfg.badgeText}`}>
+                                                        <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${isDone ? 'text-emerald-600' : isOverdue ? 'text-red-600' : cfg.badgeText}`}>
                                                             <Icon className="w-2.5 h-2.5" />
-                                                            {ev.completed ? 'Hecho' : isOverdue ? '⚠ Vencido' : cfg.label}
+                                                            {isDone ? 'Hecho' : fuStatus.status === 'completed_late' ? '⚠ Fuera de fecha' : isOverdue ? '⚠ Vencido' : cfg.label}
                                                         </span>
                                                         <span className="text-[10px] text-gray-400">{timeStr}</span>
                                                         {ev.lead?.company_name && <span className="text-[10px] text-gray-300">• {ev.lead.company_name}</span>}
@@ -1976,7 +2037,11 @@ export default function Calendar() {
 
             
             {/* CRM EVENT DETAIL MODAL */}
-            {selectedCrmEvent && (
+            {selectedCrmEvent && (() => {
+                const crmStatus = evaluateFollowUpStatus(selectedCrmEvent, companyTimezone);
+                const isCrmDone = crmStatus.isCompletedOnTime;
+                const isCrmOverdue = crmStatus.isOverdue;
+                return (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={() => setSelectedCrmEvent(null)}>
                     <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-[520px] flex flex-col relative overflow-hidden animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
                         
@@ -1986,13 +2051,17 @@ export default function Calendar() {
                                 <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white" style={{ backgroundColor: getActionCfg(selectedCrmEvent.action_type).dotColor.replace('bg-', '') || '#6366f1' }}>
                                     {getActionCfg(selectedCrmEvent.action_type).label}
                                 </span>
-                                {selectedCrmEvent.completed ? (
+                                {isCrmDone ? (
                                     <span className="bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider">
                                         Completado
                                     </span>
+                                ) : isCrmOverdue ? (
+                                    <span className="bg-rose-500/25 border border-rose-400/40 text-rose-200 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider">
+                                        {crmStatus.status === 'completed_late' ? 'Vencido · Fuera de fecha' : 'Vencido sin hacer'}
+                                    </span>
                                 ) : (
                                     <span className="bg-amber-500/20 border border-amber-500/30 text-amber-300 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider">
-                                        Pendiente
+                                        {crmStatus.isPendingToday ? 'Vigente hoy hasta 11:59 p.m.' : 'Pendiente'}
                                     </span>
                                 )}
                             </div>
@@ -2067,19 +2136,36 @@ export default function Calendar() {
 
                         {/* Actions Footer */}
                         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex gap-3 shrink-0">
-                            <button
-                                onClick={() => {
-                                    handleToggleComplete(selectedCrmEvent.id, selectedCrmEvent.completed);
-                                    setSelectedCrmEvent(null);
-                                }}
-                                className={`flex-1 py-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm border ${
-                                    selectedCrmEvent.completed
-                                        ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
-                                        : 'bg-emerald-500 border-emerald-500 text-white hover:bg-emerald-600 shadow-emerald-200/50 shadow-md'
-                                }`}
-                            >
-                                {selectedCrmEvent.completed ? '↩️ Marcar Pendiente' : '✅ Completar'}
-                            </button>
+                            {isCrmOverdue ? (
+                                <button
+                                    onClick={() => {
+                                        const leadInfo = selectedCrmEvent.lead?.id
+                                            ? { id: selectedCrmEvent.lead.id, name: selectedCrmEvent.lead.name }
+                                            : null;
+                                        setSelectedCrmEvent(null);
+                                        setNewFollowUpDate(new Date());
+                                        setNewFollowUpLead(leadInfo);
+                                        setShowNewFollowUpModal(true);
+                                    }}
+                                    className="flex-1 py-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm border bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700"
+                                >
+                                    📅 Reagendar para hoy
+                                </button>
+                            ) : (
+                                <button
+                                    onClick={() => {
+                                        handleToggleComplete(selectedCrmEvent.id, isCrmDone, selectedCrmEvent.date);
+                                        setSelectedCrmEvent(null);
+                                    }}
+                                    className={`flex-1 py-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm border ${
+                                        isCrmDone
+                                            ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
+                                            : 'bg-emerald-500 border-emerald-500 text-white hover:bg-emerald-600 shadow-emerald-200/50 shadow-md'
+                                    }`}
+                                >
+                                    {isCrmDone ? '↩️ Marcar Pendiente' : '✅ Completar'}
+                                </button>
+                            )}
                             {canDeleteFollowUp && (
                                 <button
                                     onClick={() => handleDeleteFollowUp(selectedCrmEvent.id)}
@@ -2092,7 +2178,8 @@ export default function Calendar() {
 
                     </div>
                 </div>
-            )}
+                );
+            })()}
 
             {/* GOOGLE EVENT MODAL */}
             {selectedGoogleEvent && (
@@ -2265,11 +2352,16 @@ export default function Calendar() {
             {/* New FollowUp Modal */}
             <NewFollowUpModal
                 isOpen={showNewFollowUpModal}
-                onClose={() => setShowNewFollowUpModal(false)}
+                onClose={() => {
+                    setShowNewFollowUpModal(false);
+                    setNewFollowUpLead(null);
+                }}
                 onSuccess={() => {
                     queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
                 }}
                 initialDate={newFollowUpDate || selectedDate || new Date()}
+                initialLeadId={newFollowUpLead?.id}
+                initialLeadName={newFollowUpLead?.name}
                 companyTimezone={companyTimezone}
                 teamMembers={calendarCollabProfiles}
                 canAssignOthers={canAssignOthers}

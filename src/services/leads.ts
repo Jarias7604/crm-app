@@ -4,6 +4,8 @@ import { logger } from '../utils/logger';
 import { calculateLeadScore, persistLeadScore } from './leadScoringService';
 import { safeSelect } from './safeQuery';
 import { simGuard } from './simGuard';
+import { resolveCompanyTimezone } from '../hooks/useTimezone';
+import { getTodayBoundsUtc } from '../utils/followUpStatus';
 
 export const isAutoWhatsAppCampaignFollowUp = (notes?: string | null): boolean => {
     if (!notes) return false;
@@ -228,15 +230,14 @@ export const leadsService = {
     // AI Analytics: Consultant for Follow-Ups
     async getFollowUpsAnalyticsSummary() {
         try {
+            const companyId = await this.getActiveCompanyId();
+            const companyTimezone = await resolveCompanyTimezone(companyId);
             const now = new Date();
-            // Start of today
-            const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-            // End of today
-            const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).toISOString();
+            const { startIso: todayStart, endIso: todayEnd } = getTodayBoundsUtc(companyTimezone, now);
             // Start of week
             const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()).toISOString();
 
-            // 1. Get Overdue (pending and date < todayStart)
+            // 1. Get Overdue (pending and strictly before start of today in company TZ — i.e., missed past 23:59:59)
             const { count: overdueCount } = await simGuard(
                 supabase
                     .from('follow_ups')
@@ -244,7 +245,7 @@ export const leadsService = {
                     .eq('completed', false)
             ).lt('date', todayStart);
 
-            // 2. Get Pending Today (pending and date >= todayStart and date <= todayEnd)
+            // 2. Get Pending Today (pending and anywhere within today 00:00:00 -> 23:59:59 in company TZ)
             const { count: todayCount } = await simGuard(
                 supabase
                     .from('follow_ups')
@@ -913,12 +914,18 @@ export const leadsService = {
 
         if (error) throw error;
 
-        // Auto-complete previous PAST follow-ups for this lead
-        // Wrapped in try/catch so secondary updates never block follow-up creation if RLS differs
+        // Auto-complete ONLY TODAY's pending follow-ups for this lead (00:00:00 → 23:59:59 in company TZ).
+        // - Completing earlier OR later the same day (up to 11:59 PM) always counts as on-time.
+        // - Past-day missed follow-ups (< todayStart) are NEVER retroactively completed so yesterday's
+        //   missed commitments stay accurately recorded as overdue/missed.
+        // Wrapped in try/catch so secondary updates never block follow-up creation if RLS differs.
         if (followUp.lead_id) {
-            const nowIso = new Date().toISOString();
+            const now = new Date();
+            const nowIso = now.toISOString();
             if (!followUp.completed) {
                 try {
+                    const companyTimezone = await resolveCompanyTimezone(companyId);
+                    const { startIso: todayStartIso, endIso: todayEndIso } = getTodayBoundsUtc(companyTimezone, now);
                     await supabase
                         .from('follow_ups')
                         .update({
@@ -928,10 +935,11 @@ export const leadsService = {
                         })
                         .eq('lead_id', followUp.lead_id)
                         .eq('completed', false)
-                        .lte('date', nowIso)
+                        .gte('date', todayStartIso)
+                        .lte('date', todayEndIso)
                         .neq('id', data.id);
                 } catch (prevErr) {
-                    console.warn('Non-fatal: could not auto-complete previous follow-ups:', prevErr);
+                    console.warn('Non-fatal: could not auto-complete today follow-ups:', prevErr);
                 }
 
                 // Update lead with the new follow up date and assignee

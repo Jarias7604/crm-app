@@ -28,6 +28,7 @@ import type { Lead, LeadStatus, FollowUpActionType } from '../types';
 import toast from 'react-hot-toast';
 import { useTimezone } from '../hooks/useTimezone';
 import { localToUtcISO, DEFAULT_TIMEZONE } from '../utils/timezone';
+import { isSameLocalDay } from '../utils/followUpStatus';
 import { CustomSelect } from './ui/CustomSelect';
 import { CustomDatePicker } from './ui/CustomDatePicker';
 import { CustomTimePicker } from './ui/CustomTimePicker';
@@ -165,6 +166,9 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
     const [isSaving, setIsSaving] = useState(false);
     const [newStatus, setNewStatus] = useState<string>('');
 
+    const { timezone: rawTimezone } = useTimezone(companyId);
+    const companyTimezone = rawTimezone || DEFAULT_TIMEZONE;
+
     // Track when form was opened
     const openedAtRef = useRef(callStartedAt ?? Date.now());
 
@@ -181,12 +185,8 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
             if (wantsFollowUp && followUpDate) score += 20;
             if (sessionSecs > 90) score += 15;
 
-            if (lead?.next_followup_date) {
-                const targetTime = new Date(lead.next_followup_date).getTime();
-                if (!isNaN(targetTime)) {
-                    const diffH = Math.abs(Date.now() - targetTime) / 3_600_000;
-                    if (diffH < 2) score += 30;
-                }
+            if (lead?.next_followup_date && isSameLocalDay(lead.next_followup_date, new Date(), companyTimezone)) {
+                score += 30;
             }
 
             return Math.min(Math.max(score, 0), 100);
@@ -194,9 +194,6 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
             return 50;
         }
     };
-
-    const { timezone: rawTimezone } = useTimezone(companyId);
-    const companyTimezone = rawTimezone || DEFAULT_TIMEZONE;
 
     // Follow-up scheduling
     const [wantsFollowUp, setWantsFollowUp] = useState(false);

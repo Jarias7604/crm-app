@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { resolveCompanyTimezone } from '../hooks/useTimezone';
+import { getTodayBoundsUtc } from '../utils/followUpStatus';
 
 // === TYPES ===
 
@@ -130,6 +132,42 @@ export const callActivityService = {
             .single();
 
         if (error) throw error;
+
+        // Auto-complete TODAY's pending follow-ups for this lead (00:00:00 → 23:59:59 in company TZ).
+        // Regardless of the scheduled hour (before or after), acting on the same day up to 11:59 PM
+        // completes the day's follow-up. Past-day overdue follow-ups are NEVER retroactively completed.
+        if (data.leadId) {
+            try {
+                const now = new Date();
+                const nowIso = now.toISOString();
+                const companyTimezone = await resolveCompanyTimezone(data.companyId);
+                const { startIso: todayStartIso, endIso: todayEndIso } = getTodayBoundsUtc(companyTimezone, now);
+
+                let completeQ = supabase
+                    .from('follow_ups')
+                    .update({
+                        completed: true,
+                        completed_at: nowIso,
+                        completed_by: user.id,
+                    })
+                    .eq('lead_id', data.leadId)
+                    .eq('completed', false)
+                    .gte('date', todayStartIso)
+                    .lte('date', todayEndIso);
+
+                if (data.actionType !== 'meeting') {
+                    // For non-meeting activities (e.g. morning confirmation call/WhatsApp),
+                    // complete all regular follow-ups of today plus any meeting already started,
+                    // without prematurely marking a later-today Demo as executed.
+                    completeQ = completeQ.or(`action_type.neq.meeting,date.lte.${nowIso}`);
+                }
+
+                await completeQ;
+            } catch (fuErr) {
+                console.warn('[logCall] Non-fatal: could not auto-complete today follow-ups:', fuErr);
+            }
+        }
+
         return result;
     },
 
