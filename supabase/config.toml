@@ -49,3 +49,10 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/meta-ads-insights/index.ts"
 
+[functions.client-requests-portal]
+enabled = true
+# External client portal authenticates via SHA-256 6-digit OTP + 30-day session tokens.
+# Internal staff notification/upload actions verify the Supabase Auth JWT in code.
+verify_jwt = false
+entrypoint = "./functions/client-requests-portal/index.ts"
+

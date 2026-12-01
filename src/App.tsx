@@ -57,6 +57,8 @@ const Tickets           = lazy(() => import('./pages/support/Tickets'));
 const OverdueTickets    = lazy(() => import('./pages/support/OverdueTickets'));
 const SupportIntelligence = lazy(() => import('./pages/support/SupportIntelligence'));
 const SupportChatCircles = lazy(() => import('./pages/support/SupportChatCircles'));
+const ClientRequestsHub = lazy(() => import('./pages/support/ClientRequestsHub'));
+const ClientRequestsPortal = lazy(() => import('./pages/portal/ClientRequestsPortal'));
 const Clientes          = lazy(() => import('./pages/clientes/Clientes'));
 const ClientPortal      = lazy(() => import('./pages/clientes/ClientPortal'));
 const ProjectManagement = lazy(() => import('./pages/ProjectManagement'));
@@ -327,6 +329,7 @@ function App() {
                   {/* Support Routes */}
                   <Route element={<FeatureProtectedRoute feature="tickets" />}>
                     <Route path="/support/tickets" element={<Tickets />} />
+                    <Route path="/support/solicitudes" element={<ClientRequestsHub />} />
                     <Route path="/support/intelligence" element={<SupportIntelligence />} />
                     <Route path="/support/atrasados" element={<OverdueTickets />} />
                   </Route>
@@ -344,6 +347,7 @@ function App() {
               <Route path="/factura/publica/:id" element={<PublicInvoiceView />} />
               <Route path="/public/flyer/:id" element={<PublicFlyerView />} />
               <Route path="/portal/cliente/:token" element={<ClientPortal />} />
+              <Route path="/portal/solicitudes/:slug" element={<ClientRequestsPortal />} />
               <Route path="/book/:slug" element={<PublicBookingPage />} />
               <Route path="/diagnostico/:id" element={<PublicLeadDiscoveryPage />} />
               <Route path="/update-password" element={<UpdatePassword />} />

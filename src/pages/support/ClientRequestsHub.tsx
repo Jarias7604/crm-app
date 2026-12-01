@@ -1,0 +1,1334 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import {
+    Inbox,
+    Building2,
+    Plus,
+    Copy,
+    ExternalLink,
+    Search,
+    Bug,
+    Sparkles,
+    Lock,
+    Calendar,
+    User,
+    Users,
+    Send,
+    Mail,
+    X,
+    Loader2,
+    CheckCircle2,
+    Eye,
+    EyeOff,
+    Trash2,
+    FileText,
+    Clock,
+    Paperclip,
+    UserPlus,
+    Check,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../../auth/AuthProvider';
+import { supabase } from '../../services/supabase';
+import {
+    CLIENT_REQUEST_STATUS_META,
+    CLIENT_REQUEST_STATUS_ORDER,
+    CLIENT_REQUEST_TYPE_META,
+    slugifyPortalName,
+    type ClientPortalAccount,
+    type ClientPortalUser,
+    type ClientRequestAttachment,
+    type ClientRequestComment,
+    type ClientRequestItem,
+    type ClientRequestStatus,
+    type ClientRequestType,
+} from '../../utils/clientRequests';
+import {
+    clientRequestsAdminService,
+    extractFilesFromClipboard,
+} from '../../services/clientRequests';
+import { PasteAttachmentZone } from '../../components/portal/PasteAttachmentZone';
+
+function formatDateShort(iso?: string | null): string {
+    if (!iso) return '—';
+    try {
+        const clean = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso;
+        return format(new Date(clean), 'd MMM yyyy', { locale: es });
+    } catch {
+        return iso;
+    }
+}
+
+export default function ClientRequestsHub() {
+    const { profile } = useAuth();
+    const companyId = useMemo(
+        () => localStorage.getItem('simulated_company_id') || profile?.company_id || '',
+        [profile?.company_id]
+    );
+
+    const [activeTab, setActiveTab] = useState<'requests' | 'portals'>('requests');
+    const [loading, setLoading] = useState(true);
+
+    const [accounts, setAccounts] = useState<ClientPortalAccount[]>([]);
+    const [portalUsers, setPortalUsers] = useState<ClientPortalUser[]>([]);
+    const [requests, setRequests] = useState<ClientRequestItem[]>([]);
+    const [staffProfiles, setStaffProfiles] = useState<Array<{ id: string; full_name: string; email?: string | null }>>([]);
+
+    // Request filters
+    const [accountFilter, setAccountFilter] = useState<string>('all');
+    const [statusFilter, setStatusFilter] = useState<string>('active');
+    const [typeFilter, setTypeFilter] = useState<'all' | ClientRequestType>('all');
+    const [searchTerm, setSearchTerm] = useState('');
+
+    // Selected request drawer
+    const [selectedReq, setSelectedReq] = useState<ClientRequestItem | null>(null);
+    const [signedReqAttachments, setSignedReqAttachments] = useState<ClientRequestAttachment[]>([]);
+    const [comments, setComments] = useState<ClientRequestComment[]>([]);
+    const [loadingDetail, setLoadingDetail] = useState(false);
+
+    // Drawer edit controls
+    const [editStatus, setEditStatus] = useState<ClientRequestStatus>('queued');
+    const [editDueDate, setEditDueDate] = useState('');
+    const [editAssignee, setEditAssignee] = useState('');
+    const [editInternalNotes, setEditInternalNotes] = useState('');
+    const [sendEmailOnSave, setSendEmailOnSave] = useState(true);
+    const [notifyAllCompany, setNotifyAllCompany] = useState(false);
+    const [customEmailNote, setCustomEmailNote] = useState('');
+    const [savingReq, setSavingReq] = useState(false);
+
+    // Staff comment composer (public reply OR private internal note + Ctrl+V)
+    const [replyBody, setReplyBody] = useState('');
+    const [replyIsInternal, setReplyIsInternal] = useState(false);
+    const [replyAttachments, setReplyAttachments] = useState<ClientRequestAttachment[]>([]);
+    const [replyUploadingCount, setReplyUploadingCount] = useState(0);
+    const [sendingReply, setSendingReply] = useState(false);
+
+    // New Portal Account Modal
+    const [showAccountModal, setShowAccountModal] = useState(false);
+    const [accName, setAccName] = useState('');
+    const [accSlug, setAccSlug] = useState('');
+    const [accSlugTouched, setAccSlugTouched] = useState(false);
+    const [accSoftware, setAccSoftware] = useState('Sistema / ERP');
+    const [accModules, setAccModules] = useState('Facturación, Inventario, Reportes, Usuarios y Permisos, Otro');
+    const [accDomains, setAccDomains] = useState('');
+    const [savingAccount, setSavingAccount] = useState(false);
+
+    // Inline add user per portal account
+    const [addingUserForAccountId, setAddingUserForAccountId] = useState<string | null>(null);
+    const [newUserName, setNewUserName] = useState('');
+    const [newUserEmail, setNewUserEmail] = useState('');
+    const [newUserRole, setNewUserRole] = useState('');
+    const [savingUser, setSavingUser] = useState(false);
+
+    // Lightbox
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+
+    const loadAll = useCallback(async () => {
+        if (!companyId) return;
+        setLoading(true);
+        try {
+            const [accs, users, reqs, staffRes] = await Promise.all([
+                clientRequestsAdminService.listPortalAccounts(companyId),
+                clientRequestsAdminService.listPortalUsers(companyId),
+                clientRequestsAdminService.listRequests(companyId),
+                supabase
+                    .from('profiles')
+                    .select('id, full_name, email')
+                    .eq('company_id', companyId)
+                    .eq('is_active', true)
+                    .order('full_name'),
+            ]);
+            setAccounts(accs);
+            setPortalUsers(users);
+            setRequests(reqs);
+            setStaffProfiles((staffRes.data || []) as any[]);
+        } catch (err: any) {
+            toast.error(err.message || 'Error al cargar solicitudes de clientes');
+        } finally {
+            setLoading(false);
+        }
+    }, [companyId]);
+
+    useEffect(() => {
+        loadAll();
+    }, [loadAll]);
+
+    // Open request drawer & sign attachments + fetch comments
+    const openRequestDrawer = async (req: ClientRequestItem) => {
+        setSelectedReq(req);
+        setEditStatus(req.status);
+        setEditDueDate(req.due_date || '');
+        setEditAssignee(req.assigned_to || '');
+        setEditInternalNotes(req.internal_notes || '');
+        setCustomEmailNote('');
+        setReplyBody('');
+        setReplyAttachments([]);
+        setReplyIsInternal(false);
+        setLoadingDetail(true);
+        try {
+            const [comms, signed] = await Promise.all([
+                clientRequestsAdminService.getComments(req.id),
+                clientRequestsAdminService.signAttachments(req.attachments || []),
+            ]);
+            setComments(comms);
+            setSignedReqAttachments(signed);
+        } catch {
+            setComments([]);
+            setSignedReqAttachments(req.attachments || []);
+        } finally {
+            setLoadingDetail(false);
+        }
+    };
+
+    // ─── KPIs & Filtering ─────────────────────────────────────────────────────
+    const kpis = useMemo(() => {
+        return {
+            queued: requests.filter(r => r.status === 'queued').length,
+            in_progress: requests.filter(r => r.status === 'in_progress' || r.status === 'in_review').length,
+            waiting: requests.filter(r => r.status === 'waiting_client').length,
+            approval: requests.filter(r => r.status === 'ready_for_approval').length,
+            completed: requests.filter(r => r.status === 'completed').length,
+        };
+    }, [requests]);
+
+    const filteredRequests = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        const statusOrderWeight: Record<ClientRequestStatus, number> = {
+            ready_for_approval: 0,
+            waiting_client: 1,
+            in_progress: 2,
+            in_review: 3,
+            queued: 4,
+            completed: 5,
+        };
+
+        return requests
+            .filter(r => {
+                if (accountFilter !== 'all' && r.portal_account_id !== accountFilter) return false;
+                if (typeFilter !== 'all' && r.request_type !== typeFilter) return false;
+                if (statusFilter === 'active' && r.status === 'completed') return false;
+                if (statusFilter !== 'all' && statusFilter !== 'active' && r.status !== statusFilter) return false;
+                if (q) {
+                    const hay = `${r.request_code} ${r.title} ${r.requester_name} ${r.requester_email} ${r.portal_account?.name || ''} ${r.module_name || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            })
+            .sort((a, b) => {
+                const wa = statusOrderWeight[a.status] ?? 9;
+                const wb = statusOrderWeight[b.status] ?? 9;
+                if (wa !== wb) return wa - wb;
+                if (a.status === 'queued' && b.status === 'queued') {
+                    return a.client_priority_rank - b.client_priority_rank;
+                }
+                return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+            });
+    }, [requests, accountFilter, statusFilter, typeFilter, searchTerm]);
+
+    // ─── Save Request Update + Optional Resend Email Notification ──────────────
+    const handleSaveRequestUpdate = async () => {
+        if (!selectedReq) return;
+        const statusChanged = editStatus !== selectedReq.status;
+        const dueChanged = (editDueDate || null) !== (selectedReq.due_date || null);
+        setSavingReq(true);
+        try {
+            const updated = await clientRequestsAdminService.updateRequest(selectedReq.id, {
+                status: editStatus,
+                due_date: editDueDate || null,
+                assigned_to: editAssignee || null,
+                internal_notes: editInternalNotes.trim() || null,
+            });
+
+            // Log visible system comment if status or due_date changed
+            if (statusChanged || dueChanged) {
+                const parts: string[] = [];
+                if (statusChanged) {
+                    parts.push(`Estado actualizado a "${CLIENT_REQUEST_STATUS_META[editStatus].clientLabel}"`);
+                }
+                if (dueChanged) {
+                    parts.push(
+                        editDueDate
+                            ? `Fecha tentativa de entrega: ${formatDateShort(editDueDate)}`
+                            : 'Fecha tentativa de entrega removida'
+                    );
+                }
+                if (customEmailNote.trim()) {
+                    parts.push(customEmailNote.trim());
+                }
+                await clientRequestsAdminService.addStaffComment({
+                    company_id: companyId,
+                    request_id: selectedReq.id,
+                    author_name: profile?.full_name || 'Soporte',
+                    author_email: profile?.email || null,
+                    body: parts.join('\n'),
+                    is_internal: false,
+                });
+            }
+
+            let emailToast = 'Solicitud actualizada';
+            if (sendEmailOnSave && (statusChanged || dueChanged || customEmailNote.trim())) {
+                try {
+                    const notifyRes = await clientRequestsAdminService.notifyClientStatusChange({
+                        requestId: selectedReq.id,
+                        notifyAllCompanyUsers: notifyAllCompany,
+                        customMessage: customEmailNote.trim() || undefined,
+                    });
+                    if (notifyRes.sent) {
+                        emailToast = `Actualizado y correo enviado a ${notifyRes.recipients.length} destinatario(s)`;
+                    } else if (notifyRes.error) {
+                        toast.error(`Actualizado, pero el correo falló: ${notifyRes.error}`);
+                        emailToast = '';
+                    }
+                } catch (mailErr: any) {
+                    toast.error(`Actualizado, pero no se pudo enviar correo: ${mailErr.message}`);
+                    emailToast = '';
+                }
+            }
+
+            if (emailToast) toast.success(emailToast);
+
+            const assignedProfile = editAssignee
+                ? staffProfiles.find(s => s.id === editAssignee) || null
+                : null;
+            const merged: ClientRequestItem = {
+                ...selectedReq,
+                ...updated,
+                assigned_profile: assignedProfile
+                    ? { id: assignedProfile.id, full_name: assignedProfile.full_name, avatar_url: null }
+                    : null,
+            };
+            setSelectedReq(merged);
+            setRequests(prev => prev.map(r => (r.id === merged.id ? merged : r)));
+            setCustomEmailNote('');
+            const freshComments = await clientRequestsAdminService.getComments(selectedReq.id);
+            setComments(freshComments);
+        } catch (err: any) {
+            toast.error(err.message || 'Error al actualizar solicitud');
+        } finally {
+            setSavingReq(false);
+        }
+    };
+
+    // ─── Staff Reply / Internal Note with Ctrl+V ──────────────────────────────
+    const uploadStaffFiles = async (files: File[]) => {
+        if (!selectedReq || files.length === 0) return;
+        setReplyUploadingCount(c => c + files.length);
+        for (const f of files) {
+            try {
+                const att = await clientRequestsAdminService.uploadStaffFile(
+                    selectedReq.portal_account_id,
+                    f,
+                    profile?.full_name || 'Soporte'
+                );
+                setReplyAttachments(prev => [...prev, att]);
+            } catch (err: any) {
+                toast.error(err.message || `Error al subir ${f.name}`);
+            } finally {
+                setReplyUploadingCount(c => Math.max(0, c - 1));
+            }
+        }
+    };
+
+    const handleReplyPaste = (e: React.ClipboardEvent) => {
+        const files = extractFilesFromClipboard(e.clipboardData);
+        if (files.length > 0) {
+            e.preventDefault();
+            uploadStaffFiles(files);
+        }
+    };
+
+    const handleSendStaffReply = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedReq) return;
+        if (!replyBody.trim() && replyAttachments.length === 0) return;
+        setSendingReply(true);
+        try {
+            await clientRequestsAdminService.addStaffComment({
+                company_id: companyId,
+                request_id: selectedReq.id,
+                author_name: profile?.full_name || 'Soporte',
+                author_email: profile?.email || null,
+                body: replyBody.trim(),
+                is_internal: replyIsInternal,
+                attachments: replyAttachments,
+            });
+            setReplyBody('');
+            setReplyAttachments([]);
+            const fresh = await clientRequestsAdminService.getComments(selectedReq.id);
+            setComments(fresh);
+            toast.success(replyIsInternal ? 'Nota interna guardada' : 'Respuesta enviada al cliente');
+        } catch (err: any) {
+            toast.error(err.message || 'Error al guardar comentario');
+        } finally {
+            setSendingReply(false);
+        }
+    };
+
+    // ─── Create Portal Account & Users ────────────────────────────────────────
+    const handleCreateAccount = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!companyId) return;
+        const cleanSlug = slugifyPortalName(accSlug || accName);
+        if (!accName.trim() || !cleanSlug) {
+            toast.error('Ingresa el nombre de la empresa y un identificador URL válido.');
+            return;
+        }
+        setSavingAccount(true);
+        try {
+            const modulesList = accModules
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean);
+            const domainsList = accDomains
+                .split(',')
+                .map(s => s.trim().toLowerCase().replace(/^@/, ''))
+                .filter(Boolean);
+
+            const created = await clientRequestsAdminService.createPortalAccount({
+                company_id: companyId,
+                name: accName.trim(),
+                slug: cleanSlug,
+                software_name: accSoftware.trim() || 'Sistema',
+                modules: modulesList.length > 0 ? modulesList : ['General'],
+                allowed_domains: domainsList,
+            });
+            setAccounts(prev => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+            setShowAccountModal(false);
+            setAccName('');
+            setAccSlug('');
+            setAccSlugTouched(false);
+            setAccDomains('');
+            toast.success(`Portal creado para ${created.name}`);
+        } catch (err: any) {
+            toast.error(err.message?.includes('unique') ? 'Ese enlace URL ya existe. Prueba otro.' : err.message || 'Error al crear empresa cliente');
+        } finally {
+            setSavingAccount(false);
+        }
+    };
+
+    const handleAddPortalUser = async (accountId: string) => {
+        if (!newUserName.trim() || !newUserEmail.trim().includes('@')) {
+            toast.error('Ingresa nombre y correo válido.');
+            return;
+        }
+        setSavingUser(true);
+        try {
+            const created = await clientRequestsAdminService.addPortalUser({
+                company_id: companyId,
+                portal_account_id: accountId,
+                full_name: newUserName.trim(),
+                email: newUserEmail.trim().toLowerCase(),
+                role_label: newUserRole.trim() || null,
+            });
+            setPortalUsers(prev => [...prev, created]);
+            setNewUserName('');
+            setNewUserEmail('');
+            setNewUserRole('');
+            setAddingUserForAccountId(null);
+            toast.success(`${created.full_name} autorizado en el portal`);
+        } catch (err: any) {
+            toast.error(err.message?.includes('unique') ? 'Ese correo ya está registrado en esta empresa.' : err.message || 'Error al agregar usuario');
+        } finally {
+            setSavingUser(false);
+        }
+    };
+
+    const copyPortalUrl = (slug: string) => {
+        const url = `${window.location.origin}/portal/solicitudes/${slug}`;
+        navigator.clipboard.writeText(url);
+        setCopiedSlug(slug);
+        toast.success('Enlace del portal copiado');
+        setTimeout(() => setCopiedSlug(null), 2000);
+    };
+
+    return (
+        <div className="max-w-7xl mx-auto space-y-5">
+            {/* Page Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+                        Solicitudes de Clientes
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        Portal externo SaaS multi-empresa · Errores y mejoras priorizadas por cada cliente
+                    </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('requests')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                activeTab === 'requests'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                        >
+                            <Inbox className="w-3.5 h-3.5" />
+                            Bandeja ({requests.filter(r => r.status !== 'completed').length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('portals')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                activeTab === 'portals'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                        >
+                            <Building2 className="w-3.5 h-3.5" />
+                            Empresas y Portales ({accounts.length})
+                        </button>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setShowAccountModal(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                    >
+                        <Plus className="w-3.5 h-3.5" />
+                        Nueva Empresa
+                    </button>
+                </div>
+            </div>
+
+            {activeTab === 'requests' ? (
+                <>
+                    {/* KPI Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        {[
+                            { label: 'En cola', value: kpis.queued, color: 'text-slate-800', key: 'queued' },
+                            { label: 'En progreso', value: kpis.in_progress, color: 'text-blue-600', key: 'in_progress' },
+                            { label: 'Esperando cliente', value: kpis.waiting, color: 'text-amber-600', key: 'waiting_client' },
+                            { label: 'Listo para aprobar', value: kpis.approval, color: 'text-teal-600', key: 'ready_for_approval' },
+                            { label: 'Completadas', value: kpis.completed, color: 'text-emerald-600', key: 'completed' },
+                        ].map((k) => (
+                            <button
+                                key={k.key}
+                                type="button"
+                                onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
+                                className={`bg-white border rounded-xl p-3.5 text-left transition-all cursor-pointer ${
+                                    statusFilter === k.key
+                                        ? 'border-slate-900 ring-1 ring-slate-900/10'
+                                        : 'border-slate-200/80 hover:border-slate-300'
+                                }`}
+                            >
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{k.label}</p>
+                                <p className={`text-2xl font-black mt-1 ${k.color}`}>{k.value}</p>
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Filter Toolbar */}
+                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
+                        <div className="relative flex-1 min-w-[200px]">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                                type="text"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                placeholder="Buscar por código, título, empresa o solicitante..."
+                                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                            />
+                        </div>
+
+                        <select
+                            value={accountFilter}
+                            onChange={(e) => setAccountFilter(e.target.value)}
+                            className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white"
+                        >
+                            <option value="all">Todas las empresas ({accounts.length})</option>
+                            {accounts.map(a => (
+                                <option key={a.id} value={a.id}>{a.name} ({a.software_name})</option>
+                            ))}
+                        </select>
+
+                        <select
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value)}
+                            className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white"
+                        >
+                            <option value="active">Activas (todas)</option>
+                            <option value="all">Todas (incl. completadas)</option>
+                            {CLIENT_REQUEST_STATUS_ORDER.map(st => (
+                                <option key={st} value={st}>{CLIENT_REQUEST_STATUS_META[st].label}</option>
+                            ))}
+                        </select>
+
+                        <select
+                            value={typeFilter}
+                            onChange={(e) => setTypeFilter(e.target.value as any)}
+                            className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white"
+                        >
+                            <option value="all">Errores y Mejoras</option>
+                            <option value="bug">Solo Errores</option>
+                            <option value="feature">Solo Mejoras</option>
+                        </select>
+                    </div>
+
+                    {/* Requests List */}
+                    {loading ? (
+                        <div className="bg-white border border-slate-200 rounded-2xl p-16 flex justify-center">
+                            <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+                        </div>
+                    ) : filteredRequests.length === 0 ? (
+                        <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-12 text-center">
+                            <p className="text-sm font-bold text-slate-700">
+                                {accounts.length === 0
+                                    ? 'Crea tu primera empresa cliente para generar su portal externo'
+                                    : 'No hay solicitudes que coincidan con los filtros'}
+                            </p>
+                            <p className="text-xs text-slate-400 mt-1">
+                                Tus clientes enviarán errores y mejoras directo desde su enlace y aquí los gestionas en orden de prioridad.
+                            </p>
+                            {accounts.length === 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAccountModal(true)}
+                                    className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                                >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    Crear primera empresa cliente
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-100">
+                            {filteredRequests.map((req) => {
+                                const st = CLIENT_REQUEST_STATUS_META[req.status];
+                                const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                return (
+                                    <div
+                                        key={req.id}
+                                        onClick={() => openRequestDrawer(req)}
+                                        className="px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                    >
+                                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                                            {/* Client Priority Rank or Lock */}
+                                            <div className="pt-0.5 shrink-0">
+                                                {req.status === 'queued' ? (
+                                                    <span
+                                                        className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
+                                                            req.client_priority_rank === 1
+                                                                ? 'bg-slate-900 text-white'
+                                                                : 'bg-slate-100 text-slate-600'
+                                                        }`}
+                                                        title="Prioridad elegida por el cliente en su cola"
+                                                    >
+                                                        #{req.client_priority_rank}
+                                                    </span>
+                                                ) : req.status === 'completed' ? (
+                                                    <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                                                ) : (
+                                                    <span
+                                                        className="w-7 h-6 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center"
+                                                        title="Orden bloqueado (en curso)"
+                                                    >
+                                                        <Lock className="w-3 h-3" />
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                                    <span className="font-mono text-[11px] font-bold text-slate-400">
+                                                        {req.request_code}
+                                                    </span>
+                                                    <span className="px-2 py-0.5 rounded-md bg-slate-900/5 text-slate-700 text-[10px] font-bold">
+                                                        {req.portal_account?.name || 'Cliente'}
+                                                    </span>
+                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${tp.badgeCls}`}>
+                                                        {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                        {tp.shortLabel}
+                                                    </span>
+                                                    {req.module_name && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                            {req.module_name}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-sm font-bold text-slate-900 leading-snug">{req.title}</p>
+                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500">
+                                                    <span className="inline-flex items-center gap-1">
+                                                        <User className="w-3 h-3 text-slate-400" />
+                                                        {req.requester_name}
+                                                    </span>
+                                                    <span className="inline-flex items-center gap-1">
+                                                        <Clock className="w-3 h-3 text-slate-400" />
+                                                        {formatDateShort(req.requested_at)}
+                                                    </span>
+                                                    {req.due_date && (
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                                                            <Calendar className="w-3 h-3 text-slate-500" />
+                                                            Due: {formatDateShort(req.due_date)}
+                                                        </span>
+                                                    )}
+                                                    {req.assigned_profile?.full_name && (
+                                                        <span className="text-indigo-600 font-semibold">
+                                                            · Resp: {req.assigned_profile.full_name}
+                                                        </span>
+                                                    )}
+                                                    {req.attachments?.length > 0 && (
+                                                        <span className="inline-flex items-center gap-1 text-slate-400">
+                                                            <Paperclip className="w-3 h-3" />
+                                                            {req.attachments.length}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${st.badgeCls}`}>
+                                                <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                {st.label}
+                                            </span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </>
+            ) : (
+                /* TAB 2: PORTAL ACCOUNTS & AUTHORIZED EXTERNAL USERS */
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {accounts.length === 0 ? (
+                        <div className="col-span-full bg-white border border-dashed border-slate-200 rounded-2xl p-12 text-center">
+                            <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                            <p className="text-sm font-bold text-slate-700">Sin empresas cliente configuradas</p>
+                            <p className="text-xs text-slate-400 mt-1">
+                                Agrega empresas de cualquiera de tus softwares (no necesitan ser clientes del CRM) y autoriza a su equipo.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => setShowAccountModal(true)}
+                                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                            >
+                                <Plus className="w-3.5 h-3.5" />
+                                Nueva Empresa Cliente
+                            </button>
+                        </div>
+                    ) : (
+                        accounts.map((acc) => {
+                            const accUsers = portalUsers.filter(u => u.portal_account_id === acc.id);
+                            const accOpenCount = requests.filter(
+                                r => r.portal_account_id === acc.id && r.status !== 'completed'
+                            ).length;
+                            const portalUrl = `${window.location.origin}/portal/solicitudes/${acc.slug}`;
+
+                            return (
+                                <div key={acc.id} className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-4">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <h3 className="text-base font-bold text-slate-900 truncate">{acc.name}</h3>
+                                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                                    {acc.software_name}
+                                                </span>
+                                            </div>
+                                            <p className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">{portalUrl}</p>
+                                            {acc.allowed_domains?.length > 0 && (
+                                                <p className="text-[11px] text-emerald-700 mt-1 font-medium">
+                                                    Dominios auto-autorizados: {acc.allowed_domains.map(d => `@${d}`).join(', ')}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold shrink-0">
+                                            {accOpenCount} activas
+                                        </span>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => copyPortalUrl(acc.slug)}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                                        >
+                                            {copiedSlug === acc.slug ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                            {copiedSlug === acc.slug ? 'Copiado' : 'Copiar enlace'}
+                                        </button>
+                                        <a
+                                            href={`/portal/solicitudes/${acc.slug}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                                        >
+                                            <ExternalLink className="w-3.5 h-3.5" />
+                                            Abrir portal
+                                        </a>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAddingUserForAccountId(prev => (prev === acc.id ? null : acc.id))}
+                                            className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                                        >
+                                            <UserPlus className="w-3.5 h-3.5" />
+                                            Agregar usuario
+                                        </button>
+                                    </div>
+
+                                    {/* Add User Inline Form */}
+                                    {addingUserForAccountId === acc.id && (
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                <input
+                                                    type="text"
+                                                    value={newUserName}
+                                                    onChange={(e) => setNewUserName(e.target.value)}
+                                                    placeholder="Nombre completo *"
+                                                    className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                                                />
+                                                <input
+                                                    type="email"
+                                                    value={newUserEmail}
+                                                    onChange={(e) => setNewUserEmail(e.target.value)}
+                                                    placeholder="correo@empresa.com *"
+                                                    className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                                                />
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="text"
+                                                    value={newUserRole}
+                                                    onChange={(e) => setNewUserRole(e.target.value)}
+                                                    placeholder="Cargo / área (opcional, ej. Contabilidad)"
+                                                    className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    disabled={savingUser}
+                                                    onClick={() => handleAddPortalUser(acc.id)}
+                                                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                                                >
+                                                    {savingUser ? 'Guardando...' : 'Autorizar'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Authorized Users List */}
+                                    <div className="border-t border-slate-100 pt-3">
+                                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1">
+                                            <Users className="w-3 h-3" />
+                                            Usuarios autorizados ({accUsers.length}) — ven el mismo tablero de {acc.name}
+                                        </p>
+                                        {accUsers.length === 0 ? (
+                                            <p className="text-xs text-slate-400">
+                                                Agrega los correos autorizados (o configura el dominio corporativo).
+                                            </p>
+                                        ) : (
+                                            <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                                                {accUsers.map((u) => (
+                                                    <div
+                                                        key={u.id}
+                                                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 text-xs"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <span className={`font-semibold ${u.is_active ? 'text-slate-800' : 'text-slate-400 line-through'}`}>
+                                                                {u.full_name}
+                                                            </span>
+                                                            {u.role_label && (
+                                                                <span className="ml-1.5 text-[10px] text-slate-400">({u.role_label})</span>
+                                                            )}
+                                                            <p className="text-[11px] text-slate-500 truncate">{u.email}</p>
+                                                        </div>
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    await clientRequestsAdminService.togglePortalUser(u.id, !u.is_active);
+                                                                    setPortalUsers(prev =>
+                                                                        prev.map(x => (x.id === u.id ? { ...x, is_active: !u.is_active } : x))
+                                                                    );
+                                                                }}
+                                                                className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                                            >
+                                                                {u.is_active ? 'Pausar' : 'Activar'}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    if (!window.confirm(`¿Eliminar acceso de ${u.full_name}?`)) return;
+                                                                    await clientRequestsAdminService.deletePortalUser(u.id);
+                                                                    setPortalUsers(prev => prev.filter(x => x.id !== u.id));
+                                                                }}
+                                                                className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                                                title="Eliminar acceso"
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })
+                    )}
+                </div>
+            )}
+
+            {/* ─── STAFF DETAIL & MANAGEMENT DRAWER ───────────────────────────── */}
+            {selectedReq && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[1px] flex justify-end"
+                    onClick={() => setSelectedReq(null)}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white w-full max-w-2xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+                    >
+                        {/* Header */}
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                    <span className="font-mono text-xs font-bold text-slate-400">{selectedReq.request_code}</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
+                                        {selectedReq.portal_account?.name}
+                                    </span>
+                                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${CLIENT_REQUEST_TYPE_META[selectedReq.request_type].badgeCls}`}>
+                                        {CLIENT_REQUEST_TYPE_META[selectedReq.request_type].label}
+                                    </span>
+                                </div>
+                                <h2 className="text-base font-bold text-slate-900 leading-snug">{selectedReq.title}</h2>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Solicitó: <strong>{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {formatDateShort(selectedReq.requested_at)}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedReq(null)}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {/* Body */}
+                        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                            {/* Quick Status & Delivery Controls */}
+                            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div>
+                                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                            Estado (salto libre)
+                                        </label>
+                                        <select
+                                            value={editStatus}
+                                            onChange={(e) => setEditStatus(e.target.value as ClientRequestStatus)}
+                                            className="w-full px-2.5 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+                                        >
+                                            {CLIENT_REQUEST_STATUS_ORDER.map(st => {
+                                                const m = CLIENT_REQUEST_STATUS_META[st];
+                                                return (
+                                                    <option key={st} value={st}>
+                                                        {m.label}{m.isOptional ? ' (opcional)' : ''}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                            Fecha tentativa (Due Date)
+                                        </label>
+                                        <input
+                                            type="date"
+                                            value={editDueDate}
+                                            onChange={(e) => setEditDueDate(e.target.value)}
+                                            className="w-full px-2.5 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                            Responsable técnico
+                                        </label>
+                                        <select
+                                            value={editAssignee}
+                                            onChange={(e) => setEditAssignee(e.target.value)}
+                                            className="w-full px-2.5 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl"
+                                        >
+                                            <option value="">Sin asignar</option>
+                                            {staffProfiles.map(s => (
+                                                <option key={s.id} value={s.id}>{s.full_name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <input
+                                        type="text"
+                                        value={customEmailNote}
+                                        onChange={(e) => setCustomEmailNote(e.target.value)}
+                                        placeholder="Mensaje opcional para incluir en el correo de actualización al cliente..."
+                                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                                    />
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                                        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={sendEmailOnSave}
+                                                onChange={(e) => setSendEmailOnSave(e.target.checked)}
+                                                className="rounded border-slate-300"
+                                            />
+                                            <Mail className="w-3.5 h-3.5 text-slate-400" />
+                                            Notificar por email (Resend)
+                                        </label>
+                                        {sendEmailOnSave && (
+                                            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] text-slate-500">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={notifyAllCompany}
+                                                    onChange={(e) => setNotifyAllCompany(e.target.checked)}
+                                                    className="rounded border-slate-300"
+                                                />
+                                                Copiar a todo el equipo cliente
+                                            </label>
+                                        )}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        disabled={savingReq}
+                                        onClick={handleSaveRequestUpdate}
+                                        className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        {savingReq && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                        Guardar actualización
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Description & Attachments */}
+                            {selectedReq.description && (
+                                <div>
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                        Descripción del cliente
+                                    </p>
+                                    <div className="text-sm text-slate-700 whitespace-pre-line bg-slate-50/70 border border-slate-100 rounded-xl p-3.5">
+                                        {selectedReq.description}
+                                    </div>
+                                </div>
+                            )}
+
+                            {signedReqAttachments.length > 0 && (
+                                <div>
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                        Adjuntos del cliente ({signedReqAttachments.length})
+                                    </p>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                        {signedReqAttachments.map(att =>
+                                            att.mime_type?.startsWith('image/') && att.signed_url ? (
+                                                <button
+                                                    key={att.path}
+                                                    type="button"
+                                                    onClick={() => setLightboxUrl(att.signed_url!)}
+                                                    className="aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer"
+                                                >
+                                                    <img src={att.signed_url} alt={att.name} className="w-full h-full object-cover" />
+                                                </button>
+                                            ) : (
+                                                <a
+                                                    key={att.path}
+                                                    href={att.signed_url || '#'}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs text-slate-700"
+                                                >
+                                                    <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                                                    <span className="truncate flex-1">{att.name}</span>
+                                                    <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                                </a>
+                                            )
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Thread */}
+                            <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Hilo de conversación y notas internas ({comments.length})
+                                </p>
+                                {loadingDetail ? (
+                                    <div className="py-6 flex justify-center">
+                                        <Loader2 className="w-5 h-5 text-slate-400 animate-spin" />
+                                    </div>
+                                ) : comments.length === 0 ? (
+                                    <p className="text-xs text-slate-400">Sin mensajes todavía.</p>
+                                ) : (
+                                    comments.map(c => (
+                                        <div
+                                            key={c.id}
+                                            className={`p-3 rounded-xl border text-xs ${
+                                                c.is_internal
+                                                    ? 'bg-amber-50/70 border-amber-200 text-amber-950'
+                                                    : c.author_type === 'staff'
+                                                        ? 'bg-blue-50/40 border-blue-100 text-slate-800'
+                                                        : c.author_type === 'system'
+                                                            ? 'bg-slate-50 border-slate-100 text-slate-500'
+                                                            : 'bg-white border-slate-200 text-slate-800'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2 mb-1">
+                                                <span className="font-bold">
+                                                    {c.author_name}
+                                                    {c.is_internal && (
+                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[9px] font-black uppercase">
+                                                            Nota interna (privada)
+                                                        </span>
+                                                    )}
+                                                </span>
+                                                <span className="text-[10px] text-slate-400">
+                                                    {format(new Date(c.created_at), 'd MMM · h:mm a', { locale: es })}
+                                                </span>
+                                            </div>
+                                            <p className="whitespace-pre-line">{c.body}</p>
+                                            {c.attachments?.length > 0 && (
+                                                <div className="flex flex-wrap gap-2 mt-2">
+                                                    {c.attachments.map(att =>
+                                                        att.mime_type?.startsWith('image/') && att.signed_url ? (
+                                                            <img
+                                                                key={att.path}
+                                                                src={att.signed_url}
+                                                                alt={att.name}
+                                                                onClick={() => setLightboxUrl(att.signed_url!)}
+                                                                className="w-24 h-16 rounded-lg object-cover border border-slate-200 cursor-pointer"
+                                                            />
+                                                        ) : (
+                                                            <a
+                                                                key={att.path}
+                                                                href={att.signed_url || '#'}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px]"
+                                                            >
+                                                                <FileText className="w-3 h-3" />
+                                                                {att.name}
+                                                            </a>
+                                                        )
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Staff Reply Composer */}
+                        <form
+                            onSubmit={handleSendStaffReply}
+                            onPaste={handleReplyPaste}
+                            className={`p-4 border-t space-y-2.5 shrink-0 ${
+                                replyIsInternal ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50/80 border-slate-200'
+                            }`}
+                        >
+                            <div className="flex items-center justify-between">
+                                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                                    <button
+                                        type="button"
+                                        onClick={() => setReplyIsInternal(false)}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md cursor-pointer ${
+                                            !replyIsInternal ? 'bg-slate-900 text-white' : 'text-slate-600'
+                                        }`}
+                                    >
+                                        <Eye className="w-3 h-3" />
+                                        Visible al cliente
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setReplyIsInternal(true)}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md cursor-pointer ${
+                                            replyIsInternal ? 'bg-amber-600 text-white' : 'text-slate-600'
+                                        }`}
+                                    >
+                                        <EyeOff className="w-3 h-3" />
+                                        Nota interna
+                                    </button>
+                                </div>
+                                <span className="text-[10px] text-slate-400">Pega capturas con Ctrl + V</span>
+                            </div>
+
+                            <div className="flex items-end gap-2">
+                                <textarea
+                                    rows={2}
+                                    value={replyBody}
+                                    onChange={(e) => setReplyBody(e.target.value)}
+                                    placeholder={
+                                        replyIsInternal
+                                            ? 'Nota técnica privada (el cliente NO la verá)...'
+                                            : 'Escribe actualización visible para el cliente...'
+                                    }
+                                    className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900 resize-none"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={sendingReply || replyUploadingCount > 0 || (!replyBody.trim() && replyAttachments.length === 0)}
+                                    className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                                >
+                                    {sendingReply ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                    Enviar
+                                </button>
+                            </div>
+
+                            <PasteAttachmentZone
+                                compact
+                                hintText="Ctrl + V o clic para adjuntar captura/documento"
+                                attachments={replyAttachments}
+                                uploadingCount={replyUploadingCount}
+                                onFilesSelected={uploadStaffFiles}
+                                onRemove={(p) => setReplyAttachments(prev => prev.filter(a => a.path !== p))}
+                            />
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ─── NEW CLIENT PORTAL ACCOUNT MODAL ────────────────────────────── */}
+            {showAccountModal && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    onClick={() => setShowAccountModal(false)}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
+                    >
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <div>
+                                <h2 className="text-base font-bold text-slate-900">Nueva Empresa Cliente (Portal Externo)</h2>
+                                <p className="text-xs text-slate-400">Funciona para clientes de cualquier software externo</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowAccountModal(false)}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleCreateAccount} className="p-6 space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">Nombre de la empresa cliente *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={accName}
+                                    onChange={(e) => {
+                                        setAccName(e.target.value);
+                                        if (!accSlugTouched) setAccSlug(slugifyPortalName(e.target.value));
+                                    }}
+                                    placeholder="Ej. Gasolinera JAR"
+                                    className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Enlace URL (slug) *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={accSlug}
+                                        onChange={(e) => {
+                                            setAccSlugTouched(true);
+                                            setAccSlug(slugifyPortalName(e.target.value));
+                                        }}
+                                        placeholder="gasolinera-jar"
+                                        className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-xl"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Software que utiliza</label>
+                                    <input
+                                        type="text"
+                                        value={accSoftware}
+                                        onChange={(e) => setAccSoftware(e.target.value)}
+                                        placeholder="Ej. SIPLE ERP / POS / DTE"
+                                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Módulos seleccionables (separados por coma)
+                                </label>
+                                <input
+                                    type="text"
+                                    value={accModules}
+                                    onChange={(e) => setAccModules(e.target.value)}
+                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Dominios corporativos auto-autorizados (opcional)
+                                </label>
+                                <input
+                                    type="text"
+                                    value={accDomains}
+                                    onChange={(e) => setAccDomains(e.target.value)}
+                                    placeholder="Ej. gasolinerajar.com (cualquier correo de este dominio puede entrar con OTP)"
+                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                                />
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAccountModal(false)}
+                                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingAccount}
+                                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    {savingAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    Crear Portal
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Lightbox */}
+            {lightboxUrl && (
+                <div
+                    className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-6"
+                    onClick={() => setLightboxUrl(null)}
+                >
+                    <button
+                        type="button"
+                        onClick={() => setLightboxUrl(null)}
+                        className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                    <img
+                        src={lightboxUrl}
+                        alt="Adjunto ampliado"
+                        onClick={(e) => e.stopPropagation()}
+                        className="max-w-full max-h-full rounded-xl shadow-2xl"
+                    />
+                </div>
+            )}
+        </div>
+    );
+}

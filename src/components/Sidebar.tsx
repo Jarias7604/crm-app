@@ -509,6 +509,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
             current: location.pathname.startsWith('/support'),
             subItems: [
                 ...(waScopes.any || canAccess('chat') ? [{ name: 'Chat WhatsApp', href: '/support/chat', icon: MessageSquare }] : []),
+                { name: 'Solicitudes Clientes', href: '/support/solicitudes', icon: Globe },
                 { name: t('sidebar.tickets'), href: '/support/tickets', icon: TicketIcon },
                 { name: 'Inteligencia & QA (IA)', href: '/support/intelligence', icon: Brain },
                 { name: t('sidebar.overdue'), href: '/support/atrasados', icon: AlertTriangle },

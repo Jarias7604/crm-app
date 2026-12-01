@@ -1,0 +1,1728 @@
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import {
+    Plus,
+    Lock,
+    GripVertical,
+    ArrowUp,
+    ArrowDown,
+    CheckCircle2,
+    AlertCircle,
+    Sparkles,
+    Bug,
+    Calendar,
+    User,
+    Users,
+    MessageSquare,
+    Paperclip,
+    Send,
+    X,
+    LogOut,
+    Loader2,
+    ShieldCheck,
+    Mail,
+    Search,
+    RotateCcw,
+    FileText,
+    ExternalLink,
+    Clock,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import {
+    CLIENT_REQUEST_STATUS_META,
+    CLIENT_REQUEST_TYPE_META,
+    getClientVisibleSteps,
+    partitionClientRequests,
+    type ClientRequestAttachment,
+    type ClientRequestComment,
+    type ClientRequestItem,
+    type ClientRequestType,
+    type ClientRequestUrgency,
+} from '../../utils/clientRequests';
+import {
+    externalPortalService,
+    extractFilesFromClipboard,
+} from '../../services/clientRequests';
+import { PasteAttachmentZone } from '../../components/portal/PasteAttachmentZone';
+
+function formatShortDate(iso?: string | null): string {
+    if (!iso) return '—';
+    try {
+        const clean = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso;
+        return format(new Date(clean), 'd MMM yyyy', { locale: es });
+    } catch {
+        return iso;
+    }
+}
+
+export default function ClientRequestsPortal() {
+    const { slug = '' } = useParams<{ slug: string }>();
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    // Portal public branding
+    const [portalInfo, setPortalInfo] = useState<{
+        id: string;
+        name: string;
+        slug: string;
+        software_name: string;
+        modules: string[];
+        logo_url: string | null;
+        accent_color: string;
+        provider_name?: string;
+    } | null>(null);
+    const [portalError, setPortalError] = useState<string | null>(null);
+    const [bootLoading, setBootLoading] = useState(true);
+
+    // Auth state (6-digit OTP via Resend -> 30-day session)
+    const [sessionToken, setSessionToken] = useState<string | null>(() =>
+        slug ? externalPortalService.getStoredSessionToken(slug) : null
+    );
+    const [user, setUser] = useState<{ id: string; email: string; full_name: string; role_label: string | null } | null>(null);
+    const [teammates, setTeammates] = useState<Array<{ id: string; full_name: string; email: string; role_label: string | null }>>([]);
+    const [showTeammates, setShowTeammates] = useState(false);
+
+    // OTP Login form
+    const [loginStep, setLoginStep] = useState<'email' | 'code'>('email');
+    const [loginEmail, setLoginEmail] = useState('');
+    const [loginName, setLoginName] = useState('');
+    const [needsName, setNeedsName] = useState(false);
+    const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+    const [authBusy, setAuthBusy] = useState(false);
+    const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+    // Requests board state
+    const [requests, setRequests] = useState<ClientRequestItem[]>([]);
+    const [loadingBoard, setLoadingBoard] = useState(false);
+    const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
+    const [typeFilter, setTypeFilter] = useState<'all' | ClientRequestType>('all');
+    const [searchTerm, setSearchTerm] = useState('');
+
+    // Drag & Drop (strictly En cola / queued ONLY)
+    const [draggingId, setDraggingId] = useState<string | null>(null);
+    const [dragOverId, setDragOverId] = useState<string | null>(null);
+    const [savingOrder, setSavingOrder] = useState(false);
+
+    // New Request Modal
+    const [showNewModal, setShowNewModal] = useState(false);
+    const [newType, setNewType] = useState<ClientRequestType>('bug');
+    const [newTitle, setNewTitle] = useState('');
+    const [newDescription, setNewDescription] = useState('');
+    const [newModule, setNewModule] = useState('');
+    const [newUrgency, setNewUrgency] = useState<ClientRequestUrgency>('normal');
+    const [newAttachments, setNewAttachments] = useState<ClientRequestAttachment[]>([]);
+    const [newUploadingCount, setNewUploadingCount] = useState(0);
+    const [creatingRequest, setCreatingRequest] = useState(false);
+
+    // Request Detail Drawer
+    const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+    const [detailRequest, setDetailRequest] = useState<ClientRequestItem | null>(null);
+    const [detailComments, setDetailComments] = useState<ClientRequestComment[]>([]);
+    const [loadingDetail, setLoadingDetail] = useState(false);
+    const [commentBody, setCommentBody] = useState('');
+    const [commentAttachments, setCommentAttachments] = useState<ClientRequestAttachment[]>([]);
+    const [commentUploadingCount, setCommentUploadingCount] = useState(0);
+    const [sendingComment, setSendingComment] = useState(false);
+
+    // Approval decision UI (when status === 'ready_for_approval')
+    const [showAdjustInput, setShowAdjustInput] = useState(false);
+    const [adjustNote, setAdjustNote] = useState('');
+    const [submittingDecision, setSubmittingDecision] = useState(false);
+
+    // Lightbox preview for images
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+    // 1. Load public portal branding
+    useEffect(() => {
+        if (!slug) {
+            setPortalError('Enlace de portal incompleto.');
+            setBootLoading(false);
+            return;
+        }
+        let cancelled = false;
+        (async () => {
+            try {
+                const { account } = await externalPortalService.getPortalInfo(slug);
+                if (!cancelled) {
+                    setPortalInfo(account);
+                    if (account.modules?.length > 0) setNewModule(account.modules[0]);
+                }
+            } catch (err: any) {
+                if (!cancelled) setPortalError(err.message || 'Portal no encontrado.');
+            } finally {
+                if (!cancelled) setBootLoading(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [slug]);
+
+    // 2. Load requests when session token is available
+    const loadBoard = useCallback(
+        async (token: string, silent = false) => {
+            if (!silent) setLoadingBoard(true);
+            try {
+                const res = await externalPortalService.listRequests(token);
+                setUser(res.user);
+                setPortalInfo(prev => ({ ...(prev || {}), ...res.account }));
+                setTeammates(res.teammates || []);
+                setRequests(res.requests || []);
+            } catch (err: any) {
+                if (err.status === 401 || err.code === 'SESSION_EXPIRED') {
+                    externalPortalService.clearSessionToken(slug);
+                    setSessionToken(null);
+                    setUser(null);
+                    if (!silent) toast.error('Tu sesión expiró. Solicita un nuevo código.');
+                } else if (!silent) {
+                    toast.error(err.message || 'No se pudieron cargar las solicitudes.');
+                }
+            } finally {
+                if (!silent) setLoadingBoard(false);
+            }
+        },
+        [slug]
+    );
+
+    useEffect(() => {
+        if (sessionToken) {
+            loadBoard(sessionToken);
+        }
+    }, [sessionToken, loadBoard]);
+
+    // Deep link ?req=<id> from email notifications
+    useEffect(() => {
+        const reqParam = searchParams.get('req');
+        if (reqParam && sessionToken && requests.length > 0 && !selectedRequestId) {
+            if (requests.some(r => r.id === reqParam)) {
+                setSelectedRequestId(reqParam);
+            }
+        }
+    }, [searchParams, sessionToken, requests, selectedRequestId]);
+
+    // Load request detail + comments
+    const loadDetail = useCallback(
+        async (requestId: string) => {
+            if (!sessionToken) return;
+            setLoadingDetail(true);
+            setShowAdjustInput(false);
+            setAdjustNote('');
+            try {
+                const res = await externalPortalService.getRequestDetail(sessionToken, requestId);
+                setDetailRequest(res.request);
+                setDetailComments(res.comments || []);
+            } catch (err: any) {
+                toast.error(err.message || 'No se pudo cargar el detalle.');
+                setSelectedRequestId(null);
+            } finally {
+                setLoadingDetail(false);
+            }
+        },
+        [sessionToken]
+    );
+
+    useEffect(() => {
+        if (selectedRequestId) {
+            loadDetail(selectedRequestId);
+        } else {
+            setDetailRequest(null);
+            setDetailComments([]);
+        }
+    }, [selectedRequestId, loadDetail]);
+
+    // ─── OTP Handlers ─────────────────────────────────────────────────────────
+    const handleRequestOtp = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const email = loginEmail.trim().toLowerCase();
+        if (!email || !email.includes('@')) {
+            toast.error('Ingresa un correo válido.');
+            return;
+        }
+        setAuthBusy(true);
+        try {
+            const res = await externalPortalService.requestOtp(slug, email, loginName.trim() || undefined);
+            setNeedsName(Boolean(res.needs_name));
+            setLoginStep('code');
+            setOtpDigits(['', '', '', '', '', '']);
+            toast.success(`Código de 6 dígitos enviado a ${email}`);
+            setTimeout(() => otpRefs.current[0]?.focus(), 80);
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo enviar el código.');
+        } finally {
+            setAuthBusy(false);
+        }
+    };
+
+    const handleVerifyOtp = async (codeOverride?: string) => {
+        const code = (codeOverride ?? otpDigits.join('')).replace(/\D/g, '');
+        if (code.length !== 6) {
+            toast.error('Ingresa los 6 dígitos del código.');
+            return;
+        }
+        if (needsName && loginName.trim().length < 2) {
+            toast.error('Escribe tu nombre completo para identificarte en las solicitudes.');
+            return;
+        }
+        setAuthBusy(true);
+        try {
+            const res = await externalPortalService.verifyOtp(
+                slug,
+                loginEmail.trim().toLowerCase(),
+                code,
+                loginName.trim() || undefined
+            );
+            externalPortalService.saveSessionToken(slug, res.session_token);
+            setSessionToken(res.session_token);
+            setUser(res.user);
+            toast.success(`Bienvenido, ${res.user.full_name}`);
+        } catch (err: any) {
+            toast.error(err.message || 'Código incorrecto.');
+        } finally {
+            setAuthBusy(false);
+        }
+    };
+
+    const handleOtpChange = (index: number, raw: string) => {
+        const digits = raw.replace(/\D/g, '');
+        if (!digits) {
+            const next = [...otpDigits];
+            next[index] = '';
+            setOtpDigits(next);
+            return;
+        }
+        if (digits.length > 1) {
+            const next = [...otpDigits];
+            for (let i = 0; i < 6 && i < digits.length; i++) {
+                next[i] = digits[i];
+            }
+            setOtpDigits(next);
+            const focusIdx = Math.min(5, digits.length - 1);
+            otpRefs.current[focusIdx]?.focus();
+            if (digits.length >= 6 && !needsName) {
+                handleVerifyOtp(next.join(''));
+            }
+            return;
+        }
+        const next = [...otpDigits];
+        next[index] = digits[0];
+        setOtpDigits(next);
+        if (index < 5) {
+            otpRefs.current[index + 1]?.focus();
+        } else if (!needsName && next.every(Boolean)) {
+            handleVerifyOtp(next.join(''));
+        }
+    };
+
+    const handleLogout = async () => {
+        if (sessionToken) {
+            externalPortalService.logout(sessionToken).catch(() => {});
+        }
+        externalPortalService.clearSessionToken(slug);
+        setSessionToken(null);
+        setUser(null);
+        setRequests([]);
+        setLoginStep('email');
+        setOtpDigits(['', '', '', '', '', '']);
+    };
+
+    // ─── Upload & Ctrl+V Handlers ─────────────────────────────────────────────
+    const uploadFilesInto = async (
+        files: File[],
+        target: 'new' | 'comment'
+    ) => {
+        if (!sessionToken || files.length === 0) return;
+        const setCount = target === 'new' ? setNewUploadingCount : setCommentUploadingCount;
+        const setList = target === 'new' ? setNewAttachments : setCommentAttachments;
+
+        setCount(c => c + files.length);
+        let uploadedOk = 0;
+        for (const file of files) {
+            try {
+                const att = await externalPortalService.uploadFile(sessionToken, file, user?.full_name);
+                setList(prev => [...prev, att]);
+                uploadedOk += 1;
+            } catch (err: any) {
+                toast.error(err.message || `Error al subir ${file.name}`);
+            } finally {
+                setCount(c => Math.max(0, c - 1));
+            }
+        }
+        if (uploadedOk > 0) {
+            toast.success(
+                uploadedOk === 1 ? 'Adjunto pegado y listo' : `${uploadedOk} adjuntos listos`
+            );
+        }
+    };
+
+    const handleModalPaste = (e: React.ClipboardEvent) => {
+        const files = extractFilesFromClipboard(e.clipboardData);
+        if (files.length > 0) {
+            e.preventDefault();
+            uploadFilesInto(files, 'new');
+        }
+    };
+
+    const handleCommentPaste = (e: React.ClipboardEvent) => {
+        const files = extractFilesFromClipboard(e.clipboardData);
+        if (files.length > 0) {
+            e.preventDefault();
+            uploadFilesInto(files, 'comment');
+        }
+    };
+
+    // ─── Create Request ───────────────────────────────────────────────────────
+    const handleCreateRequest = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!sessionToken) return;
+        if (newTitle.trim().length < 3) {
+            toast.error('Escribe un título claro.');
+            return;
+        }
+        if (newUploadingCount > 0) {
+            toast.error('Espera un segundo mientras terminan de subir los adjuntos.');
+            return;
+        }
+        setCreatingRequest(true);
+        try {
+            const { request: created } = await externalPortalService.createRequest(sessionToken, {
+                request_type: newType,
+                title: newTitle.trim(),
+                description: newDescription.trim(),
+                module_name: newModule || null,
+                urgency: newUrgency,
+                attachments: newAttachments,
+            });
+            setRequests(prev => [...prev, created]);
+            setShowNewModal(false);
+            setNewTitle('');
+            setNewDescription('');
+            setNewAttachments([]);
+            setNewUrgency('normal');
+            setActiveTab('active');
+            toast.success(`Solicitud ${created.request_code} enviada a tu cola`);
+        } catch (err: any) {
+            toast.error(err.message || 'Error al crear la solicitud.');
+        } finally {
+            setCreatingRequest(false);
+        }
+    };
+
+    // ─── Partition & Filter Requests ──────────────────────────────────────────
+    const filteredRequests = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        return requests.filter(r => {
+            if (typeFilter !== 'all' && r.request_type !== typeFilter) return false;
+            if (q) {
+                const hay = `${r.request_code} ${r.title} ${r.description} ${r.requester_name} ${r.module_name || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [requests, typeFilter, searchTerm]);
+
+    const { activeLocked, queued, completed } = useMemo(
+        () => partitionClientRequests(filteredRequests),
+        [filteredRequests]
+    );
+
+    // Full unfiltered queued order for safe reordering
+    const allQueuedOrdered = useMemo(
+        () =>
+            requests
+                .filter(r => r.status === 'queued')
+                .sort((a, b) => a.client_priority_rank - b.client_priority_rank),
+        [requests]
+    );
+
+    const canReorderNow = typeFilter === 'all' && !searchTerm.trim();
+
+    const commitQueueOrder = async (newOrderedIds: string[]) => {
+        if (!sessionToken) return;
+        // Optimistic update
+        const rankMap = new Map<string, number>();
+        newOrderedIds.forEach((id, idx) => rankMap.set(id, idx + 1));
+        const previousRequests = requests;
+        setRequests(prev =>
+            prev.map(r =>
+                r.status === 'queued' && rankMap.has(r.id)
+                    ? { ...r, client_priority_rank: rankMap.get(r.id)! }
+                    : r
+            )
+        );
+        setSavingOrder(true);
+        try {
+            await externalPortalService.reorderQueue(sessionToken, newOrderedIds);
+            toast.success('Orden de prioridad guardado', { duration: 1800 });
+        } catch (err: any) {
+            setRequests(previousRequests);
+            toast.error(err.message || 'No se pudo actualizar el orden.');
+        } finally {
+            setSavingOrder(false);
+        }
+    };
+
+    const handleMoveQueueItem = (id: string, direction: 'up' | 'down') => {
+        const ids = allQueuedOrdered.map(r => r.id);
+        const idx = ids.indexOf(id);
+        if (idx === -1) return;
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= ids.length) return;
+        const next = [...ids];
+        [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+        commitQueueOrder(next);
+    };
+
+    const handleQueueDrop = (targetId: string) => {
+        if (!draggingId || draggingId === targetId) {
+            setDraggingId(null);
+            setDragOverId(null);
+            return;
+        }
+        const ids = allQueuedOrdered.map(r => r.id);
+        const fromIdx = ids.indexOf(draggingId);
+        const toIdx = ids.indexOf(targetId);
+        if (fromIdx === -1 || toIdx === -1) {
+            setDraggingId(null);
+            setDragOverId(null);
+            return;
+        }
+        const next = [...ids];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        setDraggingId(null);
+        setDragOverId(null);
+        commitQueueOrder(next);
+    };
+
+    // ─── Comments & Review Decision ───────────────────────────────────────────
+    const handleSendComment = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!sessionToken || !detailRequest) return;
+        if (!commentBody.trim() && commentAttachments.length === 0) return;
+        if (commentUploadingCount > 0) {
+            toast.error('Espera a que terminen de subir los adjuntos.');
+            return;
+        }
+        setSendingComment(true);
+        try {
+            const res = await externalPortalService.addComment(
+                sessionToken,
+                detailRequest.id,
+                commentBody.trim(),
+                commentAttachments
+            );
+            setDetailComments(prev => [...prev, res.comment]);
+            if (res.status !== detailRequest.status) {
+                setDetailRequest(prev => (prev ? { ...prev, status: res.status } : prev));
+                setRequests(prev =>
+                    prev.map(r => (r.id === detailRequest.id ? { ...r, status: res.status } : r))
+                );
+            }
+            setCommentBody('');
+            setCommentAttachments([]);
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo enviar el comentario.');
+        } finally {
+            setSendingComment(false);
+        }
+    };
+
+    const handleReviewDecision = async (decision: 'approve' | 'request_changes') => {
+        if (!sessionToken || !detailRequest) return;
+        if (decision === 'request_changes' && !adjustNote.trim()) {
+            toast.error('Escribe brevemente qué ajuste se necesita.');
+            return;
+        }
+        setSubmittingDecision(true);
+        try {
+            const res = await externalPortalService.submitReviewDecision(
+                sessionToken,
+                detailRequest.id,
+                decision,
+                adjustNote.trim() || undefined
+            );
+            toast.success(
+                decision === 'approve'
+                    ? '¡Aprobado y marcado como completado!'
+                    : 'Ajuste reportado — regresó a En progreso'
+            );
+            setShowAdjustInput(false);
+            setAdjustNote('');
+            setRequests(prev =>
+                prev.map(r => (r.id === detailRequest.id ? { ...r, status: res.status } : r))
+            );
+            await loadDetail(detailRequest.id);
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo registrar tu decisión.');
+        } finally {
+            setSubmittingDecision(false);
+        }
+    };
+
+    // ─── Loading / Not Found States ───────────────────────────────────────────
+    if (bootLoading) {
+        return (
+            <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center">
+                <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+            </div>
+        );
+    }
+
+    if (portalError || !portalInfo) {
+        return (
+            <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center p-6">
+                <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
+                    <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
+                        <AlertCircle className="w-5 h-5" />
+                    </div>
+                    <h1 className="text-lg font-bold text-slate-900">Portal no disponible</h1>
+                    <p className="text-sm text-slate-500 mt-1.5">{portalError || 'Verifica el enlace con tu proveedor.'}</p>
+                </div>
+            </div>
+        );
+    }
+
+    // ─── OTP LOGIN SCREEN (Minimalist Swiss/Linear) ───────────────────────────
+    if (!sessionToken || !user) {
+        return (
+            <div className="min-h-screen bg-[#FAFAFB] flex flex-col justify-center items-center p-5">
+                <div className="w-full max-w-[420px]">
+                    <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+                        <div className="h-1.5 w-full bg-slate-900" style={{ backgroundColor: portalInfo.accent_color || '#0f172a' }} />
+                        <div className="p-7 sm:p-8">
+                            <div className="flex items-center gap-3 mb-6">
+                                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                                    {portalInfo.name.slice(0, 2).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                                        {portalInfo.software_name}
+                                    </p>
+                                    <h1 className="text-base font-bold text-slate-900 truncate">{portalInfo.name}</h1>
+                                </div>
+                            </div>
+
+                            {loginStep === 'email' ? (
+                                <form onSubmit={handleRequestOtp} className="space-y-4">
+                                    <div>
+                                        <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                                            Portal de Solicitudes
+                                        </h2>
+                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                                            Ingresa tu correo para recibir un código de 6 dígitos y ver o crear solicitudes de tu empresa.
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                            Correo electrónico
+                                        </label>
+                                        <div className="relative">
+                                            <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                            <input
+                                                type="email"
+                                                required
+                                                autoFocus
+                                                value={loginEmail}
+                                                onChange={(e) => setLoginEmail(e.target.value)}
+                                                placeholder="nombre@tuempresa.com"
+                                                className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <button
+                                        type="submit"
+                                        disabled={authBusy}
+                                        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                    >
+                                        {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                                        Enviar código de acceso
+                                    </button>
+                                </form>
+                            ) : (
+                                <div className="space-y-4">
+                                    <div>
+                                        <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                                            Revisa tu correo
+                                        </h2>
+                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                                            Enviamos un código de 6 dígitos a <strong className="text-slate-800">{loginEmail}</strong>. Puedes pegarlo directo con <code>Ctrl + V</code>.
+                                        </p>
+                                    </div>
+
+                                    {needsName && (
+                                        <div>
+                                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                                Tu nombre completo
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={loginName}
+                                                onChange={(e) => setLoginName(e.target.value)}
+                                                placeholder="Ej. María González"
+                                                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div className="flex items-center justify-between gap-2">
+                                        {otpDigits.map((digit, i) => (
+                                            <input
+                                                key={i}
+                                                ref={(el) => { otpRefs.current[i] = el; }}
+                                                type="text"
+                                                inputMode="numeric"
+                                                maxLength={6}
+                                                value={digit}
+                                                onChange={(e) => handleOtpChange(i, e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Backspace' && !otpDigits[i] && i > 0) {
+                                                        otpRefs.current[i - 1]?.focus();
+                                                    }
+                                                }}
+                                                className="w-11 h-12 text-center text-lg font-bold font-mono text-slate-900 border border-slate-200 rounded-xl bg-slate-50/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all"
+                                            />
+                                        ))}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        disabled={authBusy}
+                                        onClick={() => handleVerifyOtp()}
+                                        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                    >
+                                        {authBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                                        Verificar y entrar
+                                    </button>
+
+                                    <div className="flex items-center justify-between pt-1 text-xs">
+                                        <button
+                                            type="button"
+                                            onClick={() => setLoginStep('email')}
+                                            className="text-slate-500 hover:text-slate-900 font-medium cursor-pointer"
+                                        >
+                                            ← Cambiar correo
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={authBusy}
+                                            onClick={handleRequestOtp}
+                                            className="text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+                                        >
+                                            Reenviar código
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    <p className="text-center text-[11px] text-slate-400 mt-4">
+                        Acceso privado exclusivo para colaboradores autorizados de {portalInfo.name}.
+                    </p>
+                </div>
+            </div>
+        );
+    }
+
+    // ─── MAIN PORTAL BOARD (AUTHENTICATED EXTERNAL CLIENT) ────────────────────
+    const activeCount = activeLocked.length + queued.length;
+
+    return (
+        <div className="min-h-screen bg-[#FAFAFB] text-slate-900">
+            {/* Minimalist Top Header */}
+            <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div
+                            className="w-9 h-9 rounded-xl text-white flex items-center justify-center font-bold text-xs shrink-0"
+                            style={{ backgroundColor: portalInfo.accent_color || '#0f172a' }}
+                        >
+                            {portalInfo.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                                    {portalInfo.name}
+                                </h1>
+                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium">
+                                    {portalInfo.software_name}
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 truncate">
+                                Portal de Solicitudes · {user.full_name}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                        {teammates.length > 1 && (
+                            <div className="relative">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowTeammates(v => !v)}
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 cursor-pointer"
+                                    title="Personas de tu empresa con acceso a este tablero"
+                                >
+                                    <Users className="w-3.5 h-3.5 text-slate-400" />
+                                    {teammates.length} en tu equipo
+                                </button>
+                                {showTeammates && (
+                                    <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-40">
+                                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+                                            Acceso compartido ({portalInfo.name})
+                                        </p>
+                                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                                            {teammates.map(tm => (
+                                                <div key={tm.id} className="text-xs py-1 border-b border-slate-100 last:border-0">
+                                                    <p className="font-semibold text-slate-800">{tm.full_name}</p>
+                                                    <p className="text-[11px] text-slate-400 truncate">{tm.email}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={() => setShowNewModal(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-all shadow-xs cursor-pointer"
+                        >
+                            <Plus className="w-4 h-4" />
+                            <span>Nueva solicitud</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                            title="Cerrar sesión"
+                        >
+                            <LogOut className="w-4 h-4" />
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            {/* Main Container */}
+            <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+                {/* Filter & Tabs Toolbar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/60 self-start">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('active')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                activeTab === 'active'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            Activas ({activeCount})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('completed')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                activeTab === 'completed'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            Completadas ({completed.length})
+                        </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+                            {(
+                                [
+                                    ['all', 'Todas'],
+                                    ['bug', 'Errores'],
+                                    ['feature', 'Mejoras'],
+                                ] as const
+                            ).map(([k, lbl]) => (
+                                <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => setTypeFilter(k)}
+                                    className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                                        typeFilter === k
+                                            ? 'bg-slate-900 text-white'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    {lbl}
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="relative flex-1 sm:w-52">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                                type="text"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                placeholder="Buscar solicitud..."
+                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                {loadingBoard ? (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-16 flex items-center justify-center">
+                        <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+                    </div>
+                ) : activeTab === 'active' ? (
+                    <div className="space-y-7">
+                        {/* ZONE 1: IN PROGRESS / LOCKED ORDER */}
+                        {activeLocked.length > 0 && (
+                            <section className="space-y-2.5">
+                                <div className="flex items-center justify-between px-1">
+                                    <div className="flex items-center gap-2">
+                                        <Lock className="w-3.5 h-3.5 text-slate-500" />
+                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                            En curso · Orden bloqueado ({activeLocked.length})
+                                        </h2>
+                                    </div>
+                                    <span className="hidden sm:inline text-[11px] text-slate-400">
+                                        El equipo ya está analizando o trabajando estas solicitudes
+                                    </span>
+                                </div>
+
+                                <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                                    {activeLocked.map((req) => {
+                                        const st = CLIENT_REQUEST_STATUS_META[req.status];
+                                        const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                        const needsApproval = req.status === 'ready_for_approval';
+                                        const needsReply = req.status === 'waiting_client';
+                                        return (
+                                            <div
+                                                key={req.id}
+                                                onClick={() => setSelectedRequestId(req.id)}
+                                                className={`px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                                                    needsApproval
+                                                        ? 'bg-teal-50/30'
+                                                        : needsReply
+                                                            ? 'bg-amber-50/30'
+                                                            : ''
+                                                }`}
+                                            >
+                                                <div className="flex items-start gap-3 min-w-0 flex-1">
+                                                    <div
+                                                        className="mt-0.5 w-6 h-6 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0"
+                                                        title="Orden bloqueado — en análisis o ejecución"
+                                                    >
+                                                        <Lock className="w-3 h-3" />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                                            <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                                {req.request_code}
+                                                            </span>
+                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                                {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                                {tp.shortLabel}
+                                                            </span>
+                                                            {req.module_name && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                                    {req.module_name}
+                                                                </span>
+                                                            )}
+                                                            {needsApproval && (
+                                                                <span className="px-2 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold">
+                                                                    Requiere tu aprobación
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-sm font-semibold text-slate-900 leading-snug">
+                                                            {req.title}
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-slate-500">
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <User className="w-3 h-3 text-slate-400" />
+                                                                {req.requester_name}
+                                                            </span>
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <Clock className="w-3 h-3 text-slate-400" />
+                                                                Pedida: {formatShortDate(req.requested_at)}
+                                                            </span>
+                                                            {req.due_date && (
+                                                                <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                                                                    <Calendar className="w-3 h-3 text-slate-500" />
+                                                                    Entrega est.: {formatShortDate(req.due_date)}
+                                                                </span>
+                                                            )}
+                                                            {req.attachments?.length > 0 && (
+                                                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                                                    <Paperclip className="w-3 h-3" />
+                                                                    {req.attachments.length}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                        {st.clientLabel}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </section>
+                        )}
+
+                        {/* ZONE 2: CLIENT-PRIORITIZED QUEUE (DRAG & DROP ENABLED) */}
+                        <section className="space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-1">
+                                <div className="flex items-center gap-2">
+                                    <GripVertical className="w-3.5 h-3.5 text-slate-500" />
+                                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                        En cola · Tu prioridad ({queued.length})
+                                    </h2>
+                                    {savingOrder && <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" />}
+                                </div>
+                                <span className="text-[11px] text-slate-500">
+                                    {canReorderNow
+                                        ? 'Arrastra o usa ↑ ↓ para elegir qué solicitud quieres primero (#1 entra siguiente)'
+                                        : 'Quita los filtros para cambiar el orden de prioridad'}
+                                </span>
+                            </div>
+
+                            {queued.length === 0 ? (
+                                <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-10 text-center">
+                                    <p className="text-sm font-semibold text-slate-700">
+                                        {activeLocked.length > 0
+                                            ? 'No tienes solicitudes pendientes en cola'
+                                            : 'Aún no hay solicitudes registradas'}
+                                    </p>
+                                    <p className="text-xs text-slate-400 mt-1">
+                                        Crea una nueva solicitud para reportar un error o pedir una mejora personalizada.
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowNewModal(true)}
+                                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                                    >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        Nueva solicitud
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                                    {queued.map((req, idx) => {
+                                        const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                        const isFirst = idx === 0 && canReorderNow;
+                                        const isDragOver = dragOverId === req.id && draggingId !== req.id;
+
+                                        return (
+                                            <div
+                                                key={req.id}
+                                                draggable={canReorderNow}
+                                                onDragStart={() => setDraggingId(req.id)}
+                                                onDragOver={(e) => {
+                                                    if (!canReorderNow) return;
+                                                    e.preventDefault();
+                                                    setDragOverId(req.id);
+                                                }}
+                                                onDragLeave={() => setDragOverId(prev => (prev === req.id ? null : prev))}
+                                                onDrop={(e) => {
+                                                    e.preventDefault();
+                                                    if (canReorderNow) handleQueueDrop(req.id);
+                                                }}
+                                                onDragEnd={() => {
+                                                    setDraggingId(null);
+                                                    setDragOverId(null);
+                                                }}
+                                                onClick={() => setSelectedRequestId(req.id)}
+                                                className={`px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all cursor-pointer ${
+                                                    draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
+                                                } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
+                                            >
+                                                <div className="flex items-start gap-3 min-w-0 flex-1">
+                                                    {/* Drag handle + Priority Rank Pill */}
+                                                    <div
+                                                        className="flex items-center gap-1.5 pt-0.5 shrink-0"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        {canReorderNow && (
+                                                            <span
+                                                                className="text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                                                                title="Arrastra para cambiar prioridad"
+                                                            >
+                                                                <GripVertical className="w-4 h-4" />
+                                                            </span>
+                                                        )}
+                                                        <span
+                                                            className={`min-w-[26px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
+                                                                isFirst
+                                                                    ? 'bg-slate-900 text-white'
+                                                                    : 'bg-slate-100 text-slate-600'
+                                                            }`}
+                                                        >
+                                                            #{req.client_priority_rank}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                                            <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                                {req.request_code}
+                                                            </span>
+                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                                {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                                {tp.shortLabel}
+                                                            </span>
+                                                            {isFirst && (
+                                                                <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-semibold">
+                                                                    Prioridad #1 · Siguiente
+                                                                </span>
+                                                            )}
+                                                            {req.module_name && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                                    {req.module_name}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-sm font-semibold text-slate-900 leading-snug">
+                                                            {req.title}
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-slate-500">
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <User className="w-3 h-3 text-slate-400" />
+                                                                {req.requester_name}
+                                                            </span>
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <Clock className="w-3 h-3 text-slate-400" />
+                                                                {formatShortDate(req.requested_at)}
+                                                            </span>
+                                                            {req.due_date && (
+                                                                <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                                                                    <Calendar className="w-3 h-3 text-slate-500" />
+                                                                    Entrega est.: {formatShortDate(req.due_date)}
+                                                                </span>
+                                                            )}
+                                                            {req.attachments?.length > 0 && (
+                                                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                                                    <Paperclip className="w-3 h-3" />
+                                                                    {req.attachments.length}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Quick Up/Down Priority Controls (Great on Mobile & Desktop) */}
+                                                {canReorderNow && queued.length > 1 && (
+                                                    <div
+                                                        className="flex items-center gap-1 shrink-0 self-end sm:self-center"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            disabled={idx === 0 || savingOrder}
+                                                            onClick={() => handleMoveQueueItem(req.id, 'up')}
+                                                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                            title="Subir prioridad"
+                                                        >
+                                                            <ArrowUp className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={idx === queued.length - 1 || savingOrder}
+                                                            onClick={() => handleMoveQueueItem(req.id, 'down')}
+                                                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                            title="Bajar prioridad"
+                                                        >
+                                                            <ArrowDown className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </section>
+                    </div>
+                ) : (
+                    /* TAB 2: COMPLETED REQUESTS */
+                    <section>
+                        {completed.length === 0 ? (
+                            <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-10 text-center">
+                                <p className="text-sm font-medium text-slate-500">Aún no hay solicitudes completadas.</p>
+                            </div>
+                        ) : (
+                            <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                                {completed.map((req) => {
+                                    const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                    return (
+                                        <div
+                                            key={req.id}
+                                            onClick={() => setSelectedRequestId(req.id)}
+                                            className="px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                        >
+                                            <div className="flex items-start gap-3 min-w-0">
+                                                <CheckCircle2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
+                                                <div className="min-w-0">
+                                                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                                                        <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                            {req.request_code}
+                                                        </span>
+                                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                            {tp.shortLabel}
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-sm font-semibold text-slate-700">{req.title}</p>
+                                                    <p className="text-[11px] text-slate-400 mt-1">
+                                                        Solicitó: {req.requester_name} · Entregada: {formatShortDate(req.completed_at || req.updated_at)}
+                                                        {req.approved_by_name ? ` · Aprobada por ${req.approved_by_name}` : ''}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200 self-end sm:self-center shrink-0">
+                                                Completado
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </section>
+                )}
+            </main>
+
+            {/* ─── NEW REQUEST MODAL (With Global Ctrl+V Capture) ──────────────── */}
+            {showNewModal && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    onClick={() => setShowNewModal(false)}
+                >
+                    <div
+                        onPaste={handleModalPaste}
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden"
+                    >
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <div>
+                                <h2 className="text-base font-bold text-slate-900">Nueva solicitud</h2>
+                                <p className="text-xs text-slate-400">
+                                    Solicitante: <strong className="text-slate-600">{user.full_name}</strong> · Pega fotos directo con <code>Ctrl + V</code>
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowNewModal(false)}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleCreateRequest} className="p-6 space-y-4 overflow-y-auto">
+                            {/* Type Selector: Bug vs Feature */}
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setNewType('bug')}
+                                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                                        newType === 'bug'
+                                            ? 'border-rose-500 bg-rose-50/60 ring-2 ring-rose-500/15'
+                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-2 text-xs font-bold text-rose-700">
+                                        <Bug className="w-4 h-4" />
+                                        Error del sistema
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 mt-0.5">Algo falló o no funciona bien</p>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setNewType('feature')}
+                                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                                        newType === 'feature'
+                                            ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-500/15'
+                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-700">
+                                        <Sparkles className="w-4 h-4" />
+                                        Mejora / Personalización
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 mt-0.5">Nueva función, reporte o cambio</p>
+                                </button>
+                            </div>
+
+                            {/* Title */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Título corto *
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    autoFocus
+                                    value={newTitle}
+                                    onChange={(e) => setNewTitle(e.target.value)}
+                                    placeholder={
+                                        newType === 'bug'
+                                            ? 'Ej. Error al imprimir factura con descuento'
+                                            : 'Ej. Agregar filtro por sucursal en reporte de ventas'
+                                    }
+                                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                                />
+                            </div>
+
+                            {/* Module & Urgency */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                        Módulo / Área
+                                    </label>
+                                    <select
+                                        value={newModule}
+                                        onChange={(e) => setNewModule(e.target.value)}
+                                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-slate-900"
+                                    >
+                                        <option value="">General</option>
+                                        {(portalInfo.modules || []).map((mod) => (
+                                            <option key={mod} value={mod}>
+                                                {mod}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                        Impacto
+                                    </label>
+                                    <select
+                                        value={newUrgency}
+                                        onChange={(e) => setNewUrgency(e.target.value as ClientRequestUrgency)}
+                                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-slate-900"
+                                    >
+                                        <option value="low">Bajo</option>
+                                        <option value="normal">Normal</option>
+                                        <option value="high">Alto</option>
+                                        <option value="critical">Crítico (detiene operación)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Description */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Detalle (puedes presionar Ctrl + V aquí para pegar capturas)
+                                </label>
+                                <textarea
+                                    rows={4}
+                                    value={newDescription}
+                                    onChange={(e) => setNewDescription(e.target.value)}
+                                    placeholder="Explícanos qué ocurre o qué necesitas. Pega cualquier captura con Ctrl + V..."
+                                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 resize-none"
+                                />
+                            </div>
+
+                            {/* Ctrl+V + Drag & Drop Attachments */}
+                            <PasteAttachmentZone
+                                attachments={newAttachments}
+                                uploadingCount={newUploadingCount}
+                                onFilesSelected={(files) => uploadFilesInto(files, 'new')}
+                                onRemove={(p) => setNewAttachments(prev => prev.filter(a => a.path !== p))}
+                            />
+
+                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowNewModal(false)}
+                                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={creatingRequest || newUploadingCount > 0}
+                                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    {creatingRequest && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    Enviar solicitud
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ─── DETAIL SLIDE-OVER DRAWER ───────────────────────────────────── */}
+            {selectedRequestId && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[1px] flex justify-end"
+                    onClick={() => {
+                        setSelectedRequestId(null);
+                        if (searchParams.get('req')) {
+                            searchParams.delete('req');
+                            setSearchParams(searchParams, { replace: true });
+                        }
+                    }}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white w-full max-w-xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+                    >
+                        {loadingDetail || !detailRequest ? (
+                            <div className="flex-1 flex items-center justify-center">
+                                <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+                            </div>
+                        ) : (
+                            <>
+                                {/* Drawer Header */}
+                                <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                            <span className="font-mono text-xs font-bold text-slate-400">
+                                                {detailRequest.request_code}
+                                            </span>
+                                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${CLIENT_REQUEST_TYPE_META[detailRequest.request_type].badgeCls}`}>
+                                                {CLIENT_REQUEST_TYPE_META[detailRequest.request_type].label}
+                                            </span>
+                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${CLIENT_REQUEST_STATUS_META[detailRequest.status].badgeCls}`}>
+                                                {CLIENT_REQUEST_STATUS_META[detailRequest.status].clientLabel}
+                                            </span>
+                                        </div>
+                                        <h2 className="text-base font-bold text-slate-900 leading-snug">
+                                            {detailRequest.title}
+                                        </h2>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedRequestId(null)}
+                                        className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+
+                                {/* Drawer Scrollable Body */}
+                                <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                                    {/* Dynamic Minimalist Progress Bar */}
+                                    <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                                        <div className="flex items-center justify-between gap-1">
+                                            {getClientVisibleSteps(detailRequest.status, detailRequest.request_type).map((step, i, arr) => (
+                                                <React.Fragment key={step.key}>
+                                                    <div className="flex flex-col items-center text-center min-w-0 flex-1">
+                                                        <div
+                                                            className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold mb-1 ${
+                                                                step.state === 'done'
+                                                                    ? 'bg-emerald-500 text-white'
+                                                                    : step.state === 'current'
+                                                                        ? 'bg-slate-900 text-white ring-4 ring-slate-900/10'
+                                                                        : 'bg-slate-200 text-slate-500'
+                                                            }`}
+                                                        >
+                                                            {step.state === 'done' ? '✓' : i + 1}
+                                                        </div>
+                                                        <span
+                                                            className={`text-[10px] leading-tight truncate max-w-full ${
+                                                                step.state === 'current'
+                                                                    ? 'font-bold text-slate-900'
+                                                                    : step.state === 'done'
+                                                                        ? 'font-semibold text-emerald-700'
+                                                                        : 'text-slate-400'
+                                                            }`}
+                                                        >
+                                                            {step.label}
+                                                        </span>
+                                                    </div>
+                                                    {i < arr.length - 1 && (
+                                                        <div className={`h-0.5 flex-1 -mt-4 rounded ${step.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200'}`} />
+                                                    )}
+                                                </React.Fragment>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Approval CTA (Only when ready_for_approval) */}
+                                    {detailRequest.status === 'ready_for_approval' && (
+                                        <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 space-y-3">
+                                            <div>
+                                                <p className="text-xs font-bold text-teal-900">
+                                                    Tu entrega está lista para validación
+                                                </p>
+                                                <p className="text-[11px] text-teal-700 mt-0.5">
+                                                    Pruébala y confirma si podemos cerrarla o si requiere algún ajuste.
+                                                </p>
+                                            </div>
+                                            {!showAdjustInput ? (
+                                                <div className="flex flex-wrap gap-2">
+                                                    <button
+                                                        type="button"
+                                                        disabled={submittingDecision}
+                                                        onClick={() => handleReviewDecision('approve')}
+                                                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                                                    >
+                                                        {submittingDecision ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                                                        Aprobar y cerrar
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowAdjustInput(true)}
+                                                        className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                                                    >
+                                                        <RotateCcw className="w-3.5 h-3.5" />
+                                                        Pedir ajuste
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2">
+                                                    <textarea
+                                                        rows={2}
+                                                        value={adjustNote}
+                                                        onChange={(e) => setAdjustNote(e.target.value)}
+                                                        placeholder="Indica brevemente qué ajuste hace falta..."
+                                                        className="w-full px-3 py-2 text-xs bg-white border border-teal-200 rounded-lg focus:outline-none focus:border-teal-500"
+                                                    />
+                                                    <div className="flex gap-2">
+                                                        <button
+                                                            type="button"
+                                                            disabled={submittingDecision}
+                                                            onClick={() => handleReviewDecision('request_changes')}
+                                                            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                                                        >
+                                                            Enviar ajuste
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowAdjustInput(false)}
+                                                            className="px-3 py-1.5 rounded-lg text-xs text-slate-500 hover:bg-white cursor-pointer"
+                                                        >
+                                                            Cancelar
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {/* Metadata Grid */}
+                                    <div className="grid grid-cols-2 gap-2.5 text-xs">
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Solicitante</p>
+                                            <p className="font-semibold text-slate-800 mt-0.5">{detailRequest.requester_name}</p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Fecha solicitada</p>
+                                            <p className="font-semibold text-slate-800 mt-0.5">{formatShortDate(detailRequest.requested_at)}</p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Fecha tentativa entrega</p>
+                                            <p className="font-semibold text-slate-800 mt-0.5">
+                                                {detailRequest.due_date ? formatShortDate(detailRequest.due_date) : 'Por definir'}
+                                            </p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Prioridad</p>
+                                            <p className="font-semibold text-slate-800 mt-0.5 flex items-center gap-1">
+                                                {detailRequest.status === 'queued' ? (
+                                                    <>#{detailRequest.client_priority_rank} en cola</>
+                                                ) : (
+                                                    <>
+                                                        <Lock className="w-3 h-3 text-slate-400" />
+                                                        Bloqueada (en curso)
+                                                    </>
+                                                )}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Description */}
+                                    {detailRequest.description && (
+                                        <div>
+                                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                                Descripción
+                                            </p>
+                                            <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed bg-slate-50/70 border border-slate-100 rounded-xl p-3.5">
+                                                {detailRequest.description}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Request Attachments */}
+                                    {detailRequest.attachments?.length > 0 && (
+                                        <div>
+                                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                                Capturas y archivos ({detailRequest.attachments.length})
+                                            </p>
+                                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                                {detailRequest.attachments.map((att) => {
+                                                    const isImg = att.mime_type?.startsWith('image/');
+                                                    return isImg && att.signed_url ? (
+                                                        <button
+                                                            key={att.path}
+                                                            type="button"
+                                                            onClick={() => setLightboxUrl(att.signed_url!)}
+                                                            className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer"
+                                                        >
+                                                            <img
+                                                                src={att.signed_url}
+                                                                alt={att.name}
+                                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                            />
+                                                        </button>
+                                                    ) : (
+                                                        <a
+                                                            key={att.path}
+                                                            href={att.signed_url || '#'}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs text-slate-700"
+                                                        >
+                                                            <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                                                            <span className="truncate flex-1">{att.name}</span>
+                                                            <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                                        </a>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Comments Thread */}
+                                    <div className="pt-2 border-t border-slate-100 space-y-3">
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                            <MessageSquare className="w-3.5 h-3.5" />
+                                            Actualizaciones y comentarios ({detailComments.length})
+                                        </p>
+
+                                        {detailComments.length === 0 ? (
+                                            <p className="text-xs text-slate-400 py-3">Sin actualizaciones todavía.</p>
+                                        ) : (
+                                            <div className="space-y-2.5">
+                                                {detailComments.map((c) => (
+                                                    <div
+                                                        key={c.id}
+                                                        className={`p-3 rounded-xl border text-xs ${
+                                                            c.author_type === 'system'
+                                                                ? 'bg-slate-50/70 border-slate-100 text-slate-500'
+                                                                : c.author_type === 'staff'
+                                                                    ? 'bg-blue-50/40 border-blue-100 text-slate-800'
+                                                                    : 'bg-white border-slate-200 text-slate-800'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2 mb-1">
+                                                            <span className="font-bold text-slate-800">
+                                                                {c.author_name}
+                                                                {c.author_type === 'staff' && (
+                                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[9px] font-bold uppercase">
+                                                                        Soporte
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                            <span className="text-[10px] text-slate-400">
+                                                                {format(new Date(c.created_at), 'd MMM · h:mm a', { locale: es })}
+                                                            </span>
+                                                        </div>
+                                                        <p className="whitespace-pre-line leading-relaxed">{c.body}</p>
+                                                        {c.attachments?.length > 0 && (
+                                                            <div className="flex flex-wrap gap-2 mt-2">
+                                                                {c.attachments.map(att =>
+                                                                    att.mime_type?.startsWith('image/') && att.signed_url ? (
+                                                                        <img
+                                                                            key={att.path}
+                                                                            src={att.signed_url}
+                                                                            alt={att.name}
+                                                                            onClick={() => setLightboxUrl(att.signed_url!)}
+                                                                            className="w-24 h-16 rounded-lg object-cover border border-slate-200 cursor-pointer"
+                                                                        />
+                                                                    ) : (
+                                                                        <a
+                                                                            key={att.path}
+                                                                            href={att.signed_url || '#'}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] text-slate-700"
+                                                                        >
+                                                                            <FileText className="w-3 h-3" />
+                                                                            {att.name}
+                                                                        </a>
+                                                                    )
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Comment Composer (With Ctrl+V) */}
+                                <form
+                                    onSubmit={handleSendComment}
+                                    onPaste={handleCommentPaste}
+                                    className="p-4 border-t border-slate-200 bg-slate-50/70 space-y-2.5 shrink-0"
+                                >
+                                    <div className="flex items-end gap-2">
+                                        <textarea
+                                            rows={2}
+                                            value={commentBody}
+                                            onChange={(e) => setCommentBody(e.target.value)}
+                                            placeholder="Escribe un comentario o pega una captura con Ctrl + V..."
+                                            className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900 resize-none"
+                                        />
+                                        <button
+                                            type="submit"
+                                            disabled={sendingComment || commentUploadingCount > 0 || (!commentBody.trim() && commentAttachments.length === 0)}
+                                            className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                                        >
+                                            {sendingComment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                            Enviar
+                                        </button>
+                                    </div>
+                                    <PasteAttachmentZone
+                                        compact
+                                        hintText="Ctrl + V o clic para adjuntar captura/documento"
+                                        attachments={commentAttachments}
+                                        uploadingCount={commentUploadingCount}
+                                        onFilesSelected={(files) => uploadFilesInto(files, 'comment')}
+                                        onRemove={(p) => setCommentAttachments(prev => prev.filter(a => a.path !== p))}
+                                    />
+                                </form>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Image Lightbox */}
+            {lightboxUrl && (
+                <div
+                    className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-6"
+                    onClick={() => setLightboxUrl(null)}
+                >
+                    <button
+                        type="button"
+                        onClick={() => setLightboxUrl(null)}
+                        className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                    <img
+                        src={lightboxUrl}
+                        alt="Vista ampliada"
+                        onClick={(e) => e.stopPropagation()}
+                        className="max-w-full max-h-full rounded-xl shadow-2xl"
+                    />
+                </div>
+            )}
+        </div>
+    );
+}
