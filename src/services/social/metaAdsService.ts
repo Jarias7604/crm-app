@@ -458,6 +458,110 @@ export interface MetaCampaignDetailResponse {
     meta_error?: string | null;
 }
 
+export type MetaRecommendationCategory = 'critical' | 'opportunity' | 'warning' | 'crm_quality';
+
+export type MetaRecommendationRuleCode =
+    | 'delivery_issue'
+    | 'ad_burning_no_leads'
+    | 'ad_high_cpl_bleed'
+    | 'adset_high_cpl_bleed'
+    | 'lower_bleeding_budget'
+    | 'scale_winner_budget'
+    | 'replicate_winner_creative'
+    | 'ad_creative_fatigue'
+    | 'crm_high_erroneous_leads'
+    | 'crm_uncontacted_leads'
+    | 'meta_native_opportunity';
+
+export type MetaRecommendationActionType =
+    | 'pause_entity'
+    | 'scale_budget'
+    | 'lower_budget'
+    | 'launch_relay'
+    | 'open_detail'
+    | 'open_leads_erroneous'
+    | 'open_leads_uncontacted'
+    | 'none';
+
+export interface MetaRecommendationItem {
+    key: string;
+    rule_code: MetaRecommendationRuleCode;
+    category: MetaRecommendationCategory;
+    severity: 'critical' | 'high' | 'medium' | 'positive';
+    priority_score: number;
+    source: 'meta_crm' | 'crm' | 'meta_api';
+    title: string;
+    summary: string;
+    why_numbers: string[];
+    entity_type: 'campaign' | 'adset' | 'ad' | 'account';
+    entity_id: string;
+    entity_name: string;
+    campaign_id: string | null;
+    campaign_name: string | null;
+    campaign_status: CampaignNormalizedStatus | null;
+    thumbnail_url: string | null;
+    action_type: MetaRecommendationActionType;
+    action_label: string;
+    is_live_meta_action: boolean;
+    current_value_label: string | null;
+    target_value_label: string | null;
+    target_daily_budget_usd: number | null;
+    estimated_savings_usd: number | null;
+    dismissed: boolean;
+}
+
+export interface MetaRecommendationsSummary {
+    total: number;
+    active_count: number;
+    dismissed_count: number;
+    critical_count: number;
+    opportunity_count: number;
+    warning_count: number;
+    crm_quality_count: number;
+    live_actionable_count: number;
+    estimated_savings_usd: number;
+    analyzed_campaigns: number;
+    analyzed_adsets: number;
+    analyzed_ads: number;
+    generated_at: string;
+}
+
+export interface MetaRecommendationAuditEntry {
+    id: string;
+    company_id: string;
+    ad_account_id: string;
+    recommendation_key: string;
+    rule_code: string;
+    entity_type: 'campaign' | 'adset' | 'ad' | 'account';
+    entity_id: string;
+    entity_name: string;
+    action_type: 'pause_entity' | 'activate_entity' | 'scale_budget' | 'lower_budget' | 'dismiss';
+    status: 'applied' | 'dismissed' | 'failed';
+    actor_user_id: string | null;
+    actor_name: string | null;
+    previous_value: Record<string, any> | null;
+    new_value: Record<string, any> | null;
+    verified_meta_value: Record<string, any> | null;
+    metrics_snapshot: Record<string, any> | null;
+    reason: string | null;
+    error_message: string | null;
+    dismiss_until: string | null;
+    created_at: string;
+}
+
+export interface MetaRecommendationsResponse {
+    ok: boolean;
+    connected: boolean;
+    since: string;
+    until: string;
+    ad_account_id: string | null;
+    recommendations: MetaRecommendationItem[];
+    summary: MetaRecommendationsSummary;
+    audit_log: MetaRecommendationAuditEntry[];
+    can_manage_meta_ads?: boolean;
+    meta_error?: string | null;
+}
+
 export interface MetaAdsAccountSummary {
     id: string;
     account_id: string;
@@ -1074,6 +1178,66 @@ export const metaAdsService = {
             action: 'get_guardrail_test_alert_status',
             company_id: companyId,
             outbox_id: outboxId,
+        });
+    },
+
+    async getRecommendations(
+        companyId: string,
+        params: { since: string; until: string; ad_account_id?: string | null },
+    ): Promise<MetaRecommendationsResponse> {
+        return this.invoke<MetaRecommendationsResponse>({
+            action: 'get_recommendations',
+            company_id: companyId,
+            since: params.since,
+            until: params.until,
+            ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+        });
+    },
+
+    async applyRecommendation(
+        companyId: string,
+        params: {
+            recommendation_key: string;
+            rule_code: string;
+            action_type: 'pause_entity' | 'activate_entity' | 'scale_budget' | 'lower_budget' | 'dismiss';
+            entity_type: 'campaign' | 'adset' | 'ad' | 'account';
+            entity_id: string;
+            entity_name: string;
+            target_daily_budget_usd?: number | null;
+            reason?: string | null;
+            metrics_snapshot?: Record<string, any> | null;
+            ad_account_id?: string | null;
+        },
+    ): Promise<{
+        ok: boolean;
+        action_id?: string | null;
+        recommendation_key: string;
+        action_type: string;
+        entity_type?: string;
+        entity_id?: string;
+        entity_name?: string;
+        previous_value?: Record<string, any> | null;
+        new_value?: Record<string, any> | null;
+        verified_meta_value?: Record<string, any> | null;
+        learning_reset_warning?: string | null;
+        dismiss_until?: string | null;
+    }> {
+        return this.invoke({
+            action: 'apply_recommendation',
+            company_id: companyId,
+            ...params,
+        });
+    },
+
+    async restoreRecommendation(
+        companyId: string,
+        params: { recommendation_key: string; ad_account_id?: string | null },
+    ): Promise<{ ok: boolean; recommendation_key: string }> {
+        return this.invoke({
+            action: 'restore_recommendation',
+            company_id: companyId,
+            recommendation_key: params.recommendation_key,
+            ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
         });
     },
 };

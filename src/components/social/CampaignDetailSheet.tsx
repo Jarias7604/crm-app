@@ -9,6 +9,7 @@ import {
     Pause,
     Pencil,
     Play,
+    Sparkles,
     X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -29,6 +30,7 @@ import {
     type MetaAdsCampaignPoint,
     type MetaCampaignDailyPoint,
     type MetaCampaignDetailResponse,
+    type MetaRecommendationItem,
 } from '../../services/social/metaAdsService';
 import { MetaAdsIcon } from './SocialBrandKit';
 import {
@@ -46,6 +48,7 @@ interface CampaignDetailSheetProps {
     until: string;
     selectedAdAccountId?: string;
     canManageMetaAds?: boolean;
+    recommendations?: MetaRecommendationItem[];
     onClose: () => void;
     onOpenLead: (leadId: string) => void;
     onCampaignMutated?: () => void;
@@ -194,6 +197,7 @@ export function CampaignDetailSheet({
     until,
     selectedAdAccountId,
     canManageMetaAds = true,
+    recommendations = [],
     onClose,
     onOpenLead,
     onCampaignMutated,
@@ -615,6 +619,48 @@ export function CampaignDetailSheet({
                                             <span className="font-semibold text-slate-900 truncate">{issue.name}</span>
                                         </div>
                                         <div className="text-[10.5px] text-rose-900/90 mt-0.5">{issue.message}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {recommendations.length > 0 && (
+                        <div
+                            data-testid="campaign-drawer-recommendations"
+                            className="rounded-2xl border border-blue-200/80 bg-[#F4F7FC] overflow-hidden"
+                        >
+                            <div className="px-4 py-2.5 border-b border-blue-100 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                    <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                                    <h4 className="text-xs font-bold text-slate-900">
+                                        Recomendaciones para esta campaña ({recommendations.length})
+                                    </h4>
+                                </div>
+                                <span className="text-[10px] font-semibold text-slate-500">Motor Meta + CRM</span>
+                            </div>
+                            <div className="divide-y divide-blue-100/80 text-[11px] bg-white">
+                                {recommendations.slice(0, 4).map((rec) => (
+                                    <div key={rec.key} className="px-4 py-2.5 space-y-1">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span
+                                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                                                    rec.category === 'critical'
+                                                        ? 'bg-rose-100 text-rose-800'
+                                                        : rec.category === 'opportunity'
+                                                          ? 'bg-emerald-100 text-emerald-800'
+                                                          : 'bg-amber-100 text-amber-900'
+                                                }`}
+                                            >
+                                                {rec.category === 'critical'
+                                                    ? 'Urgente'
+                                                    : rec.category === 'opportunity'
+                                                      ? 'Ganador'
+                                                      : 'Atención'}
+                                            </span>
+                                            <span className="font-bold text-slate-900">{rec.title}</span>
+                                        </div>
+                                        <p className="text-[10.5px] text-slate-600">{rec.summary}</p>
                                     </div>
                                 ))}
                             </div>

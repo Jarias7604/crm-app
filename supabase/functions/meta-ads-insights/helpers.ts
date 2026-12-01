@@ -3992,3 +3992,865 @@ export function buildCampaignEntityBreakdown(input: {
     ads,
   };
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// PASO 3: MOTOR AUTOMÁTICO DE RECOMENDACIONES META + CRM (DETERMINISTA)
+// ═════════════════════════════════════════════════════════════════════════════
+
+export type MetaRecommendationCategory = 'critical' | 'opportunity' | 'warning' | 'crm_quality';
+
+export type MetaRecommendationRuleCode =
+  | 'delivery_issue'
+  | 'ad_burning_no_leads'
+  | 'ad_high_cpl_bleed'
+  | 'adset_high_cpl_bleed'
+  | 'lower_bleeding_budget'
+  | 'scale_winner_budget'
+  | 'replicate_winner_creative'
+  | 'ad_creative_fatigue'
+  | 'crm_high_erroneous_leads'
+  | 'crm_uncontacted_leads'
+  | 'meta_native_opportunity';
+
+export type MetaRecommendationActionType =
+  | 'pause_entity'
+  | 'scale_budget'
+  | 'lower_budget'
+  | 'launch_relay'
+  | 'open_detail'
+  | 'open_leads_erroneous'
+  | 'open_leads_uncontacted'
+  | 'none';
+
+export interface MetaRecommendationItem {
+  key: string;
+  rule_code: MetaRecommendationRuleCode;
+  category: MetaRecommendationCategory;
+  severity: 'critical' | 'high' | 'medium' | 'positive';
+  priority_score: number;
+  source: 'meta_crm' | 'crm' | 'meta_api';
+  title: string;
+  summary: string;
+  why_numbers: string[];
+  entity_type: 'campaign' | 'adset' | 'ad' | 'account';
+  entity_id: string;
+  entity_name: string;
+  campaign_id: string | null;
+  campaign_name: string | null;
+  campaign_status: CampaignNormalizedStatus | null;
+  thumbnail_url: string | null;
+  action_type: MetaRecommendationActionType;
+  action_label: string;
+  is_live_meta_action: boolean;
+  current_value_label: string | null;
+  target_value_label: string | null;
+  target_daily_budget_usd: number | null;
+  estimated_savings_usd: number | null;
+  dismissed: boolean;
+}
+
+export interface MetaRecommendationsSummary {
+  total: number;
+  active_count: number;
+  dismissed_count: number;
+  critical_count: number;
+  opportunity_count: number;
+  warning_count: number;
+  crm_quality_count: number;
+  live_actionable_count: number;
+  estimated_savings_usd: number;
+  analyzed_campaigns: number;
+  analyzed_adsets: number;
+  analyzed_ads: number;
+  generated_at: string;
+}
+
+export interface CampaignBreakdownBundle {
+  campaign: MetaAdsCampaignPoint;
+  budget_level: 'campaign' | 'adset' | 'unknown';
+  campaign_daily_budget: number | null;
+  campaign_lifetime_budget: number | null;
+  can_edit_campaign_budget: boolean;
+  adsets: MetaAdSetPerformance[];
+  ads: MetaAdPerformance[];
+}
+
+export interface MetaNativeRecommendationLike {
+  type?: string | null;
+  title?: string | null;
+  message?: string | null;
+  object_ids?: string[] | null;
+  importance?: string | null;
+  lift_estimate?: string | number | null;
+}
+
+/**
+ * Computes a safe +20% daily budget increase (strictly <= +25% so Meta never resets
+ * the learning phase) clamped within [$2, $500].
+ */
+export function computeSafeScaleBudgetUsd(currentDailyUsd: number, maxUsd = 500): number {
+  const cur = Number(currentDailyUsd) || 0;
+  if (cur <= 0) return 5;
+  const raw = cur >= 5 ? Math.round(cur * 1.2) : round2(cur * 1.2);
+  const clamped = Math.min(maxUsd, Math.max(cur >= 5 ? cur + 1 : round2(cur + 0.5), raw));
+  return round2(clamped);
+}
+
+/**
+ * Computes a controlled -20% daily budget trim (minimum $3/día) to slow down
+ * an expensive active AdSet/Campaign without abruptly killing delivery.
+ */
+export function computeSafeLowerBudgetUsd(currentDailyUsd: number, minUsd = 3): number {
+  const cur = Number(currentDailyUsd) || 0;
+  if (cur <= minUsd) return round2(Math.max(2, cur));
+  const raw = cur >= 6 ? Math.floor(cur * 0.8) : round2(cur * 0.8);
+  return round2(Math.max(minUsd, Math.min(cur - 0.5, raw)));
+}
+
+/**
+ * Validates a 1-click recommendation mutation request on the server before calling Meta API.
+ */
+export function validateRecommendationActionRequest(input: {
+  actionType: string;
+  entityType: string;
+  entityId: string;
+  currentDailyBudget?: number | null;
+  currentLifetimeBudget?: number | null;
+  targetDailyBudgetUsd?: number | null;
+}): {
+  ok: boolean;
+  error: string | null;
+  daily_budget_usd?: number;
+  daily_budget_cents?: number;
+  learning_reset_warning?: string | null;
+} {
+  const actionType = String(input.actionType || '').trim();
+  const entityType = String(input.entityType || '').trim();
+  const entityId = String(input.entityId || '').trim();
+
+  if (actionType === 'dismiss') {
+    if (!entityId) return { ok: false, error: 'entity_id requerido para descartar.' };
+    return { ok: true, error: null };
+  }
+
+  if (!/^\d+$/.test(entityId)) {
+    return { ok: false, error: 'ID de entidad Meta inválido.' };
+  }
+
+  if (actionType === 'pause_entity' || actionType === 'activate_entity') {
+    if (!['campaign', 'adset', 'ad'].includes(entityType)) {
+      return { ok: false, error: 'entity_type inválido para cambiar estado.' };
+    }
+    return { ok: true, error: null };
+  }
+
+  if (actionType === 'scale_budget' || actionType === 'lower_budget') {
+    if (!['campaign', 'adset'].includes(entityType)) {
+      return { ok: false, error: 'Solo campañas CBO o conjuntos ABO permiten editar presupuesto.' };
+    }
+    const target = Number(input.targetDailyBudgetUsd);
+    const budgetCheck = validateEntityBudgetEdit({
+      currentDailyBudget: input.currentDailyBudget,
+      currentLifetimeBudget: input.currentLifetimeBudget,
+      nextDailyBudgetUsd: target,
+    });
+    if (!budgetCheck.ok) {
+      return { ok: false, error: budgetCheck.error };
+    }
+    const curDaily = Number(input.currentDailyBudget) || 0;
+    if (curDaily > 0) {
+      if (actionType === 'scale_budget') {
+        if (budgetCheck.daily_budget_usd <= curDaily) {
+          return { ok: false, error: 'El presupuesto para escalar debe ser mayor al actual.' };
+        }
+        const pct = ((budgetCheck.daily_budget_usd - curDaily) / curDaily) * 100;
+        if (pct > 30) {
+          return {
+            ok: false,
+            error: `El escalado seguro en 1 clic permite máximo +30% (solicitado +${Math.round(pct)}%). Usa el editor manual si deseas un salto mayor.`,
+          };
+        }
+      } else if (actionType === 'lower_budget' && budgetCheck.daily_budget_usd >= curDaily) {
+        return { ok: false, error: 'El presupuesto reducido debe ser menor al actual.' };
+      }
+    }
+    return {
+      ok: true,
+      error: null,
+      daily_budget_usd: budgetCheck.daily_budget_usd,
+      daily_budget_cents: budgetCheck.daily_budget_cents,
+      learning_reset_warning: budgetCheck.learning_reset_warning,
+    };
+  }
+
+  return { ok: false, error: `Acción de recomendación no soportada: ${actionType}` };
+}
+
+/**
+ * Deterministic Meta Ads + CRM Recommendation Engine (Paso 3).
+ * Produces auditable, prioritized recommendations with exact numeric proof and safe 1-click actions.
+ */
+export function buildMetaAdsRecommendations(input: {
+  campaigns: MetaAdsCampaignPoint[];
+  bundles: CampaignBreakdownBundle[];
+  metaQuality?: LeadQualityBreakdown | null;
+  guardrailRule?: {
+    max_cpl_usd?: number | null;
+    min_spend_for_cpl_usd?: number | null;
+    daily_budget_tolerance_pct?: number | null;
+  } | null;
+  metaNativeRecommendations?: MetaNativeRecommendationLike[] | null;
+  dismissedKeys?: Set<string> | string[] | null;
+  now?: Date;
+}): {
+  recommendations: MetaRecommendationItem[];
+  summary: MetaRecommendationsSummary;
+} {
+  const now = input.now || new Date();
+  const maxCplUsd = Number(input.guardrailRule?.max_cpl_usd) > 0 ? Number(input.guardrailRule!.max_cpl_usd) : 18;
+  const minSpendForCpl =
+    Number(input.guardrailRule?.min_spend_for_cpl_usd) > 0 ? Number(input.guardrailRule!.min_spend_for_cpl_usd) : 20;
+  const dismissedSet =
+    input.dismissedKeys instanceof Set
+      ? input.dismissedKeys
+      : new Set<string>(Array.isArray(input.dismissedKeys) ? input.dismissedKeys : []);
+
+  const items: MetaRecommendationItem[] = [];
+  const seenKeys = new Set<string>();
+  const flaggedAdIds = new Set<string>();
+  const flaggedAdSetIds = new Set<string>();
+
+  const pushRec = (rec: Omit<MetaRecommendationItem, 'dismissed'>) => {
+    if (seenKeys.has(rec.key)) return;
+    seenKeys.add(rec.key);
+    items.push({
+      ...rec,
+      dismissed: dismissedSet.has(rec.key),
+    });
+  };
+
+  let analyzedAdSets = 0;
+  let analyzedAds = 0;
+
+  // Global lead campaign average CPL across account for fair relative comparison
+  const leadCampaigns = (input.campaigns || []).filter(
+    (c) =>
+      c.meta_leads > 0 ||
+      c.result_type === 'leads' ||
+      String(c.objective || '').toUpperCase() === 'OUTCOME_LEADS' ||
+      String(c.objective || '').toUpperCase() === 'LEAD_GENERATION',
+  );
+  const acctLeadSpend = leadCampaigns.reduce((acc, c) => acc + (Number(c.spend) || 0), 0);
+  const acctLeadCount = leadCampaigns.reduce((acc, c) => acc + (Number(c.meta_leads) || 0), 0);
+  const acctAvgCpl = acctLeadCount > 0 ? round2(acctLeadSpend / acctLeadCount) : 0;
+
+  const hasAnyActiveCampaign = (input.campaigns || []).some((c) => c.normalized_status === 'active');
+
+  // ── 1. Delivery Issues (DISAPPROVED / WITH_ISSUES / BILLING) ─────────────────
+  for (const camp of input.campaigns || []) {
+    const issues = camp.delivery_issues || [];
+    if (issues.length === 0) continue;
+    const crit = issues.find((i) => i.severity === 'critical') || issues[0];
+    const isCompleted = camp.normalized_status === 'completed';
+    const canPauseAd = !isCompleted && crit.level === 'ad' && /^\d+$/.test(crit.id);
+    pushRec({
+      key: `delivery_issue:${crit.level}:${crit.id}`,
+      rule_code: 'delivery_issue',
+      category: 'critical',
+      severity: 'critical',
+      priority_score: 98,
+      source: 'meta_crm',
+      title: `Entrega bloqueada en Meta: ${crit.name}`,
+      summary: `${crit.message}. Revisa o reemplaza este creativo para no frenar la entrega de "${camp.campaign_name}".`,
+      why_numbers: [
+        `Estado Meta: ${crit.effective_status}`,
+        `${issues.length} alerta${issues.length === 1 ? '' : 's'} de entrega`,
+        `Gastado período: $${camp.spend.toFixed(2)}`,
+      ],
+      entity_type: crit.level,
+      entity_id: crit.id,
+      entity_name: crit.name,
+      campaign_id: camp.campaign_id,
+      campaign_name: camp.campaign_name,
+      campaign_status: camp.normalized_status || 'other',
+      thumbnail_url: camp.thumbnail_url || null,
+      action_type: canPauseAd ? 'pause_entity' : 'open_detail',
+      action_label: canPauseAd ? 'Pausar anuncio con error' : 'Ver detalle en CRM',
+      is_live_meta_action: canPauseAd,
+      current_value_label: canPauseAd ? crit.effective_status : null,
+      target_value_label: canPauseAd ? 'PAUSADO' : null,
+      target_daily_budget_usd: null,
+      estimated_savings_usd: null,
+    });
+    if (crit.level === 'ad') flaggedAdIds.add(crit.id);
+  }
+
+  // ── 2. Per-Campaign Breakdown Rules (Ads + AdSets + Scaling) ─────────────────
+  for (const bundle of input.bundles || []) {
+    const camp = bundle.campaign;
+    const isCompleted = camp.normalized_status === 'completed';
+    const isCampaignActive = camp.normalized_status === 'active';
+    const isLeadsCampaign =
+      String(camp.objective || '').toUpperCase() === 'OUTCOME_LEADS' ||
+      String(camp.objective || '').toUpperCase() === 'LEAD_GENERATION' ||
+      camp.result_type === 'leads' ||
+      camp.meta_leads > 0;
+
+    const adsets = bundle.adsets || [];
+    const ads = bundle.ads || [];
+    analyzedAdSets += adsets.length;
+    analyzedAds += ads.length;
+
+    const campLeadAds = ads.filter((a) => a.meta_leads > 0 && a.spend > 0);
+    const campAdSpend = campLeadAds.reduce((acc, a) => acc + a.spend, 0);
+    const campAdLeads = campLeadAds.reduce((acc, a) => acc + a.meta_leads, 0);
+    const campAvgCpl = campAdLeads > 0 ? round2(campAdSpend / campAdLeads) : acctAvgCpl;
+    const campErrRate = Number(camp.crm_erroneous_rate_pct) || 0;
+    const campCrmLeads = Number(camp.crm_leads) || 0;
+
+    // 2A. Burning Ads (spend >= threshold with 0 leads) & High-CPL Ads
+    for (const ad of ads) {
+      if (ad.status === 'PAUSED' && !isCompleted) continue;
+      if (flaggedAdIds.has(ad.id)) continue;
+
+      const adIsActiveLive = !isCompleted && isCampaignActive && ad.status === 'ACTIVE' && /^\d+$/.test(ad.id);
+
+      if (isLeadsCampaign && ad.spend >= Math.max(15, round2(maxCplUsd * 0.85)) && ad.meta_leads === 0) {
+        flaggedAdIds.add(ad.id);
+        pushRec({
+          key: `ad_burning_no_leads:${ad.id}`,
+          rule_code: 'ad_burning_no_leads',
+          category: 'critical',
+          severity: 'critical',
+          priority_score: adIsActiveLive ? 95 : 74,
+          source: 'meta_crm',
+          title: adIsActiveLive
+            ? `Pausar anuncio sin resultados: ${ad.name}`
+            : `Anuncio quemó presupuesto sin leads: ${ad.name}`,
+          summary: adIsActiveLive
+            ? `Lleva $${ad.spend.toFixed(2)} gastados con 0 leads en "${camp.campaign_name}". Pausarlo libera presupuesto para los anuncios que sí convierten.`
+            : `Campaña finalizada: este anuncio gastó $${ad.spend.toFixed(2)} sin generar ningún lead. No lo repitas en el próximo relevo.`,
+          why_numbers: [
+            `Gastado: $${ad.spend.toFixed(2)}`,
+            ...(ad.today_spend > 0 ? [`Hoy: $${ad.today_spend.toFixed(2)}`] : []),
+            `Leads Meta: 0`,
+            `CTR: ${ad.ctr}%`,
+          ],
+          entity_type: 'ad',
+          entity_id: ad.id,
+          entity_name: ad.name,
+          campaign_id: camp.campaign_id,
+          campaign_name: camp.campaign_name,
+          campaign_status: camp.normalized_status || 'other',
+          thumbnail_url: ad.thumbnail_url || camp.thumbnail_url || null,
+          action_type: adIsActiveLive ? 'pause_entity' : 'open_detail',
+          action_label: adIsActiveLive ? 'Pausar anuncio' : 'Ver detalle',
+          is_live_meta_action: adIsActiveLive,
+          current_value_label: adIsActiveLive ? 'ACTIVO' : 'FINALIZADA',
+          target_value_label: adIsActiveLive ? 'PAUSADO' : null,
+          target_daily_budget_usd: null,
+          estimated_savings_usd: ad.spend,
+        });
+        continue;
+      }
+
+      const cplThreshold = Math.max(maxCplUsd, campAvgCpl > 0 ? round2(campAvgCpl * 1.45) : maxCplUsd);
+      const todaySpike = ad.today_spend >= 15 && (ad.today_leads === 0 || ad.today_spend / Math.max(1, ad.today_leads) >= maxCplUsd * 1.3);
+      if (isLeadsCampaign && ad.spend >= 15 && ad.meta_leads > 0 && (ad.cpl >= cplThreshold || todaySpike) && ad.crm_won_deals === 0) {
+        flaggedAdIds.add(ad.id);
+        const excessCost = campAvgCpl > 0 && ad.cpl > campAvgCpl
+          ? round2((ad.cpl - campAvgCpl) * ad.meta_leads)
+          : round2(ad.spend * 0.4);
+        pushRec({
+          key: `ad_high_cpl_bleed:${ad.id}`,
+          rule_code: 'ad_high_cpl_bleed',
+          category: 'critical',
+          severity: adIsActiveLive || ad.today_spend >= 20 ? 'critical' : 'high',
+          priority_score: adIsActiveLive ? 91 : ad.today_spend >= 20 ? 82 : 71,
+          source: 'meta_crm',
+          title: adIsActiveLive
+            ? `Pausar anuncio con CPL caro: ${ad.name}`
+            : `Anuncio encareció el CPL: ${ad.name}`,
+          summary: adIsActiveLive
+            ? `CPL de $${ad.cpl.toFixed(2)} (vs prom. $${(campAvgCpl || maxCplUsd).toFixed(2)}) y 0 ventas en CRM. Pausarlo concentra el presupuesto en tu ganador.`
+            : `Campaña finalizada: generó leads a $${ad.cpl.toFixed(2)} (${campAvgCpl > 0 ? `vs prom. $${campAvgCpl.toFixed(2)}` : `límite $${maxCplUsd}`})${ad.today_spend > 0 ? ` y quemó $${ad.today_spend.toFixed(2)} hoy` : ''}. Exclúyelo al lanzar tu próxima campaña.`,
+          why_numbers: [
+            `CPL: $${ad.cpl.toFixed(2)}${campAvgCpl > 0 ? ` (prom. $${campAvgCpl.toFixed(2)})` : ''}`,
+            `Gastado: $${ad.spend.toFixed(2)}${ad.today_spend > 0 ? ` · Hoy $${ad.today_spend.toFixed(2)}` : ''}`,
+            `${ad.meta_leads} lead${ad.meta_leads === 1 ? '' : 's'} · 0 ventas CRM`,
+            ...(ad.crm_erroneous_leads > 0 ? [`${ad.crm_erroneous_leads} erróneo(s) CRM`] : []),
+          ],
+          entity_type: 'ad',
+          entity_id: ad.id,
+          entity_name: ad.name,
+          campaign_id: camp.campaign_id,
+          campaign_name: camp.campaign_name,
+          campaign_status: camp.normalized_status || 'other',
+          thumbnail_url: ad.thumbnail_url || camp.thumbnail_url || null,
+          action_type: adIsActiveLive ? 'pause_entity' : 'open_detail',
+          action_label: adIsActiveLive ? 'Pausar anuncio' : 'Ver en campaña',
+          is_live_meta_action: adIsActiveLive,
+          current_value_label: adIsActiveLive ? 'ACTIVO' : 'FINALIZADA',
+          target_value_label: adIsActiveLive ? 'PAUSADO' : null,
+          target_daily_budget_usd: null,
+          estimated_savings_usd: excessCost > 0 ? excessCost : null,
+        });
+        continue;
+      }
+
+      // 2B. Creative Fatigue (frequency >= 3.0)
+      if (ad.spend >= 10 && ad.frequency >= 3.0 && ad.performance_tag !== 'winner') {
+        flaggedAdIds.add(ad.id);
+        pushRec({
+          key: `ad_creative_fatigue:${ad.id}`,
+          rule_code: 'ad_creative_fatigue',
+          category: 'warning',
+          severity: 'medium',
+          priority_score: adIsActiveLive ? 64 : 45,
+          source: 'meta_crm',
+          title: `Fatiga creativa (${ad.frequency}x): ${ad.name}`,
+          summary: adIsActiveLive
+            ? `La misma audiencia ya vio este anuncio ${ad.frequency} veces. Pausa y rota imagen/video antes de que suba el CPL.`
+            : `Alcanzó frecuencia ${ad.frequency}x en el período. Si lo reutilizas, refresca el flyer o el gancho visual.`,
+          why_numbers: [
+            `Frecuencia: ${ad.frequency}x`,
+            `Gastado: $${ad.spend.toFixed(2)}`,
+            `CTR: ${ad.ctr}%`,
+          ],
+          entity_type: 'ad',
+          entity_id: ad.id,
+          entity_name: ad.name,
+          campaign_id: camp.campaign_id,
+          campaign_name: camp.campaign_name,
+          campaign_status: camp.normalized_status || 'other',
+          thumbnail_url: ad.thumbnail_url || camp.thumbnail_url || null,
+          action_type: adIsActiveLive ? 'pause_entity' : 'open_detail',
+          action_label: adIsActiveLive ? 'Pausar para rotar' : 'Ver anuncio',
+          is_live_meta_action: adIsActiveLive,
+          current_value_label: adIsActiveLive ? 'ACTIVO' : null,
+          target_value_label: adIsActiveLive ? 'PAUSADO' : null,
+          target_daily_budget_usd: null,
+          estimated_savings_usd: null,
+        });
+      }
+    }
+
+    // 2C. Per-AdSet Bleed & Scaling (ABO)
+    const adsetLeadRows = adsets.filter((s) => s.meta_leads > 0 && s.spend > 0);
+    const avgAdSetCpl =
+      adsetLeadRows.length > 0
+        ? round2(
+            adsetLeadRows.reduce((a, s) => a + s.spend, 0) /
+              Math.max(1, adsetLeadRows.reduce((a, s) => a + s.meta_leads, 0)),
+          )
+        : campAvgCpl;
+
+    for (const adset of adsets) {
+      if (adset.status === 'PAUSED' && !isCompleted) continue;
+      if (flaggedAdSetIds.has(adset.id)) continue;
+
+      const asIsActiveLive = !isCompleted && isCampaignActive && adset.status === 'ACTIVE' && /^\d+$/.test(adset.id);
+      const severeCplThreshold = Math.max(round2(maxCplUsd * 1.4), avgAdSetCpl > 0 ? round2(avgAdSetCpl * 1.55) : maxCplUsd * 1.4);
+      const mildCplThreshold = Math.max(round2(maxCplUsd * 1.2), avgAdSetCpl > 0 ? round2(avgAdSetCpl * 1.3) : maxCplUsd * 1.2);
+
+      // Bleeding AdSet
+      if (
+        isLeadsCampaign &&
+        adset.spend >= Math.max(25, minSpendForCpl) &&
+        (adset.meta_leads === 0 || adset.cpl >= severeCplThreshold)
+      ) {
+        flaggedAdSetIds.add(adset.id);
+        const excess =
+          adset.meta_leads === 0
+            ? adset.spend
+            : avgAdSetCpl > 0 && adset.cpl > avgAdSetCpl
+              ? round2((adset.cpl - avgAdSetCpl) * adset.meta_leads)
+              : round2(adset.spend * 0.4);
+        pushRec({
+          key: `adset_high_cpl_bleed:${adset.id}`,
+          rule_code: 'adset_high_cpl_bleed',
+          category: 'critical',
+          severity: 'critical',
+          priority_score: asIsActiveLive ? 93 : adset.today_spend >= 20 ? 84 : 72,
+          source: 'meta_crm',
+          title: asIsActiveLive
+            ? `Pausar conjunto con fuga: ${adset.name}`
+            : `Audiencia cara detectada: ${adset.name}`,
+          summary: asIsActiveLive
+            ? `Este conjunto está en ${adset.meta_leads > 0 ? `$${adset.cpl.toFixed(2)}/lead` : '$0 resultados'} con $${adset.spend.toFixed(2)} gastados. Pausarlo frena la fuga de inmediato.`
+            : `Campaña finalizada: esta audiencia registró ${adset.meta_leads > 0 ? `CPL $${adset.cpl.toFixed(2)}` : '0 leads'}${adset.today_spend > 0 ? ` y quemó $${adset.today_spend.toFixed(2)} solo hoy` : ''}. No la uses en tu próxima campaña.`,
+          why_numbers: [
+            `Gastado: $${adset.spend.toFixed(2)}${adset.today_spend > 0 ? ` · Hoy $${adset.today_spend.toFixed(2)}` : ''}`,
+            adset.meta_leads > 0 ? `CPL: $${adset.cpl.toFixed(2)} (${adset.meta_leads} leads)` : '0 leads Meta',
+            ...(avgAdSetCpl > 0 && adset.meta_leads > 0 ? [`Prom. cuenta: $${avgAdSetCpl.toFixed(2)}`] : []),
+            `CTR: ${adset.ctr}%`,
+          ],
+          entity_type: 'adset',
+          entity_id: adset.id,
+          entity_name: adset.name,
+          campaign_id: camp.campaign_id,
+          campaign_name: camp.campaign_name,
+          campaign_status: camp.normalized_status || 'other',
+          thumbnail_url: camp.thumbnail_url || null,
+          action_type: asIsActiveLive ? 'pause_entity' : 'open_detail',
+          action_label: asIsActiveLive ? 'Pausar conjunto' : 'Ver conjunto',
+          is_live_meta_action: asIsActiveLive,
+          current_value_label: asIsActiveLive ? 'ACTIVO' : 'FINALIZADA',
+          target_value_label: asIsActiveLive ? 'PAUSADO' : null,
+          target_daily_budget_usd: null,
+          estimated_savings_usd: excess > 0 ? excess : null,
+        });
+        continue;
+      }
+
+      // Mildly expensive ACTIVE daily AdSet -> Lower daily budget -20% instead of killing delivery
+      if (
+        isLeadsCampaign &&
+        asIsActiveLive &&
+        adset.can_edit_daily_budget &&
+        (adset.daily_budget || 0) >= 6 &&
+        adset.spend >= minSpendForCpl &&
+        adset.meta_leads >= 2 &&
+        adset.cpl >= mildCplThreshold &&
+        adset.cpl < severeCplThreshold
+      ) {
+        const curDaily = adset.daily_budget!;
+        const lowered = computeSafeLowerBudgetUsd(curDaily);
+        if (lowered < curDaily) {
+          flaggedAdSetIds.add(adset.id);
+          pushRec({
+            key: `lower_bleeding_budget:adset:${adset.id}`,
+            rule_code: 'lower_bleeding_budget',
+            category: 'warning',
+            severity: 'high',
+            priority_score: 79,
+            source: 'meta_crm',
+            title: `Reducir presupuesto -20% en conjunto: ${adset.name}`,
+            summary: `Trae leads pero a CPL $${adset.cpl.toFixed(2)} (arriba del objetivo $${maxCplUsd}). Reducirlo de $${curDaily.toFixed(2)} a $${lowered.toFixed(2)}/día controla el gasto sin matar la entrega.`,
+            why_numbers: [
+              `Actual: $${curDaily.toFixed(2)}/día`,
+              `Sugerido: $${lowered.toFixed(2)}/día`,
+              `CPL: $${adset.cpl.toFixed(2)} (${adset.meta_leads} leads)`,
+            ],
+            entity_type: 'adset',
+            entity_id: adset.id,
+            entity_name: adset.name,
+            campaign_id: camp.campaign_id,
+            campaign_name: camp.campaign_name,
+            campaign_status: camp.normalized_status || 'other',
+            thumbnail_url: camp.thumbnail_url || null,
+            action_type: 'lower_budget',
+            action_label: `Bajar a $${lowered.toFixed(2)}/día`,
+            is_live_meta_action: true,
+            current_value_label: `$${curDaily.toFixed(2)}/día`,
+            target_value_label: `$${lowered.toFixed(2)}/día (-20%)`,
+            target_daily_budget_usd: lowered,
+            estimated_savings_usd: round2((curDaily - lowered) * 7),
+          });
+          continue;
+        }
+      }
+
+      // Winning ACTIVE daily AdSet -> Safe Scale +20% (NEVER on lifetime, NEVER if erroneous >= 25%)
+      const isGoodQuality = campCrmLeads < 4 || campErrRate < 25;
+      const isStrongLeadAdSet =
+        isLeadsCampaign &&
+        adset.meta_leads >= 3 &&
+        adset.cpl > 0 &&
+        adset.cpl <= Math.min(round2(maxCplUsd * 0.75), avgAdSetCpl > 0 ? round2(avgAdSetCpl * 0.9) : maxCplUsd * 0.75) &&
+        (adset.frequency === 0 || adset.frequency < 2.8);
+      if (
+        asIsActiveLive &&
+        adset.can_edit_daily_budget &&
+        (adset.daily_budget || 0) >= 2 &&
+        (adset.daily_budget || 0) < 500 &&
+        isGoodQuality &&
+        isStrongLeadAdSet
+      ) {
+        const curDaily = adset.daily_budget!;
+        const nextDaily = computeSafeScaleBudgetUsd(curDaily);
+        if (nextDaily > curDaily) {
+          const pctUp = Math.round(((nextDaily - curDaily) / curDaily) * 100);
+          flaggedAdSetIds.add(adset.id);
+          pushRec({
+            key: `scale_winner_budget:adset:${adset.id}`,
+            rule_code: 'scale_winner_budget',
+            category: 'opportunity',
+            severity: 'positive',
+            priority_score: 86,
+            source: 'meta_crm',
+            title: `Escalar conjunto ganador (+${pctUp}%): ${adset.name}`,
+            summary: `Rendimiento comprobado (${adset.meta_leads} leads a $${adset.cpl.toFixed(2)}/lead y baja fatiga ${adset.frequency || '—'}x). Subir +${pctUp}% escala sin reiniciar el aprendizaje de Meta.`,
+            why_numbers: [
+              `CPL: $${adset.cpl.toFixed(2)} (${adset.meta_leads} leads)`,
+              `Presupuesto: $${curDaily.toFixed(2)} → $${nextDaily.toFixed(2)}/día`,
+              ...(adset.frequency > 0 ? [`Frecuencia sana: ${adset.frequency}x`] : []),
+              ...(camp.crm_won_deals ? [`${camp.crm_won_deals} venta(s) CRM`] : []),
+            ],
+            entity_type: 'adset',
+            entity_id: adset.id,
+            entity_name: adset.name,
+            campaign_id: camp.campaign_id,
+            campaign_name: camp.campaign_name,
+            campaign_status: camp.normalized_status || 'other',
+            thumbnail_url: camp.thumbnail_url || null,
+            action_type: 'scale_budget',
+            action_label: `Escalar a $${nextDaily.toFixed(2)}/día (+${pctUp}%)`,
+            is_live_meta_action: true,
+            current_value_label: `$${curDaily.toFixed(2)}/día`,
+            target_value_label: `$${nextDaily.toFixed(2)}/día (+${pctUp}%)`,
+            target_daily_budget_usd: nextDaily,
+            estimated_savings_usd: null,
+          });
+        }
+      }
+    }
+
+    // 2D. Winning ACTIVE CBO Campaign -> Safe Scale +20%
+    const isGoodCampaignQuality = campCrmLeads < 4 || campErrRate < 25;
+    const isCboWinner =
+      isCampaignActive &&
+      bundle.can_edit_campaign_budget &&
+      (bundle.campaign_daily_budget || 0) >= 2 &&
+      (bundle.campaign_daily_budget || 0) < 500 &&
+      isGoodCampaignQuality &&
+      (((camp.crm_won_deals || 0) >= 1 && (camp.roas || 0) >= 2.0) ||
+        (isLeadsCampaign &&
+          camp.meta_leads >= 3 &&
+          camp.cpl > 0 &&
+          camp.cpl <= round2(maxCplUsd * 0.75) &&
+          (camp.frequency || 0) < 2.8));
+
+    if (isCboWinner) {
+      const curDaily = bundle.campaign_daily_budget!;
+      const nextDaily = computeSafeScaleBudgetUsd(curDaily);
+      if (nextDaily > curDaily) {
+        const pctUp = Math.round(((nextDaily - curDaily) / curDaily) * 100);
+        pushRec({
+          key: `scale_winner_budget:campaign:${camp.campaign_id}`,
+          rule_code: 'scale_winner_budget',
+          category: 'opportunity',
+          severity: 'positive',
+          priority_score: 88,
+          source: 'meta_crm',
+          title: `Escalar campaña ganadora (+${pctUp}%): ${camp.campaign_name}`,
+          summary: `${(camp.crm_won_deals || 0) > 0 ? `ROAS ${camp.roas}x con ${camp.crm_won_deals} cierre(s) CRM` : `${camp.meta_leads} leads a $${camp.cpl.toFixed(2)} CPL`}. Escalar +${pctUp}% protege la fase de aprendizaje y actualiza el monitor 15m.`,
+          why_numbers: [
+            `Presupuesto: $${curDaily.toFixed(2)} → $${nextDaily.toFixed(2)}/día`,
+            ...(camp.roas ? [`ROAS CRM: ${camp.roas}x ($${(camp.crm_won_amount || 0).toFixed(0)})`] : []),
+            `CPL: $${camp.cpl.toFixed(2)} (${camp.meta_leads} leads)`,
+          ],
+          entity_type: 'campaign',
+          entity_id: camp.campaign_id,
+          entity_name: camp.campaign_name,
+          campaign_id: camp.campaign_id,
+          campaign_name: camp.campaign_name,
+          campaign_status: camp.normalized_status || 'other',
+          thumbnail_url: camp.thumbnail_url || null,
+          action_type: 'scale_budget',
+          action_label: `Escalar a $${nextDaily.toFixed(2)}/día (+${pctUp}%)`,
+          is_live_meta_action: true,
+          current_value_label: `$${curDaily.toFixed(2)}/día`,
+          target_value_label: `$${nextDaily.toFixed(2)}/día (+${pctUp}%)`,
+          target_daily_budget_usd: nextDaily,
+          estimated_savings_usd: null,
+        });
+      }
+    }
+
+    // 2E. Winning Ad in completed/paused campaign (or when 0 active campaigns) -> Replicate at $5/day!
+    const winnerAd = ads.find((a) => a.performance_tag === 'winner' && (a.meta_leads >= 3 || a.crm_won_deals >= 1));
+    if (winnerAd && (isCompleted || camp.normalized_status === 'paused' || !hasAnyActiveCampaign)) {
+      pushRec({
+        key: `replicate_winner_creative:${winnerAd.id}`,
+        rule_code: 'replicate_winner_creative',
+        category: 'opportunity',
+        severity: 'positive',
+        priority_score: !hasAnyActiveCampaign ? 90 : 80,
+        source: 'meta_crm',
+        title: `Replicar creativo ganador ($5/día): ${winnerAd.name}`,
+        summary: `${!hasAnyActiveCampaign ? 'No tienes campañas activas hoy. ' : ''}Este fue tu mejor anuncio${winnerAd.adset_name ? ` (en "${winnerAd.adset_name}")` : ''}. Lanza un relevo diario desde $5/día usando este ángulo ganador y descarta los anuncios caros.`,
+        why_numbers: [
+          winnerAd.crm_won_deals > 0
+            ? `ROAS ${winnerAd.roas}x (${winnerAd.crm_won_deals} venta${winnerAd.crm_won_deals === 1 ? '' : 's'})`
+            : `CPL ganador: $${winnerAd.cpl.toFixed(2)}`,
+          `${winnerAd.meta_leads} leads Meta`,
+          ...(winnerAd.click_to_lead_pct > 0 ? [`Conv. form: ${winnerAd.click_to_lead_pct}%`] : []),
+          ...(winnerAd.adset_name ? [`Audiencia: ${winnerAd.adset_name.slice(0, 38)}`] : []),
+        ],
+        entity_type: 'ad',
+        entity_id: winnerAd.id,
+        entity_name: winnerAd.name,
+        campaign_id: camp.campaign_id,
+        campaign_name: camp.campaign_name,
+        campaign_status: camp.normalized_status || 'other',
+        thumbnail_url: winnerAd.thumbnail_url || camp.thumbnail_url || null,
+        action_type: 'launch_relay',
+        action_label: 'Crear relevo ($5/día)',
+        is_live_meta_action: false,
+        current_value_label: isCompleted ? 'FINALIZADA' : 'PAUSADA',
+        target_value_label: 'Nueva campaña $5/día',
+        target_daily_budget_usd: 5,
+        estimated_savings_usd: null,
+      });
+    }
+  }
+
+  // ── 3. CRM-Side Quality & Conversion Leaks (What Meta Ads Manager CANNOT See!) ──
+  const mq = input.metaQuality || null;
+  if (mq && mq.total_leads >= 5 && mq.erroneous_rate_pct >= 15) {
+    pushRec({
+      key: 'crm_high_erroneous_leads:account',
+      rule_code: 'crm_high_erroneous_leads',
+      category: 'crm_quality',
+      severity: mq.erroneous_rate_pct >= 25 ? 'high' : 'medium',
+      priority_score: mq.erroneous_rate_pct >= 25 ? 81 : 68,
+      source: 'crm',
+      title: `${mq.erroneous_rate_pct}% de tus leads Meta llegaron con datos erróneos`,
+      summary: `${mq.erroneous_leads} de ${mq.total_leads} leads entraron con teléfono inválido o datos falsos (~$${mq.estimated_erroneous_spend.toFixed(2)} perdidos). Agrega 1 pregunta filtro obligatoria en el formulario instantáneo para subir calidad.`,
+      why_numbers: [
+        `${mq.erroneous_leads} erróneos (${mq.erroneous_rate_pct}%)`,
+        `Gasto perdido est.: $${mq.estimated_erroneous_spend.toFixed(2)}`,
+        ...(mq.effective_valid_cpl ? [`CPL válido real: $${mq.effective_valid_cpl.toFixed(2)}`] : []),
+      ],
+      entity_type: 'account',
+      entity_id: 'crm_erroneous',
+      entity_name: 'Calidad de formularios Meta',
+      campaign_id: null,
+      campaign_name: null,
+      campaign_status: null,
+      thumbnail_url: null,
+      action_type: 'open_leads_erroneous',
+      action_label: `Ver ${mq.erroneous_leads} erróneos en CRM`,
+      is_live_meta_action: false,
+      current_value_label: `${mq.erroneous_rate_pct}% erróneos`,
+      target_value_label: '< 10% erróneos',
+      target_daily_budget_usd: null,
+      estimated_savings_usd: mq.estimated_erroneous_spend > 0 ? mq.estimated_erroneous_spend : null,
+    });
+  }
+
+  if (mq && mq.uncontacted_leads >= 3) {
+    const staleCount = (mq.uncontacted_items || []).filter((i) => i.days_waiting >= 2).length;
+    pushRec({
+      key: 'crm_uncontacted_leads:account',
+      rule_code: 'crm_uncontacted_leads',
+      category: 'crm_quality',
+      severity: staleCount >= 3 || mq.uncontacted_leads >= 8 ? 'high' : 'medium',
+      priority_score: staleCount >= 3 ? 83 : 66,
+      source: 'crm',
+      title: `${mq.uncontacted_leads} leads de Meta siguen sin contactar en el CRM`,
+      summary: `${staleCount > 0 ? `${staleCount} llevan 2+ días esperando respuesta. ` : ''}Antes de subir inversión en Meta, atiende estos prospectos pagados para mejorar tu tasa de cierre real.`,
+      why_numbers: [
+        `Sin contactar: ${mq.uncontacted_leads} leads`,
+        ...(staleCount > 0 ? [`2+ días esperando: ${staleCount}`] : []),
+        `Válidos del período: ${mq.valid_leads}`,
+      ],
+      entity_type: 'account',
+      entity_id: 'crm_uncontacted',
+      entity_name: 'Seguimiento comercial CRM',
+      campaign_id: null,
+      campaign_name: null,
+      campaign_status: null,
+      thumbnail_url: null,
+      action_type: 'open_leads_uncontacted',
+      action_label: `Abrir ${mq.uncontacted_leads} pendientes`,
+      is_live_meta_action: false,
+      current_value_label: `${mq.uncontacted_leads} sin contactar`,
+      target_value_label: '0 pendientes > 24h',
+      target_daily_budget_usd: null,
+      estimated_savings_usd: null,
+    });
+  }
+
+  // ── 4. Optional Meta Graph API Native Recommendations (best-effort merge) ────
+  for (const nativeRec of input.metaNativeRecommendations || []) {
+    const title = String(nativeRec?.title || nativeRec?.type || '').trim();
+    const msg = String(nativeRec?.message || '').trim();
+    if (!title && !msg) continue;
+    const objId = Array.isArray(nativeRec?.object_ids) && nativeRec.object_ids[0]
+      ? String(nativeRec.object_ids[0])
+      : 'account';
+    const key = `meta_native:${String(nativeRec?.type || 'tip').toLowerCase()}:${objId}`;
+    const imp = String(nativeRec?.importance || '').toUpperCase();
+    pushRec({
+      key,
+      rule_code: 'meta_native_opportunity',
+      category: imp === 'HIGH' ? 'opportunity' : 'warning',
+      severity: imp === 'HIGH' ? 'high' : 'medium',
+      priority_score: imp === 'HIGH' ? 62 : 48,
+      source: 'meta_api',
+      title: `Meta API: ${title || 'Oportunidad sugerida'}`,
+      summary: msg || title,
+      why_numbers: [
+        `Fuente: Meta Graph API`,
+        ...(nativeRec?.lift_estimate ? [`Mejora est.: ${nativeRec.lift_estimate}`] : []),
+      ],
+      entity_type: 'account',
+      entity_id: objId,
+      entity_name: title || 'Cuenta Meta Ads',
+      campaign_id: null,
+      campaign_name: null,
+      campaign_status: null,
+      thumbnail_url: null,
+      action_type: 'none',
+      action_label: 'Revisar',
+      is_live_meta_action: false,
+      current_value_label: null,
+      target_value_label: null,
+      target_daily_budget_usd: null,
+      estimated_savings_usd: null,
+    });
+  }
+
+  // Sort: non-dismissed first, then highest priority_score, then estimated savings
+  items.sort((a, b) => {
+    if (a.dismissed !== b.dismissed) return a.dismissed ? 1 : -1;
+    if (b.priority_score !== a.priority_score) return b.priority_score - a.priority_score;
+    return (b.estimated_savings_usd || 0) - (a.estimated_savings_usd || 0);
+  });
+
+  const activeItems = items.filter((r) => !r.dismissed);
+  // Avoid double-counting overlapping Ad + AdSet + CRM waste inside the same campaign.
+  const adSavingsByCamp = new Map<string, number>();
+  const adsetSavingsByCamp = new Map<string, number>();
+  let crmSavings = 0;
+  for (const r of activeItems) {
+    const val = Number(r.estimated_savings_usd) || 0;
+    if (val <= 0) continue;
+    if (r.rule_code === 'crm_high_erroneous_leads') {
+      crmSavings += val;
+    } else if (r.entity_type === 'ad') {
+      const ck = r.campaign_id || 'unknown';
+      adSavingsByCamp.set(ck, (adSavingsByCamp.get(ck) || 0) + val);
+    } else if (r.entity_type === 'adset' || r.entity_type === 'campaign') {
+      const ck = r.campaign_id || r.entity_id || 'unknown';
+      adsetSavingsByCamp.set(ck, (adsetSavingsByCamp.get(ck) || 0) + val);
+    }
+  }
+  const campKeys = new Set([...adSavingsByCamp.keys(), ...adsetSavingsByCamp.keys()]);
+  let metaNonOverlappingSavings = 0;
+  for (const ck of campKeys) {
+    metaNonOverlappingSavings += Math.max(adSavingsByCamp.get(ck) || 0, adsetSavingsByCamp.get(ck) || 0);
+  }
+  const totalSavings = round2(Math.max(metaNonOverlappingSavings, crmSavings));
+
+  return {
+    recommendations: items,
+    summary: {
+      total: items.length,
+      active_count: activeItems.length,
+      dismissed_count: items.length - activeItems.length,
+      critical_count: activeItems.filter((r) => r.category === 'critical').length,
+      opportunity_count: activeItems.filter((r) => r.category === 'opportunity').length,
+      warning_count: activeItems.filter((r) => r.category === 'warning').length,
+      crm_quality_count: activeItems.filter((r) => r.category === 'crm_quality').length,
+      live_actionable_count: activeItems.filter((r) => r.is_live_meta_action).length,
+      estimated_savings_usd: totalSavings,
+      analyzed_campaigns: (input.campaigns || []).length,
+      analyzed_adsets: analyzedAdSets,
+      analyzed_ads: analyzedAds,
+      generated_at: now.toISOString(),
+    },
+  };
+}

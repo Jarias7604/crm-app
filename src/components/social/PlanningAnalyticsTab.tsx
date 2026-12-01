@@ -35,11 +35,14 @@ import {
     type MetaAdsDatePreset,
     type MetaAdsInsightsResponse,
     type MetaAdsWonDealItem,
+    type MetaRecommendationsResponse,
 } from '../../services/social/metaAdsService';
 import type { SocialAccount } from '../../services/social/socialPublishService';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
+import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
 import { MetaCampaignsView } from './MetaCampaignsView';
 import { MetaGuardrailModal } from './MetaGuardrailModal';
+import { MetaRecommendationsPanel } from './MetaRecommendationsPanel';
 import {
     buildInvestmentBreakdown,
     buildToggleResultMessage,
@@ -64,7 +67,7 @@ interface PlanningAnalyticsTabProps {
     onOpenConnect: () => void;
 }
 
-type AnalyticsSubTab = 'overview' | 'campaigns' | 'sales';
+type AnalyticsSubTab = 'overview' | 'campaigns' | 'recommendations' | 'sales';
 type SourceScope = 'all' | 'meta_social' | 'meta_ads' | 'other';
 type CohortScope = 'all' | 'same_period' | 'previous_period';
 
@@ -197,6 +200,10 @@ export function PlanningAnalyticsTab({
     const [guardrailModalOpen, setGuardrailModalOpen] = useState(false);
     const [overviewSelectedCampaign, setOverviewSelectedCampaign] = useState<MetaAdsCampaignPoint | null>(null);
     const [overviewTogglingId, setOverviewTogglingId] = useState<string | null>(null);
+    const [recsLoading, setRecsLoading] = useState(false);
+    const [recsData, setRecsData] = useState<MetaRecommendationsResponse | null>(null);
+    const [relayModalOpen, setRelayModalOpen] = useState(false);
+    const [relaySourceCampaign, setRelaySourceCampaign] = useState<MetaAdsCampaignPoint | null>(null);
 
     useEffect(() => {
         if (!dateMenuOpen) return;
@@ -243,9 +250,35 @@ export function PlanningAnalyticsTab({
         }
     }, [companyId, since, until, selectedAdAccountId]);
 
+    const loadRecommendations = useCallback(async () => {
+        if (!companyId || !since || !until) return;
+        setRecsLoading(true);
+        try {
+            const res = await metaAdsService.getRecommendations(companyId, {
+                since,
+                until,
+                ad_account_id: selectedAdAccountId || undefined,
+            });
+            setRecsData(res);
+        } catch (err: any) {
+            console.warn('[PlanningAnalyticsTab] getRecommendations error:', err?.message || err);
+        } finally {
+            setRecsLoading(false);
+        }
+    }, [companyId, since, until, selectedAdAccountId]);
+
+    const refreshAll = useCallback(() => {
+        loadInsights();
+        loadRecommendations();
+    }, [loadInsights, loadRecommendations]);
+
     useEffect(() => {
         loadInsights();
     }, [loadInsights]);
+
+    useEffect(() => {
+        loadRecommendations();
+    }, [loadRecommendations]);
 
     const summary = data?.summary || {
         spend: 0,
@@ -695,12 +728,12 @@ export function PlanningAnalyticsTab({
 
                         <button
                             type="button"
-                            onClick={loadInsights}
-                            disabled={loading}
-                            title="Actualizar datos"
+                            onClick={refreshAll}
+                            disabled={loading || recsLoading}
+                            title="Actualizar datos y recomendaciones"
                             className="p-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 shadow-2xs cursor-pointer transition"
                         >
-                            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={`w-4 h-4 ${loading || recsLoading ? 'animate-spin' : ''}`} />
                         </button>
 
                         {dateMenuOpen && (
@@ -772,6 +805,12 @@ export function PlanningAnalyticsTab({
                     {[
                         { id: 'overview' as AnalyticsSubTab, label: 'Resumen y ROI' },
                         { id: 'campaigns' as AnalyticsSubTab, label: 'Campañas Meta', count: campaigns.length },
+                        {
+                            id: 'recommendations' as AnalyticsSubTab,
+                            label: 'Recomendaciones',
+                            count: recsData?.summary?.active_count || 0,
+                            urgent: (recsData?.summary?.critical_count || 0) > 0,
+                        },
                         { id: 'sales' as AnalyticsSubTab, label: 'Ventas y cohortes', count: crm.won_deals },
                     ].map((tab) => {
                         const active = subTab === tab.id;
@@ -780,6 +819,7 @@ export function PlanningAnalyticsTab({
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setSubTab(tab.id)}
+                                data-testid={`analytics-subtab-${tab.id}`}
                                 className={`pb-2.5 text-[13px] whitespace-nowrap border-b-2 transition cursor-pointer inline-flex items-center gap-1.5 ${
                                     active
                                         ? 'text-[#1D4ED8] border-[#1D4ED8] font-bold'
@@ -790,10 +830,14 @@ export function PlanningAnalyticsTab({
                                 {typeof tab.count === 'number' && tab.count > 0 && (
                                     <span
                                         className={`text-[11px] font-semibold ${
-                                            active ? 'text-[#1D4ED8]/80' : 'text-slate-400'
+                                            tab.urgent && !active
+                                                ? 'px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 font-bold'
+                                                : active
+                                                  ? 'text-[#1D4ED8]/80'
+                                                  : 'text-slate-400'
                                         }`}
                                     >
-                                        ({tab.count})
+                                        {tab.urgent && !active ? tab.count : `(${tab.count})`}
                                     </span>
                                 )}
                             </button>
@@ -1493,6 +1537,39 @@ export function PlanningAnalyticsTab({
                             </div>
                         </div>
                     </div>
+
+                    {/* PASO 3: EXECUTIVE RECOMMENDATIONS STRIP DIRECTLY IN RESUMEN Y ROI */}
+                    <MetaRecommendationsPanel
+                        variant="compact"
+                        companyId={companyId}
+                        selectedAdAccountId={selectedAdAccountId}
+                        connected={connected}
+                        loading={recsLoading}
+                        data={recsData}
+                        campaigns={campaigns}
+                        canManageMetaAds={canManageMetaAds}
+                        onRefresh={loadRecommendations}
+                        onMutated={refreshAll}
+                        onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
+                        onLaunchRelay={(src) => {
+                            setRelaySourceCampaign(src);
+                            setRelayModalOpen(true);
+                        }}
+                        onOpenErroneousLeads={() =>
+                            openLeadBucketInCrm(
+                                metaQuality.bucket_lead_ids?.erroneous,
+                                'Meta Ads · Erróneos (llegaron mal)',
+                            )
+                        }
+                        onOpenUncontactedLeads={() =>
+                            openLeadBucketInCrm(
+                                metaQuality.bucket_lead_ids?.uncontacted,
+                                'Meta Ads · Sin contactar',
+                            )
+                        }
+                        onOpenAllTab={() => setSubTab('recommendations')}
+                        onOpenConnect={onOpenConnect}
+                    />
 
                     {/* CAMPAIGN SPEND & BUDGET VISIBILITY DIRECTLY IN RESUMEN Y ROI */}
                     {!loading && campaigns.length > 0 && (
@@ -2268,10 +2345,45 @@ export function PlanningAnalyticsTab({
                     preferredPageId={preferredPageId}
                     onOpenConnect={onOpenConnect}
                     onOpenLead={openLeadInCrm}
-                    onRefresh={loadInsights}
+                    onRefresh={refreshAll}
                     guardrailRule={guardrailRule}
                     onOpenGuardrails={() => setGuardrailModalOpen(true)}
                     canManageMetaAds={canManageMetaAds}
+                    recommendations={recsData?.recommendations || []}
+                />
+            )}
+
+            {/* ══ SUB-VIEW 2B: MOTOR DE RECOMENDACIONES (PASO 3) ═══════════════════ */}
+            {subTab === 'recommendations' && (
+                <MetaRecommendationsPanel
+                    variant="full"
+                    companyId={companyId}
+                    selectedAdAccountId={selectedAdAccountId}
+                    connected={connected}
+                    loading={recsLoading}
+                    data={recsData}
+                    campaigns={campaigns}
+                    canManageMetaAds={canManageMetaAds}
+                    onRefresh={loadRecommendations}
+                    onMutated={refreshAll}
+                    onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
+                    onLaunchRelay={(src) => {
+                        setRelaySourceCampaign(src);
+                        setRelayModalOpen(true);
+                    }}
+                    onOpenErroneousLeads={() =>
+                        openLeadBucketInCrm(
+                            metaQuality.bucket_lead_ids?.erroneous,
+                            'Meta Ads · Erróneos (llegaron mal)',
+                        )
+                    }
+                    onOpenUncontactedLeads={() =>
+                        openLeadBucketInCrm(
+                            metaQuality.bucket_lead_ids?.uncontacted,
+                            'Meta Ads · Sin contactar',
+                        )
+                    }
+                    onOpenConnect={onOpenConnect}
                 />
             )}
 
@@ -2514,9 +2626,35 @@ export function PlanningAnalyticsTab({
                 until={until}
                 selectedAdAccountId={selectedAdAccountId}
                 canManageMetaAds={canManageMetaAds}
+                recommendations={
+                    overviewSelectedCampaign
+                        ? (recsData?.recommendations || []).filter(
+                              (r) => !r.dismissed && r.campaign_id === overviewSelectedCampaign.campaign_id,
+                          )
+                        : []
+                }
                 onClose={() => setOverviewSelectedCampaign(null)}
                 onOpenLead={openLeadInCrm}
-                onCampaignMutated={loadInsights}
+                onCampaignMutated={refreshAll}
+                onOpenConnect={onOpenConnect}
+            />
+
+            <MetaCampaignLauncherModal
+                open={relayModalOpen}
+                companyId={companyId}
+                selectedAdAccountId={selectedAdAccountId}
+                preferredPageId={preferredPageId}
+                relaySourceCampaign={relaySourceCampaign}
+                historicalCpl={leadCpl > 0 ? leadCpl : null}
+                onClose={() => {
+                    setRelayModalOpen(false);
+                    setRelaySourceCampaign(null);
+                }}
+                onCreated={() => {
+                    setRelayModalOpen(false);
+                    setRelaySourceCampaign(null);
+                    refreshAll();
+                }}
                 onOpenConnect={onOpenConnect}
             />
 
@@ -2529,7 +2667,7 @@ export function PlanningAnalyticsTab({
                 initialHeartbeat={data?.monitor_heartbeat || null}
                 canManage={canManageMetaAds}
                 onClose={() => setGuardrailModalOpen(false)}
-                onUpdated={loadInsights}
+                onUpdated={refreshAll}
             />
         </div>
     );

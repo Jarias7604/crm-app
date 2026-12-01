@@ -23,6 +23,7 @@ import {
     type MetaAdsGuardrailRule,
     type MetaAdsInsightsResponse,
     type MetaAdsWonDealItem,
+    type MetaRecommendationItem,
 } from '../../services/social/metaAdsService';
 import { InfoHint } from '../InfoHint';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
@@ -64,6 +65,7 @@ interface MetaCampaignsViewProps {
     guardrailRule?: MetaAdsGuardrailRule | null;
     onOpenGuardrails?: () => void;
     canManageMetaAds?: boolean;
+    recommendations?: MetaRecommendationItem[];
 }
 
 export function MetaCampaignsView({
@@ -89,6 +91,7 @@ export function MetaCampaignsView({
     guardrailRule,
     onOpenGuardrails,
     canManageMetaAds = true,
+    recommendations = [],
 }: MetaCampaignsViewProps) {
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [sortMode, setSortMode] = useState<SortMode>('spend');
@@ -1012,6 +1015,11 @@ export function MetaCampaignsView({
                 until={until}
                 selectedAdAccountId={selectedAdAccountId}
                 canManageMetaAds={canManageMetaAds}
+                recommendations={
+                    selectedCampaign
+                        ? recommendations.filter((r) => !r.dismissed && r.campaign_id === selectedCampaign.campaign_id)
+                        : []
+                }
                 onClose={() => setSelectedCampaign(null)}
                 onOpenLead={onOpenLead}
                 onCampaignMutated={onRefresh}

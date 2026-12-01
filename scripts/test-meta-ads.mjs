@@ -1469,3 +1469,474 @@ test('32. buildCampaignEntityBreakdown distinguishes CBO daily vs ABO lifetime e
   assert.equal(aboLifetime.adsets[0].can_edit_daily_budget, false);
   assert.equal(aboLifetime.adsets[0].lifetime_budget, 150);
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// PASO 3 TESTS: AUTOMATIC META + CRM RECOMMENDATIONS ENGINE & SAFETY GUARDS
+// ═════════════════════════════════════════════════════════════════════════════
+
+test('33. computeSafeScaleBudgetUsd & computeSafeLowerBudgetUsd stay safe (<= +25%, [$2, $500])', () => {
+  const { computeSafeScaleBudgetUsd, computeSafeLowerBudgetUsd } = mod;
+  assert.equal(computeSafeScaleBudgetUsd(5), 6);      // +20%
+  assert.equal(computeSafeScaleBudgetUsd(10), 12);    // +20%
+  assert.equal(computeSafeScaleBudgetUsd(8), 10);     // +25%
+  assert.equal(computeSafeScaleBudgetUsd(3), 3.6);    // +20%
+  assert.equal(computeSafeScaleBudgetUsd(500), 500);  // clamped at max
+  assert.equal(computeSafeLowerBudgetUsd(10), 8);     // -20%
+  assert.equal(computeSafeLowerBudgetUsd(6), 4);      // floor(4.8) = 4 >= 3
+  assert.equal(computeSafeLowerBudgetUsd(3), 3);      // min $3
+});
+
+test('34. validateRecommendationActionRequest blocks invalid IDs, lifetime edits, >30% scale jumps, and wrong directions', () => {
+  const { validateRecommendationActionRequest } = mod;
+
+  // Path-injection / non-numeric entity_id rejected
+  assert.equal(
+    validateRecommendationActionRequest({ actionType: 'pause_entity', entityType: 'ad', entityId: '../me' }).ok,
+    false,
+  );
+  // Valid pause_entity
+  assert.equal(
+    validateRecommendationActionRequest({ actionType: 'pause_entity', entityType: 'ad', entityId: '123456789' }).ok,
+    true,
+  );
+  // Lifetime-only entity blocked
+  const lt = validateRecommendationActionRequest({
+    actionType: 'scale_budget',
+    entityType: 'adset',
+    entityId: '123456789',
+    currentDailyBudget: null,
+    currentLifetimeBudget: 150,
+    targetDailyBudgetUsd: 6,
+  });
+  assert.equal(lt.ok, false);
+  assert.ok(lt.error.includes('lifetime'));
+
+  // >30% jump blocked on 1-click scale
+  const tooBig = validateRecommendationActionRequest({
+    actionType: 'scale_budget',
+    entityType: 'adset',
+    entityId: '123456789',
+    currentDailyBudget: 5,
+    targetDailyBudgetUsd: 8,
+  });
+  assert.equal(tooBig.ok, false);
+  assert.ok(tooBig.error.includes('+30%'));
+
+  // Scale down on scale_budget blocked
+  assert.equal(
+    validateRecommendationActionRequest({
+      actionType: 'scale_budget',
+      entityType: 'adset',
+      entityId: '123456789',
+      currentDailyBudget: 10,
+      targetDailyBudgetUsd: 8,
+    }).ok,
+    false,
+  );
+
+  // Valid +20% scale
+  const goodScale = validateRecommendationActionRequest({
+    actionType: 'scale_budget',
+    entityType: 'adset',
+    entityId: '123456789',
+    currentDailyBudget: 5,
+    targetDailyBudgetUsd: 6,
+  });
+  assert.equal(goodScale.ok, true);
+  assert.equal(goodScale.daily_budget_cents, 600);
+
+  // Valid -20% lower
+  const goodLower = validateRecommendationActionRequest({
+    actionType: 'lower_budget',
+    entityType: 'adset',
+    entityId: '123456789',
+    currentDailyBudget: 10,
+    targetDailyBudgetUsd: 8,
+  });
+  assert.equal(goodLower.ok, true);
+  assert.equal(goodLower.daily_budget_cents, 800);
+});
+
+test('35. buildMetaAdsRecommendations produces live 1-click pause, lower, and +20% scale actions on ACTIVE daily campaigns', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const camp = {
+    campaign_id: '1001',
+    campaign_name: 'ERP LEADS ALWAYS ON',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 200,
+    meta_leads: 20,
+    cpl: 10,
+    crm_leads: 18,
+    crm_erroneous_rate_pct: 5,
+    crm_won_deals: 1,
+    crm_won_amount: 500,
+    roas: 2.5,
+  };
+  const out = buildMetaAdsRecommendations({
+    campaigns: [camp],
+    bundles: [
+      {
+        campaign: camp,
+        budget_level: 'adset',
+        campaign_daily_budget: null,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: false,
+        adsets: [
+          {
+            id: '2001',
+            name: 'AdSet Ganador B2B',
+            status: 'ACTIVE',
+            effective_status: 'ACTIVE',
+            normalized_status: 'active',
+            daily_budget: 5,
+            lifetime_budget: null,
+            can_edit_daily_budget: true,
+            spend: 45,
+            today_spend: 4.5,
+            meta_leads: 10,
+            today_leads: 1,
+            cpl: 4.5,
+            ctr: 2.8,
+            frequency: 1.7,
+          },
+          {
+            id: '2002',
+            name: 'AdSet Fuga Severa',
+            status: 'ACTIVE',
+            effective_status: 'ACTIVE',
+            normalized_status: 'active',
+            daily_budget: 10,
+            lifetime_budget: null,
+            can_edit_daily_budget: true,
+            spend: 70,
+            today_spend: 12,
+            meta_leads: 2,
+            today_leads: 0,
+            cpl: 35,
+            ctr: 0.7,
+            frequency: 2.2,
+          },
+          {
+            id: '2003',
+            name: 'AdSet Caro Moderado',
+            status: 'ACTIVE',
+            effective_status: 'ACTIVE',
+            normalized_status: 'active',
+            daily_budget: 10,
+            lifetime_budget: null,
+            can_edit_daily_budget: true,
+            spend: 44,
+            today_spend: 8,
+            meta_leads: 2,
+            today_leads: 0,
+            cpl: 22,
+            ctr: 1.1,
+            frequency: 1.9,
+          },
+        ],
+        ads: [
+          {
+            id: '3001',
+            name: 'Anuncio Quemando $0 leads',
+            adset_id: '2002',
+            status: 'ACTIVE',
+            effective_status: 'ACTIVE',
+            normalized_status: 'active',
+            spend: 24,
+            today_spend: 6,
+            meta_leads: 0,
+            today_leads: 0,
+            cpl: 0,
+            ctr: 0.6,
+            frequency: 1.8,
+            crm_won_deals: 0,
+            crm_erroneous_leads: 0,
+            performance_tag: 'loser',
+          },
+          {
+            id: '3002',
+            name: 'Anuncio CPL Muy Alto',
+            adset_id: '2002',
+            status: 'ACTIVE',
+            effective_status: 'ACTIVE',
+            normalized_status: 'active',
+            spend: 46,
+            today_spend: 6,
+            meta_leads: 2,
+            today_leads: 0,
+            cpl: 23,
+            ctr: 0.9,
+            frequency: 2.1,
+            crm_won_deals: 0,
+            crm_erroneous_leads: 0,
+            performance_tag: 'loser',
+          },
+          {
+            id: '3003',
+            name: 'Anuncio Estrella',
+            adset_id: '2001',
+            status: 'ACTIVE',
+            effective_status: 'ACTIVE',
+            normalized_status: 'active',
+            spend: 45,
+            today_spend: 4.5,
+            meta_leads: 10,
+            today_leads: 1,
+            cpl: 4.5,
+            ctr: 3.1,
+            frequency: 1.6,
+            crm_won_deals: 1,
+            crm_won_amount: 500,
+            roas: 11.11,
+            crm_erroneous_leads: 0,
+            performance_tag: 'winner',
+          },
+        ],
+      },
+    ],
+    guardrailRule: { max_cpl_usd: 18, min_spend_for_cpl_usd: 20 },
+  });
+
+  const burnAd = out.recommendations.find((r) => r.rule_code === 'ad_burning_no_leads' && r.entity_id === '3001');
+  assert.ok(burnAd && burnAd.action_type === 'pause_entity' && burnAd.is_live_meta_action === true);
+
+  const highCplAd = out.recommendations.find((r) => r.rule_code === 'ad_high_cpl_bleed' && r.entity_id === '3002');
+  assert.ok(highCplAd && highCplAd.action_type === 'pause_entity' && highCplAd.is_live_meta_action === true);
+
+  const severeAdSet = out.recommendations.find((r) => r.rule_code === 'adset_high_cpl_bleed' && r.entity_id === '2002');
+  assert.ok(severeAdSet && severeAdSet.action_type === 'pause_entity' && severeAdSet.is_live_meta_action === true);
+
+  const lowerAdSet = out.recommendations.find((r) => r.rule_code === 'lower_bleeding_budget' && r.entity_id === '2003');
+  assert.ok(lowerAdSet && lowerAdSet.action_type === 'lower_budget' && lowerAdSet.target_daily_budget_usd === 8);
+
+  const scaleAdSet = out.recommendations.find((r) => r.rule_code === 'scale_winner_budget' && r.entity_id === '2001');
+  assert.ok(scaleAdSet && scaleAdSet.action_type === 'scale_budget' && scaleAdSet.target_daily_budget_usd === 6);
+  assert.equal(out.summary.live_actionable_count, 5);
+});
+
+test('36. buildMetaAdsRecommendations NEVER recommends scaling when erroneous rate >= 25% or budget is lifetime-only', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const badQualityCamp = {
+    campaign_id: '5001',
+    campaign_name: 'ERP BAD QUALITY',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 50,
+    meta_leads: 12,
+    cpl: 4.17,
+    crm_leads: 10,
+    crm_erroneous_rate_pct: 30,
+  };
+  const lifetimeCamp = {
+    campaign_id: '5002',
+    campaign_name: 'ERP LIFETIME',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 50,
+    meta_leads: 12,
+    cpl: 4.17,
+    crm_leads: 10,
+    crm_erroneous_rate_pct: 0,
+  };
+
+  const out = buildMetaAdsRecommendations({
+    campaigns: [badQualityCamp, lifetimeCamp],
+    bundles: [
+      {
+        campaign: badQualityCamp,
+        budget_level: 'adset',
+        campaign_daily_budget: null,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: false,
+        adsets: [
+          { id: '6001', name: 'BadQ', status: 'ACTIVE', normalized_status: 'active', daily_budget: 5, can_edit_daily_budget: true, spend: 50, today_spend: 4, meta_leads: 12, cpl: 4.17, ctr: 2.1, frequency: 1.5 },
+        ],
+        ads: [],
+      },
+      {
+        campaign: lifetimeCamp,
+        budget_level: 'adset',
+        campaign_daily_budget: null,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: false,
+        adsets: [
+          { id: '6002', name: 'LifetimeOnly', status: 'ACTIVE', normalized_status: 'active', daily_budget: null, lifetime_budget: 150, can_edit_daily_budget: false, spend: 50, today_spend: 4, meta_leads: 12, cpl: 4.17, ctr: 2.1, frequency: 1.5 },
+        ],
+        ads: [],
+      },
+    ],
+    guardrailRule: { max_cpl_usd: 18 },
+  });
+
+  assert.equal(out.recommendations.some((r) => r.rule_code === 'scale_winner_budget'), false);
+});
+
+test('37. buildMetaAdsRecommendations handles COMPLETED lifetime campaign honestly (no live pause, surfaces $5/day relay + non-overlapping savings)', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const completedCamp = {
+    campaign_id: '7001',
+    campaign_name: 'CAMPAÑA CLIENTES POTENCIALES - NOVIEMBRE 2026',
+    normalized_status: 'completed',
+    objective: 'OUTCOME_LEADS',
+    spend: 632.04,
+    meta_leads: 63,
+    cpl: 10.03,
+    crm_leads: 49,
+    crm_erroneous_rate_pct: 6,
+  };
+  const out = buildMetaAdsRecommendations({
+    campaigns: [completedCamp],
+    bundles: [
+      {
+        campaign: completedCamp,
+        budget_level: 'adset',
+        campaign_daily_budget: null,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: false,
+        adsets: [
+          { id: '7101', name: 'ERP Abierta', status: 'ACTIVE', normalized_status: 'completed', daily_budget: null, lifetime_budget: 100, can_edit_daily_budget: false, spend: 117.7, today_spend: 67.02, meta_leads: 3, cpl: 39.23, ctr: 1.1, frequency: 2.1 },
+          { id: '7102', name: 'ERP B2B', status: 'ACTIVE', normalized_status: 'completed', daily_budget: null, lifetime_budget: 150, can_edit_daily_budget: false, spend: 145.4, today_spend: 12, meta_leads: 31, cpl: 4.69, ctr: 2.5, frequency: 2.0 },
+        ],
+        ads: [
+          { id: '7201', name: 'Estatico ERP - Toma control', adset_id: '7102', adset_name: 'ERP B2B', status: 'ACTIVE', normalized_status: 'completed', spend: 120, today_spend: 10, meta_leads: 29, cpl: 4.14, click_to_lead_pct: 15.51, ctr: 2.7, frequency: 1.9, crm_won_deals: 0, crm_erroneous_leads: 0, performance_tag: 'winner' },
+          { id: '7202', name: 'Estatico ERP - Copy', adset_id: '7101', adset_name: 'ERP Abierta', status: 'ACTIVE', normalized_status: 'completed', spend: 104.43, today_spend: 58.34, meta_leads: 3, cpl: 34.81, ctr: 0.9, frequency: 2.2, crm_won_deals: 0, crm_erroneous_leads: 0, performance_tag: 'loser' },
+        ],
+      },
+    ],
+    guardrailRule: { max_cpl_usd: 18 },
+  });
+
+  // Zero live Meta mutations on completed campaign
+  assert.equal(out.summary.live_actionable_count, 0);
+  // Winner relay at $5/day surfaced
+  const relay = out.recommendations.find((r) => r.rule_code === 'replicate_winner_creative');
+  assert.ok(relay && relay.action_type === 'launch_relay' && relay.target_daily_budget_usd === 5);
+  // Bleed learnings surfaced as open_detail
+  const adBleed = out.recommendations.find((r) => r.rule_code === 'ad_high_cpl_bleed');
+  const asBleed = out.recommendations.find((r) => r.rule_code === 'adset_high_cpl_bleed');
+  assert.ok(adBleed && adBleed.action_type === 'open_detail');
+  assert.ok(asBleed && asBleed.action_type === 'open_detail');
+  // Non-overlapping savings: max(adBleed, asBleed), NEVER their sum!
+  assert.equal(
+    out.summary.estimated_savings_usd,
+    Math.max(adBleed.estimated_savings_usd, asBleed.estimated_savings_usd),
+  );
+});
+
+test('38. buildMetaAdsRecommendations detects delivery issues, creative fatigue, CRM erroneous/uncontacted leads, and Meta API tips', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const camp = {
+    campaign_id: '8001',
+    campaign_name: 'ACTIVE CAMP',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 80,
+    meta_leads: 10,
+    cpl: 8,
+    delivery_issues: [
+      { level: 'ad', id: '8101', name: 'Ad Rechazado', effective_status: 'DISAPPROVED', severity: 'critical', message: 'Rechazado por Meta · Política' },
+    ],
+  };
+  const out = buildMetaAdsRecommendations({
+    campaigns: [camp],
+    bundles: [
+      {
+        campaign: camp,
+        budget_level: 'adset',
+        campaign_daily_budget: null,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: false,
+        adsets: [],
+        ads: [
+          { id: '8102', name: 'Ad Fatigado', status: 'ACTIVE', normalized_status: 'active', spend: 22, today_spend: 3, meta_leads: 3, cpl: 7.33, ctr: 1.2, frequency: 3.6, crm_won_deals: 0, crm_erroneous_leads: 0, performance_tag: null },
+        ],
+      },
+    ],
+    metaQuality: {
+      total_leads: 20,
+      valid_leads: 15,
+      erroneous_leads: 5,
+      erroneous_rate_pct: 25,
+      uncontacted_leads: 6,
+      effective_valid_cpl: 10.67,
+      estimated_erroneous_spend: 40,
+      uncontacted_items: [{ days_waiting: 3 }, { days_waiting: 4 }, { days_waiting: 2 }],
+    },
+    metaNativeRecommendations: [
+      { type: 'ADVANTAGE_PLUS', title: 'Consolidar audiencias', message: 'Reduce superposición de conjuntos', object_ids: ['8001'], importance: 'HIGH' },
+    ],
+  });
+
+  const codes = new Set(out.recommendations.map((r) => r.rule_code));
+  assert.equal(codes.has('delivery_issue'), true);
+  assert.equal(codes.has('ad_creative_fatigue'), true);
+  assert.equal(codes.has('crm_high_erroneous_leads'), true);
+  assert.equal(codes.has('crm_uncontacted_leads'), true);
+  assert.equal(codes.has('meta_native_opportunity'), true);
+});
+
+test('39. buildMetaAdsRecommendations respects dismissedKeys and excludes them from active counters', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const out = buildMetaAdsRecommendations({
+    campaigns: [],
+    bundles: [],
+    metaQuality: {
+      total_leads: 20,
+      valid_leads: 15,
+      erroneous_leads: 5,
+      erroneous_rate_pct: 25,
+      uncontacted_leads: 6,
+      effective_valid_cpl: 10,
+      estimated_erroneous_spend: 40,
+      uncontacted_items: [{ days_waiting: 3 }, { days_waiting: 3 }, { days_waiting: 3 }],
+    },
+    dismissedKeys: new Set(['crm_high_erroneous_leads:account']),
+  });
+
+  assert.equal(out.summary.total, 2);
+  assert.equal(out.summary.active_count, 1);
+  assert.equal(out.summary.dismissed_count, 1);
+  assert.equal(out.summary.estimated_savings_usd, 0);
+  assert.equal(out.recommendations[0].dismissed, false);
+  assert.equal(out.recommendations[1].dismissed, true);
+});
+
+test('40. buildMetaAdsRecommendations recommends +20% scaling on winning ACTIVE CBO campaign with strong CRM ROAS', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const cboCamp = {
+    campaign_id: '9001',
+    campaign_name: 'CBO GANADORA',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 100,
+    meta_leads: 15,
+    cpl: 6.67,
+    frequency: 1.8,
+    crm_leads: 12,
+    crm_erroneous_rate_pct: 8,
+    crm_won_deals: 2,
+    crm_won_amount: 600,
+    roas: 6,
+  };
+  const out = buildMetaAdsRecommendations({
+    campaigns: [cboCamp],
+    bundles: [
+      {
+        campaign: cboCamp,
+        budget_level: 'campaign',
+        campaign_daily_budget: 10,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: true,
+        adsets: [],
+        ads: [],
+      },
+    ],
+    guardrailRule: { max_cpl_usd: 18 },
+  });
+
+  const scaleCbo = out.recommendations.find((r) => r.rule_code === 'scale_winner_budget' && r.entity_type === 'campaign');
+  assert.ok(scaleCbo);
+  assert.equal(scaleCbo.target_daily_budget_usd, 12);
+  assert.equal(scaleCbo.is_live_meta_action, true);
+});
