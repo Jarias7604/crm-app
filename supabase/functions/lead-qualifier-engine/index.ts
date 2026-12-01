@@ -1437,28 +1437,52 @@ Deno.serve(async (req: Request) => {
       const now = new Date();
       const nowIso = now.toISOString();
 
-      // Anti-Ban & Session Health Gate: never burn OpenAI tokens or enqueue cold follow-ups
-      // while WhatsApp (+503 7971-8911) is disconnected or near hourly/daily send caps.
-      const [wdRowRes, healRowRes, outboxHourRes, outboxDayRes] = await Promise.all([
+      // Anti-Ban & Session Health Gate: unified budget on +503 7971-8911
+      // AI reserved 4/h · 20/24h + Team reactivations 8/h · 20/24h = max 12/h · 40/24h cold.
+      // Human replies to existing active clients NEVER starve AI follow-ups.
+      const hourCutoffMs = now.getTime() - 60 * 60 * 1000;
+      const dayCutoffMs = now.getTime() - 24 * 60 * 60 * 1000;
+      const [wdRowRes, healRowRes, reactRateRes, aiOutboxDayRes] = await Promise.all([
         supabase.from('whatsapp_bridge_state').select('value').eq('key', 'evo_watchdog').maybeSingle(),
         supabase.from('whatsapp_bridge_state').select('value').eq('key', 'evo_heal').maybeSingle(),
+        supabase.from('whatsapp_bridge_state').select('value').eq('key', 'reactivation_rate').maybeSingle(),
         supabase
           .from('whatsapp_outbox')
-          .select('id', { count: 'exact', head: true })
-          .gte('created_at', new Date(now.getTime() - 60 * 60 * 1000).toISOString()),
-        supabase
-          .from('whatsapp_outbox')
-          .select('id', { count: 'exact', head: true })
-          .gte('created_at', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()),
+          .select('number, created_at')
+          .is('created_by', null)
+          .gte('created_at', new Date(dayCutoffMs).toISOString())
+          .limit(500),
       ]);
       const waConnState = resolveWaSessionStateFromBridge(wdRowRes?.data?.value, healRowRes?.data?.value);
-      let outboxLastHour = Number(outboxHourRes?.count || 0);
-      let outboxLast24h = Number(outboxDayRes?.count || 0);
+      const aiHourNums = new Set<string>();
+      const aiDayNums = new Set<string>();
+      for (const r of (aiOutboxDayRes?.data || []) as Array<{ number?: string; created_at?: string }>) {
+        const t = Date.parse(String(r.created_at || ''));
+        if (!Number.isFinite(t) || t < dayCutoffMs) continue;
+        const norm = String(r.number || '').replace(/\D/g, '');
+        if (!norm) continue;
+        aiDayNums.add(norm);
+        if (t >= hourCutoffMs) aiHourNums.add(norm);
+      }
+      const reactTsList: number[] = Array.isArray(reactRateRes?.data?.value?.timestamps)
+        ? (reactRateRes.data.value.timestamps as string[])
+            .map((s) => Date.parse(String(s)))
+            .filter((t) => Number.isFinite(t) && t >= dayCutoffMs)
+        : [];
+      const teamReactHour = reactTsList.filter((t) => t >= hourCutoffMs).length;
+      const teamReactDay = reactTsList.length;
+
+      const aiLastHour = aiHourNums.size;
+      const aiLast24h = aiDayNums.size;
+      const outboxLastHour = aiLastHour + teamReactHour;
+      const outboxLast24h = aiLast24h + teamReactDay;
       const initialGate = evaluateFollowupAntiBanGate({
         connectionState: waConnState,
         sentInRun: 0,
         outboxLastHour,
         outboxLast24h,
+        aiLastHour,
+        aiLast24h,
       });
       if (!dryRun && !initialGate.allowed) {
         return json({
@@ -1467,6 +1491,10 @@ Deno.serve(async (req: Request) => {
           skipped_all: true,
           reason: initialGate.reason,
           wa_connection_state: waConnState,
+          ai_last_hour: aiLastHour,
+          ai_last_24h: aiLast24h,
+          team_reactivation_last_hour: teamReactHour,
+          team_reactivation_last_24h: teamReactDay,
           outbox_last_hour: outboxLastHour,
           outbox_last_24h: outboxLast24h,
           sent: 0,
@@ -1512,6 +1540,8 @@ Deno.serve(async (req: Request) => {
             sentInRun: sentCount,
             outboxLastHour: outboxLastHour + sentCount,
             outboxLast24h: outboxLast24h + sentCount,
+            aiLastHour: aiLastHour + sentCount,
+            aiLast24h: aiLast24h + sentCount,
           });
           if (!iterGate.allowed) {
             bumpReason(iterGate.reason);

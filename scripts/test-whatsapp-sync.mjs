@@ -18,6 +18,7 @@ async function loadModules() {
   const aiOut = path.join(tmpDir, 'aiHelpers.mjs');
   const msgOut = path.join(tmpDir, 'messageParsing.mjs');
   const safetyOut = path.join(tmpDir, 'bridgeSafety.mjs');
+  const reactSafetyOut = path.join(tmpDir, 'reactivationSafety.mjs');
 
   await esbuild.build({
     entryPoints: [path.resolve('src/services/whatsappSync.ts')],
@@ -93,18 +94,26 @@ async function loadModules() {
       format: 'esm',
       outfile: safetyOut,
     }),
+    esbuild.build({
+      entryPoints: [path.resolve('src/utils/whatsappReactivationSafety.ts')],
+      bundle: true,
+      platform: 'neutral',
+      format: 'esm',
+      outfile: reactSafetyOut,
+    }),
   ]);
 
-  const [waSync, waHelpers, classification, aiHelpers, messageParsing, bridgeSafety] = await Promise.all([
+  const [waSync, waHelpers, classification, aiHelpers, messageParsing, bridgeSafety, reactivationSafety] = await Promise.all([
     import(pathToFileURL(syncOut).href),
     import(pathToFileURL(helpersOut).href),
     import(pathToFileURL(classOut).href),
     import(pathToFileURL(aiOut).href),
     import(pathToFileURL(msgOut).href),
     import(pathToFileURL(safetyOut).href),
+    import(pathToFileURL(reactSafetyOut).href),
   ]);
 
-  return { waSync, waHelpers, classification, aiHelpers, messageParsing, bridgeSafety };
+  return { waSync, waHelpers, classification, aiHelpers, messageParsing, bridgeSafety, reactivationSafety };
 }
 
 let loaded;
@@ -976,4 +985,143 @@ test('20. Outbox bridge anti-ban pacing caps batch <= 5, sleep >= 5s, and pauses
   assert.equal(shouldDrainOutboxNow({ checked_at: '2026-11-30T19:00:00Z', connection_state: 'close' }, null), false);
   assert.equal(shouldDrainOutboxNow({ checked_at: '2026-11-30T19:00:00Z', connection_state: 'connecting' }, null), false);
   assert.equal(shouldDrainOutboxNow(null, null), true); // cold boot allowed
+});
+
+test('21. evaluateReactivationQuota enforces 8/h team cap, 20/24h daily cap, 8AM-6PM SV window, and exact unlock clock', () => {
+  const { evaluateReactivationQuota, REACTIVATION_MAX_PER_HOUR, REACTIVATION_MAX_PER_DAY } = loaded.bridgeSafety;
+  assert.equal(REACTIVATION_MAX_PER_HOUR, 8);
+  assert.equal(REACTIVATION_MAX_PER_DAY, 20);
+
+  // 1:30 PM El Salvador = 19:30 UTC (inside 8:00 AM - 6:00 PM SV)
+  const sv1330 = Date.parse('2026-12-01T19:30:00Z');
+  const fresh = evaluateReactivationQuota({
+    nowMs: sv1330,
+    connectionState: 'open',
+    teamTimestampsMs: [],
+    aiHourDistinctCount: 2,
+    aiDayDistinctCount: 5,
+  });
+  assert.equal(fresh.can_send_now, true);
+  assert.equal(fresh.remaining_now, 8);
+  assert.equal(fresh.status_level, 'ok');
+  assert.equal(fresh.ai.reserved_hour, 4);
+  assert.equal(fresh.ai.reserved_day, 20);
+
+  // 8 sends between 1:05 PM SV (19:05Z) and 1:19 PM SV (19:19Z) -> blocked until 2:06 p. m. SV!
+  const eightSends = Array.from({ length: 8 }, (_, idx) => Date.parse('2026-12-01T19:05:00Z') + idx * 120_000);
+  const hourBlocked = evaluateReactivationQuota({
+    nowMs: sv1330,
+    connectionState: 'open',
+    teamTimestampsMs: eightSends,
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+  });
+  assert.equal(hourBlocked.can_send_now, false);
+  assert.equal(hourBlocked.block_reason, 'team_hourly_limit');
+  assert.equal(hourBlocked.next_allowed_label, 'hoy a las 2:06 p. m.');
+  assert.match(hourBlocked.block_message, /2:06 p\. m\./);
+
+  // 8 sends starting 5:15 PM SV (23:15Z) evaluated at 5:35 PM SV -> rolls past 6 PM, snaps to tomorrow 8:00 a. m.!
+  const lateSends = Array.from({ length: 8 }, (_, idx) => Date.parse('2026-12-01T23:15:00Z') + idx * 120_000);
+  const lateBlocked = evaluateReactivationQuota({
+    nowMs: Date.parse('2026-12-01T23:35:00Z'),
+    connectionState: 'open',
+    teamTimestampsMs: lateSends,
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+  });
+  assert.equal(lateBlocked.can_send_now, false);
+  assert.equal(lateBlocked.next_allowed_label, 'mañana a las 8:00 a. m.');
+
+  // Outside business hours: 7:30 PM SV (01:30Z next UTC day) -> blocked until tomorrow 8:00 a. m.
+  const night = evaluateReactivationQuota({
+    nowMs: Date.parse('2026-12-02T01:30:00Z'),
+    connectionState: 'open',
+    teamTimestampsMs: [],
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+  });
+  assert.equal(night.can_send_now, false);
+  assert.equal(night.block_reason, 'outside_business_hours');
+  assert.equal(night.next_allowed_label, 'mañana a las 8:00 a. m.');
+
+  // 20 sends over last 12h -> team_daily_limit
+  const twentySends = Array.from({ length: 20 }, (_, idx) => sv1330 - (idx + 1) * 15 * 60_000);
+  const dayBlocked = evaluateReactivationQuota({
+    nowMs: sv1330,
+    connectionState: 'open',
+    teamTimestampsMs: twentySends,
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+  });
+  assert.equal(dayBlocked.can_send_now, false);
+  assert.equal(dayBlocked.block_reason, 'team_daily_limit');
+
+  // Disconnected session -> whatsapp_disconnected
+  const disc = evaluateReactivationQuota({
+    nowMs: sv1330,
+    connectionState: 'close',
+    teamTimestampsMs: [],
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+  });
+  assert.equal(disc.can_send_now, false);
+  assert.equal(disc.block_reason, 'whatsapp_disconnected');
+});
+
+test('22. evaluateReactivationQuota enforces 45s human pacing gap on send while keeping UI remaining count visible', () => {
+  const { evaluateReactivationQuota } = loaded.bridgeSafety;
+  const nowMs = Date.parse('2026-12-01T19:30:00Z');
+  const twelveSecAgo = [nowMs - 12_000];
+
+  const uiStatus = evaluateReactivationQuota({
+    nowMs,
+    connectionState: 'open',
+    teamTimestampsMs: twelveSecAgo,
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+    enforceMinGap: false,
+  });
+  assert.equal(uiStatus.can_send_now, true);
+  assert.equal(uiStatus.remaining_now, 7);
+  assert.equal(uiStatus.cooldown_seconds, 33);
+
+  const serverSend = evaluateReactivationQuota({
+    nowMs,
+    connectionState: 'open',
+    teamTimestampsMs: twelveSecAgo,
+    aiHourDistinctCount: 0,
+    aiDayDistinctCount: 0,
+    enforceMinGap: true,
+  });
+  assert.equal(serverSend.can_send_now, false);
+  assert.equal(serverSend.block_reason, 'min_gap_cooldown');
+  assert.equal(serverSend.wait_seconds, 33);
+});
+
+test('23. Frontend reactivation safety helpers fix "de General", randomize 45-75s pacing, and produce 5 distinct natural text variations', () => {
+  const {
+    resolveCompanySignatureName,
+    pickHumanDelaySeconds,
+    buildVariedReactivationMessage,
+  } = loaded.reactivationSafety;
+
+  assert.equal(resolveCompanySignatureName('General'), 'Arias Defense');
+  assert.equal(resolveCompanySignatureName('  general  '), 'Arias Defense');
+  assert.equal(resolveCompanySignatureName(''), 'Arias Defense');
+  assert.equal(resolveCompanySignatureName('Arias Defense ERP'), 'Arias Defense ERP');
+
+  const dMin = pickHumanDelaySeconds(45, 75, () => 0);
+  const dMax = pickHumanDelaySeconds(45, 75, () => 0.9999);
+  assert.equal(dMin, 45);
+  assert.equal(dMax, 75);
+
+  const tpl =
+    'Hola Doris, le saluda Grecia Vazquez de Arias Defense. Sé que a veces los mensajes se pasan; ¿le comparto una cotización?';
+  const variants = [0, 1, 2, 3, 4].map((idx) => buildVariedReactivationMessage(tpl, idx));
+  assert.equal(new Set(variants).size, 5, '5 lead indices must generate 5 distinct natural phrasings');
+  for (const v of variants) {
+    assert.ok(v.includes('Doris'), `Variant lost recipient name: ${v}`);
+    assert.ok(v.includes('Grecia Vazquez de Arias Defense'), `Variant lost sender signature: ${v}`);
+  }
 });

@@ -50,6 +50,9 @@ import {
 } from './bridgeState.ts';
 import {
   evaluateWatchdogHealDecision,
+  evaluateReactivationQuota,
+  resolveEffectiveWaConnectionState,
+  type ReactivationQuotaStatus,
 } from './bridgeSafety.ts';
 import {
   normalizeGreetingText,
@@ -703,6 +706,7 @@ serve(async (req: Request) => {
       'get_ai_config', 'test_openai', 'save_ai_config', 'save_ai_prompt', 'set_ticket_channel',
       'draft_technical_ticket', 'set_technical_ticket', 'cleanup_auto_junk_tickets',
       'promote_to_lead', 'classify_contact', 'update_lead_status', 'send_reply', 'send_media', 'send_reactivation',
+      'reactivation_quota_status',
       'retry_media', 'retry_outbox', 'bridge_status', 'rescope_now', 'request_history_import', 'request_evo_heal',
       'get_wa_team_access', 'set_wa_user_access', 'set_qualifier_thread_state',
     ];
@@ -750,6 +754,8 @@ serve(async (req: Request) => {
           return await handleSetQualifierThreadState(supabase, caller, payload);
         case 'send_reactivation':
           return await handleSendReactivation(supabase, caller, payload);
+        case 'reactivation_quota_status':
+          return await handleReactivationQuotaStatus(supabase);
         case 'retry_media':
           return await handleRetryMedia(supabase, caller, payload);
         case 'retry_outbox':
@@ -3791,6 +3797,78 @@ async function handleSendMedia(supabase: any, caller: Caller, payload: any): Pro
   return json({ ok: true, comment, outbox_id: outboxId });
 }
 
+async function loadUnifiedAntiBanQuota(
+  supabase: any,
+  opts?: { enforceMinGap?: boolean },
+): Promise<{ quota: ReactivationQuotaStatus; recentTimestamps: string[] }> {
+  const now = new Date();
+  const nowMs = now.getTime();
+  const dayCutoffMs = nowMs - 24 * 60 * 60 * 1000;
+  const hourCutoffMs = nowMs - 60 * 60 * 1000;
+  const dayCutoffIso = new Date(dayCutoffMs).toISOString();
+
+  const [wdState, healState, rateState, aiOutboxRes] = await Promise.all([
+    getBridgeState(supabase, 'evo_watchdog'),
+    getBridgeState(supabase, 'evo_heal'),
+    getBridgeState(supabase, 'reactivation_rate'),
+    supabase
+      .from('whatsapp_outbox')
+      .select('number, created_at')
+      .is('created_by', null)
+      .gte('created_at', dayCutoffIso)
+      .order('created_at', { ascending: true })
+      .limit(500),
+  ]);
+
+  const effectiveConnState = resolveEffectiveWaConnectionState(wdState, healState);
+
+  const recentTimestamps = Array.isArray(rateState?.timestamps)
+    ? (rateState.timestamps as string[]).filter((ts) => {
+        const t = Date.parse(String(ts));
+        return Number.isFinite(t) && t >= dayCutoffMs;
+      })
+    : [];
+  const teamTimestampsMs = recentTimestamps.map((ts) => Date.parse(ts)).filter((t) => Number.isFinite(t));
+
+  // Count distinct cold AI recipients in last 1h & 24h so multi-turn warm chats count as 1 recipient
+  const aiDayNumbers = new Set<string>();
+  const aiHourNumbers = new Set<string>();
+  let aiOldestDayMs: number | null = null;
+  let aiOldestHourMs: number | null = null;
+  for (const row of (aiOutboxRes?.data || []) as Array<{ number?: string; created_at?: string }>) {
+    const t = Date.parse(String(row.created_at || ''));
+    if (!Number.isFinite(t) || t < dayCutoffMs) continue;
+    const norm = digits(String(row.number || ''));
+    if (!norm) continue;
+    if (!aiDayNumbers.has(norm)) {
+      aiDayNumbers.add(norm);
+      if (aiOldestDayMs === null || t < aiOldestDayMs) aiOldestDayMs = t;
+    }
+    if (t >= hourCutoffMs && !aiHourNumbers.has(norm)) {
+      aiHourNumbers.add(norm);
+      if (aiOldestHourMs === null || t < aiOldestHourMs) aiOldestHourMs = t;
+    }
+  }
+
+  const quota = evaluateReactivationQuota({
+    nowMs,
+    connectionState: effectiveConnState,
+    teamTimestampsMs,
+    aiHourDistinctCount: aiHourNumbers.size,
+    aiDayDistinctCount: aiDayNumbers.size,
+    aiOldestHourMs,
+    aiOldestDayMs,
+    enforceMinGap: Boolean(opts?.enforceMinGap),
+  });
+
+  return { quota, recentTimestamps };
+}
+
+async function handleReactivationQuotaStatus(supabase: any): Promise<Response> {
+  const { quota } = await loadUnifiedAntiBanQuota(supabase, { enforceMinGap: false });
+  return json({ ok: true, quota });
+}
+
 async function handleSendReactivation(supabase: any, caller: Caller, payload: any): Promise<Response> {
   if (!caller.isAdmin && !caller.scopes.includes('leads')) {
     return json({ ok: false, error: 'Sin permiso para enviar reactivaciones de Leads' }, 403);
@@ -3821,67 +3899,25 @@ async function handleSendReactivation(supabase: any, caller: Caller, payload: an
   const now = new Date();
   const nowIso = now.toISOString();
 
-  // Hard Anti-Ban & session guard: never queue cold reactivations while WhatsApp is disconnected or over safe limits
-  const [wdState, healState, rateState] = await Promise.all([
-    getBridgeState(supabase, 'evo_watchdog'),
-    getBridgeState(supabase, 'evo_heal'),
-    getBridgeState(supabase, 'reactivation_rate'),
-  ]);
-  const wdTs = wdState?.checked_at ? new Date(wdState.checked_at).getTime() : 0;
-  const healTs = healState?.completed_at ? new Date(healState.completed_at).getTime() : 0;
-  const effectiveConnState = healTs >= wdTs
-    ? (healState?.connection_after || wdState?.connection_state || null)
-    : (wdState?.connection_state || healState?.connection_after || null);
-  if (effectiveConnState && effectiveConnState !== 'open') {
+  // Unified Anti-Ban & session guard: Team (8/h · 20/24h · 45s min gap) + AI Reserved (4/h · 20/24h) = Global 12/h · 40/24h
+  const { quota: preQuota, recentTimestamps } = await loadUnifiedAntiBanQuota(supabase, { enforceMinGap: true });
+  if (!preQuota.can_send_now) {
+    const isDisc = preQuota.block_reason === 'whatsapp_disconnected';
     return json(
       {
         ok: false,
-        disconnected: true,
-        error: 'WhatsApp (+503 7971-8911) está desconectado o restringido. Reconecta la sesión antes de enviar reactivaciones.',
+        disconnected: isDisc,
+        rate_limited: !isDisc,
+        block_reason: preQuota.block_reason,
+        next_allowed_at: preQuota.next_allowed_at,
+        next_allowed_label: preQuota.next_allowed_label,
+        next_allowed_time_short: preQuota.next_allowed_time_short,
+        wait_minutes: preQuota.wait_minutes,
+        wait_seconds: preQuota.wait_seconds,
+        quota: preQuota,
+        error: preQuota.block_message,
       },
-      503,
-    );
-  }
-
-  const nowMs = now.getTime();
-  const dayCutoff = nowMs - 24 * 60 * 60 * 1000;
-  const hourCutoff = nowMs - 60 * 60 * 1000;
-  const recentTimestamps = Array.isArray(rateState?.timestamps)
-    ? (rateState.timestamps as string[]).filter((ts) => {
-        const t = Date.parse(String(ts));
-        return Number.isFinite(t) && t >= dayCutoff;
-      })
-    : [];
-  const lastHourCount = recentTimestamps.filter((ts) => Date.parse(ts) >= hourCutoff).length;
-  const latestSendMs = recentTimestamps.reduce((max, ts) => Math.max(max, Date.parse(ts) || 0), 0);
-  if (recentTimestamps.length >= 60) {
-    return json(
-      {
-        ok: false,
-        rate_limited: true,
-        error: 'Escudo Anti-Ban: límite diario alcanzado (60 reactivaciones/24h). Espera para proteger el número +503 7971-8911.',
-      },
-      429,
-    );
-  }
-  if (lastHourCount >= 20) {
-    return json(
-      {
-        ok: false,
-        rate_limited: true,
-        error: 'Escudo Anti-Ban: límite por hora alcanzado (20 reactivaciones/hora). Continúa en la siguiente hora.',
-      },
-      429,
-    );
-  }
-  if (latestSendMs > 0 && nowMs - latestSendMs < 20_000) {
-    return json(
-      {
-        ok: false,
-        rate_limited: true,
-        error: 'Escudo Anti-Ban: pausa mínima de 20 segundos entre envíos de reactivación.',
-      },
-      429,
+      isDisc ? 503 : 429,
     );
   }
 
@@ -4225,11 +4261,14 @@ async function handleSendReactivation(supabase: any, caller: Caller, payload: an
     }
   }
 
+  const updatedQuotaRes = await loadUnifiedAntiBanQuota(supabase, { enforceMinGap: false }).catch(() => null);
+
   return json({
     ok: true,
     ticket_id: ticketId,
     outbox_id: outboxId,
     touch: nextTouchNumber,
     comment: commentRow,
+    quota: updatedQuotaRes?.quota || null,
   });
 }

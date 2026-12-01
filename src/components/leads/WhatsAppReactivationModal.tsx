@@ -22,6 +22,15 @@ import {
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabase';
 import type { Lead } from '../../types';
+import { WhatsAppAntiBanQuotaBanner } from '../support/WhatsAppAntiBanQuotaBanner';
+import {
+  type ReactivationQuotaStatus,
+  SAFE_MIN_DELAY_SECONDS,
+  SAFE_MAX_DELAY_SECONDS,
+  resolveCompanySignatureName,
+  buildVariedReactivationMessage,
+  pickHumanDelaySeconds,
+} from '../../utils/whatsappReactivationSafety';
 
 export interface ReactivationTouchInfo {
   touch: number;
@@ -226,7 +235,7 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
   const [productFilter, setProductFilter] = useState<string>('all');
   const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
   const [companyName, setCompanyName] = useState<string>('');
-  const [batchLimit, setBatchLimit] = useState<number>(20);
+  const [batchLimit, setBatchLimit] = useState<number>(8);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [hideAlreadyInCampaign, setHideAlreadyInCampaign] = useState<boolean>(true);
   const [includeLandlines, setIncludeLandlines] = useState<boolean | null>(null);
@@ -237,7 +246,14 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialTemplate.id);
   const [messageTemplate, setMessageTemplate] = useState<string>(initialTemplate.body);
-  const [delaySeconds, setDelaySeconds] = useState<number>(25);
+  const [delaySeconds, setDelaySeconds] = useState<number>(SAFE_MIN_DELAY_SECONDS);
+  const [autoVaryText, setAutoVaryText] = useState<boolean>(true);
+
+  // Live Unified Anti-Ban Quota Semaphore (+503 7971-8911)
+  const [quotaStatus, setQuotaStatus] = useState<ReactivationQuotaStatus | null>(null);
+  const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [pauseCountdownSec, setPauseCountdownSec] = useState<number>(0);
 
   // Media attachment state (Flyer Image, Video MP4, or PDF)
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -317,8 +333,36 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
     return raw;
   }, [currentUser.full_name, currentUser.email]);
 
+  const fetchLiveQuotaStatus = async (silent = false) => {
+    if (!silent) setQuotaLoading(true);
+    setQuotaError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('evolution-whatsapp-webhook', {
+        body: { action: 'reactivation_quota_status' },
+      });
+      if (error || !data?.ok || !data?.quota) {
+        throw new Error(error?.message || data?.error || 'Sin respuesta de cupo');
+      }
+      setQuotaStatus(data.quota as ReactivationQuotaStatus);
+    } catch (err: any) {
+      setQuotaError(String(err?.message || 'Error consultando cupo'));
+    } finally {
+      if (!silent) setQuotaLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchLiveQuotaStatus(false);
+    const iv = window.setInterval(() => {
+      if (!isSending) fetchLiveQuotaStatus(true);
+    }, 25_000);
+    return () => window.clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, isSending]);
+
   const sellerSignature = useMemo(() => {
-    const cleanCompany = companyName.trim();
+    const cleanCompany = resolveCompanySignatureName(companyName);
     if (!cleanCompany) return sellerDisplayName;
     if (sellerDisplayName.toLowerCase().includes(cleanCompany.toLowerCase())) {
       return sellerDisplayName;
@@ -575,11 +619,18 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseLeadsWithPhone, isResendMode, resendTimingFilter, inactivityFilter, stageFilter, productFilter, searchQuery, touchInfoByLeadId, productNameById]);
 
-  // Apply batch limit (e.g. 25, 50, 100, or all)
+  // Apply safe batch limit (always capped by hourly Anti-Ban limit <= 8 and live remaining quota)
+  const effectiveBatchLimit = useMemo(() => {
+    const safeUserLimit = Math.max(1, Math.min(8, batchLimit || 8));
+    if (quotaStatus && quotaStatus.can_send_now && quotaStatus.remaining_now > 0) {
+      return Math.min(safeUserLimit, quotaStatus.remaining_now);
+    }
+    return safeUserLimit;
+  }, [batchLimit, quotaStatus]);
+
   const limitedLeads = useMemo(() => {
-    if (batchLimit <= 0) return matchingLeads;
-    return matchingLeads.slice(0, batchLimit);
-  }, [matchingLeads, batchLimit]);
+    return matchingLeads.slice(0, effectiveBatchLimit);
+  }, [matchingLeads, effectiveBatchLimit]);
 
   // Final active leads to send (excluding unchecked rows)
   const activeBatchLeads = useMemo(
@@ -654,11 +705,16 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
     );
   }, [previewLeadId, activeBatchLeads, limitedLeads]);
 
-  const previewText = useMemo(
-    () => renderPersonalizedMessage(previewLead, messageTemplate),
+  const previewLeadIndex = useMemo(() => {
+    const idx = limitedLeads.findIndex((l) => l.id === previewLead.id);
+    return idx >= 0 ? idx : 0;
+  }, [limitedLeads, previewLead.id]);
+
+  const previewText = useMemo(() => {
+    const base = renderPersonalizedMessage(previewLead, messageTemplate);
+    return autoVaryText ? buildVariedReactivationMessage(base, previewLeadIndex) : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [previewLead, messageTemplate, sellerDisplayName]
-  );
+  }, [previewLead, previewLeadIndex, messageTemplate, sellerSignature, autoVaryText]);
 
   if (!isOpen) return null;
 
@@ -687,12 +743,14 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
 
   const sendSingleLeadReactivation = async (
     lead: Lead,
+    leadIndex: number,
     campaignTag: string,
     uploadedMedia?: { path: string; name: string; mime: string; size: number } | null
   ) => {
     const normalizedPhone = normalizeWhatsAppPhone(lead.phone, true);
     if (!normalizedPhone) throw new Error('Teléfono inválido');
-    const personalizedText = renderPersonalizedMessage(lead, messageTemplate);
+    const baseText = renderPersonalizedMessage(lead, messageTemplate);
+    const personalizedText = autoVaryText ? buildVariedReactivationMessage(baseText, leadIndex) : baseText;
     const touchInfo = touchInfoByLeadId[lead.id];
 
     const { data: sendRes, error: sendErr } = await supabase.functions.invoke('evolution-whatsapp-webhook', {
@@ -712,18 +770,49 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
       },
     });
 
+    if (sendRes?.quota) {
+      setQuotaStatus(sendRes.quota as ReactivationQuotaStatus);
+    }
+
     if (sendRes && sendRes.ok === false && sendRes.skipped) {
-      // Server refused on purpose (Erróneo/Perdido or already sent < 24h): not an error, nothing was sent.
+      // Server refused on purpose (Erróneo or already sent < 24h): not an error, nothing was sent.
       return { skipped: true, reason: String(sendRes.error || 'Omitido') };
     }
     if (sendErr || !sendRes || sendRes.ok === false) {
-      throw new Error(sendErr?.message || sendRes?.error || 'No se pudo enviar el mensaje de WhatsApp');
+      let friendlyMsg = sendRes?.error || sendErr?.message || 'No se pudo enviar el mensaje de WhatsApp';
+      // Extract rich JSON payload from HTTP 429 / 503 FunctionsHttpError
+      const errCtx = (sendErr as any)?.context;
+      if (errCtx && typeof errCtx.json === 'function') {
+        try {
+          const errBody = await errCtx.json();
+          if (errBody?.quota) {
+            setQuotaStatus(errBody.quota as ReactivationQuotaStatus);
+          }
+          if (errBody?.error) {
+            friendlyMsg = String(errBody.error);
+          }
+        } catch {
+          // fallback to existing message
+        }
+      }
+      throw new Error(friendlyMsg);
     }
     return { skipped: false, reason: '' };
   };
 
   const handleStartBatch = async () => {
     if (activeBatchLeads.length === 0 || !messageTemplate.trim()) return;
+    if (quotaStatus && !quotaStatus.can_send_now) {
+      toast.error(quotaStatus.block_message || 'Envío pausado por el Escudo Anti-Ban', { duration: 6000 });
+      return;
+    }
+    const maxAllowedNow = quotaStatus ? Math.max(0, quotaStatus.remaining_now) : 8;
+    const leadsToSend = activeBatchLeads.slice(0, maxAllowedNow);
+    if (leadsToSend.length === 0) {
+      toast.error(quotaStatus?.block_message || 'No hay cupo disponible en esta hora', { duration: 6000 });
+      return;
+    }
+
     setIsSending(true);
     setIsFinished(false);
     setSentCount(0);
@@ -731,6 +820,7 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
     setSkippedCount(0);
     setLastErrorMsg('');
     setLastSkipMsg('');
+    setPauseCountdownSec(0);
     abortRef.current = false;
 
     const cleanCampaignTag = campaignName.trim() || 'Reactivación WhatsApp';
@@ -768,14 +858,14 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
     }
 
     let consecutiveErrors = 0;
-    for (let i = 0; i < activeBatchLeads.length; i++) {
+    for (let i = 0; i < leadsToSend.length; i++) {
       if (abortRef.current) break;
-      const lead = activeBatchLeads[i];
+      const lead = leadsToSend[i];
       setCurrentLeadName(`${lead.name} (${lead.phone})`);
       let sentOk = false;
 
       try {
-        const res = await sendSingleLeadReactivation(lead, cleanCampaignTag, uploadedMedia);
+        const res = await sendSingleLeadReactivation(lead, i, cleanCampaignTag, uploadedMedia);
         consecutiveErrors = 0;
         if (res.skipped) {
           skipped++;
@@ -795,32 +885,40 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
         setFailedCount(fail);
         lastErr = String(err?.message || 'Error al enviar');
         setLastErrorMsg(lastErr);
-        if (/Anti-Ban|desconectado|restringido|429|503/i.test(lastErr) || consecutiveErrors >= 3) {
+        if (/Anti-Ban|horario seguro|límite|cupo|desconectado|restringido|429|503/i.test(lastErr) || consecutiveErrors >= 3) {
           abortRef.current = true;
-          toast.error(lastErr, { duration: 6000 });
+          toast.error(lastErr, { duration: 7000 });
           break;
         }
       }
 
-      if (sentOk && i < activeBatchLeads.length - 1 && !abortRef.current) {
-        const baseSec = Math.max(20, delaySeconds);
-        const jitterMs = Math.round((baseSec + Math.random() * 12) * 1000);
-        await new Promise((resolve) => setTimeout(resolve, jitterMs));
+      if (sentOk && i < leadsToSend.length - 1 && !abortRef.current) {
+        const minSec = Math.max(SAFE_MIN_DELAY_SECONDS, delaySeconds);
+        const maxSec = Math.max(minSec + 30, SAFE_MAX_DELAY_SECONDS);
+        const totalWaitSec = pickHumanDelaySeconds(minSec, maxSec);
+        for (let rem = totalWaitSec; rem > 0; rem--) {
+          if (abortRef.current) break;
+          setPauseCountdownSec(rem);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        setPauseCountdownSec(0);
       }
     }
 
+    setPauseCountdownSec(0);
     setIsSending(false);
     setIsFinished(true);
     setCurrentLeadName('');
+    fetchLiveQuotaStatus(true);
     const skipTxt = skipped > 0 ? ` · Omitidos: ${skipped}` : '';
     if (ok > 0 && fail === 0) {
       toast.success(`Enviados: ${ok}${skipTxt}`);
       onCompleted?.();
     } else if (ok > 0 && fail > 0) {
-      toast.success(`Enviados: ${ok} · Con error: ${fail}${skipTxt} (${lastErr})`);
+      toast.success(`Enviados: ${ok} · Pausado/error: ${fail}${skipTxt} (${lastErr})`);
       onCompleted?.();
     } else if (fail > 0) {
-      toast.error(`No se pudieron enviar los mensajes (${fail} fallidos)${skipTxt}: ${lastErr}`);
+      toast.error(`Envío detenido (${fail}): ${lastErr}`, { duration: 6500 });
     } else if (skipped > 0) {
       toast(`Nada enviado · Omitidos: ${skipped} (${lastSkip})`);
       onCompleted?.();
@@ -957,6 +1055,16 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
           )}
         </div>
 
+        {/* ── LIVE ANTI-BAN QUOTA SEMAPHORE (+503 7971-8911) ── */}
+        <WhatsAppAntiBanQuotaBanner
+          mode="reactivation"
+          quota={quotaStatus}
+          loading={quotaLoading}
+          error={quotaError}
+          onRefresh={() => fetchLiveQuotaStatus(false)}
+          selectedCount={activeBatchLeads.length}
+        />
+
         {/* ── UNIFIED FILTER BAR ── */}
         <div className="px-6 py-2.5 bg-slate-50/80 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           {isResendMode ? (
@@ -1073,14 +1181,14 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
               disabled={isSending}
               value={batchLimit}
               onChange={(e) => {
-                setBatchLimit(Number(e.target.value));
+                setBatchLimit(Math.min(8, Math.max(1, Number(e.target.value))));
                 setExcludedIds(new Set());
               }}
               className="px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 text-xs font-semibold text-indigo-700 focus:outline-none"
             >
-              <option value={10}>Lote: 10 prospectos (Ultra seguro)</option>
-              <option value={20}>Lote: 20 prospectos (Recomendado · máx/hora)</option>
-              <option value={30}>Lote: 30 prospectos (Límite máximo)</option>
+              <option value={4}>Lote: 4 prospectos (Ultra seguro)</option>
+              <option value={6}>Lote: 6 prospectos (Balanceado)</option>
+              <option value={8}>Lote: 8 prospectos (Máx. seguro/hora)</option>
             </select>
           </div>
         </div>
@@ -1291,17 +1399,15 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
             </div>
 
             {matchingLeads.length > limitedLeads.length && (
-              <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200/70 text-[11px] text-slate-500 flex items-center justify-between shrink-0">
+              <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200/70 text-[11px] text-slate-500 flex items-center justify-between gap-2 shrink-0">
                 <span>
-                  Mostrando <b>{limitedLeads.length}</b> de <b>{matchingLeads.length}</b>
+                  Mostrando <b>{limitedLeads.length}</b> de <b>{matchingLeads.length}</b> (tope seguro: máx. {effectiveBatchLimit} ahora)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setBatchLimit(0)}
-                  className="text-indigo-600 font-semibold hover:underline"
-                >
-                  Ver todos
-                </button>
+                {quotaStatus?.next_refill_label && (
+                  <span className="text-indigo-700 font-semibold shrink-0">
+                    Siguiente lote: {quotaStatus.next_refill_label}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -1366,9 +1472,16 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
                     </button>
                   ))}
                 </div>
-                <span className="text-[11px] text-slate-400">
-                  Se personaliza automáticamente para cada prospecto
-                </span>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    disabled={isSending}
+                    checked={autoVaryText}
+                    onChange={(e) => setAutoVaryText(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Variar saludo/cierre automáticamente (Anti-Spam)</span>
+                </label>
               </div>
             </div>
 
@@ -1513,7 +1626,11 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
                     {isSending ? (
                       <>
                         <Loader2 className="w-4 h-4 text-indigo-600 animate-spin" />
-                        <span>Enviando a: {currentLeadName}</span>
+                        <span>
+                          {pauseCountdownSec > 0
+                            ? `Pausa humana Anti-Ban: ${pauseCountdownSec}s para el siguiente prospecto…`
+                            : `Enviando a: ${currentLeadName}`}
+                        </span>
                       </>
                     ) : (
                       <>
@@ -1559,20 +1676,19 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
           <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Escudo Anti-Ban (máx. 20/h · 60/día) · Pausa:</span>
+              <span>Escudo Anti-Ban (8/h · 20/día + IA protegida) · Pausa:</span>
             </span>
             <select
               disabled={isSending}
               value={delaySeconds}
-              onChange={(e) => setDelaySeconds(Math.max(20, Number(e.target.value)))}
+              onChange={(e) => setDelaySeconds(Math.max(SAFE_MIN_DELAY_SECONDS, Number(e.target.value)))}
               className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none"
             >
-              <option value={25}>25–37s (Recomendado)</option>
-              <option value={35}>35–47s (Ultra seguro)</option>
-              <option value={45}>45–57s (Máxima protección)</option>
+              <option value={45}>45–75s aleatorio (Recomendado · Anti-Ban)</option>
+              <option value={60}>60–90s aleatorio (Máxima protección)</option>
             </select>
             <span className="text-slate-400">
-              · Tiempo estimado: <b className="text-slate-600">~{Math.max(1, Math.ceil((activeBatchLeads.length * (delaySeconds + 6)) / 60))} min</b>
+              · Tiempo estimado: <b className="text-slate-600">~{Math.max(1, Math.ceil((activeBatchLeads.length * (delaySeconds + 15)) / 60))} min</b>
             </span>
           </div>
 
@@ -1615,19 +1731,35 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
                 >
                   Cancelar
                 </button>
-                <button
-                  type="button"
-                  disabled={activeBatchLeads.length === 0 || !messageTemplate.trim()}
-                  onClick={handleStartBatch}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shadow-2xs transition"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>
-                    {isResendMode
-                      ? `Reenviar a ${activeBatchLeads.length} prospectos`
-                      : `Enviar a ${activeBatchLeads.length} prospectos`}
-                  </span>
-                </button>
+                {(() => {
+                  const isQuotaBlocked = Boolean(quotaStatus && !quotaStatus.can_send_now);
+                  const sendDisabled = isQuotaBlocked || quotaLoading || activeBatchLeads.length === 0 || !messageTemplate.trim();
+                  const blockedLabel = isQuotaBlocked
+                    ? quotaStatus?.block_reason === 'whatsapp_disconnected'
+                      ? 'Bloqueado · WhatsApp desconectado'
+                      : quotaStatus?.next_allowed_label
+                      ? `Bloqueado hasta ${quotaStatus.next_allowed_label}`
+                      : 'Bloqueado por Escudo Anti-Ban'
+                    : isResendMode
+                    ? `Reenviar a ${activeBatchLeads.length} prospectos`
+                    : `Enviar a ${activeBatchLeads.length} prospectos`;
+                  return (
+                    <button
+                      type="button"
+                      disabled={sendDisabled}
+                      title={isQuotaBlocked ? quotaStatus?.block_message : undefined}
+                      onClick={handleStartBatch}
+                      className={`inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-white text-xs font-semibold shadow-2xs transition ${
+                        isQuotaBlocked
+                          ? 'bg-rose-600/80 cursor-not-allowed'
+                          : 'bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50'
+                      }`}
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{blockedLabel}</span>
+                    </button>
+                  );
+                })()}
               </>
             )}
           </div>

@@ -481,8 +481,12 @@ test('15. Formats military HH:mm times and business hours ranges into 12-hour AM
   );
 });
 
-test('16. evaluateFollowupAntiBanGate blocks disconnected WhatsApp and enforces per-run (4), hourly (18), and daily (55) caps', () => {
+test('16. evaluateFollowupAntiBanGate blocks disconnected WhatsApp and enforces reserved AI (4/h · 20/d) and global (12/h · 40/d) caps', () => {
   assert.ok(mod.SILENT_FOLLOWUP_MAX_PER_RUN <= 4);
+  assert.equal(mod.SILENT_FOLLOWUP_MAX_AI_PER_HOUR, 4);
+  assert.equal(mod.SILENT_FOLLOWUP_MAX_AI_PER_DAY, 20);
+  assert.equal(mod.SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR, 12);
+  assert.equal(mod.SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY, 40);
 
   const disconn = mod.evaluateFollowupAntiBanGate({
     connectionState: 'close',
@@ -502,10 +506,32 @@ test('16. evaluateFollowupAntiBanGate blocks disconnected WhatsApp and enforces 
   assert.equal(batchCap.allowed, false);
   assert.equal(batchCap.reason, 'per_run_batch_cap');
 
+  const aiHourCap = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'open',
+    sentInRun: 0,
+    outboxLastHour: 4,
+    outboxLast24h: 10,
+    aiLastHour: 4,
+    aiLast24h: 10,
+  });
+  assert.equal(aiHourCap.allowed, false);
+  assert.equal(aiHourCap.reason, 'ai_hourly_reserved_cap');
+
+  const aiDayCap = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'open',
+    sentInRun: 0,
+    outboxLastHour: 0,
+    outboxLast24h: 20,
+    aiLastHour: 0,
+    aiLast24h: 20,
+  });
+  assert.equal(aiDayCap.allowed, false);
+  assert.equal(aiDayCap.reason, 'ai_daily_reserved_cap');
+
   const hourCap = mod.evaluateFollowupAntiBanGate({
     connectionState: 'open',
     sentInRun: 0,
-    outboxLastHour: 18,
+    outboxLastHour: 12,
     outboxLast24h: 20,
   });
   assert.equal(hourCap.allowed, false);
@@ -515,17 +541,20 @@ test('16. evaluateFollowupAntiBanGate blocks disconnected WhatsApp and enforces 
     connectionState: 'open',
     sentInRun: 0,
     outboxLastHour: 2,
-    outboxLast24h: 55,
+    outboxLast24h: 40,
   });
   assert.equal(dayCap.allowed, false);
   assert.equal(dayCap.reason, 'daily_anti_ban_cap');
 
-  const ok = mod.evaluateFollowupAntiBanGate({
+  // Even if team used 8/h, AI still has its 4/h reserved slots available (global 8 < 12)!
+  const okWithTeam = mod.evaluateFollowupAntiBanGate({
     connectionState: 'open',
     sentInRun: 1,
-    outboxLastHour: 5,
-    outboxLast24h: 12,
+    outboxLastHour: 9,
+    outboxLast24h: 21,
+    aiLastHour: 1,
+    aiLast24h: 1,
   });
-  assert.equal(ok.allowed, true);
-  assert.equal(ok.remainingInRun, 3);
+  assert.equal(okWithTeam.allowed, true);
+  assert.equal(okWithTeam.remainingInRun, 3);
 });

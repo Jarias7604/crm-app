@@ -1051,9 +1051,12 @@ export function formatBusinessHoursRange(
 }
 
 // ── WhatsApp Anti-Ban & Session Gate for Silent AI Follow-ups ────────────────
+// Unified budget on +503 7971-8911: AI reserved 4/h · 20/24h; Team reactivations 8/h · 20/24h; Global cold 12/h · 40/24h.
 export const SILENT_FOLLOWUP_MAX_PER_RUN = 4;
-export const SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR = 18;
-export const SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY = 55;
+export const SILENT_FOLLOWUP_MAX_AI_PER_HOUR = 4;
+export const SILENT_FOLLOWUP_MAX_AI_PER_DAY = 20;
+export const SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR = 12;
+export const SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY = 40;
 
 export function resolveWaSessionStateFromBridge(
   wd: Record<string, any> | null | undefined,
@@ -1076,6 +1079,8 @@ export function evaluateFollowupAntiBanGate(input: {
   sentInRun: number;
   outboxLastHour: number;
   outboxLast24h: number;
+  aiLastHour?: number;
+  aiLast24h?: number;
 }): { allowed: boolean; reason: string; remainingInRun: number } {
   const conn = input.connectionState ? String(input.connectionState).toLowerCase() : null;
   if (conn && conn !== 'open') {
@@ -1089,6 +1094,20 @@ export function evaluateFollowupAntiBanGate(input: {
   if (dayRem <= 0) {
     return { allowed: false, reason: 'daily_anti_ban_cap', remainingInRun: 0 };
   }
+  const aiHourRem =
+    typeof input.aiLastHour === 'number'
+      ? SILENT_FOLLOWUP_MAX_AI_PER_HOUR - Math.max(0, Number(input.aiLastHour) || 0)
+      : SILENT_FOLLOWUP_MAX_AI_PER_HOUR;
+  if (aiHourRem <= 0) {
+    return { allowed: false, reason: 'ai_hourly_reserved_cap', remainingInRun: 0 };
+  }
+  const aiDayRem =
+    typeof input.aiLast24h === 'number'
+      ? SILENT_FOLLOWUP_MAX_AI_PER_DAY - Math.max(0, Number(input.aiLast24h) || 0)
+      : SILENT_FOLLOWUP_MAX_AI_PER_DAY;
+  if (aiDayRem <= 0) {
+    return { allowed: false, reason: 'ai_daily_reserved_cap', remainingInRun: 0 };
+  }
   const runRem = SILENT_FOLLOWUP_MAX_PER_RUN - Math.max(0, Number(input.sentInRun) || 0);
   if (runRem <= 0) {
     return { allowed: false, reason: 'per_run_batch_cap', remainingInRun: 0 };
@@ -1096,6 +1115,6 @@ export function evaluateFollowupAntiBanGate(input: {
   return {
     allowed: true,
     reason: 'ok',
-    remainingInRun: Math.min(runRem, hourRem, dayRem),
+    remainingInRun: Math.min(runRem, hourRem, dayRem, aiHourRem, aiDayRem),
   };
 }

@@ -27,6 +27,9 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
 import { AiUsageCostCard } from '../../components/AiUsageCostCard';
 import { InfoHint } from '../../components/InfoHint';
+import { WhatsAppAntiBanQuotaBanner } from '../../components/support/WhatsAppAntiBanQuotaBanner';
+import { supabase } from '../../services/supabase';
+import type { ReactivationQuotaStatus } from '../../utils/whatsappReactivationSafety';
 import { Button } from '../../components/ui/Button';
 import {
     buildDefaultQualifierConfig,
@@ -157,6 +160,32 @@ export default function LeadQualifierConfig() {
     const [showAdvancedSchedule, setShowAdvancedSchedule] = useState(false);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+
+    const [antiBanQuota, setAntiBanQuota] = useState<ReactivationQuotaStatus | null>(null);
+    const [antiBanLoading, setAntiBanLoading] = useState(false);
+    const [antiBanError, setAntiBanError] = useState<string | null>(null);
+
+    const loadAntiBanQuota = useCallback(async () => {
+        setAntiBanLoading(true);
+        setAntiBanError(null);
+        try {
+            const { data, error } = await supabase.functions.invoke('evolution-whatsapp-webhook', {
+                body: { action: 'reactivation_quota_status' },
+            });
+            if (error || !data?.ok || !data?.quota) {
+                throw new Error(error?.message || data?.error || 'Sin respuesta del Semáforo Anti-Ban');
+            }
+            setAntiBanQuota(data.quota as ReactivationQuotaStatus);
+        } catch (err: any) {
+            setAntiBanError(String(err?.message || 'Error consultando cupo'));
+        } finally {
+            setAntiBanLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadAntiBanQuota();
+    }, [loadAntiBanQuota]);
 
     const [config, setConfig] = useState<QualifierConfigType | null>(null);
     const [savedConfigIsEnabled, setSavedConfigIsEnabled] = useState(false);
@@ -800,6 +829,15 @@ export default function LeadQualifierConfig() {
                     demosBooked: demosBookedCount,
                     recovered: followupStats.recovered,
                 }}
+            />
+
+            {/* Shared Live WhatsApp Anti-Ban Budget Monitor (+503 7971-8911) */}
+            <WhatsAppAntiBanQuotaBanner
+                mode="ai_monitor"
+                quota={antiBanQuota}
+                loading={antiBanLoading}
+                error={antiBanError}
+                onRefresh={loadAntiBanQuota}
             />
 
             {/* TAB 1: RESUMEN (minimalist, above-the-fold) */}

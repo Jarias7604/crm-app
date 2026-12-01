@@ -92,3 +92,17 @@ test('Invariant 5: Critical security protocols and AGENTS.md remain intact', () 
     assert.ok(read(p).trim().length > 100, `Critical protection file unexpectedly truncated: ${p}`);
   }
 });
+
+test('Invariant 6: Unified WhatsApp Anti-Ban Semáforo is enforced on server & UI (8/h team · 4/h AI · 45s+ pacing)', () => {
+  const webhookIdx = read('supabase/functions/evolution-whatsapp-webhook/index.ts');
+  const modal = read('src/components/leads/WhatsAppReactivationModal.tsx');
+  const qualUi = read('src/pages/marketing/LeadQualifierConfig.tsx');
+
+  assert.ok(webhookIdx.includes("'reactivation_quota_status'"), 'evolution-whatsapp-webhook must expose reactivation_quota_status');
+  assert.ok(webhookIdx.includes('evaluateReactivationQuota('), 'send_reactivation must enforce evaluateReactivationQuota');
+  assert.ok(modal.includes('WhatsAppAntiBanQuotaBanner'), 'WhatsAppReactivationModal must render WhatsAppAntiBanQuotaBanner');
+  assert.ok(modal.includes('resolveCompanySignatureName('), 'WhatsAppReactivationModal must sanitize generic company names like General');
+  assert.ok(modal.includes('buildVariedReactivationMessage('), 'WhatsAppReactivationModal must apply anti-spam message variation');
+  assert.equal(modal.includes('setBatchLimit(0)'), false, 'WhatsAppReactivationModal must NOT allow unlimited "Ver todos" batch bypass');
+  assert.ok(qualUi.includes('WhatsAppAntiBanQuotaBanner'), 'LeadQualifierConfig must display the shared Anti-Ban Semáforo monitor');
+});
