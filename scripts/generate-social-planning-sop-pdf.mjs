@@ -7,6 +7,7 @@ const WORKSPACE = process.cwd();
 const SOCIAL_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/screenshots_sop';
 const V25_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v25_shots';
 const V26_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v26_shots';
+const V27_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v27_shots';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Social_Planning_Conector_ChatGPT_CRM.pdf');
 const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/scratch_sop_social_planning.html';
 
@@ -55,6 +56,10 @@ const v25Monitor = loadShot(V25_SHOTS, 'v25_06_monitor_whatsapp.png');
 const v25Launcher = loadShot(V25_SHOTS, 'v25_07_launcher_5usd.png');
 const v26Conjuntos = loadShot(V26_SHOTS, 'v26_01_conjuntos_metricas.png');
 const v26Anuncios = loadShot(V26_SHOTS, 'v26_02_anuncios_ganadores.png');
+const v27ResumenRecs = loadShot(V27_SHOTS, 'v27_01_resumen_recs_strip.png');
+const v27CentroRecs = loadShot(V27_SHOTS, 'v27_02_recs_centro_full.png');
+const v27Bitacora = loadShot(V27_SHOTS, 'v27_03_recs_bitacora_descartada.png');
+const v27Relevo = loadShot(V27_SHOTS, 'v27_04_crear_relevo_prefill.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -187,9 +192,9 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
     <span class="doc-code">${code}</span>
   </div>`;
 
-const ftr = (page, total = 16) => `
+const ftr = (page, total = 18) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.6 · Control por Anuncio/Conjunto, Editor \$/día y Blindaje Paso 1+2</span>
+    <span>Marketing y Redes Sociales / Versión 2.7 · Motor de Recomendaciones Meta+CRM (Paso 3), Control AdSet/Anuncio y Blindaje</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -207,7 +212,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.6 · Paso 2: Rendimiento por Anuncio/Conjunto, Editor \$/día en vivo y Pausa Individual sin abrir Meta</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.7 · Paso 3: Motor Automático de Recomendaciones Meta + CRM en 1 Clic, Relevo \$5/día y Bitácora Auditable</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">30 de noviembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
@@ -228,7 +233,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <p class="body-p" style="color:#475569;">Distribución prevista: Dirección, Marketing y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 16)}
+  ${ftr(1, 18)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO -->
@@ -291,7 +296,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <p class="body-p"><strong>Resultado esperado:</strong> flujo completo desde la creación en ChatGPT hasta publicación o programación visual en Calendario por Horas, con vista previa real antes de publicar.</p>
     <p class="body-p"><strong>Aislamiento SaaS:</strong> cualquier empresa con <code>ai_content_studio_enabled = false</code> no visualiza el módulo ni puede autorizar ChatGPT (HTTP 403 en servidor).</p>
   </div>
-  ${ftr(2, 16)}
+  ${ftr(2, 18)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -357,7 +362,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h3 class="sub-h">Criterio multi-empresa y costo \$0 API</h3>
     <p class="body-p">La generación visual se ejecuta con el motor nativo de <strong>ChatGPT Plus (\$20/mes)</strong> conectado mediante <em>Plugins → Custom MCP server</em> (<code>https://www.ariascrm.com/mcp</code>), sin gasto adicional de API de imágenes y preservando intacto el módulo clásico <strong>Social Media Hub</strong> (<code>/marketing/social</code>).</p>
   </div>
-  ${ftr(3, 16)}
+  ${ftr(3, 18)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN -->
@@ -389,7 +394,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="step-hdr"><span class="num">01 ·</span> Vincular todos los canales necesarios (Iclesia, Arias Defense o clientes SaaS)</div>
     <p class="body-p">En <strong>Planning → Conexiones</strong>, pulsar <strong>+ Conectar canal de YouTube</strong>, elegir la cuenta Google y seleccionar el canal (ej. <em>Iclesia</em>). Repetir 1 vez para agregar otro canal (ej. <em>Arias Defense Components</em>) sin configurar llaves ni APIs manuales.</p>
   </div>
-  ${ftr(4, 16)}
+  ${ftr(4, 18)}
 </section>
 
 <!-- PAGE 5: 04 / CONTROL OPERATIVO Y SUPERVISIÓN -->
@@ -466,15 +471,14 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>2.6 / 30 Nov. 2026</strong></td><td><strong>Control Operativo Paso 2:</strong> agrega rendimiento detallado por <strong>Conjunto (AdSet)</strong> y por <strong>Anuncio (creativo)</strong> con atribución CRM/ROAS, etiquetas automáticas <strong>Ganador / Revisar / Error Meta</strong>, <strong>pausa/activación individual</strong> por AdSet o Anuncio y <strong>editor de presupuesto diario (<code>\$2–\$500/día</code>)</strong> con validación anti-IDOR, verificación en Meta y sincronización automática con el monitor 15m.</td><td><strong>Vigente en producción</strong></td></tr>
-        <tr><td>2.5 / 30 Nov. 2026</td><td><strong>Blindaje Paso 1:</strong> activación segura, visibilidad <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido cron 15m, alertas <strong>WhatsApp</strong>, <code>x-cron-secret</code> + RBAC Admin y borrador v2 en <code>\$5/día</code>.</td><td>Superada por v2.6</td></tr>
-        <tr><td>2.4 / 30 Nov. 2026</td><td>Lectura real de presupuestos <strong>AdSets</strong>, desglose y gasto <em>Hoy</em> en <strong>Resumen y ROI</strong>, candado <code>\$5/día</code> y Monitor Automático 15 min.</td><td>Superada por v2.5</td></tr>
-        <tr><td>2.1–2.3 / 28 Nov. 2026</td><td><em>Solo Meta Ads</em> por defecto, alcance deduplicado, CPL Leads vs global, atribución 3 niveles, tarjetas 1-clic a <code>/leads</code> y panel <strong>Erróneos + Sin contactar</strong>.</td><td>Superada por v2.4</td></tr>
-        <tr><td>1.8–2.0 / 28 Nov. 2026</td><td>Rediseño ejecutivo de <strong>Rendimiento comercial</strong>, <strong>Campañas Meta</strong> (Móvil + Desktop) y Detalle de Campaña.</td><td>Superada por v2.1</td></tr>
+        <tr><td><strong>2.7 / 30 Nov. 2026</strong></td><td><strong>Motor de Recomendaciones Paso 3:</strong> pestaña <strong>Recomendaciones</strong> + franja ejecutiva en <em>Resumen y ROI</em>; detecta fugas por anuncio/conjunto sin doble conteo, escala ganadores <code>+20%</code> seguro, alerta leads <strong>sin contactar/erróneos</strong>, abre relevo en <code>\$5/día</code>, exige confirmación con <em>read-back</em> en Meta y guarda <strong>Bitácora auditable</strong> (<code>meta_ads_recommendation_actions</code>) + descarte 7d reversible.</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td>2.6 / 30 Nov. 2026</td><td><strong>Control Operativo Paso 2:</strong> rendimiento por <strong>Conjunto</strong> y <strong>Anuncio</strong> con atribución CRM/ROAS, etiquetas <em>Ganador/Revisar</em>, pausa individual y editor <code>\$2–\$500/día</code> con sync 15m.</td><td>Superada por v2.7</td></tr>
+        <tr><td>2.4–2.5 / 30 Nov. 2026</td><td><strong>Blindaje Paso 1:</strong> activación segura, <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido 15m, alertas <strong>WhatsApp</strong>, <code>x-cron-secret</code> + RBAC Admin y borrador v2 <code>\$5/día</code>.</td><td>Superada por v2.6</td></tr>
+        <tr><td>1.8–2.3 / 28 Nov. 2026</td><td>Rediseño <strong>Rendimiento comercial</strong>, <em>Solo Meta Ads</em>, alcance deduplicado, CPL Leads, tarjetas 1-clic a <code>/leads</code> y panel <strong>Erróneos + Sin contactar</strong>.</td><td>Superada por v2.4</td></tr>
       </tbody>
     </table>
   </div>
-  ${ftr(5, 16)}
+  ${ftr(5, 18)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Calendario Horario + Lista) -->
@@ -509,7 +513,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 2. Tabla comercial con íconos oficiales por red, origen ChatGPT, indicador de estado y menú contextual.</div>
   </div>
-  ${ftr(6, 16)}
+  ${ftr(6, 18)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Editor 2 Columnas + Conexiones) -->
@@ -544,7 +548,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 4. Panel de Conexiones actualizado con Facebook, Instagram, YouTube Multi-Canal y tarjeta activa Meta Ads.</div>
   </div>
-  ${ftr(7, 16)}
+  ${ftr(7, 18)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Eliminados + Modal ChatGPT MCP) -->
@@ -578,7 +582,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 6. Modal comercial del Conector ChatGPT Plus con enlace MCP único y control de permisos por integrante.</div>
   </div>
-  ${ftr(8, 16)}
+  ${ftr(8, 18)}
 </section>
 
 <!-- PAGE 9: 08 / PROCEDIMIENTO VISUAL (Configurar Plugin MCP y Autorizar OAuth en 1 clic) -->
@@ -613,7 +617,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 8. Pantalla oficial de consentimiento OAuth 2.1 garantizando aislamiento estricto multi-empresa.</div>
   </div>
-  ${ftr(9, 16)}
+  ${ftr(9, 18)}
 </section>
 
 <!-- PAGE 10: 09 / PROCEDIMIENTO VISUAL (Plugin Conectado, Prueba Real & Privacidad) -->
@@ -645,7 +649,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 10. Consulta real ejecutada desde ChatGPT Plus devolviendo las páginas conectadas de Arias Defense.</div>
   </div>
-  ${ftr(10, 16)}
+  ${ftr(10, 18)}
 </section>
 
 <!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Salud Operativa Erróneos + Ventas & Cohorte CRM) -->
@@ -678,7 +682,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de cierres con detección automática de inconsistencias entre fecha de ingreso CRM y fecha de cierre.</div>
   </div>
-  ${ftr(11, 16)}
+  ${ftr(11, 18)}
 </section>
 
 <!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Campañas Meta Desktop + Detalle + Móvil) -->
@@ -717,7 +721,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Detalle de Campaña (izquierda) con trazabilidad de leads erróneos y válidos, y vista móvil nativa (derecha).</div>
   </div>
-  ${ftr(12, 16)}
+  ${ftr(12, 18)}
 </section>
 
 <!-- PAGE 13: 12 / REPORTES BI Y FÓRMULAS ROI -->
@@ -757,7 +761,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="privacy-title" style="margin-top:4px;">Control de privacidad y seguridad</div>
     <p class="body-p" style="color:#475569;margin-bottom:0;">Las capturas fueron tomadas sin exponer credenciales ni tokens publicitarios. Las acciones de escritura en Meta (activar/pausar campañas y editar reglas de protección) exigen rol <strong>Admin</strong> (<code>super_admin</code> / <code>company_admin</code>) y los crons automáticos se autentican mediante secreto interno <code>x-cron-secret</code> en esquema privado. Uso exclusivo de Arias Defense Components LLC.</p>
   </div>
-  ${ftr(13, 16)}
+  ${ftr(13, 18)}
 </section>
 
 <!-- PAGE 14: 13 / LATIDO DEL MONITOR, INVERSIÓN COHERENTE Y SALDO HISTÓRICO REAL -->
@@ -796,7 +800,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 17. Desglose con saldo histórico real (izquierda) y panel Detalle con <code>Quedan \$64.97 · gastado total \$622.48</code> y 4 AdSets (derecha).</div>
   </div>
-  ${ftr(14, 16)}
+  ${ftr(14, 18)}
 </section>
 
 <!-- PAGE 15: 14 / MONITOR WHATSAPP, LANZADOR $5/DÍA Y BLINDAJE DE SEGURIDAD PASO 1 -->
@@ -840,7 +844,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(15, 16)}
+  ${ftr(15, 18)}
 </section>
 
 <!-- PAGE 16: 15 / CONTROL POR CONJUNTO, ANUNCIO Y PRESUPUESTO SIN ABRIR META (PASO 2) -->
@@ -882,7 +886,125 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(16, 16)}
+  ${ftr(16, 18)}
+</section>
+
+<!-- PAGE 17: 16 / MOTOR DE RECOMENDACIONES META + CRM (PASO 3) -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">16 / MOTOR DE RECOMENDACIONES AUTOMÁTICAS META + CRM (PASO 3)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Centro de Recomendaciones Deterministas sin Abrir Meta Ads Manager</h1>
+    <p class="lead-p" style="margin-bottom:5px;">El CRM audita automáticamente campañas, conjuntos y anuncios cruzando gasto/CPL/frecuencia de Meta con leads válidos, erróneos, sin contactar y ventas reales del CRM, priorizando fugas de dinero, escalado seguro (+20%) y relevos en <code>\$5/día</code>.</p>
+
+    <div class="diagram-wrap" style="margin:4px 0 8px 0;">
+      <svg viewBox="0 0 680 128" width="100%" height="118" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrRec" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+          </marker>
+        </defs>
+        <rect x="6" y="10" width="146" height="46" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="79" y="29" text-anchor="middle" font-size="9.2" font-weight="700" fill="#0f172a">Meta Graph API</text>
+        <text x="79" y="43" text-anchor="middle" font-size="8" fill="#475569">Camp. · AdSets · Ads · Hoy</text>
+
+        <rect x="6" y="70" width="146" height="46" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="79" y="89" text-anchor="middle" font-size="9.2" font-weight="700" fill="#0f172a">Datos Reales CRM</text>
+        <text x="79" y="103" text-anchor="middle" font-size="8" fill="#475569">Erróneos · Sin contactar · ROAS</text>
+
+        <path d="M 152 33 L 182 33 L 182 62 L 200 62" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrRec)"/>
+        <path d="M 152 93 L 182 93 L 182 62" fill="none" stroke="#475569" stroke-width="1.3"/>
+
+        <rect x="204" y="26" width="166" height="72" rx="6" fill="#142136" stroke="#0f172a" stroke-width="1.2"/>
+        <text x="287" y="48" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">Motor Determinista</text>
+        <text x="287" y="63" text-anchor="middle" font-size="8.2" fill="#e2e8f0">Fugas CPL · Fatiga · Errores</text>
+        <text x="287" y="76" text-anchor="middle" font-size="8.2" fill="#e2e8f0">Escalado +20% · Relevo \$5/d</text>
+        <text x="287" y="90" text-anchor="middle" font-size="7.8" fill="#fca5a5">Sin doble conteo de ahorro</text>
+
+        <line x1="370" y1="62" x2="398" y2="62" stroke="#475569" stroke-width="1.3" marker-end="url(#arrRec)"/>
+
+        <rect x="402" y="10" width="132" height="46" rx="5" fill="#fef2f2" stroke="#991B2B" stroke-width="1.2"/>
+        <text x="468" y="29" text-anchor="middle" font-size="9" font-weight="700" fill="#991B2B">Acción 1 Clic Meta</text>
+        <text x="468" y="43" text-anchor="middle" font-size="7.8" fill="#7f1d1d">Modal · Anti-IDOR · Read-back</text>
+
+        <rect x="402" y="70" width="132" height="46" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+        <text x="468" y="89" text-anchor="middle" font-size="9" font-weight="700" fill="#065f46">Acción CRM / Relevo</text>
+        <text x="468" y="103" text-anchor="middle" font-size="7.8" fill="#047857">Abrir /leads · Lanzar \$5/día</text>
+
+        <path d="M 534 33 L 552 33 L 552 62 L 564 62" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrRec)"/>
+        <path d="M 534 93 L 552 93 L 552 62" fill="none" stroke="#475569" stroke-width="1.3"/>
+
+        <rect x="568" y="26" width="106" height="72" rx="5" fill="#f8fafc" stroke="#991B2B" stroke-width="1.2"/>
+        <text x="621" y="47" text-anchor="middle" font-size="8.8" font-weight="800" fill="#0f172a">Bitácora SQL</text>
+        <text x="621" y="61" text-anchor="middle" font-size="7.6" fill="#475569">Antes → Después</text>
+        <text x="621" y="73" text-anchor="middle" font-size="7.6" fill="#475569">Sync Monitor 15m</text>
+        <text x="621" y="86" text-anchor="middle" font-size="7.6" fill="#991B2B">Descarte 7d rev.</text>
+      </svg>
+    </div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">20 ·</span> Revisar la franja ejecutiva en Resumen y ROI y abrir el Centro de Recomendaciones</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Resumen y ROI</strong> (izquierda) aparecen las 3 recomendaciones de mayor impacto financiero con fuga detectable (<code>\$82.72</code>). Al hacer clic en <strong>Ver centro</strong> o en la pestaña <strong>Recomendaciones</strong> (derecha), el panel muestra los 4 KPIs de auditoría, filtros por categoría y tarjetas accionables con cifras verificables.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v27ResumenRecs}" alt="Franja Recomendaciones automáticas Meta + CRM en Resumen y ROI" />
+        <div class="callout-box" style="left:25.2%;top:12.4%;width:45.0%;height:5.4%;"><span class="callout-tag">1. Resumen urgentes + fuga</span></div>
+        <div class="callout-box" style="left:82.4%;top:20.4%;width:11.8%;height:4.8%;"><span class="callout-tag bottom right">2. Relevo \$5/día</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v27CentroRecs}" alt="Pestaña Recomendaciones con KPIs y tarjetas Meta + CRM en producción" />
+        <div class="callout-box" style="left:39.0%;top:6.8%;width:10.4%;height:4.2%;"><span class="callout-tag">3. Pestaña</span></div>
+        <div class="callout-box" style="left:21.4%;top:13.2%;width:73.6%;height:15.2%;"><span class="callout-tag bottom right">4. KPIs de fuga y cobertura</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 20. Franja ejecutiva en Resumen y ROI (izquierda) y Centro completo de Recomendaciones con 6 hallazgos reales Meta + CRM (derecha).</div>
+  </div>
+  ${ftr(17, 18)}
+</section>
+
+<!-- PAGE 18: 17 / ACCIONES EN 1 CLIC, BITÁCORA AUDITABLE Y REGLAS DEL MOTOR (PASO 3) -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">17 / ACCIONES EN 1 CLIC, BITÁCORA AUDITABLE Y SEGURIDAD (PASO 3)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Descarte Reversible 7d, Relevo \$5/día y Trazabilidad en Bitácora</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Cada optimización aplicada o descartada se audita en PostgreSQL (<code>meta_ads_recommendation_actions</code>) con verificación <em>read-back</em> en Meta API, bloqueo de escrituras a no-administradores y lanzamiento en 1 clic del relevo ganador.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">21 ·</span> Auditar cambios en Bitácora, descartar/restaurar y lanzar relevo ganador en \$5/día</div>
+    <p class="body-p" style="margin-bottom:4px;">El botón <strong>Descartar 7d</strong> oculta temporalmente un aviso registrándolo en la <strong>Bitácora auditable</strong> con botón <strong>Restaurar</strong> (izquierda). En ganadores de campañas finalizadas, <strong>Crear relevo (\$5/día)</strong> abre el asistente precargado en modo <em>Siempre activa</em> y <code>\$5/día</code> con el formulario <em>Directo CRM</em> (derecha).</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v27Bitacora}" alt="Recomendación descartada reversible y Bitácora auditable de optimizaciones" />
+        <div class="callout-box" style="left:21.4%;top:54.4%;width:73.6%;height:20.4%;"><span class="callout-tag right">1. Descartada 7d + Restaurar</span></div>
+        <div class="callout-box" style="left:21.4%;top:76.2%;width:73.6%;height:18.2%;"><span class="callout-tag bottom right">2. Bitácora auditable SQL</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v27Relevo}" alt="Modal Crear relevo de campaña precargado en Siempre activa y 5 dólares diarios" />
+        <div class="callout-box" style="left:15.4%;top:24.0%;width:69.2%;height:19.0%;"><span class="callout-tag right">3. Siempre activa + \$5/día</span></div>
+        <div class="callout-box" style="left:15.4%;top:66.5%;width:69.2%;height:9.0%;"><span class="callout-tag bottom right">4. Formulario Directo CRM</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 21. Descarte reversible y Bitácora persistida en Supabase (izquierda) y relevo en 1 clic desde creativo ganador a <code>\$5/día</code> (derecha).</div>
+
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Reglas de decisión y controles de seguridad del Motor Paso 3</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.9px;">
+      <thead>
+        <tr><th style="width:26%;">Regla / Control</th><th style="width:39%;">Criterio determinista aplicado</th><th style="width:35%;">Acción y protección garantizada</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Fugas por Anuncio / Conjunto</strong></td><td>Detecta gasto ≥\$15 con <code>0 leads</code> o <code>CPL ≥ 1.45×</code> promedio / límite guardrail; evita doble conteo al sumar ahorro.</td><td><strong>Pausar</strong> en 1 clic si está activo (con modal + <em>read-back</em>), o guía <em>No repetir</em> si ya finalizó.</td></tr>
+        <tr><td><strong>Escalado seguro (+20%)</strong></td><td>Solo en activos con presupuesto diario (CBO/ABO), ≥3 leads con CPL ≤75% del tope (o ROAS ≥2x) y frecuencia &lt;2.8x.</td><td>Sube máx. <code>+25%</code> sin reiniciar aprendizaje, sincroniza monitor 15m; <strong>bloqueado</strong> si erróneos ≥25% o <em>lifetime</em>.</td></tr>
+        <tr><td><strong>Calidad y fuga CRM</strong></td><td>Evalúa <strong>Leads sin contactar</strong> (≥3 o 2+ días esperando) y <strong>Erróneos ≥15%</strong> con costo perdido real.</td><td>Botón 1 clic a <code>/leads</code> filtrado exactamente a esos prospectos (invisible en Meta Ads Manager).</td></tr>
+        <tr><td><strong>Seguridad RBAC + RLS</strong></td><td><code>apply_recommendation</code> y <code>restore_recommendation</code> exigen rol Admin, ID numérico, anti-IDOR por <code>account_id</code> y RLS solo lectura cliente.</td><td>Rechaza peticiones sin JWT (<code>HTTP 401</code>), bloquea inyección de rutas y evita escrituras anónimas directas.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(18, 18)}
 </section>
 
 </body>
