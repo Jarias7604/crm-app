@@ -20,6 +20,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useTimezone } from '../hooks/useTimezone';
 import { formatTimeInZone, utcToLocalDate, getHourAndMinuteInZone, DEFAULT_TIMEZONE, localToUtcISO } from '../utils/timezone';
 import {
+    buildSameDayCreditIndex,
     evaluateFollowUpStatus,
     getDayBoundsUtc,
     getLocalDayKey,
@@ -559,6 +560,23 @@ export default function Calendar() {
         return callActivitiesByDay.get(format(date, 'yyyy-MM-dd')) ?? [];
     }, [callActivitiesByDay]);
 
+    // Retroactive same-day credit index: grants green credit to past/current follow-ups
+    // that have verified same-day CRM activity (call/WA/email/next follow-up <= 11:59 PM).
+    const sameDayCreditIndex = useMemo(
+        () => buildSameDayCreditIndex(calendarCallActivities, calendarEvents, companyTimezone),
+        [calendarCallActivities, calendarEvents, companyTimezone]
+    );
+
+    const evalEventStatus = useCallback(
+        (ev: CalendarEvent) => evaluateFollowUpStatus(ev, companyTimezone, new Date(), sameDayCreditIndex),
+        [companyTimezone, sameDayCreditIndex]
+    );
+
+    const isEventDoneOnTime = useCallback(
+        (ev: CalendarEvent) => isFollowUpCompletedOnTime(ev, companyTimezone, new Date(), sameDayCreditIndex),
+        [companyTimezone, sameDayCreditIndex]
+    );
+
     /* Summary: count per action type across all TODAY & UPCOMING events (valid all day until 23:59:59) */
     const actionSummary = useMemo(() => {
         const todayKey = getLocalDayKey(new Date(), companyTimezone);
@@ -580,10 +598,10 @@ export default function Calendar() {
     const getDayProgress = useCallback((date: Date) => {
         const dayEvts = getDailyEvents(date);
         const total = dayEvts.length;
-        const completed = dayEvts.filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone)).length;
+        const completed = dayEvts.filter(ev => isEventDoneOnTime(ev)).length;
         const isPast = isCalendarDayPast(date, companyTimezone);
         return { total, completed, isPast };
-    }, [getDailyEvents, companyTimezone]);
+    }, [getDailyEvents, companyTimezone, isEventDoneOnTime]);
 
     /* Unique assignees for the selected day — used by mobile filter */
     const dayAssignees = useMemo(() => {
@@ -833,7 +851,7 @@ export default function Calendar() {
                     if (!grouped[t]) grouped[t] = [];
                     grouped[t].push(ev);
                 });
-                const completedCount = dayEvts.filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone)).length;
+                const completedCount = dayEvts.filter(ev => isEventDoneOnTime(ev)).length;
                 const totalCount = dayEvts.length;
                 const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
                 const isSelectedPast = isCalendarDayPast(selectedDate, companyTimezone);
@@ -905,7 +923,7 @@ export default function Calendar() {
                                 .filter(([type]) => (grouped[type] || []).length > 0)
                                 .map(([type, cfg]) => {
                                     const evs = grouped[type] || [];
-                                    const doneCount = evs.filter(e => isFollowUpCompletedOnTime(e, companyTimezone)).length;
+                                    const doneCount = evs.filter(e => isEventDoneOnTime(e)).length;
                                     const leadIds = Array.from(new Set(
                                         evs
                                             .map(e => (e.lead?.id && !String(e.lead.id).startsWith('g') ? e.lead.id : null))
@@ -1169,7 +1187,7 @@ export default function Calendar() {
                                                     ));
                                                     const completedLeadIds = Array.from(new Set(
                                                         dayEvents
-                                                            .filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone))
+                                                            .filter(ev => isEventDoneOnTime(ev))
                                                             .map(ev => (ev.lead?.id && !String(ev.lead.id).startsWith('g') ? ev.lead.id : null))
                                                             .filter(Boolean) as string[]
                                                     ));
@@ -1201,7 +1219,7 @@ export default function Calendar() {
                                     {dayEvents.slice(0, MAX_VISIBLE).map(ev => {
                                         const cfg = getActionCfg(ev.action_type);
                                         const timeStr = formatTimeInZone(ev.date, companyTimezone);
-                                        const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                                        const fuStatus = evalEventStatus(ev);
                                         const isDone = fuStatus.isCompletedOnTime;
                                         const isOverdue = fuStatus.isOverdue;
                                         return (
@@ -1345,7 +1363,7 @@ export default function Calendar() {
                                 const height = 50; // fixed height for event block
                                 const cfg = getActionCfg(ev.action_type);
                                 const Icon = cfg.Icon;
-                                const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                                const fuStatus = evalEventStatus(ev);
                                 const isDone = fuStatus.isCompletedOnTime;
                                 const isOverdue = fuStatus.isOverdue;
                                 return (
@@ -1418,7 +1436,7 @@ export default function Calendar() {
                             const height = 70; 
                             const cfg = getActionCfg(ev.action_type);
                             const Icon = cfg.Icon;
-                            const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                            const fuStatus = evalEventStatus(ev);
                             const isDone = fuStatus.isCompletedOnTime;
                             const isOverdue = fuStatus.isOverdue;
                             return (
@@ -1531,7 +1549,7 @@ export default function Calendar() {
                             : 'Sin eventos'}
                     </h3>
                     {todaysEvents.length > 0 && (() => {
-                        const completed = todaysEvents.filter(ev => isFollowUpCompletedOnTime(ev, companyTimezone)).length;
+                        const completed = todaysEvents.filter(ev => isEventDoneOnTime(ev)).length;
                         const total = todaysEvents.length;
                         const pct = Math.round((completed / total) * 100);
                         const isSelectedPast = isCalendarDayPast(selectedDate, companyTimezone);
@@ -1560,7 +1578,7 @@ export default function Calendar() {
                             const cfg = getActionCfg(ev.action_type);
                             const timeStr = formatTimeInZone(ev.date, companyTimezone);
                             const Icon = cfg.Icon;
-                            const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                            const fuStatus = evalEventStatus(ev);
                             const isDone = fuStatus.isCompletedOnTime;
                             const isOverdue = fuStatus.isOverdue;
 
@@ -1847,7 +1865,7 @@ export default function Calendar() {
             {dayDetailDate && (() => {
                 const dayEvts = getDailyEvents(dayDetailDate);
                 const dayActs = getDailyCallActivities(dayDetailDate);
-                const doneCount = dayEvts.filter(e => isFollowUpCompletedOnTime(e, companyTimezone)).length;
+                const doneCount = dayEvts.filter(e => isEventDoneOnTime(e)).length;
                 const totalCount = dayEvts.length;
                 const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
                 const isDetailPast = isCalendarDayPast(dayDetailDate, companyTimezone);
@@ -1922,7 +1940,7 @@ export default function Calendar() {
                                         const cfg = getActionCfg(ev.action_type);
                                         const Icon = cfg.Icon;
                                         const timeStr = formatTimeInZone(ev.date, companyTimezone);
-                                        const fuStatus = evaluateFollowUpStatus(ev, companyTimezone);
+                                        const fuStatus = evalEventStatus(ev);
                                         const isDone = fuStatus.isCompletedOnTime;
                                         const isOverdue = fuStatus.isOverdue;
 
@@ -2038,7 +2056,7 @@ export default function Calendar() {
             
             {/* CRM EVENT DETAIL MODAL */}
             {selectedCrmEvent && (() => {
-                const crmStatus = evaluateFollowUpStatus(selectedCrmEvent, companyTimezone);
+                const crmStatus = evalEventStatus(selectedCrmEvent);
                 const isCrmDone = crmStatus.isCompletedOnTime;
                 const isCrmOverdue = crmStatus.isOverdue;
                 return (
@@ -2053,7 +2071,7 @@ export default function Calendar() {
                                 </span>
                                 {isCrmDone ? (
                                     <span className="bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider">
-                                        Completado
+                                        {crmStatus.creditedRetroactively ? 'Completado · Gestión del día' : 'Completado'}
                                     </span>
                                 ) : isCrmOverdue ? (
                                     <span className="bg-rose-500/25 border border-rose-400/40 text-rose-200 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider">
@@ -2151,6 +2169,10 @@ export default function Calendar() {
                                 >
                                     📅 Reagendar para hoy
                                 </button>
+                            ) : crmStatus.creditedRetroactively && crmStatus.isPastDay ? (
+                                <div className="flex-1 py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border bg-emerald-50 border-emerald-200 text-emerald-700">
+                                    ✅ Cumplido en fecha (gestión del día)
+                                </div>
                             ) : (
                                 <button
                                     onClick={() => {

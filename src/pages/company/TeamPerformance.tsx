@@ -27,7 +27,7 @@ import { callActivityService, type CallActivitySummary, type CallGoal, type Cont
 import { leadsService, isAutoWhatsAppCampaignFollowUp } from '../../services/leads';
 import { supabase } from '../../services/supabase';
 import { DEFAULT_TIMEZONE } from '../../utils/timezone';
-import { isFollowUpCompletedOnTime } from '../../utils/followUpStatus';
+import { buildSameDayCreditIndex, isFollowUpCompletedOnTime } from '../../utils/followUpStatus';
 
 // === WEEKDAY UTILS ===
 const getActiveWeekdaysForUser = (companyId: string, userId: string): number[] => {
@@ -2691,18 +2691,27 @@ function CallActivitySection({
 
                 let sqListQ = supabase
                     .from('follow_ups')
-                    .select('assigned_to, date, completed, completed_at, notes')
+                    .select('id, lead_id, assigned_to, action_type, date, created_at, completed, completed_at, notes')
                     .eq('company_id', companyId)
                     .limit(3000);
                 if (utcFrom) sqListQ = sqListQ.gte('date', utcFrom);
                 if (utcTo)   sqListQ = sqListQ.lte('date', utcTo);
 
-                const [sqR, cpR, ovR, sqListR] = await Promise.all([sqQ, cpQ, ovQ, sqListQ]);
+                let actListQ = supabase
+                    .from('call_activities')
+                    .select('lead_id, call_date, action_type')
+                    .eq('company_id', companyId)
+                    .limit(5000);
+                if (utcFrom) actListQ = actListQ.gte('call_date', utcFrom);
+                if (utcTo)   actListQ = actListQ.lte('call_date', utcTo);
+
+                const [sqR, cpR, ovR, sqListR, actListR] = await Promise.all([sqQ, cpQ, ovQ, sqListQ, actListQ]);
                 const cleanRows = (sqListR.data || []).filter((r: any) => !isAutoWhatsAppCampaignFollowUp(r.notes));
+                const creditIndex = buildSameDayCreditIndex((actListR.data || []) as any[], cleanRows as any[], tz);
                 const byAdvisor: Record<string, { scheduled: number; completed: number }> = {};
                 let onTimeCompletedCount = 0;
                 cleanRows.forEach((r: any) => {
-                    const doneOnTime = isFollowUpCompletedOnTime(r, tz);
+                    const doneOnTime = isFollowUpCompletedOnTime(r, tz, now, creditIndex);
                     if (doneOnTime) onTimeCompletedCount += 1;
                     const uid = r.assigned_to;
                     if (!uid) return;

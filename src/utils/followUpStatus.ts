@@ -1,7 +1,7 @@
 import { DEFAULT_TIMEZONE, localToUtcISO } from './timezone';
 
 /**
- * Same-Day Follow-Up Status Engine
+ * Same-Day Follow-Up Status Engine (with Retroactive Same-Day Credit)
  *
  * Business rule (Arias CRM Calendar):
  * - Every scheduled follow-up belongs to its calendar day (00:00:00 → 23:59:59)
@@ -9,22 +9,63 @@ import { DEFAULT_TIMEZONE, localToUtcISO } from './timezone';
  * - The scheduled hour is a reference/reminder ONLY: performing the follow-up
  *   earlier or later on the SAME day (up to 23:59:59) always counts as completed
  *   on time (green) and NEVER turns red during that day.
- * - If the day ends (00:00:00 of the next day in company timezone) without the
- *   follow-up being completed, it becomes overdue / missed (red).
- * - Completing or acting on the lead on a LATER day does NOT retroactively mark
- *   a past day's missed follow-up as completed on time — that day stays missed.
+ * - Retroactive same-day credit: if a historical follow-up was left uncompleted
+ *   (or had completed_at stamped on a later day by legacy logic), we cross-check
+ *   real same-day CRM activity (call_activities or next follow-up created that
+ *   exact day for the same lead). If the advisor DID work the lead on that day
+ *   (<= 23:59:59), it receives credit and renders GREEN (Completado).
+ * - If the day ended (00:00:00 of the next day in company timezone) with NO
+ *   same-day completion or activity, it stays RED (Vencido sin hacer / Fuera de fecha),
+ *   even if the advisor contacted the lead on the following day.
  */
 
 export type FollowUpDeadlineStatus =
-    | 'completed'       // Completed on or before 23:59:59 of its scheduled day
+    | 'completed'       // Completed on or before 23:59:59 of its scheduled day (or credited via same-day activity)
     | 'pending'         // Not completed yet, and scheduled day is today or future
-    | 'overdue'         // Not completed, and scheduled day already ended (> 23:59:59)
-    | 'completed_late'; // Marked completed on a later day (> scheduled day) — counts as NOT done that day
+    | 'overdue'         // Not completed, and scheduled day already ended (> 23:59:59) with no same-day activity
+    | 'completed_late'; // Marked completed on a later day (> scheduled day) with no same-day activity — counts as NOT done that day
 
 export interface FollowUpStatusInput {
+    id?: string | null;
+    lead_id?: string | null;
+    lead?: { id?: string | null } | null;
+    action_type?: string | null;
     date?: string | null;
+    created_at?: string | null;
     completed?: boolean | null;
     completed_at?: string | null;
+}
+
+export interface SameDayActivityEvidence {
+    lead_id?: string | null;
+    call_date?: string | null;
+    action_type?: string | null;
+}
+
+export interface SameDayFollowUpEvidence {
+    id?: string | null;
+    lead_id?: string | null;
+    lead?: { id?: string | null } | null;
+    date?: string | null;
+    created_at?: string | null;
+}
+
+interface ActivityCreditEntry {
+    timestampMs: number;
+    iso: string;
+    actionType: string;
+}
+
+interface FollowUpCreationCreditEntry {
+    id: string;
+    createdMs: number;
+    createdIso: string;
+    scheduledMs: number;
+}
+
+export interface SameDayCreditIndex {
+    activitiesByLeadDay: Map<string, ActivityCreditEntry[]>;
+    creationsByLeadDay: Map<string, FollowUpCreationCreditEntry[]>;
 }
 
 export interface FollowUpStatusResult {
@@ -32,7 +73,7 @@ export interface FollowUpStatusResult {
     scheduledDay: string | null;
     todayDay: string;
     completedDay: string | null;
-    /** True ONLY when completed on or before 23:59:59 of its scheduled day. */
+    /** True ONLY when completed on or before 23:59:59 of its scheduled day (including verified same-day activity credit). */
     isCompletedOnTime: boolean;
     /** True when the scheduled day ended without on-time completion (overdue OR completed_late). */
     isOverdue: boolean;
@@ -44,12 +85,24 @@ export interface FollowUpStatusResult {
     isPastDay: boolean;
     /** True when completing now would still count as on-time (scheduled day is today or future). */
     canCompleteOnTime: boolean;
+    /** True when credit was granted via verified same-day CRM activity (call/WhatsApp/email/next follow-up). */
+    creditedRetroactively: boolean;
 }
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+/** Minimum gap (ms) after follow-up creation so a call that created a same-day callback never auto-completes that new callback. */
+const SAME_DAY_CREATION_GRACE_MS = 15_000;
+/** Minimum gap (ms) between follow-up creations so bulk/simultaneous inserts never credit each other. */
+const FOLLOWUP_CHAIN_GRACE_MS = 60_000;
 
 function safeZone(ianaTimezone?: string | null): string {
     return ianaTimezone && ianaTimezone.trim() ? ianaTimezone.trim() : DEFAULT_TIMEZONE;
+}
+
+function resolveLeadId(item: { lead_id?: string | null; lead?: { id?: string | null } | null }): string | null {
+    const raw = item.lead_id || item.lead?.id || null;
+    if (!raw || String(raw).startsWith('g')) return null;
+    return String(raw);
 }
 
 /**
@@ -190,13 +243,115 @@ export function isSameLocalDay(
 }
 
 /**
+ * Builds an O(1) lookup index of verified same-day CRM activity per (lead_id, YYYY-MM-DD)
+ * so historical and current follow-ups that WERE genuinely worked on their scheduled day
+ * (00:00 → 23:59:59 in company TZ) always receive fair credit in green, while missed or
+ * next-day follow-ups stay red.
+ */
+export function buildSameDayCreditIndex(
+    callActivities: SameDayActivityEvidence[],
+    followUps: SameDayFollowUpEvidence[] = [],
+    ianaTimezone?: string | null
+): SameDayCreditIndex {
+    const tz = safeZone(ianaTimezone);
+    const activitiesByLeadDay = new Map<string, ActivityCreditEntry[]>();
+    const creationsByLeadDay = new Map<string, FollowUpCreationCreditEntry[]>();
+
+    for (const act of callActivities || []) {
+        if (!act?.lead_id || !act?.call_date) continue;
+        const actionType = (act.action_type || 'call').toLowerCase();
+        // Exclude pure stage drag events — require real contact/outreach activity
+        if (actionType === 'status_change') continue;
+        const dayKey = getLocalDayKey(act.call_date, tz);
+        const ts = new Date(act.call_date).getTime();
+        if (!dayKey || isNaN(ts)) continue;
+        const mapKey = `${act.lead_id}|${dayKey}`;
+        let list = activitiesByLeadDay.get(mapKey);
+        if (!list) {
+            list = [];
+            activitiesByLeadDay.set(mapKey, list);
+        }
+        list.push({ timestampMs: ts, iso: act.call_date, actionType });
+    }
+
+    for (const fu of followUps || []) {
+        const leadId = resolveLeadId(fu);
+        if (!leadId || !fu?.id || !fu?.created_at || !fu?.date) continue;
+        const createdDay = getLocalDayKey(fu.created_at, tz);
+        const createdMs = new Date(fu.created_at).getTime();
+        const scheduledMs = new Date(fu.date).getTime();
+        if (!createdDay || isNaN(createdMs) || isNaN(scheduledMs)) continue;
+        const mapKey = `${leadId}|${createdDay}`;
+        let list = creationsByLeadDay.get(mapKey);
+        if (!list) {
+            list = [];
+            creationsByLeadDay.set(mapKey, list);
+        }
+        list.push({
+            id: String(fu.id),
+            createdMs,
+            createdIso: fu.created_at,
+            scheduledMs,
+        });
+    }
+
+    return { activitiesByLeadDay, creationsByLeadDay };
+}
+
+function findSameDayCreditEvidence(
+    followUp: FollowUpStatusInput,
+    scheduledDay: string | null,
+    creditIndex: SameDayCreditIndex | null | undefined
+): string | null {
+    if (!creditIndex || !scheduledDay) return null;
+    const leadId = resolveLeadId(followUp);
+    if (!leadId) return null;
+
+    const mapKey = `${leadId}|${scheduledDay}`;
+    const createdMs = followUp.created_at ? new Date(followUp.created_at).getTime() : NaN;
+    const scheduledMs = followUp.date ? new Date(followUp.date).getTime() : NaN;
+    const isMeeting = (followUp.action_type || '').toLowerCase() === 'meeting';
+
+    // Proof 1: Real contact activity (call / WhatsApp / email / quote / meeting) on the exact same scheduled day
+    const dayActs = creditIndex.activitiesByLeadDay.get(mapKey);
+    if (dayActs && dayActs.length > 0) {
+        for (const act of dayActs) {
+            // If this follow-up was created on the same day, ignore an activity that occurred BEFORE/AT creation
+            // (e.g. a 10 AM call that scheduled a 4 PM callback for later today).
+            if (!isNaN(createdMs) && act.timestampMs <= createdMs + SAME_DAY_CREATION_GRACE_MS) {
+                continue;
+            }
+            // For a Demo/Meeting scheduled later that day, require either a meeting activity or activity >= scheduled start
+            if (isMeeting && act.actionType !== 'meeting' && !isNaN(scheduledMs) && act.timestampMs < scheduledMs) {
+                continue;
+            }
+            return act.iso;
+        }
+    }
+
+    // Proof 2: Advisor returned on scheduledDay and created a subsequent follow-up for a LATER date/time
+    const dayCreations = creditIndex.creationsByLeadDay.get(mapKey);
+    if (dayCreations && dayCreations.length > 0) {
+        for (const cr of dayCreations) {
+            if (followUp.id && cr.id === String(followUp.id)) continue;
+            if (!isNaN(scheduledMs) && cr.scheduledMs <= scheduledMs) continue;
+            if (!isNaN(createdMs) && cr.createdMs < createdMs + FOLLOWUP_CHAIN_GRACE_MS) continue;
+            return cr.createdIso;
+        }
+    }
+
+    return null;
+}
+
+/**
  * Evaluates the deadline status of a follow-up using the full-day (00:00 → 23:59:59)
- * rule in the company's timezone.
+ * rule in the company's timezone, optionally crediting verified same-day activity.
  */
 export function evaluateFollowUpStatus(
     followUp: FollowUpStatusInput,
     ianaTimezone?: string | null,
-    now: Date = new Date()
+    now: Date = new Date(),
+    creditIndex?: SameDayCreditIndex | null
 ): FollowUpStatusResult {
     const tz = safeZone(ianaTimezone);
     const todayDay = getLocalDayKey(now, tz) || formatInstantDayKey(now, DEFAULT_TIMEZONE);
@@ -206,18 +361,25 @@ export function evaluateFollowUpStatus(
     const isCompletedFlag = Boolean(followUp.completed);
 
     let status: FollowUpDeadlineStatus;
-    if (isCompletedFlag) {
-        // Completed on or before 23:59:59 of its scheduled day (or legacy row without completed_at)
-        if (!scheduledDay || !completedDay || completedDay <= scheduledDay) {
-            status = 'completed';
-        } else {
-            // Completed on a LATER day (> 23:59:59 of scheduled day) — counts as NOT done that day
-            status = 'completed_late';
-        }
-    } else if (isPastDay) {
-        status = 'overdue';
+    let creditedRetroactively = false;
+
+    if (isCompletedFlag && (!scheduledDay || !completedDay || completedDay <= scheduledDay)) {
+        // Explicitly completed on or before 23:59:59 of its scheduled day (or legacy row without completed_at)
+        status = 'completed';
     } else {
-        status = 'pending';
+        // Check retroactive same-day credit (covers rows left uncompleted OR wrongly stamped next-day by legacy code)
+        const sameDayEvidenceIso = findSameDayCreditEvidence(followUp, scheduledDay, creditIndex);
+        if (sameDayEvidenceIso) {
+            status = 'completed';
+            creditedRetroactively = true;
+        } else if (isCompletedFlag) {
+            // Marked completed on a LATER day with zero same-day evidence — counts as NOT done that day
+            status = 'completed_late';
+        } else if (isPastDay) {
+            status = 'overdue';
+        } else {
+            status = 'pending';
+        }
     }
 
     const isCompletedOnTime = status === 'completed';
@@ -228,28 +390,31 @@ export function evaluateFollowUpStatus(
         status,
         scheduledDay,
         todayDay,
-        completedDay,
+        completedDay: creditedRetroactively ? scheduledDay : completedDay,
         isCompletedOnTime,
         isOverdue,
         isMissed: isOverdue,
         isPendingToday,
         isPastDay,
         canCompleteOnTime: !isPastDay,
+        creditedRetroactively,
     };
 }
 
 export function isFollowUpCompletedOnTime(
     followUp: FollowUpStatusInput,
     ianaTimezone?: string | null,
-    now: Date = new Date()
+    now: Date = new Date(),
+    creditIndex?: SameDayCreditIndex | null
 ): boolean {
-    return evaluateFollowUpStatus(followUp, ianaTimezone, now).isCompletedOnTime;
+    return evaluateFollowUpStatus(followUp, ianaTimezone, now, creditIndex).isCompletedOnTime;
 }
 
 export function isFollowUpMissed(
     followUp: FollowUpStatusInput,
     ianaTimezone?: string | null,
-    now: Date = new Date()
+    now: Date = new Date(),
+    creditIndex?: SameDayCreditIndex | null
 ): boolean {
-    return evaluateFollowUpStatus(followUp, ianaTimezone, now).isMissed;
+    return evaluateFollowUpStatus(followUp, ianaTimezone, now, creditIndex).isMissed;
 }

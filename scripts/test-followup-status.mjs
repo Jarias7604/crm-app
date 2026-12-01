@@ -17,17 +17,14 @@ const mod = await import(`data:text/javascript;base64,${Buffer.from(code, 'utf8'
 const TZ = 'America/El_Salvador'; // UTC-6 (no DST)
 
 test('same-day follow-up scheduled at 9:00 AM is NOT overdue at 4:00 PM or 11:59 PM', () => {
-    // Scheduled: 2026-12-01 09:00 AM El Salvador = 2026-12-01T15:00:00Z
     const fu = { date: '2026-12-01T15:00:00.000Z', completed: false, completed_at: null };
 
-    // Now: 2026-12-01 04:00 PM El Salvador = 2026-12-01T22:00:00Z
     const at4pm = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-01T22:00:00.000Z'));
     assert.equal(at4pm.status, 'pending');
     assert.equal(at4pm.isOverdue, false);
     assert.equal(at4pm.isPendingToday, true);
     assert.equal(at4pm.canCompleteOnTime, true);
 
-    // Now: 2026-12-01 11:59:59 PM El Salvador = 2026-12-02T05:59:59.999Z
     const at1159pm = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-02T05:59:59.999Z'));
     assert.equal(at1159pm.status, 'pending');
     assert.equal(at1159pm.isOverdue, false);
@@ -38,7 +35,6 @@ test('same-day follow-up scheduled at 9:00 AM is NOT overdue at 4:00 PM or 11:59
 test('follow-up flips to overdue right at 00:00:00 of the next day in company timezone', () => {
     const fu = { date: '2026-12-01T15:00:00.000Z', completed: false, completed_at: null };
 
-    // Now: 2026-12-02 00:00:00 AM El Salvador = 2026-12-02T06:00:00.000Z
     const atMidnightNextDay = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-02T06:00:00.000Z'));
     assert.equal(atMidnightNextDay.status, 'overdue');
     assert.equal(atMidnightNextDay.isOverdue, true);
@@ -48,7 +44,6 @@ test('follow-up flips to overdue right at 00:00:00 of the next day in company ti
 });
 
 test('completing a follow-up earlier or later on the SAME day counts as completed on time', () => {
-    // Scheduled 4:00 PM El Salvador (22:00Z), completed at 9:00 AM same day (15:00Z)
     const earlySameDay = mod.evaluateFollowUpStatus(
         {
             date: '2026-12-01T22:00:00.000Z',
@@ -62,7 +57,6 @@ test('completing a follow-up earlier or later on the SAME day counts as complete
     assert.equal(earlySameDay.isCompletedOnTime, true);
     assert.equal(earlySameDay.isOverdue, false);
 
-    // Scheduled 9:00 AM El Salvador (15:00Z), completed at 11:58 PM same day (next day 05:58Z)
     const lateSameDay = mod.evaluateFollowUpStatus(
         {
             date: '2026-12-01T15:00:00.000Z',
@@ -78,7 +72,6 @@ test('completing a follow-up earlier or later on the SAME day counts as complete
 });
 
 test('completing a follow-up on the NEXT day does NOT count as completed on time', () => {
-    // Scheduled 2026-12-01 09:00 AM El Salvador, completed 2026-12-02 00:01 AM El Salvador (06:01Z)
     const nextDay = mod.evaluateFollowUpStatus(
         {
             date: '2026-12-01T15:00:00.000Z',
@@ -110,42 +103,187 @@ test('legacy completed records without completed_at remain completed on time', (
 });
 
 test('getTodayBoundsUtc covers full 00:00:00.000 -> 23:59:59.999 window in company timezone', () => {
-    // 2026-12-01 10:30 AM El Salvador = 2026-12-01T16:30:00Z
     const bounds = mod.getTodayBoundsUtc(TZ, new Date('2026-12-01T16:30:00.000Z'));
     assert.equal(bounds.dayKey, '2026-12-01');
     assert.equal(bounds.startIso, '2026-12-01T06:00:00.000Z');
     assert.equal(bounds.endIso, '2026-12-02T05:59:59.999Z');
 
-    // Today's 4:00 PM follow-up is INSIDE today bounds (so doing it at 9:00 AM auto-completes it)
     const today4pm = '2026-12-01T22:00:00.000Z';
     assert.equal(today4pm >= bounds.startIso && today4pm <= bounds.endIso, true);
 
-    // Yesterday's 11:00 PM follow-up (2026-12-01T05:00:00Z) is OUTSIDE today bounds (NOT retroactively completed)
     const yesterday11pm = '2026-12-01T05:00:00.000Z';
     assert.equal(yesterday11pm >= bounds.startIso && yesterday11pm <= bounds.endIso, false);
 
-    // Tomorrow's 9:00 AM follow-up (2026-12-02T15:00:00Z) is OUTSIDE today bounds (NOT prematurely completed)
     const tomorrow9am = '2026-12-02T15:00:00.000Z';
     assert.equal(tomorrow9am >= bounds.startIso && tomorrow9am <= bounds.endIso, false);
 });
 
 test('isSameLocalDay handles bare date strings and cross-offset UTC timestamps accurately', () => {
-    // Bare date-only string "2026-12-01" vs 11:30 PM El Salvador (2026-12-02T05:30:00Z)
     assert.equal(mod.isSameLocalDay('2026-12-01', new Date('2026-12-02T05:30:00.000Z'), TZ), true);
-    // Bare date-only string "2026-12-01" vs 00:05 AM next day El Salvador (2026-12-02T06:05:00Z)
     assert.equal(mod.isSameLocalDay('2026-12-01', new Date('2026-12-02T06:05:00.000Z'), TZ), false);
 });
 
 test('isCalendarDayPast / isCalendarDayToday never shift calendar cell dates across browser offsets', () => {
-    // Cell created in browser local time for Dec 1, 2026
     const cellDec1 = new Date(2026, 11, 1, 0, 0, 0);
     const cellNov30 = new Date(2026, 10, 30, 0, 0, 0);
     const cellDec2 = new Date(2026, 11, 2, 0, 0, 0);
 
-    // Real instant: Dec 1, 2026 22:30 El Salvador (= Dec 2 04:30Z)
     const now = new Date('2026-12-02T04:30:00.000Z');
     assert.equal(mod.isCalendarDayToday(cellDec1, TZ, now), true);
     assert.equal(mod.isCalendarDayPast(cellDec1, TZ, now), false);
     assert.equal(mod.isCalendarDayPast(cellNov30, TZ, now), true);
     assert.equal(mod.isCalendarDayPast(cellDec2, TZ, now), false);
+});
+
+// ─── Retroactive Same-Day Credit Tests ────────────────────────────────────────
+
+test('retroactive credit: past uncompleted follow-up turns GREEN if lead had a real call_activity on that SAME day (even earlier or later than scheduled hour)', () => {
+    const fu = {
+        id: 'fu-nov24',
+        lead_id: 'lead-1',
+        action_type: 'call',
+        date: '2026-11-24T22:00:00.000Z', // Nov 24 4:00 PM El Salvador
+        created_at: '2026-11-20T16:00:00.000Z',
+        completed: false,
+        completed_at: null,
+    };
+    const creditIndex = mod.buildSameDayCreditIndex(
+        [
+            // Called earlier on Nov 24 at 10:30 AM El Salvador (16:30Z)
+            { lead_id: 'lead-1', call_date: '2026-11-24T16:30:00.000Z', action_type: 'call' },
+        ],
+        [fu],
+        TZ
+    );
+    const res = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-01T16:00:00.000Z'), creditIndex);
+    assert.equal(res.status, 'completed');
+    assert.equal(res.isCompletedOnTime, true);
+    assert.equal(res.isOverdue, false);
+    assert.equal(res.creditedRetroactively, true);
+});
+
+test('retroactive credit: past follow-up wrongly stamped next-day by legacy code turns GREEN when advisor actually contacted the lead on the scheduled day', () => {
+    const fu = {
+        id: 'fu-nov24-legacy',
+        lead_id: 'lead-2',
+        action_type: 'call',
+        date: '2026-11-24T15:00:00.000Z', // Nov 24 9:00 AM
+        created_at: '2026-11-21T15:00:00.000Z',
+        completed: true,
+        completed_at: '2026-11-27T17:00:00.000Z', // legacy bug stamped Nov 27 when next follow-up created
+    };
+    const creditIndex = mod.buildSameDayCreditIndex(
+        [
+            // Actually sent WhatsApp on Nov 24 at 5:15 PM El Salvador (23:15Z)
+            { lead_id: 'lead-2', call_date: '2026-11-24T23:15:00.000Z', action_type: 'whatsapp' },
+        ],
+        [fu],
+        TZ
+    );
+    const res = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-01T16:00:00.000Z'), creditIndex);
+    assert.equal(res.status, 'completed');
+    assert.equal(res.isCompletedOnTime, true);
+    assert.equal(res.creditedRetroactively, true);
+});
+
+test('retroactive credit: stays RED when advisor only acted on the NEXT day (zero activity on scheduled day)', () => {
+    const fu = {
+        id: 'fu-missed',
+        lead_id: 'lead-3',
+        action_type: 'call',
+        date: '2026-11-24T15:00:00.000Z', // Nov 24 9:00 AM
+        created_at: '2026-11-20T15:00:00.000Z',
+        completed: true,
+        completed_at: '2026-11-25T16:00:00.000Z', // acted NEXT day (Nov 25)
+    };
+    const creditIndex = mod.buildSameDayCreditIndex(
+        [
+            // Only called on Nov 25 00:05 AM El Salvador (06:05Z) — past Nov 24 11:59 PM!
+            { lead_id: 'lead-3', call_date: '2026-11-25T06:05:00.000Z', action_type: 'call' },
+        ],
+        [fu],
+        TZ
+    );
+    const res = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-01T16:00:00.000Z'), creditIndex);
+    assert.equal(res.status, 'completed_late');
+    assert.equal(res.isCompletedOnTime, false);
+    assert.equal(res.isOverdue, true);
+    assert.equal(res.creditedRetroactively, false);
+});
+
+test('retroactive credit: scheduling a later follow-up on the SAME day credits earlier-scheduled follow-up', () => {
+    const fu = {
+        id: 'fu-orig',
+        lead_id: 'lead-4',
+        action_type: 'call',
+        date: '2026-11-24T22:00:00.000Z', // Nov 24 4:00 PM
+        created_at: '2026-11-20T15:00:00.000Z',
+        completed: false,
+        completed_at: null,
+    };
+    const fuNext = {
+        id: 'fu-next',
+        lead_id: 'lead-4',
+        date: '2026-11-28T15:00:00.000Z', // Nov 28
+        created_at: '2026-11-24T17:00:00.000Z', // Created on Nov 24 at 11:00 AM
+    };
+    const creditIndex = mod.buildSameDayCreditIndex([], [fu, fuNext], TZ);
+    const res = mod.evaluateFollowUpStatus(fu, TZ, new Date('2026-12-01T16:00:00.000Z'), creditIndex);
+    assert.equal(res.status, 'completed');
+    assert.equal(res.isCompletedOnTime, true);
+    assert.equal(res.creditedRetroactively, true);
+});
+
+test('retroactive credit: a morning call that creates a same-day afternoon callback does NOT prematurely complete the new callback', () => {
+    const newCallback = {
+        id: 'fu-cb',
+        lead_id: 'lead-5',
+        action_type: 'call',
+        date: '2026-12-01T22:00:00.000Z', // Today 4:00 PM
+        created_at: '2026-12-01T16:00:01.000Z', // Created at 10:00:01 AM during the 10:00:00 AM call
+        completed: false,
+        completed_at: null,
+    };
+    const creditIndex = mod.buildSameDayCreditIndex(
+        [
+            { lead_id: 'lead-5', call_date: '2026-12-01T16:00:00.000Z', action_type: 'call' },
+        ],
+        [newCallback],
+        TZ
+    );
+    const res = mod.evaluateFollowUpStatus(newCallback, TZ, new Date('2026-12-01T17:00:00.000Z'), creditIndex);
+    assert.equal(res.status, 'pending');
+    assert.equal(res.isCompletedOnTime, false);
+    assert.equal(res.creditedRetroactively, false);
+});
+
+test('retroactive credit: pure status_change events and morning confirmation calls before an afternoon Demo do NOT grant false credit', () => {
+    const fuCall = {
+        id: 'fu-sc',
+        lead_id: 'lead-6',
+        action_type: 'call',
+        date: '2026-11-24T15:00:00.000Z',
+        created_at: '2026-11-20T15:00:00.000Z',
+        completed: false,
+        completed_at: null,
+    };
+    const fuDemo = {
+        id: 'fu-demo',
+        lead_id: 'lead-7',
+        action_type: 'meeting',
+        date: '2026-12-01T22:00:00.000Z', // Today 4:00 PM Demo
+        created_at: '2026-11-29T15:00:00.000Z',
+        completed: false,
+        completed_at: null,
+    };
+    const creditIndex = mod.buildSameDayCreditIndex(
+        [
+            { lead_id: 'lead-6', call_date: '2026-11-24T18:00:00.000Z', action_type: 'status_change' },
+            { lead_id: 'lead-7', call_date: '2026-12-01T15:00:00.000Z', action_type: 'whatsapp' }, // 9 AM reminder before 4 PM demo
+        ],
+        [fuCall, fuDemo],
+        TZ
+    );
+    assert.equal(mod.evaluateFollowUpStatus(fuCall, TZ, new Date('2026-12-01T16:00:00.000Z'), creditIndex).status, 'overdue');
+    assert.equal(mod.evaluateFollowUpStatus(fuDemo, TZ, new Date('2026-12-01T17:00:00.000Z'), creditIndex).status, 'pending');
 });

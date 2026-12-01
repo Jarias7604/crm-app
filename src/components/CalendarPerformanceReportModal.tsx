@@ -26,7 +26,7 @@ import {
 import { supabase } from '../services/supabase';
 import { isAutoWhatsAppCampaignFollowUp } from '../services/leads';
 import { formatTimeInZone, localToUtcISO } from '../utils/timezone';
-import { evaluateFollowUpStatus, isFollowUpCompletedOnTime } from '../utils/followUpStatus';
+import { buildSameDayCreditIndex, evaluateFollowUpStatus, isFollowUpCompletedOnTime } from '../utils/followUpStatus';
 
 type PeriodMode = 'day' | 'week' | '1m' | '2m' | '3m' | '6m' | '9m' | '12m' | 'custom';
 
@@ -42,7 +42,9 @@ interface Props {
 
 interface RawFollowUp {
     id: string;
+    lead_id?: string | null;
     date: string;
+    created_at?: string | null;
     notes: string | null;
     action_type: string;
     assigned_to: string | null;
@@ -403,7 +405,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                         .order('full_name'),
                     supabase
                         .from('follow_ups')
-                        .select('id, date, notes, action_type, assigned_to, completed, completed_at, lead:leads(id, name, company_name, assigned_to)')
+                        .select('id, lead_id, date, created_at, notes, action_type, assigned_to, completed, completed_at, lead:leads(id, name, company_name, assigned_to)')
                         .eq('company_id', companyId)
                         .gte('date', dateWindow.startIso)
                         .lte('date', dateWindow.endIso)
@@ -411,7 +413,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                         .limit(4000),
                     supabase
                         .from('follow_ups')
-                        .select('id, date, notes, action_type, assigned_to, completed, completed_at, lead:leads(id, name, company_name, assigned_to)')
+                        .select('id, lead_id, date, created_at, notes, action_type, assigned_to, completed, completed_at, lead:leads(id, name, company_name, assigned_to)')
                         .eq('company_id', companyId)
                         .eq('action_type', 'meeting')
                         .gt('date', dateWindow.endIso)
@@ -508,6 +510,11 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
         };
     }, [isOpen, companyId, dateWindow.startIso, dateWindow.endIso, dateWindow.startDateOnly, dateWindow.endDateOnly]);
 
+    const sameDayCreditIndex = useMemo(
+        () => buildSameDayCreditIndex(callActivities, [...followUps, ...upcomingFollowUps], companyTimezone),
+        [callActivities, followUps, upcomingFollowUps, companyTimezone]
+    );
+
     const advisorMetrics = useMemo<AdvisorMetrics[]>(() => {
         const map = new Map<string, AdvisorProfile>();
         profiles.forEach(p => map.set(p.id, p));
@@ -535,7 +542,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
             );
 
             const scheduledTotal = sch.length;
-            const scheduledCompleted = sch.filter(f => isFollowUpCompletedOnTime(f, companyTimezone)).length;
+            const scheduledCompleted = sch.filter(f => isFollowUpCompletedOnTime(f, companyTimezone, new Date(), sameDayCreditIndex)).length;
             const scheduledPending = scheduledTotal - scheduledCompleted;
             const agendaPct = scheduledTotal > 0 ? Math.round((scheduledCompleted / scheduledTotal) * 100) : 0;
 
@@ -549,7 +556,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                 if (isScheduledDemoFollowUp(f.action_type, f.notes, Boolean(f.lead?.id))) {
                     const key = f.lead?.id ? `lead-${f.lead.id}` : `fu-${f.id}`;
                     const zonedDt = utcToZonedDateTime(f.date, companyTimezone);
-                    const isDoneOnTime = isFollowUpCompletedOnTime(f, companyTimezone);
+                    const isDoneOnTime = isFollowUpCompletedOnTime(f, companyTimezone, new Date(), sameDayCreditIndex);
                     demosMap.set(key, {
                         id: f.id,
                         leadId: f.lead?.id || null,
@@ -878,6 +885,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
         dateWindow.startDateOnly,
         dateWindow.endDateOnly,
         companyTimezone,
+        sameDayCreditIndex,
     ]);
 
     const filteredMetrics = useMemo(() => {
@@ -1508,7 +1516,7 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                                                                     <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                                                                         {m.scheduledItems.map(item => {
                                                                             const Icon = getActionIcon(item.action_type);
-                                                                            const fuStatus = evaluateFollowUpStatus(item, companyTimezone);
+                                                                            const fuStatus = evaluateFollowUpStatus(item, companyTimezone, new Date(), sameDayCreditIndex);
                                                                             return (
                                                                                 <div
                                                                                     key={item.id}

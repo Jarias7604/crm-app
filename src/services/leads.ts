@@ -1050,7 +1050,7 @@ export const leadsService = {
         let followUpsQuery = supabase
             .from('follow_ups')
             .select(`
-                id, date, notes, action_type, assigned_to,
+                id, lead_id, date, created_at, notes, action_type, assigned_to,
                 completed, completed_at,
                 lead:leads(id, name, company_name, phone, email, status, assigned_to)
             `)
@@ -1090,7 +1090,9 @@ export const leadsService = {
             const effectiveAssignedTo = (item.lead as any)?.assigned_to || item.assigned_to || null;
             return {
                 id: item.id,
+                lead_id: item.lead_id || (item.lead as any)?.id || null,
                 date: item.date,
+                created_at: item.created_at || null,
                 notes: item.notes,
                 action_type: item.action_type,
                 assigned_to: effectiveAssignedTo,
@@ -1107,7 +1109,9 @@ export const leadsService = {
 
         return filteredMapped as unknown as Array<{
             id: string;
+            lead_id: string | null;
             date: string;
+            created_at: string | null;
             notes: string | null;
             action_type: string;
             assigned_to: string | null;
