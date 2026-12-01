@@ -8,7 +8,7 @@ const SCRATCH_SHOTS =
   'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch/screenshots';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Chat_WhatsApp_Movil_Nativo_Arias_CRM.pdf');
 const TMP_HTML = path.join(
-  'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch',
+  'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch',
   'sop_mobile_chat.html',
 );
 
@@ -51,11 +51,11 @@ const hdr = () => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Comercial &amp; Soporte Técnico / Versión 1.9 · Documentación operativa</span>
+    <span>Comercial &amp; Soporte Técnico / Versión 2.0 · Documentación operativa</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
-const TOTAL_PAGES = 8;
+const TOTAL_PAGES = 9;
 
 const html = `<!DOCTYPE html>
 <html lang="es">
@@ -235,10 +235,10 @@ const html = `<!DOCTYPE html>
       <div class="kicker" style="margin-top: 4px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.9 · Desplegado en producción (ariascrm.com)</td></tr>
-        <tr><td class="kv-key">Fecha de vigencia</td><td class="kv-val">27 de noviembre de 2026 (v1.9: Despeje de barra inferior iOS en + Nuevo → Nuevo Prospecto y Nueva Cotización para iPhone 16 [393×852] + mayor espacio de scroll en móvil)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.0 · Desplegado en producción (ariascrm.com)</td></tr>
+        <tr><td class="kv-key">Fecha de vigencia</td><td class="kv-val">30 de noviembre de 2026 (v2.0: Blindaje Anti-Desconexión Evolution Bridge, pacing Anti-Ban 5 msgs/5s + IA máx. 4/corrida y Escudo Cero Regresiones CI)</td></tr>
         <tr><td class="kv-key">Áreas usuarias</td><td class="kv-val">Equipo Comercial (Diana, Patricia, Grecia), Soporte Técnico y Dirección</td></tr>
-        <tr><td class="kv-key">Alcance técnico</td><td class="kv-val">MobileNav Liquid Glass, Bottom Sheet Filtros iOS, flujos + Nuevo sin traslapes y recuperación Anti-Ban</td></tr>
+        <tr><td class="kv-key">Alcance técnico</td><td class="kv-val">Chat Móvil Nativo, Anti-Desconexión Evolution (+503 7971-8911), Pacing Outbox/IA y Gate CI Cero Regresiones</td></tr>
       </table>
 
       <h3 class="sub-h">Criterio de diseño por dispositivo (Producto)</h3>
@@ -563,6 +563,133 @@ const html = `<!DOCTYPE html>
     </table>
   </div>
   ${ftr(8, TOTAL_PAGES)}
+</section>
+
+<!-- PAGE 9: BLINDAJE ANTI-DESCONEXIÓN WHATSAPP Y ESCUDO CERO REGRESIONES -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">08 / BLINDAJE ANTI-DESCONEXIÓN WHATSAPP Y ESCUDO CERO REGRESIONES</div>
+    <h1 class="sec-h1">Estabilidad permanente (+503 7971-8911) y Gate CI obligatorio</h1>
+    <p class="lead-p">Para eliminar las desconexiones recurrentes del puente Evolution y garantizar que ninguna mejora futura en otro módulo rompa el chat o el Calificador IA, la v2.0 bloquea en servidor y en CI cinco invariantes permanentes.</p>
+
+    <!-- Clean Inline SVG: Anti-Disconnect Watchdog & Anti-Ban Pacing -->
+    <div style="margin: 8px 0 12px 0;">
+      <svg viewBox="0 0 720 202" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+        <defs>
+          <marker id="arr9" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+          <marker id="arr9red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#991B2B"/>
+          </marker>
+        </defs>
+
+        <!-- Band 1 Label -->
+        <text x="6" y="13" font-size="8.5" font-weight="800" fill="#991B2B" letter-spacing="0.04em">FLUJO A · WATCHDOG &amp; RECONEXIÓN SEGURA (BRIDGE SAFETY)</text>
+
+        <!-- Node A1 -->
+        <rect x="6" y="22" width="136" height="58" rx="6" fill="#f8fafc" stroke="#142136" stroke-width="1.5"/>
+        <text x="74" y="42" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">Watchdog (2 min)</text>
+        <text x="74" y="56" text-anchor="middle" font-size="8.2" fill="#475569">Evalúa estado real</text>
+        <text x="74" y="69" text-anchor="middle" font-size="8" font-weight="700" fill="#142136">open / connecting / close</text>
+
+        <path d="M 142 42 L 178 34" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr9)"/>
+        <path d="M 142 60 L 178 72" fill="none" stroke="#991B2B" stroke-width="1.5" marker-end="url(#arr9red)"/>
+
+        <!-- Node A2: Open path -->
+        <rect x="182" y="18" width="224" height="34" rx="6" fill="#ecfdf5" stroke="#059669" stroke-width="1.4"/>
+        <text x="294" y="33" text-anchor="middle" font-size="8.8" font-weight="800" fill="#065f46">Sesión OPEN → 0 reinicios</text>
+        <text x="294" y="45" text-anchor="middle" font-size="8" fill="#047857">Solo message_catchup read-only</text>
+
+        <!-- Node A3: Closed/Stuck path -->
+        <rect x="182" y="58" width="224" height="38" rx="6" fill="#fef2f2" stroke="#991B2B" stroke-width="1.4"/>
+        <text x="294" y="74" text-anchor="middle" font-size="8.8" font-weight="800" fill="#991B2B">Close o Connecting &gt;= 6 min</text>
+        <text x="294" y="88" text-anchor="middle" font-size="8" fill="#7f1d1d">Cooldown 15m · Pausa 6h si error 401</text>
+
+        <path d="M 406 77 L 444 77" fill="none" stroke="#991B2B" stroke-width="1.5" marker-end="url(#arr9red)"/>
+
+        <!-- Node A4: Auto-heal vs Manual -->
+        <rect x="448" y="18" width="266" height="34" rx="6" fill="#f8fafc" stroke="#142136" stroke-width="1.4"/>
+        <text x="581" y="33" text-anchor="middle" font-size="8.8" font-weight="800" fill="#0f172a">Manual Admin (⚙️ → Generar QR)</text>
+        <text x="581" y="45" text-anchor="middle" font-size="8" fill="#475569">mode=pair_qr · usa ?number= solo aquí</text>
+
+        <rect x="448" y="58" width="266" height="38" rx="6" fill="#142136" stroke="#142136" stroke-width="1.4"/>
+        <text x="581" y="74" text-anchor="middle" font-size="8.8" font-weight="800" fill="#ffffff">Auto-Heal: silent_reconnect</text>
+        <text x="581" y="88" text-anchor="middle" font-size="8" fill="#cbd5e1">SIN ?number= · conserva credenciales Baileys</text>
+
+        <!-- Divider -->
+        <line x1="6" y1="112" x2="714" y2="112" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 3"/>
+
+        <!-- Band 2 Label -->
+        <text x="6" y="128" font-size="8.5" font-weight="800" fill="#142136" letter-spacing="0.04em">FLUJO B · PACING ANTI-BAN EN OUTBOX VPS Y SEGUIMIENTOS IA</text>
+
+        <!-- Node B1 -->
+        <rect x="6" y="138" width="208" height="56" rx="6" fill="#f8fafc" stroke="#142136" stroke-width="1.5"/>
+        <text x="110" y="156" text-anchor="middle" font-size="9.2" font-weight="800" fill="#0f172a">Seguimientos IA (cron 15m)</text>
+        <text x="110" y="170" text-anchor="middle" font-size="8" fill="#475569">Exige WhatsApp OPEN antes de IA</text>
+        <text x="110" y="183" text-anchor="middle" font-size="8" font-weight="700" fill="#991B2B">Máx. 4/corrida · 18/h · 55/24h</text>
+
+        <path d="M 214 166 L 250 166" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr9)"/>
+
+        <!-- Node B2 -->
+        <rect x="254" y="138" width="212" height="56" rx="6" fill="#f8fafc" stroke="#142136" stroke-width="1.5"/>
+        <text x="360" y="156" text-anchor="middle" font-size="9.2" font-weight="800" fill="#0f172a">Outbox Bridge (VPS 5s)</text>
+        <text x="360" y="170" text-anchor="middle" font-size="8" fill="#475569">Se pausa si sesión != open</text>
+        <text x="360" y="183" text-anchor="middle" font-size="8" font-weight="700" fill="#142136">Máx. 5 msgs/ciclo + sleep 5s</text>
+
+        <path d="M 466 166 L 502 166" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr9)"/>
+
+        <!-- Node B3 -->
+        <rect x="506" y="138" width="208" height="56" rx="6" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+        <text x="610" y="156" text-anchor="middle" font-size="9.2" font-weight="800" fill="#065f46">Entrega limpia + 0 ráfagas</text>
+        <text x="610" y="170" text-anchor="middle" font-size="8" fill="#047857">Protege +503 7971-8911 ante</text>
+        <text x="610" y="183" text-anchor="middle" font-size="8" font-weight="700" fill="#065f46">cierres 401 / 428 / rate-limit</text>
+      </svg>
+    </div>
+
+    <table class="inst" style="margin-bottom: 10px;">
+      <thead>
+        <tr>
+          <th style="width:28%;">Invariante bloqueado</th>
+          <th style="width:36%;">Regla técnica activa en código</th>
+          <th style="width:36%;">Fallo de raíz que previene</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Watchdog sin reinicios falsos</strong></td>
+          <td><code>evaluateWatchdogHealDecision</code>: jamás reinicia sesión <code>open</code>; espera <code>&gt;=6m</code> en <code>connecting</code> y pausa <code>6h</code> si hay <code>401</code>.</td>
+          <td>Evita que el cron de 2 min tumbe una sesión activa al recuperar mensajes entrantes.</td>
+        </tr>
+        <tr>
+          <td><strong>2. URL de conexión separada</strong></td>
+          <td><code>buildEvoConnectUrl</code> omite <code>?number=</code> en auto-heal; solo lo agrega en <code>pair_qr</code> manual desde <code>⚙️</code>.</td>
+          <td>Evita forzar pairing-code en Evolution v2/Baileys y abortar la reconexión con credenciales guardadas.</td>
+        </tr>
+        <tr>
+          <td><strong>3. Pacing Outbox del Puente</strong></td>
+          <td><code>OUTBOX_MAX_BATCH_PER_POLL = 5</code> + <code>sleep 5s</code> entre envíos + bloqueo si estado != <code>open</code>.</td>
+          <td>Elimina ráfagas de 20 mensajes seguidos a 0 segundos que disparan alertas anti-spam en WhatsApp.</td>
+        </tr>
+        <tr>
+          <td><strong>4. Guard Anti-Ban en IA</strong></td>
+          <td><code>evaluateFollowupAntiBanGate</code>: exige WhatsApp <code>open</code>, máx. <strong>4/corrida</strong>, <strong>18/h</strong> y <strong>55/24h</strong> antes de invocar OpenAI.</td>
+          <td>Elimina picos de 25 seguimientos fríos a las 8:00 AM y evita quemar tokens con el puente caído.</td>
+        </tr>
+        <tr>
+          <td><strong>5. Gate CI Cero Regresiones</strong></td>
+          <td><code>npm run verify:all</code> (<strong>174 pruebas</strong> + <code>verify-critical-invariants.mjs</code> + <code>tsc</code> + <code>vite build</code>) en GitHub Actions.</td>
+          <td>Impide que una mejora en otro módulo rompa WhatsApp, webhooks (<code>verify_jwt = false</code>) o Calificador IA.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="alert-box" style="margin: 4px 0 0 0;">
+      <strong>Regla Bloqueada 5 (<code>AGENTS.md</code> — Cero Regresiones):</strong> Ningún cambio o mejora futura puede desplegarse si falla <code>npm run verify:all</code> o altera flujos críticos ya probados (WhatsApp Evolution, Calificador IA, webhooks públicos, Meta Ads RBAC). Tras este blindaje, vincular <code>+503 7971-8911</code> desde <strong>⚙️ → Reconectar / Generar QR</strong> una sola vez mantiene la sesión estable sin desconexiones provocadas por el sistema.
+    </div>
+  </div>
+  ${ftr(9, TOTAL_PAGES)}
 </section>
 
 </body>
