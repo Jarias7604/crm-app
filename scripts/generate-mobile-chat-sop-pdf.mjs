@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url';
 const WORKSPACE = process.cwd();
 const SCRATCH_SHOTS =
   'C:/Users/jaria/.gemini/antigravity/brain/f6e136e3-8fd0-4b66-a458-78558685f5ef/scratch/screenshots';
+const ANTIBAN_SHOTS =
+  'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/screenshots_antiban';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Chat_WhatsApp_Movil_Nativo_Arias_CRM.pdf');
 const TMP_HTML = path.join(
   'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch',
@@ -25,8 +27,8 @@ function resolveChromePath() {
   throw new Error('No se encontró Chrome ni Edge para renderizar PDF');
 }
 
-function loadShot(name) {
-  const full = path.join(SCRATCH_SHOTS, name);
+function loadShot(name, baseDir = SCRATCH_SHOTS) {
+  const full = path.join(baseDir, name);
   const ext = path.extname(name).toLowerCase();
   const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
   return `data:${mime};base64,${fs.readFileSync(full).toString('base64')}`;
@@ -42,6 +44,7 @@ const sBridgeQr = loadShot('bridge_modal_qr_pairing.png');
 const sNoEnviados = loadShot('chat_no_enviados_reenviar.png');
 const sNuevoProspecto = loadShot('mobile_nuevo_prospecto.png');
 const sNuevaCotizacion = loadShot('mobile_nueva_cotizacion.png');
+const sAntiBanModal = loadShot('reactivation_modal_blocked_1440.png', ANTIBAN_SHOTS);
 
 const hdr = () => `
   <div class="top-rule">
@@ -51,11 +54,11 @@ const hdr = () => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Comercial &amp; Soporte Técnico / Versión 2.0 · Documentación operativa</span>
+    <span>Comercial &amp; Soporte Técnico / Versión 2.1 · Documentación operativa</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
-const TOTAL_PAGES = 9;
+const TOTAL_PAGES = 10;
 
 const html = `<!DOCTYPE html>
 <html lang="es">
@@ -235,10 +238,10 @@ const html = `<!DOCTYPE html>
       <div class="kicker" style="margin-top: 4px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.0 · Desplegado en producción (ariascrm.com)</td></tr>
-        <tr><td class="kv-key">Fecha de vigencia</td><td class="kv-val">30 de noviembre de 2026 (v2.0: Blindaje Anti-Desconexión Evolution Bridge, pacing Anti-Ban 5 msgs/5s + IA máx. 4/corrida y Escudo Cero Regresiones CI)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.1 · Desplegado en producción (ariascrm.com)</td></tr>
+        <tr><td class="kv-key">Fecha de vigencia</td><td class="kv-val">30 de noviembre de 2026 (v2.1: Semáforo Anti-Ban Unificado 8/h Equipo + 4/h IA con hora exacta de desbloqueo, pausa aleatoria 45–75s, variación natural de texto y monitor en Calificador IA)</td></tr>
         <tr><td class="kv-key">Áreas usuarias</td><td class="kv-val">Equipo Comercial (Diana, Patricia, Grecia), Soporte Técnico y Dirección</td></tr>
-        <tr><td class="kv-key">Alcance técnico</td><td class="kv-val">Chat Móvil Nativo, Anti-Desconexión Evolution (+503 7971-8911), Pacing Outbox/IA y Gate CI Cero Regresiones</td></tr>
+        <tr><td class="kv-key">Alcance técnico</td><td class="kv-val">Chat Móvil Nativo, Anti-Desconexión Evolution (+503 7971-8911), Semáforo Anti-Ban Unificado y Gate CI Cero Regresiones</td></tr>
       </table>
 
       <h3 class="sub-h">Criterio de diseño por dispositivo (Producto)</h3>
@@ -473,7 +476,7 @@ const html = `<!DOCTYPE html>
         <tr><th style="width:32%;">Control / Regla</th><th style="width:68%;">Comportamiento automático en Producción</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>Límites Anti-Ban en servidor</strong></td><td>Máximo <strong>20 reactivaciones/hora</strong>, <strong>60/día (24h)</strong> y <strong>20s</strong> entre envíos (<code>HTTP 429</code>); bloquea lotes si la sesión no está <code>open</code> (<code>HTTP 503</code>).</td></tr>
+        <tr><td><strong>Límites Anti-Ban en servidor</strong></td><td>Presupuesto unificado v2.1: <strong>8 reactivaciones/hora · 20/día</strong> para Equipo + <strong>4/hora · 20/día</strong> reservados para IA (máx. 12/h · 40/día frío), pausa aleatoria <strong>45–75s</strong>, horario seguro <strong>8:00 a. m. – 6:00 p. m. SV</strong> y bloqueo con hora exacta (<code>HTTP 429</code> / <code>503</code>).</td></tr>
         <tr><td><strong>Visor QR 55s + Código 8 dígitos</strong></td><td>El QR se entrega sin retraso artificial y caduca visualmente a los <strong>55s</strong> (evita escanear capturas viejas). Incluye <strong>Código de vinculación</strong> para <em>Vincular con el número de teléfono</em>.</td></tr>
         <tr><td><strong>Alerta Puente Evolution (⚙️)</strong></td><td>Si el puente lleva &gt;2 min <em>Sin señal</em>, avisa antes de generar QR para reiniciar el servicio en VPS antes de vincular.</td></tr>
       </tbody>
@@ -628,7 +631,7 @@ const html = `<!DOCTYPE html>
         <rect x="6" y="138" width="208" height="56" rx="6" fill="#f8fafc" stroke="#142136" stroke-width="1.5"/>
         <text x="110" y="156" text-anchor="middle" font-size="9.2" font-weight="800" fill="#0f172a">Seguimientos IA (cron 15m)</text>
         <text x="110" y="170" text-anchor="middle" font-size="8" fill="#475569">Exige WhatsApp OPEN antes de IA</text>
-        <text x="110" y="183" text-anchor="middle" font-size="8" font-weight="700" fill="#991B2B">Máx. 4/corrida · 18/h · 55/24h</text>
+        <text x="110" y="183" text-anchor="middle" font-size="8" font-weight="700" fill="#991B2B">IA: 4/h · 20/24h (Techo 12/h · 40/d)</text>
 
         <path d="M 214 166 L 250 166" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr9)"/>
 
@@ -674,12 +677,12 @@ const html = `<!DOCTYPE html>
         </tr>
         <tr>
           <td><strong>4. Guard Anti-Ban en IA</strong></td>
-          <td><code>evaluateFollowupAntiBanGate</code>: exige WhatsApp <code>open</code>, máx. <strong>4/corrida</strong>, <strong>18/h</strong> y <strong>55/24h</strong> antes de invocar OpenAI.</td>
-          <td>Elimina picos de 25 seguimientos fríos a las 8:00 AM y evita quemar tokens con el puente caído.</td>
+          <td><code>evaluateFollowupAntiBanGate</code>: exige WhatsApp <code>open</code>, cupo reservado IA <strong>4/h · 20/24h</strong> y techo global <strong>12/h · 40/24h</strong> antes de invocar OpenAI.</td>
+          <td>Elimina picos de 25 seguimientos fríos a las 8:00 AM y protege el cupo IA sin que el equipo lo agote.</td>
         </tr>
         <tr>
           <td><strong>5. Gate CI Cero Regresiones</strong></td>
-          <td><code>npm run verify:all</code> (<strong>174 pruebas</strong> + <code>verify-critical-invariants.mjs</code> + <code>tsc</code> + <code>vite build</code>) en GitHub Actions.</td>
+          <td><code>npm run verify:all</code> (<strong>178 pruebas</strong> + <code>verify-critical-invariants.mjs</code> + <code>tsc</code> + <code>vite build</code>) en GitHub Actions.</td>
           <td>Impide que una mejora en otro módulo rompa WhatsApp, webhooks (<code>verify_jwt = false</code>) o Calificador IA.</td>
         </tr>
       </tbody>
@@ -690,6 +693,68 @@ const html = `<!DOCTYPE html>
     </div>
   </div>
   ${ftr(9, TOTAL_PAGES)}
+</section>
+
+<!-- PAGE 10: SEMÁFORO ANTI-BAN UNIFICADO Y VALIDACIÓN CON HORA EXACTA -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">09 / SEMÁFORO ANTI-BAN UNIFICADO (EQUIPO + CALIFICADOR IA)</div>
+    <h1 class="sec-h1">Validación previa con hora exacta de desbloqueo y pausa humana 45–75s</h1>
+    <p class="lead-p">Antes de permitir cualquier envío de reactivación en <code>+503 7971-8911</code>, el modal consulta <code>reactivation_quota_status</code>, ajusta el lote al cupo real disponible y —si se alcanzó el límite horario, diario o fuera de horario laboral— bloquea el botón informando el motivo exacto y la hora de El Salvador en que vuelve a abrir.</p>
+
+    <div style="display:flex; flex-direction:column; align-items:center; margin: 2px 0 6px 0;">
+      <div class="phone-frame" style="width: 82%; margin-top: 6px; border-radius: 10px;">
+        <img src="${sAntiBanModal}" alt="Modal de Reactivación WhatsApp con Semáforo Anti-Ban en pausa y hora exacta 2:15 p. m." style="border-radius: 6px;" />
+        <div class="callout-box" style="left:14.6%;top:15.1%;width:70.8%;height:8.6%;"><span class="callout-tag right">1. Semáforo en vivo + Hora exacta (2:15 p. m.)</span></div>
+        <div class="callout-box" style="left:46.2%;top:50.6%;width:36.2%;height:15.4%;"><span class="callout-tag right">2. Firma Arias Defense + Variación Anti-Spam</span></div>
+        <div class="callout-box" style="left:15.4%;top:83.0%;width:54.0%;height:9.6%;"><span class="callout-tag bottom">3. Pausa 45–75s + Botón bloqueado con hora exacta</span></div>
+      </div>
+      <div class="fig-cap" style="margin-top: 15px;"><strong>Figura 11.</strong> Modal <em>Reactivación de Prospectos por WhatsApp</em> (<code>1440×900</code>): semáforo rojo al cumplir 8/8 envíos en la última hora, indicando desbloqueo exacto (<code>hoy a las 2:15 p. m.</code>), cupo protegido del Calificador IA (<code>7/20 hoy</code>) y variación automática de redacción.</div>
+    </div>
+
+    <table class="inst" style="margin-bottom: 8px;">
+      <thead>
+        <tr>
+          <th style="width:30%;">Canal en +503 7971-8911</th>
+          <th style="width:18%;">Tope / Hora</th>
+          <th style="width:18%;">Tope / 24h</th>
+          <th style="width:34%;">Regla operativa y pacing automático</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Clientes y grupos activos</strong></td>
+          <td>Sin límite</td>
+          <td>Sin límite</td>
+          <td>Respuestas manuales en conversaciones activas no consumen cupo frío.</td>
+        </tr>
+        <tr>
+          <td><strong>Calificador IA (reservado)</strong></td>
+          <td><strong>4 / hora</strong></td>
+          <td><strong>20 / día</strong></td>
+          <td>Cupo protegido que el equipo no puede agotar; visible en <code>LeadQualifierConfig</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Reactivación Equipo (Ventas)</strong></td>
+          <td><strong>8 / hora</strong></td>
+          <td><strong>20 / día</strong></td>
+          <td>Lote máx. 8, pausa aleatoria <strong>45–75s</strong>, 5 variantes naturales de texto y horario <strong>8 AM–6 PM SV</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>Techo frío combinado</strong></td>
+          <td><strong>12 / hora</strong></td>
+          <td><strong>40 / día</strong></td>
+          <td>Doble validación UI + servidor (<code>HTTP 429</code> / <code>503</code> con <code>next_allowed_label</code> exacto).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="info-box" style="margin: 2px 0 0 0;">
+      <strong>Visibilidad compartida y corrección de firma:</strong> El mismo monitor vivo aparece en <strong>Marketing → Calificador IA</strong> (<code>WhatsAppAntiBanQuotaBanner</code>) para ver en tiempo real el consumo de IA y Equipo. Además, la firma reemplaza automáticamente nombres internos genéricos (<code>General</code> → <code>Arias Defense</code>) y rota 5 estilos naturales de saludo/cierre para evitar envíos copy-paste idénticos.
+    </div>
+  </div>
+  ${ftr(10, TOTAL_PAGES)}
 </section>
 
 </body>
