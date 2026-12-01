@@ -27,6 +27,8 @@ import {
     Paperclip,
     UserPlus,
     Check,
+    ChevronDown,
+    Pencil,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
@@ -49,6 +51,29 @@ import {
     extractFilesFromClipboard,
 } from '../../services/clientRequests';
 import { PasteAttachmentZone } from '../../components/portal/PasteAttachmentZone';
+
+const PRESET_PORTAL_MODULES = [
+    'Facturación / DTE',
+    'Inventario',
+    'Ventas / POS',
+    'Compras',
+    'Contabilidad',
+    'Finanzas / CxC',
+    'Clientes / CRM',
+    'Reportes',
+    'Usuarios y Permisos',
+    'Integraciones / WhatsApp',
+    'App Móvil',
+    'Otro',
+];
+
+const DEFAULT_SELECTED_MODULES = [
+    'Facturación / DTE',
+    'Inventario',
+    'Reportes',
+    'Usuarios y Permisos',
+    'Otro',
+];
 
 function formatDateShort(iso?: string | null): string {
     if (!iso) return '—';
@@ -104,13 +129,16 @@ export default function ClientRequestsHub() {
     const [replyUploadingCount, setReplyUploadingCount] = useState(0);
     const [sendingReply, setSendingReply] = useState(false);
 
-    // New Portal Account Modal
+    // New / Edit Portal Account Modal
     const [showAccountModal, setShowAccountModal] = useState(false);
+    const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
     const [accName, setAccName] = useState('');
     const [accSlug, setAccSlug] = useState('');
     const [accSlugTouched, setAccSlugTouched] = useState(false);
-    const [accSoftware, setAccSoftware] = useState('Sistema / ERP');
-    const [accModules, setAccModules] = useState('Facturación, Inventario, Reportes, Usuarios y Permisos, Otro');
+    const [accSoftware, setAccSoftware] = useState('SIPLE');
+    const [accSelectedModules, setAccSelectedModules] = useState<string[]>(DEFAULT_SELECTED_MODULES);
+    const [modulesDropdownOpen, setModulesDropdownOpen] = useState(false);
+    const [customModuleInput, setCustomModuleInput] = useState('');
     const [accDomains, setAccDomains] = useState('');
     const [savingAccount, setSavingAccount] = useState(false);
 
@@ -366,8 +394,59 @@ export default function ClientRequestsHub() {
         }
     };
 
-    // ─── Create Portal Account & Users ────────────────────────────────────────
-    const handleCreateAccount = async (e: React.FormEvent) => {
+    const openNewAccountModal = () => {
+        setEditingAccountId(null);
+        setAccName('');
+        setAccSlug('');
+        setAccSlugTouched(false);
+        setAccSoftware('SIPLE');
+        setAccSelectedModules([...DEFAULT_SELECTED_MODULES]);
+        setModulesDropdownOpen(false);
+        setCustomModuleInput('');
+        setAccDomains('');
+        setShowAccountModal(true);
+    };
+
+    const openEditAccountModal = (acc: ClientPortalAccount) => {
+        setEditingAccountId(acc.id);
+        setAccName(acc.name);
+        setAccSlug(acc.slug);
+        setAccSlugTouched(true);
+        setAccSoftware(acc.software_name || 'SIPLE');
+        setAccSelectedModules(
+            Array.isArray(acc.modules) && acc.modules.length > 0
+                ? [...acc.modules]
+                : [...DEFAULT_SELECTED_MODULES]
+        );
+        setModulesDropdownOpen(false);
+        setCustomModuleInput('');
+        setAccDomains((acc.allowed_domains || []).join(', '));
+        setShowAccountModal(true);
+    };
+
+    const togglePortalModule = (mod: string) => {
+        setAccSelectedModules(prev =>
+            prev.includes(mod) ? prev.filter(m => m !== mod) : [...prev, mod]
+        );
+    };
+
+    const handleAddCustomModule = () => {
+        const clean = customModuleInput.trim();
+        if (!clean) return;
+        if (!accSelectedModules.includes(clean)) {
+            setAccSelectedModules(prev => [...prev, clean]);
+        }
+        setCustomModuleInput('');
+    };
+
+    const allModuleOptions = useMemo(() => {
+        const set = new Set<string>(PRESET_PORTAL_MODULES);
+        accSelectedModules.forEach(m => set.add(m));
+        return Array.from(set);
+    }, [accSelectedModules]);
+
+    // ─── Create / Update Portal Account & Users ───────────────────────────────
+    const handleSaveAccount = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!companyId) return;
         const cleanSlug = slugifyPortalName(accSlug || accName);
@@ -377,32 +456,41 @@ export default function ClientRequestsHub() {
         }
         setSavingAccount(true);
         try {
-            const modulesList = accModules
-                .split(',')
-                .map(s => s.trim())
-                .filter(Boolean);
+            const modulesList = accSelectedModules.length > 0 ? accSelectedModules : ['General'];
             const domainsList = accDomains
                 .split(',')
                 .map(s => s.trim().toLowerCase().replace(/^@/, ''))
                 .filter(Boolean);
 
-            const created = await clientRequestsAdminService.createPortalAccount({
-                company_id: companyId,
-                name: accName.trim(),
-                slug: cleanSlug,
-                software_name: accSoftware.trim() || 'Sistema',
-                modules: modulesList.length > 0 ? modulesList : ['General'],
-                allowed_domains: domainsList,
-            });
-            setAccounts(prev => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+            if (editingAccountId) {
+                const updated = await clientRequestsAdminService.updatePortalAccount(editingAccountId, {
+                    name: accName.trim(),
+                    slug: cleanSlug,
+                    software_name: accSoftware.trim() || 'Sistema',
+                    modules: modulesList,
+                    allowed_domains: domainsList,
+                });
+                setAccounts(prev =>
+                    prev.map(a => (a.id === updated.id ? updated : a)).sort((a, b) => a.name.localeCompare(b.name))
+                );
+                toast.success(`Portal actualizado para ${updated.name}`);
+            } else {
+                const created = await clientRequestsAdminService.createPortalAccount({
+                    company_id: companyId,
+                    name: accName.trim(),
+                    slug: cleanSlug,
+                    software_name: accSoftware.trim() || 'Sistema',
+                    modules: modulesList,
+                    allowed_domains: domainsList,
+                });
+                setAccounts(prev => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+                toast.success(`Portal creado para ${created.name}`);
+            }
             setShowAccountModal(false);
-            setAccName('');
-            setAccSlug('');
-            setAccSlugTouched(false);
-            setAccDomains('');
-            toast.success(`Portal creado para ${created.name}`);
+            setEditingAccountId(null);
+            setModulesDropdownOpen(false);
         } catch (err: any) {
-            toast.error(err.message?.includes('unique') ? 'Ese enlace URL ya existe. Prueba otro.' : err.message || 'Error al crear empresa cliente');
+            toast.error(err.message?.includes('unique') ? 'Ese enlace URL ya existe. Prueba otro.' : err.message || 'Error al guardar empresa cliente');
         } finally {
             setSavingAccount(false);
         }
@@ -486,7 +574,7 @@ export default function ClientRequestsHub() {
 
                     <button
                         type="button"
-                        onClick={() => setShowAccountModal(true)}
+                        onClick={openNewAccountModal}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
                     >
                         <Plus className="w-3.5 h-3.5" />
@@ -587,7 +675,7 @@ export default function ClientRequestsHub() {
                             {accounts.length === 0 && (
                                 <button
                                     type="button"
-                                    onClick={() => setShowAccountModal(true)}
+                                    onClick={openNewAccountModal}
                                     className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
                                 >
                                     <Plus className="w-3.5 h-3.5" />
@@ -705,7 +793,7 @@ export default function ClientRequestsHub() {
                             </p>
                             <button
                                 type="button"
-                                onClick={() => setShowAccountModal(true)}
+                                onClick={openNewAccountModal}
                                 className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
                             >
                                 <Plus className="w-3.5 h-3.5" />
@@ -760,6 +848,15 @@ export default function ClientRequestsHub() {
                                             <ExternalLink className="w-3.5 h-3.5" />
                                             Abrir portal
                                         </a>
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditAccountModal(acc)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer"
+                                            title="Editar módulos y configuración"
+                                        >
+                                            <Pencil className="w-3 h-3" />
+                                            Editar
+                                        </button>
                                         <button
                                             type="button"
                                             onClick={() => setAddingUserForAccountId(prev => (prev === acc.id ? null : acc.id))}
@@ -1194,31 +1291,39 @@ export default function ClientRequestsHub() {
                 </div>
             )}
 
-            {/* ─── NEW CLIENT PORTAL ACCOUNT MODAL ────────────────────────────── */}
+            {/* ─── NEW / EDIT CLIENT PORTAL ACCOUNT MODAL ─────────────────────── */}
             {showAccountModal && (
                 <div
                     className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
-                    onClick={() => setShowAccountModal(false)}
+                    onClick={() => {
+                        setShowAccountModal(false);
+                        setModulesDropdownOpen(false);
+                    }}
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
+                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
                     >
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
                             <div>
-                                <h2 className="text-base font-bold text-slate-900">Nueva Empresa Cliente (Portal Externo)</h2>
+                                <h2 className="text-base font-bold text-slate-900">
+                                    {editingAccountId ? 'Editar Empresa Cliente' : 'Nueva Empresa Cliente (Portal Externo)'}
+                                </h2>
                                 <p className="text-xs text-slate-400">Funciona para clientes de cualquier software externo</p>
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setShowAccountModal(false)}
+                                onClick={() => {
+                                    setShowAccountModal(false);
+                                    setModulesDropdownOpen(false);
+                                }}
                                 className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
 
-                        <form onSubmit={handleCreateAccount} className="p-6 space-y-4">
+                        <form onSubmit={handleSaveAccount} className="p-6 space-y-4 overflow-y-auto">
                             <div>
                                 <label className="block text-xs font-bold text-slate-700 mb-1">Nombre de la empresa cliente *</label>
                                 <input
@@ -1230,13 +1335,13 @@ export default function ClientRequestsHub() {
                                         if (!accSlugTouched) setAccSlug(slugifyPortalName(e.target.value));
                                     }}
                                     placeholder="Ej. Gasolinera JAR"
-                                    className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
+                                    className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
                                 />
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-xs font-bold text-slate-700 mb-1">Enlace URL (slug) *</label>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Identificador del enlace *</label>
                                     <input
                                         type="text"
                                         required
@@ -1246,8 +1351,11 @@ export default function ClientRequestsHub() {
                                             setAccSlug(slugifyPortalName(e.target.value));
                                         }}
                                         placeholder="gasolinera-jar"
-                                        className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-xl"
+                                        className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
                                     />
+                                    <p className="text-[10px] text-slate-400 mt-1 truncate font-mono">
+                                        /portal/solicitudes/{accSlug || 'tu-cliente'}
+                                    </p>
                                 </div>
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 mb-1">Software que utiliza</label>
@@ -1255,22 +1363,112 @@ export default function ClientRequestsHub() {
                                         type="text"
                                         value={accSoftware}
                                         onChange={(e) => setAccSoftware(e.target.value)}
-                                        placeholder="Ej. SIPLE ERP / POS / DTE"
-                                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                                        placeholder="Ej. SIPLE / POS / DTE"
+                                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
                                     />
                                 </div>
                             </div>
 
-                            <div>
+                            {/* Multi-select Checkbox Dropdown for Modules */}
+                            <div className="relative">
                                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    Módulos seleccionables (separados por coma)
+                                    Módulos que el cliente puede elegir ({accSelectedModules.length})
                                 </label>
-                                <input
-                                    type="text"
-                                    value={accModules}
-                                    onChange={(e) => setAccModules(e.target.value)}
-                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
-                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setModulesDropdownOpen(o => !o)}
+                                    className="w-full px-3 py-2 text-left border border-slate-200 hover:border-slate-300 rounded-xl bg-white flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                >
+                                    <div className="flex flex-wrap gap-1 min-w-0 flex-1">
+                                        {accSelectedModules.length === 0 ? (
+                                            <span className="text-xs text-slate-400">Seleccionar módulos...</span>
+                                        ) : (
+                                            accSelectedModules.map((mod) => (
+                                                <span
+                                                    key={mod}
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                                                >
+                                                    {mod}
+                                                    <span
+                                                        role="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            togglePortalModule(mod);
+                                                        }}
+                                                        className="text-slate-400 hover:text-rose-600 ml-0.5"
+                                                    >
+                                                        ×
+                                                    </span>
+                                                </span>
+                                            ))
+                                        )}
+                                    </div>
+                                    <ChevronDown
+                                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                                            modulesDropdownOpen ? 'rotate-180' : ''
+                                        }`}
+                                    />
+                                </button>
+
+                                {modulesDropdownOpen && (
+                                    <div className="mt-1.5 border border-slate-200 rounded-xl bg-white shadow-lg p-2 space-y-2 z-20">
+                                        <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-0.5">
+                                            {allModuleOptions.map((mod) => {
+                                                const checked = accSelectedModules.includes(mod);
+                                                return (
+                                                    <label
+                                                        key={mod}
+                                                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer select-none transition-colors ${
+                                                            checked
+                                                                ? 'bg-slate-900 text-white font-semibold'
+                                                                : 'hover:bg-slate-50 text-slate-700'
+                                                        }`}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={() => togglePortalModule(mod)}
+                                                            className="sr-only"
+                                                        />
+                                                        <span
+                                                            className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
+                                                                checked
+                                                                    ? 'bg-white text-slate-900 border-white'
+                                                                    : 'border-slate-300 bg-white'
+                                                            }`}
+                                                        >
+                                                            {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                                        </span>
+                                                        <span className="truncate">{mod}</span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                                            <input
+                                                type="text"
+                                                value={customModuleInput}
+                                                onChange={(e) => setCustomModuleInput(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        handleAddCustomModule();
+                                                    }
+                                                }}
+                                                placeholder="+ Agregar otro módulo..."
+                                                className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={handleAddCustomModule}
+                                                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                                            >
+                                                Agregar
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             <div>
@@ -1281,15 +1479,18 @@ export default function ClientRequestsHub() {
                                     type="text"
                                     value={accDomains}
                                     onChange={(e) => setAccDomains(e.target.value)}
-                                    placeholder="Ej. gasolinerajar.com (cualquier correo de este dominio puede entrar con OTP)"
-                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                                    placeholder="Ej. techolo.com (cualquier correo @techolo.com entra directo con código OTP)"
+                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
                                 />
                             </div>
 
                             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                                 <button
                                     type="button"
-                                    onClick={() => setShowAccountModal(false)}
+                                    onClick={() => {
+                                        setShowAccountModal(false);
+                                        setModulesDropdownOpen(false);
+                                    }}
                                     className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                                 >
                                     Cancelar
@@ -1300,7 +1501,7 @@ export default function ClientRequestsHub() {
                                     className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                 >
                                     {savingAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                    Crear Portal
+                                    {editingAccountId ? 'Guardar cambios' : 'Crear Portal'}
                                 </button>
                             </div>
                         </form>
