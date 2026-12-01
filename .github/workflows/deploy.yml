@@ -8,10 +8,10 @@ on:
 
 jobs:
   # ──────────────────────────────────────────────
-  # JOB 1: TypeScript type check
+  # JOB 1: Regression Tests, Critical Invariants & Build Gate
   # ──────────────────────────────────────────────
   typecheck:
-    name: TypeScript Check
+    name: Regression Suite, Invariants & Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,8 +20,12 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - run: npm test
+        name: Run full regression suite & critical invariants
       - run: npx tsc -b --noEmit
         name: Type check
+      - run: npm run build
+        name: Production bundle check
 
   # ──────────────────────────────────────────────
   # JOB 2: Run DB migrations on push to main (Production)

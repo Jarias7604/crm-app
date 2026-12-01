@@ -17,6 +17,7 @@ async function loadModules() {
   const classOut = path.join(tmpDir, 'classification.mjs');
   const aiOut = path.join(tmpDir, 'aiHelpers.mjs');
   const msgOut = path.join(tmpDir, 'messageParsing.mjs');
+  const safetyOut = path.join(tmpDir, 'bridgeSafety.mjs');
 
   await esbuild.build({
     entryPoints: [path.resolve('src/services/whatsappSync.ts')],
@@ -85,17 +86,25 @@ async function loadModules() {
       format: 'esm',
       outfile: msgOut,
     }),
+    esbuild.build({
+      entryPoints: [path.resolve('supabase/functions/evolution-whatsapp-webhook/bridgeSafety.ts')],
+      bundle: true,
+      platform: 'neutral',
+      format: 'esm',
+      outfile: safetyOut,
+    }),
   ]);
 
-  const [waSync, waHelpers, classification, aiHelpers, messageParsing] = await Promise.all([
+  const [waSync, waHelpers, classification, aiHelpers, messageParsing, bridgeSafety] = await Promise.all([
     import(pathToFileURL(syncOut).href),
     import(pathToFileURL(helpersOut).href),
     import(pathToFileURL(classOut).href),
     import(pathToFileURL(aiOut).href),
     import(pathToFileURL(msgOut).href),
+    import(pathToFileURL(safetyOut).href),
   ]);
 
-  return { waSync, waHelpers, classification, aiHelpers, messageParsing };
+  return { waSync, waHelpers, classification, aiHelpers, messageParsing, bridgeSafety };
 }
 
 let loaded;
@@ -872,4 +881,99 @@ test('17. matchesChatTimeRange and multi-bucket toggle filter by Hoy/Semana/Mes 
   assert.equal(matchesCircleBucketAndTray({ isWhatsApp: true, scope: 'lead', isReactivation: false }, combined, null), true);
   assert.equal(matchesCircleBucketAndTray({ isWhatsApp: true, scope: 'por_clasificar', isReactivation: false }, combined, null), true);
   assert.equal(matchesCircleBucketAndTray({ isWhatsApp: true, scope: 'soporte', isReactivation: false }, combined, null), false);
+});
+
+test('18. buildEvoConnectUrl NEVER attaches ?number= pairing code on silent auto-heals (only on manual Admin QR)', () => {
+  const { buildEvoConnectUrl } = loaded.bridgeSafety;
+  const silentUrl = buildEvoConnectUrl('http://localhost:8085', 'soporte', {
+    manualPairQr: false,
+    pairingPhone: '50379718911',
+  });
+  assert.equal(silentUrl, 'http://localhost:8085/instance/connect/soporte');
+  assert.equal(silentUrl.includes('number='), false);
+
+  const manualUrl = buildEvoConnectUrl('http://localhost:8085', 'soporte', {
+    manualPairQr: true,
+    pairingPhone: '+503 7971-8911',
+  });
+  assert.equal(manualUrl, 'http://localhost:8085/instance/connect/soporte?number=50379718911');
+});
+
+test('19. evaluateWatchdogHealDecision NEVER restarts an OPEN session, waits >=6m on connecting, and respects 6h 401 backoff', () => {
+  const { evaluateWatchdogHealDecision } = loaded.bridgeSafety;
+  const nowMs = Date.parse('2026-11-30T20:00:00Z');
+
+  // Open session with 5 missed messages -> catchup_only, NEVER restart/reconnect!
+  const openMissed = evaluateWatchdogHealDecision({
+    connState: 'open',
+    recovered: 5,
+    baileysUnpatched: false,
+    nowMs,
+    lastAutoHealMs: 0,
+    prevConnectingStreak: 0,
+  });
+  assert.equal(openMissed.action, 'catchup_only');
+  assert.equal(openMissed.nextConnectingStreak, 0);
+
+  // Transient connecting blip (checks 1 & 2) -> wait, do not sabotage reconnect
+  const conn1 = evaluateWatchdogHealDecision({
+    connState: 'connecting',
+    recovered: 0,
+    baileysUnpatched: false,
+    nowMs,
+    lastAutoHealMs: 0,
+    prevConnectingStreak: 0,
+  });
+  assert.equal(conn1.action, 'none');
+  assert.equal(conn1.nextConnectingStreak, 1);
+
+  // Stuck connecting for 3 consecutive checks (>=6 min) -> silent_reconnect (no pairing code)
+  const conn3 = evaluateWatchdogHealDecision({
+    connState: 'connecting',
+    recovered: 0,
+    baileysUnpatched: false,
+    nowMs,
+    lastAutoHealMs: 0,
+    prevConnectingStreak: 2,
+  });
+  assert.equal(conn3.action, 'silent_reconnect');
+  assert.equal(conn3.nextConnectingStreak, 3);
+
+  // After 401 unlink within last 6 hours -> do NOT spam /instance/connect every 15 min
+  const after401 = evaluateWatchdogHealDecision({
+    connState: 'close',
+    recovered: 0,
+    baileysUnpatched: false,
+    nowMs,
+    lastAutoHealMs: nowMs - 20 * 60 * 1000,
+    prevConnectingStreak: 0,
+    curHeal: {
+      completed_at: new Date(nowMs - 60 * 60 * 1000).toISOString(),
+      evo_info: [{ name: 'soporte', disconnectionReasonCode: 401 }],
+    },
+  });
+  assert.equal(after401.action, 'none');
+  assert.equal(after401.reason, 'awaiting_manual_qr_401');
+
+  // Closed session with no recent 401/QR -> silent_reconnect allowed
+  const closedClean = evaluateWatchdogHealDecision({
+    connState: 'close',
+    recovered: 0,
+    baileysUnpatched: false,
+    nowMs,
+    lastAutoHealMs: 0,
+    prevConnectingStreak: 0,
+  });
+  assert.equal(closedClean.action, 'silent_reconnect');
+});
+
+test('20. Outbox bridge anti-ban pacing caps batch <= 5, sleep >= 5s, and pauses draining when disconnected', () => {
+  const { OUTBOX_MAX_BATCH_PER_POLL, OUTBOX_PACE_SLEEP_SECONDS, shouldDrainOutboxNow } = loaded.bridgeSafety;
+  assert.ok(OUTBOX_MAX_BATCH_PER_POLL >= 1 && OUTBOX_MAX_BATCH_PER_POLL <= 5);
+  assert.ok(OUTBOX_PACE_SLEEP_SECONDS >= 5);
+
+  assert.equal(shouldDrainOutboxNow({ checked_at: '2026-11-30T19:00:00Z', connection_state: 'open' }, null), true);
+  assert.equal(shouldDrainOutboxNow({ checked_at: '2026-11-30T19:00:00Z', connection_state: 'close' }, null), false);
+  assert.equal(shouldDrainOutboxNow({ checked_at: '2026-11-30T19:00:00Z', connection_state: 'connecting' }, null), false);
+  assert.equal(shouldDrainOutboxNow(null, null), true); // cold boot allowed
 });

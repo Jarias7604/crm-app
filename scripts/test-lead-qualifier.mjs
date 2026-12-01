@@ -480,3 +480,52 @@ test('15. Formats military HH:mm times and business hours ranges into 12-hour AM
     '8:00 AM–5:30 PM',
   );
 });
+
+test('16. evaluateFollowupAntiBanGate blocks disconnected WhatsApp and enforces per-run (4), hourly (18), and daily (55) caps', () => {
+  assert.ok(mod.SILENT_FOLLOWUP_MAX_PER_RUN <= 4);
+
+  const disconn = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'close',
+    sentInRun: 0,
+    outboxLastHour: 0,
+    outboxLast24h: 0,
+  });
+  assert.equal(disconn.allowed, false);
+  assert.equal(disconn.reason, 'whatsapp_disconnected');
+
+  const batchCap = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'open',
+    sentInRun: 4,
+    outboxLastHour: 4,
+    outboxLast24h: 10,
+  });
+  assert.equal(batchCap.allowed, false);
+  assert.equal(batchCap.reason, 'per_run_batch_cap');
+
+  const hourCap = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'open',
+    sentInRun: 0,
+    outboxLastHour: 18,
+    outboxLast24h: 20,
+  });
+  assert.equal(hourCap.allowed, false);
+  assert.equal(hourCap.reason, 'hourly_anti_ban_cap');
+
+  const dayCap = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'open',
+    sentInRun: 0,
+    outboxLastHour: 2,
+    outboxLast24h: 55,
+  });
+  assert.equal(dayCap.allowed, false);
+  assert.equal(dayCap.reason, 'daily_anti_ban_cap');
+
+  const ok = mod.evaluateFollowupAntiBanGate({
+    connectionState: 'open',
+    sentInRun: 1,
+    outboxLastHour: 5,
+    outboxLast24h: 12,
+  });
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.remainingInRun, 3);
+});

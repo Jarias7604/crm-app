@@ -36,5 +36,6 @@ scratch/
 !scripts/audit-rls.cjs
 *.mjs
 !scripts/test-*.mjs
+!scripts/verify-*.mjs
 env-keys.json
 supabase/.temp/

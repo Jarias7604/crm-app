@@ -3506,7 +3506,7 @@ export const SupportChatCircles: React.FC = () => {
   const handleReconnectBridge = async () => {
     setReconnectingBridge(true);
     try {
-      await invoke({ action: 'request_evo_heal', mode: 'restart_and_catchup' });
+      await invoke({ action: 'request_evo_heal', mode: 'pair_qr' });
       toast.success('Reconexión solicitada al servidor WhatsApp…');
       for (const delay of [2000, 3500, 5000]) {
         await new Promise((r) => setTimeout(r, delay));

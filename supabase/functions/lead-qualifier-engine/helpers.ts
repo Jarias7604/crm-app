@@ -1049,3 +1049,53 @@ export function formatBusinessHoursRange(
   }
   return weekday;
 }
+
+// ── WhatsApp Anti-Ban & Session Gate for Silent AI Follow-ups ────────────────
+export const SILENT_FOLLOWUP_MAX_PER_RUN = 4;
+export const SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR = 18;
+export const SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY = 55;
+
+export function resolveWaSessionStateFromBridge(
+  wd: Record<string, any> | null | undefined,
+  heal: Record<string, any> | null | undefined,
+): string | null {
+  const wdTs = wd?.checked_at ? Date.parse(String(wd.checked_at)) : 0;
+  const healTs = heal?.completed_at ? Date.parse(String(heal.completed_at)) : 0;
+  const wdState = typeof wd?.connection_state === 'string' && wd.connection_state.trim()
+    ? wd.connection_state.trim().toLowerCase()
+    : null;
+  const healState = typeof heal?.connection_after === 'string' && heal.connection_after.trim()
+    ? heal.connection_after.trim().toLowerCase()
+    : null;
+  const chosen = healTs >= wdTs ? (healState || wdState) : (wdState || healState);
+  return chosen && chosen !== 'unknown' ? chosen : null;
+}
+
+export function evaluateFollowupAntiBanGate(input: {
+  connectionState: string | null;
+  sentInRun: number;
+  outboxLastHour: number;
+  outboxLast24h: number;
+}): { allowed: boolean; reason: string; remainingInRun: number } {
+  const conn = input.connectionState ? String(input.connectionState).toLowerCase() : null;
+  if (conn && conn !== 'open') {
+    return { allowed: false, reason: 'whatsapp_disconnected', remainingInRun: 0 };
+  }
+  const hourRem = SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR - Math.max(0, Number(input.outboxLastHour) || 0);
+  if (hourRem <= 0) {
+    return { allowed: false, reason: 'hourly_anti_ban_cap', remainingInRun: 0 };
+  }
+  const dayRem = SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY - Math.max(0, Number(input.outboxLast24h) || 0);
+  if (dayRem <= 0) {
+    return { allowed: false, reason: 'daily_anti_ban_cap', remainingInRun: 0 };
+  }
+  const runRem = SILENT_FOLLOWUP_MAX_PER_RUN - Math.max(0, Number(input.sentInRun) || 0);
+  if (runRem <= 0) {
+    return { allowed: false, reason: 'per_run_batch_cap', remainingInRun: 0 };
+  }
+  return {
+    allowed: true,
+    reason: 'ok',
+    remainingInRun: Math.min(runRem, hourRem, dayRem),
+  };
+}

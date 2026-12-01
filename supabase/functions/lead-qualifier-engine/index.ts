@@ -10,9 +10,11 @@ import {
   DEFAULT_PAIN_PLAYBOOKS,
   DEFAULT_QUALIFIER_SYSTEM_PROMPT,
   DEFAULT_TZ,
+  SILENT_FOLLOWUP_MAX_PER_RUN,
   buildAdvisorWhatsAppAlert,
   calculateOpenAiCostUsd,
   detectExplicitHandoffIntent,
+  evaluateFollowupAntiBanGate,
   evaluateSilentFollowupEligibility,
   extractLeadFirstName,
   filterPersonalBusyGoogleEvents,
@@ -25,6 +27,7 @@ import {
   parseFollowupAiJson,
   parseQualifierAiJson,
   renderFirstTouchMessage,
+  resolveWaSessionStateFromBridge,
   selectNextAdvisorFromRules,
   type BusinessHoursConfig,
   type DemoSlot,
@@ -1434,6 +1437,44 @@ Deno.serve(async (req: Request) => {
       const now = new Date();
       const nowIso = now.toISOString();
 
+      // Anti-Ban & Session Health Gate: never burn OpenAI tokens or enqueue cold follow-ups
+      // while WhatsApp (+503 7971-8911) is disconnected or near hourly/daily send caps.
+      const [wdRowRes, healRowRes, outboxHourRes, outboxDayRes] = await Promise.all([
+        supabase.from('whatsapp_bridge_state').select('value').eq('key', 'evo_watchdog').maybeSingle(),
+        supabase.from('whatsapp_bridge_state').select('value').eq('key', 'evo_heal').maybeSingle(),
+        supabase
+          .from('whatsapp_outbox')
+          .select('id', { count: 'exact', head: true })
+          .gte('created_at', new Date(now.getTime() - 60 * 60 * 1000).toISOString()),
+        supabase
+          .from('whatsapp_outbox')
+          .select('id', { count: 'exact', head: true })
+          .gte('created_at', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()),
+      ]);
+      const waConnState = resolveWaSessionStateFromBridge(wdRowRes?.data?.value, healRowRes?.data?.value);
+      let outboxLastHour = Number(outboxHourRes?.count || 0);
+      let outboxLast24h = Number(outboxDayRes?.count || 0);
+      const initialGate = evaluateFollowupAntiBanGate({
+        connectionState: waConnState,
+        sentInRun: 0,
+        outboxLastHour,
+        outboxLast24h,
+      });
+      if (!dryRun && !initialGate.allowed) {
+        return json({
+          ok: true,
+          dry_run: false,
+          skipped_all: true,
+          reason: initialGate.reason,
+          wa_connection_state: waConnState,
+          outbox_last_hour: outboxLastHour,
+          outbox_last_24h: outboxLast24h,
+          sent: 0,
+          escalated: 0,
+          due: 0,
+        });
+      }
+
       let sessQ = supabase
         .from('lead_qualifier_sessions')
         .select('*, leads(*)')
@@ -1465,7 +1506,20 @@ Deno.serve(async (req: Request) => {
       const previewItems: Array<{ lead_id: string; lead_name: string; next_attempt: number; hours_silent: number }> = [];
 
       for (const sess of activeSessions || []) {
-        if (sentCount >= 25) break;
+        if (!dryRun) {
+          const iterGate = evaluateFollowupAntiBanGate({
+            connectionState: waConnState,
+            sentInRun: sentCount,
+            outboxLastHour: outboxLastHour + sentCount,
+            outboxLast24h: outboxLast24h + sentCount,
+          });
+          if (!iterGate.allowed) {
+            bumpReason(iterGate.reason);
+            break;
+          }
+        } else if (sentCount >= SILENT_FOLLOWUP_MAX_PER_RUN) {
+          break;
+        }
         const lead = sess?.leads;
         if (!lead?.id) {
           skippedCount++;

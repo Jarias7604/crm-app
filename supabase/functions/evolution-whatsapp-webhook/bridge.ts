@@ -16,6 +16,12 @@ import {
   normalizeInstance,
   enqueueOutbox,
 } from './bridgeState.ts';
+import {
+  OUTBOX_MAX_BATCH_PER_POLL,
+  OUTBOX_PACE_SLEEP_SECONDS,
+  buildEvoConnectUrl,
+  shouldDrainOutboxNow,
+} from './bridgeSafety.ts';
 import { cleanMeta } from './messageParsing.ts';
 
 // =============================================================================
@@ -87,42 +93,59 @@ export async function handleBridgeSh(
       .eq('id', row.id);
   }
 
+  // Load live session health once (reused by outbox guard, heal, and watchdog).
+  const [wd, heal] = await Promise.all([
+    getBridgeState(supabase, 'evo_watchdog'),
+    getBridgeState(supabase, 'evo_heal'),
+  ]);
+
   // 1. Outgoing messages (text + media). Each row is claimed atomically (pending -> dispatched).
-  const { data: outRows } = await supabase
-    .from('whatsapp_outbox')
-    .select('id, ticket_id, instance, number, kind, payload')
-    .eq('status', 'pending')
-    .order('created_at', { ascending: true })
-    .limit(20);
-  for (const item of outRows || []) {
-    const { data: claimed } = await supabase
+  //    ANTI-BAN & SESSION GUARD:
+  //    - Never drain outbox while WhatsApp session is known disconnected (close/connecting).
+  //    - Cap at OUTBOX_MAX_BATCH_PER_POLL (5) and insert sleep 5s between sends so WhatsApp
+  //      never sees an automated 20-message burst in 2 seconds.
+  if (shouldDrainOutboxNow(wd, heal)) {
+    const { data: outRows } = await supabase
       .from('whatsapp_outbox')
-      .update({ status: 'dispatched', dispatched_at: now.toISOString() })
-      .eq('id', item.id)
+      .select('id, ticket_id, instance, number, kind, payload')
       .eq('status', 'pending')
-      .select('id');
-    if (!claimed || claimed.length === 0) continue; // another poll took it
-    const inst = shellSafe(normalizeInstance(item.instance || instance));
-    const ticketParam = item.ticket_id ? `&ticket_id=${shellSafe(item.ticket_id)}` : '';
-    const ackUrl = `${selfUrl}?action=bridge_ack${ticketParam}&outbox_id=${shellSafe(item.id)}`;
-    const p = item.payload || {};
-    let endpoint = 'sendText';
-    let body: Record<string, any> = { number: item.number, text: p.text || '' };
-    if (item.kind === 'media' && p.url) {
-      endpoint = 'sendMedia';
-      body = {
-        number: item.number,
-        mediatype: p.mediatype,
-        mimetype: p.mimetype,
-        caption: p.caption || '',
-        media: p.url,
-        fileName: p.fileName,
-      };
+      .order('created_at', { ascending: true })
+      .limit(OUTBOX_MAX_BATCH_PER_POLL);
+    let dispatchedInBatch = 0;
+    for (const item of outRows || []) {
+      const { data: claimed } = await supabase
+        .from('whatsapp_outbox')
+        .update({ status: 'dispatched', dispatched_at: now.toISOString() })
+        .eq('id', item.id)
+        .eq('status', 'pending')
+        .select('id');
+      if (!claimed || claimed.length === 0) continue; // another poll took it
+      const inst = shellSafe(normalizeInstance(item.instance || instance));
+      const ticketParam = item.ticket_id ? `&ticket_id=${shellSafe(item.ticket_id)}` : '';
+      const ackUrl = `${selfUrl}?action=bridge_ack${ticketParam}&outbox_id=${shellSafe(item.id)}`;
+      const p = item.payload || {};
+      let endpoint = 'sendText';
+      let body: Record<string, any> = { number: item.number, text: p.text || '' };
+      if (item.kind === 'media' && p.url) {
+        endpoint = 'sendMedia';
+        body = {
+          number: item.number,
+          mediatype: p.mediatype,
+          mimetype: p.mimetype,
+          caption: p.caption || '',
+          media: p.url,
+          fileName: p.fileName,
+        };
+      }
+      const b64 = b64Utf8(JSON.stringify(body));
+      if (dispatchedInBatch > 0) {
+        lines.push(`sleep ${OUTBOX_PACE_SLEEP_SECONDS}`);
+      }
+      lines.push(
+        `EVO_OUT=$(echo "${b64}" | base64 -d | curl -s -X POST "${evo}/message/${endpoint}/${inst}" -H "Content-Type: application/json" -H "apikey: ${safeKey}" -d @-); printf '%s' "$EVO_OUT" | curl -s -X POST "${ackUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1`
+      );
+      dispatchedInBatch++;
     }
-    const b64 = b64Utf8(JSON.stringify(body));
-    lines.push(
-      `EVO_OUT=$(echo "${b64}" | base64 -d | curl -s -X POST "${evo}/message/${endpoint}/${inst}" -H "Content-Type: application/json" -H "apikey: ${safeKey}" -d @-); printf '%s' "$EVO_OUT" | curl -s -X POST "${ackUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1`
-    );
   }
 
   // 2. Media downloads (images, documents, audio, video). Run in background (&) so they never block outbox polling.
@@ -236,12 +259,13 @@ export async function handleBridgeSh(
     });
   }
 
-  // 6. On-demand or auto-triggered Evolution instance heal (connection check + restart + catchup).
-  const heal = await getBridgeState(supabase, 'evo_heal');
+  // 6. On-demand or auto-triggered Evolution instance heal (connection check + reconnect).
+  //    CRITICAL: ?number=<phone> (pairing code mode) is ONLY used on explicit manual Admin QR requests
+  //    (heal.manual === true || mode === 'pair_qr'), NEVER on background silent auto-heals.
   if (heal.status === 'requested') {
     const inst = shellSafe(instance);
     const healToken = crypto.randomUUID().replace(/-/g, '');
-    const mode = String(heal.mode || 'restart_and_catchup');
+    const mode = String(heal.mode || 'silent_reconnect');
     await setBridgeState(supabase, 'evo_heal', {
       ...heal,
       status: 'dispatched',
@@ -277,11 +301,14 @@ export async function handleBridgeSh(
         `(B1=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); DCMD="docker"; if ! docker ps >/dev/null 2>&1 && sudo -n docker ps >/dev/null 2>&1; then DCMD="sudo -n docker"; fi; CID=$($DCMD ps --format '{{.ID}} {{.Ports}}' 2>/dev/null | grep '8085' | head -n 1 | awk '{print $1}'); FURL=$(echo "${fixUrlB64}" | base64 -d); RES="missing_cid"; if [ -n "$CID" ]; then IMG=$($DCMD inspect "$CID" --format '{{.Config.Image}}' 2>/dev/null); $DCMD cp "$CID:/evolution/node_modules/baileys/lib/Socket/messages-recv.js" /tmp/baileys_cur.js 2>/dev/null; if grep -q "CB:status" /tmp/baileys_cur.js 2>/dev/null; then CMT=$($DCMD commit --pause=false "$CID" "$IMG" 2>&1); RES="already_patched_committed:$IMG:$CMT"; elif [ -n "$FURL" ]; then curl -fsSL "$FURL" -o /tmp/baileys_mr.js && grep -q "CB:status" /tmp/baileys_mr.js && grep -q "sourceMappingURL=messages-recv.js.map" /tmp/baileys_mr.js && cp /tmp/baileys_cur.js /tmp/baileys_mr.bak && $DCMD cp /tmp/baileys_mr.js "$CID:/evolution/node_modules/baileys/lib/Socket/messages-recv.js" && CMT=$($DCMD commit --pause=false "$CID" "$IMG" 2>&1) && RST=$($DCMD restart "$CID" 2>&1) && sleep 16 && RES="patched_committed_restarted:$IMG:$CMT:$RST"; fi; fi; B3=$(printf '%s' "$RES" | base64 | tr -d '\\n'); B2=$(curl -s "${evo}/webhook/find/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B4=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); printf '{"state_before":"%s","webhook":"%s","restart":"%s","state_after":"%s"}' "$B1" "$B2" "$B3" "$B4" | curl -s -X POST "${healUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1) &`
       );
     } else {
-      const evoCfg = await getBridgeState(supabase, 'evolution');
-      const pairingPhone = shellSafe(digits(evoCfg.phone || '50379718911'));
-      const connectQs = pairingPhone ? `?number=${pairingPhone}` : '';
+      const isManualPairQr = heal.manual === true || mode === 'pair_qr';
+      const evoCfg = isManualPairQr ? await getBridgeState(supabase, 'evolution') : {};
+      const connectUrl = buildEvoConnectUrl(evo, inst, {
+        manualPairQr: isManualPairQr,
+        pairingPhone: isManualPairQr ? (evoCfg.phone || '50379718911') : null,
+      });
       lines.push(
-        `(B0=$(curl -s "${evo}/instance/fetchInstances" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B1=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B2=$(curl -s "${evo}/webhook/find/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); R1=$(curl -s "${evo}/instance/connect/${inst}${connectQs}" -H "apikey: ${safeKey}"); B3=$(printf '%s' "$R1" | base64 | tr -d '\\n'); if ! printf '%s' "$R1" | grep -qE '"(base64|pairingCode)"'; then sleep 6; fi; B4=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); printf '{"evo_info":"%s","state_before":"%s","webhook":"%s","restart":"%s","state_after":"%s"}' "$B0" "$B1" "$B2" "$B3" "$B4" | curl -s -X POST "${healUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1) &`
+        `(B0=$(curl -s "${evo}/instance/fetchInstances" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B1=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B2=$(curl -s "${evo}/webhook/find/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); R1=$(curl -s "${connectUrl}" -H "apikey: ${safeKey}"); B3=$(printf '%s' "$R1" | base64 | tr -d '\\n'); if ! printf '%s' "$R1" | grep -qE '"(base64|pairingCode)"'; then sleep 6; fi; B4=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); printf '{"evo_info":"%s","state_before":"%s","webhook":"%s","restart":"%s","state_after":"%s"}' "$B0" "$B1" "$B2" "$B3" "$B4" | curl -s -X POST "${healUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1) &`
       );
     }
   }
@@ -341,8 +368,7 @@ export async function handleBridgeSh(
   }
 
   // 8. Permanent 2-minute watchdog: checks connectionState + latest messages, auto-recovers
-  //    dropped webhooks and auto-restarts the Evolution instance if its webhook emitter freezes.
-  const wd = await getBridgeState(supabase, 'evo_watchdog');
+  //    dropped webhooks safely without ever forcing pairing mode on a live session.
   const lastWdReq = wd.requested_at ? new Date(wd.requested_at).getTime() : 0;
   if (
     heal.status !== 'requested' &&

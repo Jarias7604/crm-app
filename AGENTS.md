@@ -46,6 +46,18 @@ Todo SOP o manual en PDF debe mantener **exactamente** la misma UI institucional
 
 ---
 
+## Regla Bloqueada 5 — Protocolo Cero Regresiones ("Si algo funciona, JAMÁS romperlo")
+
+- **Aislamiento estricto por módulo:** Cuando la tarea pertenece a un módulo (ej. Meta Ads), está **PROHIBIDO** modificar archivos, Edge Functions, tablas o crons de otros módulos estables en producción (**Chat WhatsApp / Evolution**, **Calificador IA**, **Permisos / Auth**, **Facturación / Cotizador**), salvo autorización expresa de Jimmy Arias.
+- **Invariantes críticos de WhatsApp (`+503 7971-8911`):**
+  - El auto-heal automático en segundo plano **NUNCA** puede pasar `?number=` (modo pairing/QR) a `/instance/connect` ni reiniciar una sesión en estado `open`.
+  - El puente de salida (`bridge.ts`) **DEBE** mantener tope de lote (`≤ 5`), pausa `sleep ≥ 5s` entre envíos y pausar el vaciado cuando la sesión esté desconectada.
+  - Los seguimientos automáticos de IA (`run_silent_followups`) **DEBEN** validar sesión `open` y tope anti-ban por corrida (`≤ 4`), por hora (`≤ 18`) y por día (`≤ 55`).
+- **Puerta de verificación obligatoria (`npm run verify:all`):** Antes de cualquier commit o despliegue en producción (`main`) o Supabase, el agente **DEBE** ejecutar `npm run verify:all` (toda la suite de regresiones + `scripts/verify-critical-invariants.mjs` + `tsc -b` + `vite build`) con **0 fallos**.
+- **Despliegue de Edge Functions sin romper webhooks/crons:** Nunca desplegar una Edge Function webhook/cron sin confirmar `verify_jwt = false` en `supabase/config.toml` (verificado por `verify-critical-invariants.mjs`).
+
+---
+
 ## Referencia Obligatoria a Protocolos Críticos Existentes
 
 En cada sesión y tarea en `crm-app`, respetar intactos los bloqueos existentes (no modificarlos):

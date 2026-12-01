@@ -49,6 +49,9 @@ import {
   enqueueOutbox,
 } from './bridgeState.ts';
 import {
+  evaluateWatchdogHealDecision,
+} from './bridgeSafety.ts';
+import {
   normalizeGreetingText,
   isGreetingOrClosingAgreement,
   isNonTechnicalAdministrativeChat,
@@ -766,9 +769,11 @@ serve(async (req: Request) => {
         }
         case 'request_evo_heal': {
           if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador' }, 403);
+          const reqMode = String(payload?.mode || 'pair_qr');
           await setBridgeState(supabase, 'evo_heal', {
             status: 'requested',
-            mode: String(payload?.mode || 'restart_and_catchup'),
+            mode: reqMode,
+            manual: reqMode !== 'check_only',
             since: payload?.since || null,
             requested_at: new Date().toISOString(),
           });
@@ -2670,47 +2675,64 @@ async function handleWatchdogCheck(supabase: any, url: URL, payload: any): Promi
 
   const baileysUnpatched = String(payload?.baileys_unpatched || '0') === '1';
   const curHeal = await getBridgeState(supabase, 'evo_heal');
-  const curHealAt = curHeal?.completed_at ? new Date(curHeal.completed_at).getTime() : 0;
-  const recentQrWaiting =
-    connState !== 'open' &&
-    curHealAt > 0 &&
-    now - curHealAt < 30 * 60 * 1000 &&
-    Boolean(
-      curHeal?.restart?.base64 ||
-      curHeal?.restart?.code ||
-      curHeal?.restart?.qrcode?.base64 ||
-      curHeal?.restart?.pairingCode,
-    );
   const lastAutoHealMs = wd.last_auto_heal_at ? new Date(wd.last_auto_heal_at).getTime() : 0;
-  const canAutoHeal = now - lastAutoHealMs > 15 * 60 * 1000;
+  const decision = evaluateWatchdogHealDecision({
+    connState,
+    recovered,
+    baileysUnpatched,
+    nowMs: now,
+    lastAutoHealMs,
+    prevConnectingStreak: Number(wd.connecting_streak || 0),
+    curHeal,
+    instanceName: instance,
+  });
+
   let autoHealTriggered = false;
-  if (baileysUnpatched) {
+  if (decision.action === 'sync_baileys_recv') {
     await setBridgeState(supabase, 'evo_heal', {
       status: 'requested',
       mode: 'sync_baileys_recv',
-      reason: 'watchdog_baileys_status_unpatched',
+      manual: false,
+      reason: decision.reason,
       requested_at: nowIso,
     });
     autoHealTriggered = true;
-  } else if (canAutoHeal && !recentQrWaiting && (recovered >= 3 || connState === 'connecting' || connState === 'close')) {
+  } else if (decision.action === 'silent_reconnect') {
     await setBridgeState(supabase, 'evo_heal', {
       status: 'requested',
-      mode: 'restart_and_catchup',
-      reason:
-        recovered >= 3
-          ? `watchdog_recovered_${recovered}`
-          : connState === 'close'
-          ? 'watchdog_connection_closed'
-          : 'watchdog_connecting_stuck',
+      mode: 'silent_reconnect',
+      manual: false,
+      reason: decision.reason,
       requested_at: nowIso,
     });
     autoHealTriggered = true;
+  } else if (decision.action === 'catchup_only') {
+    // Session is OPEN — NEVER restart/reconnect Evolution; only run read-only message catchup.
+    await setBridgeState(supabase, 'message_catchup', {
+      status: 'running',
+      token: crypto.randomUUID().replace(/-/g, ''),
+      page: 1,
+      end_page: 1,
+      step: 1,
+      no_ts_filter: false,
+      jumped: false,
+      offset: 80,
+      since: new Date(now - 6 * 60 * 60 * 1000).toISOString(),
+      not_before: new Date(now + 2000).toISOString(),
+      inflight_at: null,
+      pages_done: 0,
+      imported_total: 0,
+      started_at: nowIso,
+    });
   }
 
   await setBridgeState(supabase, 'evo_watchdog', {
     ...wd,
     checked_at: nowIso,
     connection_state: connState,
+    connecting_streak: decision.nextConnectingStreak,
+    last_decision_action: decision.action,
+    last_decision_reason: decision.reason,
     baileys_shield_ok: !baileysUnpatched,
     no_ts_filter: noTsFilter,
     last_total_pages: totalPages || wd.last_total_pages || 0,
@@ -2720,7 +2742,14 @@ async function handleWatchdogCheck(supabase: any, url: URL, payload: any): Promi
     ...(autoHealTriggered ? { last_auto_heal_at: nowIso } : {}),
   });
 
-  return json({ ok: true, connection_state: connState, recovered, auto_heal: autoHealTriggered });
+  return json({
+    ok: true,
+    connection_state: connState,
+    recovered,
+    auto_heal: autoHealTriggered,
+    decision: decision.action,
+    reason: decision.reason,
+  });
 }
 
 function capExternalReadBy(rawMap: unknown, maxUsers = 25): Record<string, string> {
