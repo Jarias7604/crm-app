@@ -894,11 +894,11 @@ export default function ClientRequestsPortal() {
 
                                 <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_135px_96px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
-                                        <span>Solicitante</span>
                                         <span>Prioridad</span>
+                                        <span>Solicitante</span>
                                         <span>Solicitada</span>
                                         <span>Entrega est.</span>
                                         <span className="text-right">Estado</span>
@@ -914,7 +914,7 @@ export default function ClientRequestsPortal() {
                                                 <div
                                                     key={req.id}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[56px_minmax(0,1fr)_135px_96px_110px_110px_142px] md:gap-3 md:items-center flex flex-col gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] md:gap-3 md:items-center flex flex-col gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer ${
                                                         needsApproval
                                                             ? 'bg-teal-50/30'
                                                             : needsReply
@@ -968,20 +968,20 @@ export default function ClientRequestsPortal() {
                                                         </p>
                                                     </div>
 
-                                                    {/* Col 3: Solicitante */}
-                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
-                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                                            {(req.requester_name || '?').slice(0, 1).toUpperCase()}
-                                                        </span>
-                                                        <span className="truncate font-medium">{req.requester_name}</span>
-                                                    </div>
-
-                                                    {/* Col 4: Prioridad / Impacto */}
+                                                    {/* Col 3: Prioridad / Impacto */}
                                                     <div>
                                                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
                                                             <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                             {urg.label}
                                                         </span>
+                                                    </div>
+
+                                                    {/* Col 4: Solicitante */}
+                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
+                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                            {(req.requester_name || '?').slice(0, 1).toUpperCase()}
+                                                        </span>
+                                                        <span className="truncate font-medium">{req.requester_name}</span>
                                                     </div>
 
                                                     {/* Col 5: Fecha solicitada */}
@@ -1052,11 +1052,11 @@ export default function ClientRequestsPortal() {
                             ) : (
                                 <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_135px_96px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_96px_135px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
-                                        <span>Solicitante</span>
                                         <span>Prioridad</span>
+                                        <span>Solicitante</span>
                                         <span>Solicitada</span>
                                         <span>Entrega est.</span>
                                         <span className="text-right">Mover</span>
@@ -1088,7 +1088,7 @@ export default function ClientRequestsPortal() {
                                                         setDragOverId(null);
                                                     }}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_135px_96px_110px_108px_72px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer ${
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_96px_135px_110px_108px_72px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer ${
                                                         draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
                                                     } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
                                                 >
@@ -1154,20 +1154,20 @@ export default function ClientRequestsPortal() {
                                                         </p>
                                                     </div>
 
-                                                    {/* Col 3: Solicitante */}
-                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
-                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                                            {(req.requester_name || '?').slice(0, 1).toUpperCase()}
-                                                        </span>
-                                                        <span className="truncate font-medium">{req.requester_name}</span>
-                                                    </div>
-
-                                                    {/* Col 4: Prioridad / Impacto */}
+                                                    {/* Col 3: Prioridad / Impacto */}
                                                     <div className="hidden md:block">
                                                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
                                                             <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                             {urg.label}
                                                         </span>
+                                                    </div>
+
+                                                    {/* Col 4: Solicitante */}
+                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
+                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                            {(req.requester_name || '?').slice(0, 1).toUpperCase()}
+                                                        </span>
+                                                        <span className="truncate font-medium">{req.requester_name}</span>
                                                     </div>
 
                                                     {/* Col 5: Fecha solicitada */}
@@ -1232,10 +1232,10 @@ export default function ClientRequestsPortal() {
                             </div>
                         ) : (
                             <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
-                                <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_140px_96px_110px_110px_120px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_96px_140px_110px_110px_120px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                     <span>Solicitud</span>
-                                    <span>Solicitante</span>
                                     <span>Prioridad</span>
+                                    <span>Solicitante</span>
                                     <span>Solicitada</span>
                                     <span>Entregada</span>
                                     <span className="text-right">Estado</span>
@@ -1248,7 +1248,7 @@ export default function ClientRequestsPortal() {
                                             <div
                                                 key={req.id}
                                                 onClick={() => setSelectedRequestId(req.id)}
-                                                className="px-4 py-3.5 md:px-5 md:grid md:grid-cols-[minmax(0,1fr)_140px_96px_110px_110px_120px] md:gap-3 md:items-center flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                                className="px-4 py-3.5 md:px-5 md:grid md:grid-cols-[minmax(0,1fr)_96px_140px_110px_110px_120px] md:gap-3 md:items-center flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer"
                                             >
                                                 <div className="flex items-start gap-2.5 min-w-0">
                                                     <CheckCircle2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
@@ -1269,13 +1269,13 @@ export default function ClientRequestsPortal() {
                                                         <p className="text-sm font-semibold text-slate-700 line-clamp-2">{req.title}</p>
                                                     </div>
                                                 </div>
-                                                <div className="text-xs text-slate-600 font-medium truncate">{req.requester_name}</div>
                                                 <div>
                                                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
                                                         <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                         {urg.label}
                                                     </span>
                                                 </div>
+                                                <div className="text-xs text-slate-600 font-medium truncate">{req.requester_name}</div>
                                                 <div className="text-xs text-slate-500 whitespace-nowrap">{formatShortDate(req.requested_at)}</div>
                                                 <div className="text-xs text-emerald-700 font-semibold whitespace-nowrap">{formatShortDate(req.completed_at || req.updated_at)}</div>
                                                 <div className="flex md:justify-end">
