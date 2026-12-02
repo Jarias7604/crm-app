@@ -21,7 +21,13 @@ export default function ProtectedRoute() {
         retry: 0,
         queryFn: async () => {
             try {
-                const { data, error } = await supabase.rpc('get_company_subscription');
+                const res = await Promise.race([
+                    supabase.rpc('get_company_subscription'),
+                    new Promise<{ data: null; error: null }>((resolve) =>
+                        setTimeout(() => resolve({ data: null, error: null }), 4000)
+                    ),
+                ]);
+                const { data, error } = res as any;
                 if (error || !data || !data[0]) return false;
                 const sub = data[0];
                 const now = new Date();

@@ -751,8 +751,7 @@ serve(async (req: Request) => {
           id, company_id, portal_account_id, linked_ticket_id,
           requester_name, requester_email, request_code, request_type,
           title, module_name, status, client_priority_rank, urgency,
-          due_date, attachments, approved_by_name, approved_at, requested_at,
-          account:client_portal_accounts(id, name, slug, software_name)
+          due_date, attachments, approved_by_name, approved_at, requested_at
         `)
         .eq("linked_ticket_id", ticketId)
         .maybeSingle();
@@ -764,11 +763,19 @@ serve(async (req: Request) => {
         return json({ error: "Sin permisos sobre esta empresa" }, 403);
       }
 
+      const { data: accRow } = await supabase
+        .from("client_portal_accounts")
+        .select("id, name, slug, software_name")
+        .eq("id", row.portal_account_id)
+        .eq("company_id", row.company_id)
+        .maybeSingle();
+
       const prefix = `client-requests/${row.company_id}/${row.portal_account_id}/`;
       const signedAttachments = await signAttachments(supabase, row.attachments || [], prefix);
       return json({
         request: {
           ...row,
+          account: accRow || null,
           attachments: signedAttachments,
         },
       });
@@ -789,8 +796,7 @@ serve(async (req: Request) => {
         .from("client_requests")
         .select(`
           id, company_id, portal_account_id, linked_ticket_id, requester_name, requester_email,
-          request_code, request_type, title, status, due_date,
-          account:client_portal_accounts(id, name, slug, software_name)
+          request_code, request_type, title, status, due_date
         `);
       if (requestId) {
         reqQuery = reqQuery.eq("id", requestId);
@@ -808,6 +814,14 @@ serve(async (req: Request) => {
       if (!isPlatformSuper && row.company_id !== staff.profile.company_id) {
         return json({ error: "Sin permisos sobre esta empresa" }, 403);
       }
+
+      const { data: accRow } = await supabase
+        .from("client_portal_accounts")
+        .select("id, name, slug, software_name")
+        .eq("id", row.portal_account_id)
+        .eq("company_id", row.company_id)
+        .maybeSingle();
+      row.account = accRow || null;
 
       const recipientSet = new Set<string>();
       if (row.requester_email) recipientSet.add(String(row.requester_email).toLowerCase().trim());

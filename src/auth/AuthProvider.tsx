@@ -121,8 +121,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
         }
 
-        // Failsafe: avoid infinite spinner on broken networks without prematurely bouncing slow logins
-        loadingFailsafeRef.current = setTimeout(() => setLoading(false), 12000);
+        // Failsafe: avoid infinite spinner on slow/broken networks
+        loadingFailsafeRef.current = setTimeout(() => setLoading(false), 6000);
 
         // Get initial session & revalidate in background
         supabase.auth.getSession().then(({ data: { session } }) => {

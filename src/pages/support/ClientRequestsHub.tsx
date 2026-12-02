@@ -94,9 +94,10 @@ export default function ClientRequestsHub() {
     const { profile } = useAuth();
     const queryClient = useQueryClient();
     const drawerSeqRef = useRef(0);
+    const isPlatformSuper = profile?.role === 'super_admin' || Boolean((profile as any)?.is_platform_owner);
     const companyId = useMemo(
-        () => (profile?.role === 'super_admin' ? localStorage.getItem('simulated_company_id') : null) || profile?.company_id || '',
-        [profile?.company_id, profile?.role]
+        () => (isPlatformSuper ? localStorage.getItem('simulated_company_id') : null) || profile?.company_id || '',
+        [profile?.company_id, isPlatformSuper]
     );
 
     const [activeTab, setActiveTab] = useState<'requests' | 'portals'>('requests');
@@ -166,7 +167,7 @@ export default function ClientRequestsHub() {
         enabled: Boolean(companyId),
         staleTime: 2 * 60 * 1000,
         queryFn: async () => {
-            const [accs, users, reqs, staffRes] = await Promise.all([
+            const [accsRes, usersRes, reqsRes, staffRes] = await Promise.allSettled([
                 clientRequestsAdminService.listPortalAccounts(companyId),
                 clientRequestsAdminService.listPortalUsers(companyId),
                 clientRequestsAdminService.listRequests(companyId),
@@ -177,11 +178,22 @@ export default function ClientRequestsHub() {
                     .eq('is_active', true)
                     .order('full_name'),
             ]);
+            if (accsRes.status === 'rejected' && reqsRes.status === 'rejected') {
+                throw accsRes.reason || reqsRes.reason;
+            }
+            if (reqsRes.status === 'rejected') {
+                toast.error((reqsRes.reason as any)?.message || 'Error al cargar solicitudes');
+            }
+            if (accsRes.status === 'rejected') {
+                toast.error((accsRes.reason as any)?.message || 'Error al cargar empresas cliente');
+            }
             return {
-                accs,
-                users,
-                reqs,
-                staff: (staffRes.data || []) as Array<{ id: string; full_name: string; email?: string | null }>,
+                accs: accsRes.status === 'fulfilled' ? accsRes.value : [],
+                users: usersRes.status === 'fulfilled' ? usersRes.value : [],
+                reqs: reqsRes.status === 'fulfilled' ? reqsRes.value : [],
+                staff: staffRes.status === 'fulfilled'
+                    ? ((staffRes.value.data || []) as Array<{ id: string; full_name: string; email?: string | null }>)
+                    : [],
             };
         },
     });

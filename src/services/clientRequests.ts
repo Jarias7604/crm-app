@@ -393,13 +393,15 @@ export const clientRequestsAdminService = {
     },
 
     async listRequests(companyId: string): Promise<ClientRequestItem[]> {
-        const [{ data: activeRows, error: activeErr }, { data: completedRows, error: compErr }, { data: profiles }] = await Promise.all([
+        const [
+            { data: activeRows, error: activeErr },
+            { data: completedRows, error: compErr },
+            { data: profiles },
+            { data: portalAccounts },
+        ] = await Promise.all([
             supabase
                 .from('client_requests')
-                .select(`
-                    *,
-                    portal_account:client_portal_accounts(id, name, slug, software_name)
-                `)
+                .select('*')
                 .eq('company_id', companyId)
                 .neq('status', 'completed')
                 .order('client_priority_rank', { ascending: true })
@@ -407,10 +409,7 @@ export const clientRequestsAdminService = {
                 .limit(400),
             supabase
                 .from('client_requests')
-                .select(`
-                    *,
-                    portal_account:client_portal_accounts(id, name, slug, software_name)
-                `)
+                .select('*')
                 .eq('company_id', companyId)
                 .eq('status', 'completed')
                 .order('completed_at', { ascending: false })
@@ -419,13 +418,20 @@ export const clientRequestsAdminService = {
                 .from('profiles')
                 .select('id, full_name, avatar_url')
                 .eq('company_id', companyId),
+            supabase
+                .from('client_portal_accounts')
+                .select('id, name, slug, software_name')
+                .eq('company_id', companyId),
         ]);
         if (activeErr) throw activeErr;
         if (compErr) throw compErr;
         const pMap = new Map<string, any>();
         (profiles || []).forEach(p => pMap.set(p.id, p));
+        const accMap = new Map<string, any>();
+        (portalAccounts || []).forEach(a => accMap.set(a.id, a));
         return [...(activeRows || []), ...(completedRows || [])].map((r: any) => ({
             ...r,
+            portal_account: r.portal_account_id ? accMap.get(r.portal_account_id) || null : null,
             assigned_profile: r.assigned_to ? pMap.get(r.assigned_to) || null : null,
         })) as ClientRequestItem[];
     },
@@ -480,10 +486,22 @@ export const clientRequestsAdminService = {
             .from('client_requests')
             .update(finalUpdates)
             .eq('id', id)
-            .select('*, portal_account:client_portal_accounts(id, name, slug, software_name)')
+            .select('*')
             .single();
         if (error) throw error;
-        return data as unknown as ClientRequestItem;
+        let portalAccount: any = null;
+        if (data?.portal_account_id) {
+            const { data: acc } = await supabase
+                .from('client_portal_accounts')
+                .select('id, name, slug, software_name')
+                .eq('id', data.portal_account_id)
+                .maybeSingle();
+            portalAccount = acc || null;
+        }
+        return {
+            ...(data as any),
+            portal_account: portalAccount,
+        } as ClientRequestItem;
     },
 
     async addStaffComment(payload: {
