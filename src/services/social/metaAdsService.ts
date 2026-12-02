@@ -868,7 +868,7 @@ export const metaAdsService = {
 
     async getInsights(
         companyId: string,
-        params: { since: string; until: string; ad_account_id?: string | null },
+        params: { since: string; until: string; ad_account_id?: string | null; force_refresh?: boolean },
     ): Promise<MetaAdsInsightsResponse> {
         return this.invoke<MetaAdsInsightsResponse>({
             action: 'get_insights',
@@ -876,6 +876,7 @@ export const metaAdsService = {
             since: params.since,
             until: params.until,
             ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params.force_refresh ? { force_refresh: true } : {}),
         });
     },
 

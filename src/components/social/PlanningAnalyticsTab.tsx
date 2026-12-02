@@ -239,16 +239,21 @@ export function PlanningAnalyticsTab({
     };
 
     const adAccCacheKey = selectedAdAccountId || 'default';
+    const forceRefreshNextRef = useRef(false);
     const insightsQuery = useQuery<MetaAdsInsightsResponse>({
         queryKey: queryKeys.marketing.metaInsights(companyId, adAccCacheKey, since, until),
         enabled: Boolean(companyId && since && until),
         staleTime: 2 * 60 * 1000,
-        queryFn: () =>
-            metaAdsService.getInsights(companyId, {
+        queryFn: () => {
+            const force = forceRefreshNextRef.current;
+            forceRefreshNextRef.current = false;
+            return metaAdsService.getInsights(companyId, {
                 since,
                 until,
                 ad_account_id: selectedAdAccountId || undefined,
-            }),
+                force_refresh: force,
+            });
+        },
     });
 
     const data = insightsQuery.data ?? null;
@@ -277,6 +282,7 @@ export function PlanningAnalyticsTab({
 
     const loadInsights = useCallback(async () => {
         if (!companyId) return;
+        forceRefreshNextRef.current = true;
         await queryClient.invalidateQueries({
             queryKey: queryKeys.marketing.metaInsights(companyId, adAccCacheKey, since, until),
         });

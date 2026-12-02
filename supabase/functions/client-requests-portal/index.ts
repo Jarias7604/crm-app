@@ -22,6 +22,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const ALLOWED_PUBLIC_ORIGINS = new Set([
   "https://www.ariascrm.com",
   "https://ariascrm.com",
+  "https://crm.ariasdefense.com",
   "http://localhost:5173",
   "http://localhost:4173",
   "http://127.0.0.1:5173",

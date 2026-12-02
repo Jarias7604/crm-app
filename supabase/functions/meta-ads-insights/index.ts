@@ -173,25 +173,47 @@ const ALLOWED_OAUTH_REDIRECT_URIS = new Set([
   'http://127.0.0.1:5173/integrations/meta/callback',
 ]);
 
-const ALLOWED_MEDIA_HOST_SUFFIXES = [
-  '.supabase.co',
-  '.fbcdn.net',
-  '.ariascrm.com',
-];
-
 function isSafeImageFetchUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== '443') return false;
     const host = parsed.hostname.toLowerCase();
-    if (!host || host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.arpa') ||
+      !host.includes('.') ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+      host.includes(':')
+    ) {
       return false;
     }
-    return ALLOWED_MEDIA_HOST_SUFFIXES.some((s) => host.endsWith(s) || host === s.slice(1));
+    return true;
   } catch {
     return false;
   }
 }
+
+const CACHE_INVALIDATING_META_ACTIONS = new Set([
+  'connect_token',
+  'exchange_oauth',
+  'disconnect',
+  'toggle_campaign_status',
+  'toggle_entity_status',
+  'update_entity_budget',
+  'apply_recommendation',
+  'restore_recommendation',
+  'save_guardrail_rule',
+  'run_guardrail_check_now',
+  'acknowledge_guardrail_event',
+  'create_meta_campaign',
+  'sync_crm_campaign_leads',
+]);
 
 async function invalidateInsightsCache(supabase: any, companyId: string) {
   try {
@@ -1233,6 +1255,11 @@ Deno.serve(async (req: Request) => {
     // Centralized Admin RBAC gate for all mutating & billable Meta Ads actions
     if (ADMIN_ONLY_META_ACTIONS.has(action) && !auth.canManageMetaAds) {
       return forbiddenNonAdmin();
+    }
+
+    // Clear 2-min server insights cache on every mutating Meta Ads action so refreshes always reflect live changes
+    if (CACHE_INVALIDATING_META_ACTIONS.has(action)) {
+      await invalidateInsightsCache(supabase, companyId);
     }
 
     // ── ACTION: connect_token (Business Manager System User / Marketing API Token) ──
