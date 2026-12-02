@@ -747,27 +747,27 @@ export default function ClientRequestsPortal() {
 
     return (
         <div className="min-h-screen bg-[#F6F7FC] text-slate-900">
-            {/* Signature Arias CRM Top Gradient Bar */}
-            <div className="h-1 w-full bg-gradient-to-r from-[#0f172a] via-indigo-600 to-violet-600" />
+            {/* Crisp Top Hairline */}
+            <div className="h-[2.5px] w-full bg-gradient-to-r from-[#0f172a] via-[#3730a3] to-[#6d28d9]" />
 
             {/* Crisp Executive Top Header */}
-            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-indigo-100/80 shadow-[0_1px_12px_rgba(30,27,75,0.04)]">
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
                 <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm shadow-indigo-500/20">
+                        <div className="w-9 h-9 rounded-xl bg-[#0f172a] ring-1 ring-inset ring-white/10 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0 shadow-xs">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate tracking-tight">
+                                <h1 className="text-sm sm:text-[15px] font-bold text-slate-950 truncate tracking-tight">
                                     {portalInfo.name}
                                 </h1>
-                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
+                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold tracking-wide">
                                     {portalInfo.software_name}
                                 </span>
                             </div>
                             <p className="text-[11px] text-slate-500 truncate">
-                                Portal de Solicitudes · <span className="font-semibold text-slate-700">{user.full_name}</span>
+                                Portal de Solicitudes · <span className="font-medium text-slate-700">{user.full_name}</span>
                             </p>
                         </div>
                     </div>
@@ -778,15 +778,15 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setShowTeammates(v => !v)}
-                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 hover:bg-indigo-100/70 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer"
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
                                     title="Personas de tu empresa con acceso a este tablero"
                                 >
-                                    <Users className="w-3.5 h-3.5 text-indigo-500" />
+                                    <Users className="w-3.5 h-3.5 text-slate-400" />
                                     {teammates.length} en tu equipo
                                 </button>
                                 {showTeammates && (
-                                    <div className="absolute right-0 mt-2 w-64 bg-white border border-indigo-100 rounded-2xl shadow-xl p-3.5 z-40">
-                                        <p className="text-[10px] font-extrabold text-indigo-600 uppercase tracking-wider mb-2">
+                                    <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3.5 z-40">
+                                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                                             Acceso compartido ({portalInfo.name})
                                         </p>
                                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -805,9 +805,9 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => setShowNewModal(true)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs sm:text-sm font-bold transition-all shadow-md shadow-indigo-500/20 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0f172a] hover:bg-[#1e1b4b] ring-1 ring-inset ring-white/10 text-white text-xs sm:text-[13px] font-semibold transition-all shadow-xs cursor-pointer"
                         >
-                            <Plus className="w-4 h-4" />
+                            <Plus className="w-4 h-4 text-indigo-300" />
                             <span>Nueva solicitud</span>
                         </button>
 
@@ -825,55 +825,74 @@ export default function ClientRequestsPortal() {
 
             {/* Main Container */}
             <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6">
-                {/* Self-Guiding Executive Welcome & Live Summary Card */}
-                <section className="relative overflow-hidden bg-white border border-indigo-100/90 rounded-2xl p-5 sm:p-6 shadow-xs">
-                    <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-violet-100/40 via-indigo-50/30 to-transparent rounded-full -translate-y-1/2 translate-x-1/3 pointer-events-none" />
-                    <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                        <div className="space-y-1 max-w-2xl">
+                {/* Executive Summary & Guided Context Bar (Stripe/Linear clean — zero AI pastel boxes) */}
+                <section className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80">
+                        <div className="p-5 sm:px-6 sm:py-5 space-y-1 flex-1 min-w-0">
                             <div className="flex items-center gap-2">
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
-                                    Tablero en tiempo real
+                                <span className="text-[11px] font-semibold text-indigo-700 tracking-wide">
+                                    Resumen de solicitudes
                                 </span>
                                 {attentionCount > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-bold">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 text-[10px] font-semibold">
                                         {attentionCount} requiere tu atención
                                     </span>
                                 )}
                             </div>
-                            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                                Hola, {firstName} — aquí ves el estado real de tus solicitudes
+                            <h2 className="text-[17px] sm:text-lg font-bold text-slate-950 tracking-tight">
+                                Hola, {firstName}
                             </h2>
-                            <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                            <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed max-w-2xl">
                                 {guidedSummaryText}
                             </p>
                         </div>
 
-                        {/* 4 Crisp Clickable Summary Counters */}
-                        <div className="grid grid-cols-3 gap-2.5 shrink-0">
+                        {/* Unified Segmented Metric Strip (pure white, hairline dividers, tabular-nums) */}
+                        <div className="grid grid-cols-3 divide-x divide-slate-200/80 shrink-0 bg-slate-50/40 lg:bg-white">
                             <button
                                 type="button"
                                 onClick={() => setActiveTab('active')}
-                                className="px-3.5 py-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 hover:border-indigo-300 text-left transition-all cursor-pointer min-w-[96px]"
+                                className="px-5 py-4 lg:py-5 text-left hover:bg-slate-50/90 transition-colors cursor-pointer min-w-[116px] group"
                             >
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">En curso</p>
-                                <p className="text-xl font-black text-indigo-950 mt-0.5">{activeLocked.length}</p>
+                                <div className="flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                                    <span className="text-[11px] font-medium text-slate-500 group-hover:text-slate-800 transition-colors">
+                                        En curso
+                                    </span>
+                                </div>
+                                <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
+                                    {activeLocked.length}
+                                </p>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setActiveTab('active')}
-                                className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-slate-300 text-left transition-all cursor-pointer min-w-[96px]"
+                                className="px-5 py-4 lg:py-5 text-left hover:bg-slate-50/90 transition-colors cursor-pointer min-w-[116px] group"
                             >
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">En cola</p>
-                                <p className="text-xl font-black text-slate-900 mt-0.5">{queued.length}</p>
+                                <div className="flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
+                                    <span className="text-[11px] font-medium text-slate-500 group-hover:text-slate-800 transition-colors">
+                                        En cola
+                                    </span>
+                                </div>
+                                <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
+                                    {queued.length}
+                                </p>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setActiveTab('completed')}
-                                className="px-3.5 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 hover:border-emerald-300 text-left transition-all cursor-pointer min-w-[96px]"
+                                className="px-5 py-4 lg:py-5 text-left hover:bg-slate-50/90 transition-colors cursor-pointer min-w-[116px] group"
                             >
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Completadas</p>
-                                <p className="text-xl font-black text-emerald-700 mt-0.5">{completed.length}</p>
+                                <div className="flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                    <span className="text-[11px] font-medium text-slate-500 group-hover:text-slate-800 transition-colors">
+                                        Completadas
+                                    </span>
+                                </div>
+                                <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
+                                    {completed.length}
+                                </p>
                             </button>
                         </div>
                     </div>
@@ -881,14 +900,14 @@ export default function ClientRequestsPortal() {
 
                 {/* Filter & Tabs Toolbar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="inline-flex items-center p-1 rounded-xl bg-indigo-100/60 border border-indigo-200/50 self-start">
+                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/60 self-start">
                         <button
                             type="button"
                             onClick={() => setActiveTab('active')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                                 activeTab === 'active'
-                                    ? 'bg-white text-indigo-950 shadow-xs'
-                                    : 'text-indigo-700/70 hover:text-indigo-950'
+                                    ? 'bg-white text-slate-950 shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
                             Activas ({activeCount})
@@ -896,10 +915,10 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => setActiveTab('completed')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                                 activeTab === 'completed'
-                                    ? 'bg-white text-indigo-950 shadow-xs'
-                                    : 'text-indigo-700/70 hover:text-indigo-950'
+                                    ? 'bg-white text-slate-950 shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
                             Completadas ({completed.length})
@@ -907,7 +926,7 @@ export default function ClientRequestsPortal() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center rounded-xl border border-indigo-100 bg-white p-0.5 text-xs shadow-2xs">
+                        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
                             {(
                                 [
                                     ['all', 'Todas'],
@@ -919,10 +938,10 @@ export default function ClientRequestsPortal() {
                                     key={k}
                                     type="button"
                                     onClick={() => setTypeFilter(k)}
-                                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+                                    className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                                         typeFilter === k
-                                            ? 'bg-gradient-to-r from-[#0f172a] to-indigo-700 text-white shadow-2xs'
-                                            : 'text-slate-600 hover:text-indigo-700'
+                                            ? 'bg-[#0f172a] text-white'
+                                            : 'text-slate-600 hover:text-slate-900'
                                     }`}
                                 >
                                     {lbl}
@@ -931,13 +950,13 @@ export default function ClientRequestsPortal() {
                         </div>
 
                         <div className="relative flex-1 sm:w-56">
-                            <Search className="w-3.5 h-3.5 text-indigo-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                             <input
                                 type="text"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 placeholder="Buscar por código o título..."
-                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-indigo-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-400"
+                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-500"
                             />
                         </div>
                     </div>

@@ -873,13 +873,13 @@ export default function Tickets() {
                                                         <span className="text-[9px] font-black text-indigo-400 bg-indigo-50 px-1.5 py-0.5 rounded-md tracking-widest">#{ticket.id.slice(0, 8).toUpperCase()}</span>
                                                         {ticket.metadata?.source === 'client_portal' ? (
                                                             <>
-                                                                <span className="inline-flex items-center gap-1 text-[9px] font-black text-white bg-slate-900 px-2 py-0.5 rounded-md">
-                                                                    <Globe className="w-2.5 h-2.5" />
+                                                                <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-[9px] font-black text-white bg-slate-900 px-2 py-0.5 rounded-md">
+                                                                    <Globe className="w-2.5 h-2.5 shrink-0" />
                                                                     {String(ticket.metadata?.portal_account_name || 'Cliente')}
                                                                     {ticket.metadata?.client_request_code ? ` · ${String(ticket.metadata.client_request_code)}` : ''}
                                                                 </span>
                                                                 {ticket.status === 'new' && ticket.metadata?.client_priority_rank ? (
-                                                                    <span className="text-[9px] font-black text-slate-700 bg-slate-200 px-1.5 py-0.5 rounded-md" title="Orden de prioridad elegido por el cliente">
+                                                                    <span className="whitespace-nowrap shrink-0 text-[9px] font-black text-slate-700 bg-slate-200 px-1.5 py-0.5 rounded-md" title="Orden de prioridad elegido por el cliente">
                                                                         #{String(ticket.metadata.client_priority_rank)}
                                                                     </span>
                                                                 ) : null}

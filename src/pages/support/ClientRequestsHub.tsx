@@ -666,30 +666,42 @@ export default function ClientRequestsHub() {
                         </div>
                     )}
 
-                    {/* KPI Strip */}
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                        {[
-                            { label: 'En cola', value: kpis.queued, color: 'text-slate-900', bar: 'bg-slate-800', key: 'queued' },
-                            { label: 'En progreso', value: kpis.in_progress, color: 'text-indigo-700', bar: 'bg-indigo-600', key: 'in_progress' },
-                            { label: 'Esperando cliente', value: kpis.waiting, color: 'text-amber-600', bar: 'bg-amber-500', key: 'waiting_client' },
-                            { label: 'Listo para aprobar', value: kpis.approval, color: 'text-violet-700', bar: 'bg-violet-600', key: 'ready_for_approval' },
-                            { label: 'Completadas', value: kpis.completed, color: 'text-emerald-600', bar: 'bg-emerald-500', key: 'completed' },
-                        ].map((k) => (
-                            <button
-                                key={k.key}
-                                type="button"
-                                onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
-                                className={`relative overflow-hidden bg-white border rounded-2xl p-3.5 text-left transition-all cursor-pointer ${
-                                    statusFilter === k.key
-                                        ? 'border-indigo-600 ring-2 ring-indigo-500/15 shadow-sm'
-                                        : 'border-indigo-100/80 hover:border-indigo-300 shadow-2xs'
-                                }`}
-                            >
-                                <div className={`absolute top-0 left-0 right-0 h-1 ${k.bar}`} />
-                                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mt-0.5">{k.label}</p>
-                                <p className={`text-2xl font-black mt-1 ${k.color}`}>{k.value}</p>
-                            </button>
-                        ))}
+                    {/* Unified Executive KPI Bar (Stripe/Linear style — pure white, hairline dividers) */}
+                    <div className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80">
+                            {[
+                                { label: 'En cola', value: kpis.queued, dot: 'bg-slate-800', key: 'queued' },
+                                { label: 'En progreso', value: kpis.in_progress, dot: 'bg-indigo-600', key: 'in_progress' },
+                                { label: 'Esperando cliente', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client' },
+                                { label: 'Listo para aprobar', value: kpis.approval, dot: 'bg-violet-600', key: 'ready_for_approval' },
+                                { label: 'Completadas', value: kpis.completed, dot: 'bg-emerald-500', key: 'completed' },
+                            ].map((k) => {
+                                const selected = statusFilter === k.key;
+                                return (
+                                    <button
+                                        key={k.key}
+                                        type="button"
+                                        onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
+                                        className={`px-4 py-3.5 text-left transition-colors cursor-pointer relative ${
+                                            selected
+                                                ? 'bg-indigo-50/50'
+                                                : 'hover:bg-slate-50/80'
+                                        }`}
+                                    >
+                                        {selected && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
+                                        <div className="flex items-center gap-1.5">
+                                            <span className={`w-1.5 h-1.5 rounded-full ${k.dot}`} />
+                                            <span className={`text-[11px] font-medium ${selected ? 'text-indigo-900 font-semibold' : 'text-slate-500'}`}>
+                                                {k.label}
+                                            </span>
+                                        </div>
+                                        <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
+                                            {k.value}
+                                        </p>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
                     {/* Filter Toolbar */}
