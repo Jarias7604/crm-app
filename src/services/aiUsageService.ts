@@ -54,14 +54,29 @@ export function createEmptyAiUsageSummary(): AiUsageSummary {
     };
 }
 
-function getMonthStartIso(timeZone = 'America/El_Salvador'): string {
+const ymdFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getYmdFormatter(timeZone: string): Intl.DateTimeFormat | null {
+    const cached = ymdFormatterCache.get(timeZone);
+    if (cached) return cached;
     try {
-        const ymd = new Intl.DateTimeFormat('en-CA', {
+        const fmt = new Intl.DateTimeFormat('en-CA', {
             timeZone,
             year: 'numeric',
             month: '2-digit',
             day: '2-digit',
-        }).format(new Date());
+        });
+        ymdFormatterCache.set(timeZone, fmt);
+        return fmt;
+    } catch {
+        return null;
+    }
+}
+
+function getMonthStartIso(timeZone = 'America/El_Salvador'): string {
+    try {
+        const fmt = getYmdFormatter(timeZone);
+        const ymd = fmt ? fmt.format(new Date()) : new Date().toISOString().slice(0, 10);
         return new Date(`${ymd.slice(0, 7)}-01T00:00:00-06:00`).toISOString();
     } catch {
         const now = new Date();
@@ -69,26 +84,80 @@ function getMonthStartIso(timeZone = 'America/El_Salvador'): string {
     }
 }
 
-function getTodayDateKey(isoOrDate: string | Date, timeZone = 'America/El_Salvador'): string {
+function getTodayStartIso(timeZone = 'America/El_Salvador'): string {
     try {
-        return new Intl.DateTimeFormat('en-CA', {
-            timeZone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-        }).format(typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate);
+        const fmt = getYmdFormatter(timeZone);
+        const ymd = fmt ? fmt.format(new Date()) : new Date().toISOString().slice(0, 10);
+        return new Date(`${ymd}T00:00:00-06:00`).toISOString();
     } catch {
-        return new Date(isoOrDate).toISOString().slice(0, 10);
+        return new Date().toISOString().slice(0, 10) + 'T06:00:00.000Z';
     }
+}
+
+function getTodayDateKey(isoOrDate: string | Date, timeZone = 'America/El_Salvador'): string {
+    const fmt = getYmdFormatter(timeZone);
+    if (fmt) {
+        try {
+            return fmt.format(typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate);
+        } catch {
+            // fallback below
+        }
+    }
+    return new Date(isoOrDate).toISOString().slice(0, 10);
 }
 
 export const aiUsageService = {
     async getUsageSummary(companyId: string, startDateIso?: string): Promise<AiUsageSummary> {
         if (!companyId) return createEmptyAiUsageSummary();
         const sinceIso = startDateIso || getMonthStartIso();
+        const todayStartIso = getTodayStartIso();
         const todayKey = getTodayDateKey(new Date());
 
         try {
+            // Fast path: server-side SQL aggregation (1 row, <15ms, no 5,000-row client download)
+            const { data: rpcData, error: rpcError } = await supabase.rpc('get_ai_usage_summary', {
+                p_company_id: companyId,
+                p_since: sinceIso,
+                p_today_start: todayStartIso,
+            });
+            if (!rpcError && rpcData && typeof rpcData === 'object') {
+                const r = rpcData as Record<string, any>;
+                const totalCostUsd = Number(r.totalCostUsd) || 0;
+                const totalCalls = Number(r.totalCalls) || 0;
+                const uniqueLeadsCount = Number(r.uniqueLeadsCount) || 0;
+                const qualifierChatCostUsd = Number(r.qualifierChatCostUsd) || 0;
+                const qualifierChatCalls = Number(r.qualifierChatCalls) || 0;
+                const followupCostUsd = Number(r.followupCostUsd) || 0;
+                const followupCalls = Number(r.followupCalls) || 0;
+                const whisperSeconds = Number(r.whisperSeconds) || 0;
+                return {
+                    totalCostUsd,
+                    todayCostUsd: Number(r.todayCostUsd) || 0,
+                    totalCalls,
+                    todayCalls: Number(r.todayCalls) || 0,
+                    uniqueLeadsCount,
+                    avgCostPerLeadUsd: uniqueLeadsCount > 0 ? totalCostUsd / uniqueLeadsCount : 0,
+                    avgCostPerMessageUsd: totalCalls > 0 ? totalCostUsd / totalCalls : 0,
+                    qualifierCostUsd: qualifierChatCostUsd + followupCostUsd,
+                    qualifierCalls: qualifierChatCalls + followupCalls,
+                    qualifierChatCostUsd,
+                    qualifierChatCalls,
+                    qualifierChatTokens: Number(r.qualifierChatTokens) || 0,
+                    followupCostUsd,
+                    followupCalls,
+                    followupTokens: Number(r.followupTokens) || 0,
+                    whisperCostUsd: Number(r.whisperCostUsd) || 0,
+                    whisperCalls: Number(r.whisperCalls) || 0,
+                    whisperMinutes: Number((whisperSeconds / 60).toFixed(1)),
+                    adsPlannerCostUsd: Number(r.adsPlannerCostUsd) || 0,
+                    adsPlannerCalls: Number(r.adsPlannerCalls) || 0,
+                    supportCostUsd: Number(r.supportCostUsd) || 0,
+                    supportCalls: Number(r.supportCalls) || 0,
+                    totalTokens: Number(r.totalTokens) || 0,
+                };
+            }
+
+            // Graceful fallback while migration rolls out (uses cached single Intl.DateTimeFormat)
             const { data, error } = await supabase
                 .from('ai_usage_logs')
                 .select('feature, total_tokens, audio_seconds, estimated_cost_usd, lead_id, created_at')

@@ -351,15 +351,20 @@ export const WhatsAppReactivationModal: React.FC<WhatsAppReactivationModalProps>
     }
   };
 
+  const isSendingRef = useRef(isSending);
+  useEffect(() => {
+    isSendingRef.current = isSending;
+  }, [isSending]);
+
   useEffect(() => {
     if (!isOpen) return;
     fetchLiveQuotaStatus(false);
     const iv = window.setInterval(() => {
-      if (!isSending) fetchLiveQuotaStatus(true);
+      if (!isSendingRef.current && !document.hidden) fetchLiveQuotaStatus(true);
     }, 25_000);
     return () => window.clearInterval(iv);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, isSending]);
+  }, [isOpen]);
 
   const sellerSignature = useMemo(() => {
     const cleanCompany = resolveCompanySignatureName(companyName);

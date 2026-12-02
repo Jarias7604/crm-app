@@ -28,7 +28,7 @@ import type { Lead, LeadStatus, FollowUpActionType } from '../types';
 import toast from 'react-hot-toast';
 import { useTimezone } from '../hooks/useTimezone';
 import { localToUtcISO, DEFAULT_TIMEZONE } from '../utils/timezone';
-import { isSameLocalDay } from '../utils/followUpStatus';
+import { isSameLocalDay, getLocalDayKey } from '../utils/followUpStatus';
 import { CustomSelect } from './ui/CustomSelect';
 import { CustomDatePicker } from './ui/CustomDatePicker';
 import { CustomTimePicker } from './ui/CustomTimePicker';
@@ -155,8 +155,6 @@ const formatDateES = (dateStr: string) => {
     }
 };
 
-const todayISO = new Date().toISOString().split('T')[0];
-
 export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLogged, onClose, callStartedAt }: QuickActionLoggerProps) {
     const [actionType, setActionType] = useState<ActionType>('call');
     const [outcome, setOutcome] = useState<CallOutcome>('connected');
@@ -168,6 +166,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
 
     const { timezone: rawTimezone } = useTimezone(companyId);
     const companyTimezone = rawTimezone || DEFAULT_TIMEZONE;
+    const todayISO = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0];
 
     // Track when form was opened
     const openedAtRef = useRef(callStartedAt ?? Date.now());
@@ -265,8 +264,8 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
 
     const getDefaultDate = () => {
         try {
-            const tomorrow = new Date();
-            tomorrow.setDate(tomorrow.getDate() + 1);
+            const [y, m, d] = todayISO.split('-').map(Number);
+            const tomorrow = new Date(Date.UTC(y, m - 1, d + 1, 12, 0, 0));
             return tomorrow.toISOString().split('T')[0];
         } catch {
             return '';

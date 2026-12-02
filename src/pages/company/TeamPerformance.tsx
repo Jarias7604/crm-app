@@ -176,7 +176,7 @@ export default function TeamPerformancePage() {
     const [teams, setTeams] = useState<Team[]>([]);
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<'users' | 'teams' | 'charts' | 'forecast' | 'calls' | 'audits'>('users');
-    const [filters, setFilters] = useState<PerformanceFilters>({ period: 'all' });
+    const [filters, setFilters] = useState<PerformanceFilters>({ period: 'month' });
 
     // Conversion rate calculation mode
     const [conversionMode, setConversionMode] = useState<'real' | 'custom'>(() => {

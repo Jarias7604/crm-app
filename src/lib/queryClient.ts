@@ -103,9 +103,27 @@ export const queryKeys = {
         all: (companyId: string) => ['notifications', companyId] as const,
     },
 
-    // Marketing
+    // Marketing & Meta Ads
     marketing: {
         all: (companyId: string) => ['marketing', companyId] as const,
         campaigns: (companyId: string) => ['marketing', 'campaigns', companyId] as const,
+        metaInsights: (companyId: string, adAccountId: string, since: string, until: string) =>
+            ['marketing', 'metaInsights', companyId, { adAccountId, since, until }] as const,
+        metaRecommendations: (companyId: string, adAccountId: string, since: string, until: string) =>
+            ['marketing', 'metaRecommendations', companyId, { adAccountId, since, until }] as const,
+        metaCampaignDetail: (companyId: string, campaignId: string, adAccountId: string, since: string, until: string) =>
+            ['marketing', 'metaCampaignDetail', companyId, { campaignId, adAccountId, since, until }] as const,
+        socialPlanning: (companyId: string) => ['marketing', 'socialPlanning', companyId] as const,
+    },
+
+    // External Client Requests Hub
+    clientRequests: {
+        all: (companyId: string) => ['clientRequests', companyId] as const,
+        hub: (companyId: string) => ['clientRequests', 'hub', companyId] as const,
+    },
+
+    // Company Subscription Gate
+    subscription: {
+        status: (companyId: string) => ['subscription', 'status', companyId] as const,
     },
 };

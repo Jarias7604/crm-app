@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { queryKeys } from '../../lib/queryClient';
 import {
     ArrowLeft,
     Calendar as CalendarIcon,
@@ -280,34 +282,33 @@ export default function SocialPlanning() {
     }, [activeBrand, activeSingleAccount, brandGroups]);
 
     const [analyticsInitialSubTab, setAnalyticsInitialSubTab] = useState<'overview' | 'campaigns' | 'sales'>('overview');
-    const [calendarAdsStatus, setCalendarAdsStatus] = useState<{
-        activeCount: number;
-        alerts: MetaCampaignHealthAlert[];
-    } | null>(null);
+    const calendarMtdRange = useMemo(() => getMetaAdsPresetRange('mtd'), []);
+    const calendarAdsQuery = useQuery({
+        queryKey: queryKeys.marketing.metaInsights(
+            companyId || '',
+            selectedMetaAdAccountId || 'default',
+            calendarMtdRange.since,
+            calendarMtdRange.until,
+        ),
+        enabled: Boolean(companyId && metaAdsAccounts.length > 0 && activeTab !== 'analytics'),
+        staleTime: 2 * 60 * 1000,
+        queryFn: () =>
+            metaAdsService.getInsights(companyId!, {
+                since: calendarMtdRange.since,
+                until: calendarMtdRange.until,
+                ad_account_id: selectedMetaAdAccountId,
+            }),
+    });
 
-    useEffect(() => {
-        if (!companyId || metaAdsAccounts.length === 0) {
-            setCalendarAdsStatus(null);
-            return;
-        }
-        let cancelled = false;
-        const { since, until } = getMetaAdsPresetRange('mtd');
-        metaAdsService
-            .getInsights(companyId, { since, until, ad_account_id: selectedMetaAdAccountId })
-            .then((res) => {
-                if (cancelled || !res.connected) return;
-                const camps = res.campaigns || [];
-                const activeCount = camps.filter((c) => c.normalized_status === 'active').length;
-                const alerts = computeCampaignHealthAlerts(camps);
-                setCalendarAdsStatus({ activeCount, alerts });
-            })
-            .catch(() => {
-                // Silent fallback if insights fail while on calendar tab
-            });
-        return () => {
-            cancelled = true;
+    const calendarAdsStatus = useMemo<{ activeCount: number; alerts: MetaCampaignHealthAlert[] } | null>(() => {
+        const res = calendarAdsQuery.data;
+        if (!res?.connected) return null;
+        const camps = res.campaigns || [];
+        return {
+            activeCount: camps.filter((c) => c.normalized_status === 'active').length,
+            alerts: computeCampaignHealthAlerts(camps),
         };
-    }, [companyId, metaAdsAccounts.length, selectedMetaAdAccountId]);
+    }, [calendarAdsQuery.data]);
     const brandPostCounts = useMemo(() => {
         const map: Record<string, number> = {};
         for (const b of brandGroups) {
@@ -812,9 +813,9 @@ export default function SocialPlanning() {
         setBulkBusy(true);
         setShowBulkMenu(false);
         try {
-            for (const id of selectedIds) {
-                await socialPlanningService.softDeletePost(id, profile?.id, profile?.email);
-            }
+            await Promise.all(
+                selectedIds.map((id) => socialPlanningService.softDeletePost(id, profile?.id, profile?.email)),
+            );
             toast.success(`${selectedIds.length} publicación(es) movidas a Eliminados`);
             await loadAll();
         } catch (err: any) {
@@ -824,9 +825,13 @@ export default function SocialPlanning() {
         }
     };
 
-    const copyText = (text: string, label: string) => {
-        navigator.clipboard.writeText(text);
-        toast.success(`${label} copiado al portapapeles`);
+    const copyText = async (text: string, label: string) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.success(`${label} copiado al portapapeles`);
+        } catch {
+            toast.error('No se pudo copiar al portapapeles');
+        }
     };
 
     const filteredPosts = useMemo(() => {

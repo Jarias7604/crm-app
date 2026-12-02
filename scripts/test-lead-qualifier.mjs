@@ -558,3 +558,28 @@ test('16. evaluateFollowupAntiBanGate blocks disconnected WhatsApp and enforces 
   assert.equal(okWithTeam.allowed, true);
   assert.equal(okWithTeam.remainingInRun, 3);
 });
+
+test('17. evaluateSilentFollowupEligibility skips when last_message_from is client (lead already replied)', () => {
+  const replied = mod.evaluateSilentFollowupEligibility({
+    now: new Date('2026-12-01T16:00:00Z'),
+    session: {
+      status: 'active',
+      followup_attempts: 0,
+      last_ai_sent_at: '2026-12-01T11:00:00Z',
+    },
+    config: {
+      is_enabled: true,
+      mode: 'auto',
+      followup_enabled: true,
+      followup_only_business_hours: false,
+      followup_max_attempts: 2,
+      followup_delays_hours: [4, 24],
+      ai_monthly_budget_usd: 50,
+    },
+    leadStatus: 'Nuevo',
+    ticketMeta: { ai_qualifier_active: true, last_message_from: 'client' },
+    monthSpentUsd: 1,
+  });
+  assert.equal(replied.eligible, false);
+  assert.equal(replied.reason, 'awaiting_inbound_reply_handling');
+});

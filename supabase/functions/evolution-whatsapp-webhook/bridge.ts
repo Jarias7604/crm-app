@@ -99,6 +99,14 @@ export async function handleBridgeSh(
     getBridgeState(supabase, 'evo_heal'),
   ]);
 
+  // Reap stale 'dispatched' rows stuck >5 minutes without bridge_ack so operators can safely retry
+  const staleDispatchedCutoff = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
+  await supabase
+    .from('whatsapp_outbox')
+    .update({ status: 'error', error: 'Sin confirmación del puente tras 5 min' })
+    .eq('status', 'dispatched')
+    .lt('dispatched_at', staleDispatchedCutoff);
+
   // 1. Outgoing messages (text + media). Each row is claimed atomically (pending -> dispatched).
   //    ANTI-BAN & SESSION GUARD:
   //    - Never drain outbox while WhatsApp session is known disconnected (close/connecting).
@@ -289,8 +297,9 @@ export async function handleBridgeSh(
           },
         })
       );
+      // Only call /instance/connect if session is NOT already open (AGENTS.md Rule 5 invariant)
       lines.push(
-        `(B1=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); echo "${whBody}" | base64 -d | curl -s -X POST "${evo}/webhook/set/${inst}" -H "Content-Type: application/json" -H "apikey: ${safeKey}" -d @- >/dev/null 2>&1; B2=$(curl -s "${evo}/webhook/find/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B3=$(curl -s "${evo}/instance/connect/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); sleep 8; B4=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); printf '{"state_before":"%s","webhook":"%s","restart":"%s","state_after":"%s"}' "$B1" "$B2" "$B3" "$B4" | curl -s -X POST "${healUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1) &`
+        `(B1_RAW=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}"); B1=$(printf '%s' "$B1_RAW" | base64 | tr -d '\\n'); echo "${whBody}" | base64 -d | curl -s -X POST "${evo}/webhook/set/${inst}" -H "Content-Type: application/json" -H "apikey: ${safeKey}" -d @- >/dev/null 2>&1; B2=$(curl -s "${evo}/webhook/find/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); B3=""; if ! printf '%s' "$B1_RAW" | grep -qi '"state":"open"'; then B3=$(curl -s "${evo}/instance/connect/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); sleep 8; fi; B4=$(curl -s "${evo}/instance/connectionState/${inst}" -H "apikey: ${safeKey}" | base64 | tr -d '\\n'); printf '{"state_before":"%s","webhook":"%s","restart":"%s","state_after":"%s"}' "$B1" "$B2" "$B3" "$B4" | curl -s -X POST "${healUrl}" -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1) &`
       );
     } else if (mode === 'sync_baileys_recv') {
       const { data: signedFix } = await supabase.storage

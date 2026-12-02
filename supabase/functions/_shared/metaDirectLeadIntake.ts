@@ -515,25 +515,36 @@ export async function ingestDirectMetaLead(
     }
   }
 
-  // 2) Deduplicate by phone tail or lowercase email
+  // 2) Deduplicate by phone tail (also tolerant of formatted numbers like 7123-4567) or lowercase email
   const candidates: any[] = [];
+  const seenCandidateIds = new Set<string>();
+  const pushCandidates = (rows: any[] | null | undefined) => {
+    for (const r of rows || []) {
+      if (r?.id && !seenCandidateIds.has(r.id)) {
+        seenCandidateIds.add(r.id);
+        candidates.push(r);
+      }
+    }
+  };
+
   if (norm.phoneMatchKey) {
+    const tail4 = norm.phoneMatchKey.slice(-4);
     const { data: phoneHits } = await supabase
       .from('leads')
       .select('id, name, phone, email, status, assigned_to, next_action_notes, raw_meta_payload, updated_at')
       .eq('company_id', companyId)
-      .ilike('phone', `%${norm.phoneMatchKey}`)
-      .limit(10);
-    if (phoneHits) candidates.push(...phoneHits);
+      .or(`phone.ilike.%${norm.phoneMatchKey},phone.ilike.%${tail4}`)
+      .limit(20);
+    pushCandidates(phoneHits);
   }
-  if (candidates.length === 0 && norm.email) {
+  if (norm.email) {
     const { data: emailHits } = await supabase
       .from('leads')
       .select('id, name, phone, email, status, assigned_to, next_action_notes, raw_meta_payload, updated_at')
       .eq('company_id', companyId)
-      .ilike('email', norm.email)
+      .eq('email', norm.email)
       .limit(10);
-    if (emailHits) candidates.push(...emailHits);
+    pushCandidates(emailHits);
   }
 
   const matchedContact = candidates
@@ -695,7 +706,19 @@ export async function ingestDirectMetaLead(
     .select('id')
     .single();
 
-  if (insErr) throw insErr;
+  if (insErr) {
+    // Handle concurrent webhook vs 5-min cron duplicate race cleanly via unique index (23505)
+    if (String((insErr as any)?.code || '') === '23505' && leadgenId) {
+      const { data: winner } = await supabase
+        .from('leads')
+        .select('id')
+        .eq('company_id', companyId)
+        .eq('raw_meta_payload->>meta_leadgen_id', leadgenId)
+        .maybeSingle();
+      return { action: 'already_synced', leadId: winner?.id };
+    }
+    throw insErr;
+  }
 
   if (inserted?.id) {
     try {

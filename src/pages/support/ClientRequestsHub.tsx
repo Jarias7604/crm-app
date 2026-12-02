@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../lib/queryClient';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -90,9 +92,11 @@ function formatDateShort(iso?: string | null): string {
 export default function ClientRequestsHub() {
     const navigate = useNavigate();
     const { profile } = useAuth();
+    const queryClient = useQueryClient();
+    const drawerSeqRef = useRef(0);
     const companyId = useMemo(
-        () => localStorage.getItem('simulated_company_id') || profile?.company_id || '',
-        [profile?.company_id]
+        () => (profile?.role === 'super_admin' ? localStorage.getItem('simulated_company_id') : null) || profile?.company_id || '',
+        [profile?.company_id, profile?.role]
     );
 
     const [activeTab, setActiveTab] = useState<'requests' | 'portals'>('requests');
@@ -126,9 +130,9 @@ export default function ClientRequestsHub() {
     const [customEmailNote, setCustomEmailNote] = useState('');
     const [savingReq, setSavingReq] = useState(false);
 
-    // Staff comment composer (public reply OR private internal note + Ctrl+V)
+    // Staff comment composer (privacy-by-default: internal until explicitly toggled public)
     const [replyBody, setReplyBody] = useState('');
-    const [replyIsInternal, setReplyIsInternal] = useState(false);
+    const [replyIsInternal, setReplyIsInternal] = useState(true);
     const [replyAttachments, setReplyAttachments] = useState<ClientRequestAttachment[]>([]);
     const [replyUploadingCount, setReplyUploadingCount] = useState(0);
     const [sendingReply, setSendingReply] = useState(false);
@@ -157,10 +161,11 @@ export default function ClientRequestsHub() {
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
     const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
-    const loadAll = useCallback(async () => {
-        if (!companyId) return;
-        setLoading(true);
-        try {
+    const hubQuery = useQuery({
+        queryKey: queryKeys.clientRequests.hub(companyId),
+        enabled: Boolean(companyId),
+        staleTime: 2 * 60 * 1000,
+        queryFn: async () => {
             const [accs, users, reqs, staffRes] = await Promise.all([
                 clientRequestsAdminService.listPortalAccounts(companyId),
                 clientRequestsAdminService.listPortalUsers(companyId),
@@ -172,23 +177,38 @@ export default function ClientRequestsHub() {
                     .eq('is_active', true)
                     .order('full_name'),
             ]);
-            setAccounts(accs);
-            setPortalUsers(users);
-            setRequests(reqs);
-            setStaffProfiles((staffRes.data || []) as any[]);
-        } catch (err: any) {
-            toast.error(err.message || 'Error al cargar solicitudes de clientes');
-        } finally {
-            setLoading(false);
-        }
-    }, [companyId]);
+            return {
+                accs,
+                users,
+                reqs,
+                staff: (staffRes.data || []) as Array<{ id: string; full_name: string; email?: string | null }>,
+            };
+        },
+    });
 
     useEffect(() => {
-        loadAll();
-    }, [loadAll]);
+        if (hubQuery.data) {
+            setAccounts(hubQuery.data.accs);
+            setPortalUsers(hubQuery.data.users);
+            setRequests(hubQuery.data.reqs);
+            setStaffProfiles(hubQuery.data.staff);
+            setLoading(false);
+        } else if (hubQuery.isError) {
+            toast.error((hubQuery.error as any)?.message || 'Error al cargar solicitudes de clientes');
+            setLoading(false);
+        } else if (!hubQuery.isLoading && !hubQuery.isFetching) {
+            setLoading(false);
+        }
+    }, [hubQuery.data, hubQuery.isError, hubQuery.error, hubQuery.isLoading, hubQuery.isFetching]);
 
-    // Open request drawer & sign attachments + fetch comments
+    const loadAll = useCallback(async () => {
+        if (!companyId) return;
+        await queryClient.invalidateQueries({ queryKey: queryKeys.clientRequests.hub(companyId) });
+    }, [companyId, queryClient]);
+
+    // Open request drawer & sign attachments + fetch comments (guarded against out-of-order responses)
     const openRequestDrawer = async (req: ClientRequestItem) => {
+        const seq = ++drawerSeqRef.current;
         setSelectedReq(req);
         setEditStatus(req.status);
         setEditDueDate(req.due_date || '');
@@ -197,20 +217,24 @@ export default function ClientRequestsHub() {
         setCustomEmailNote('');
         setReplyBody('');
         setReplyAttachments([]);
-        setReplyIsInternal(false);
+        setReplyIsInternal(true);
         setLoadingDetail(true);
         try {
             const [comms, signed] = await Promise.all([
                 clientRequestsAdminService.getComments(req.id),
                 clientRequestsAdminService.signAttachments(req.attachments || []),
             ]);
+            if (seq !== drawerSeqRef.current) return;
             setComments(comms);
             setSignedReqAttachments(signed);
         } catch {
+            if (seq !== drawerSeqRef.current) return;
             setComments([]);
             setSignedReqAttachments(req.attachments || []);
         } finally {
-            setLoadingDetail(false);
+            if (seq === drawerSeqRef.current) {
+                setLoadingDetail(false);
+            }
         }
     };
 
@@ -537,12 +561,16 @@ export default function ClientRequestsHub() {
         }
     };
 
-    const copyPortalUrl = (slug: string) => {
+    const copyPortalUrl = async (slug: string) => {
         const url = `${window.location.origin}/portal/solicitudes/${slug}`;
-        navigator.clipboard.writeText(url);
-        setCopiedSlug(slug);
-        toast.success('Enlace del portal copiado');
-        setTimeout(() => setCopiedSlug(null), 2000);
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopiedSlug(slug);
+            toast.success('Enlace del portal copiado');
+            setTimeout(() => setCopiedSlug(null), 2000);
+        } catch {
+            toast.error('No se pudo copiar al portapapeles');
+        }
     };
 
     return (
@@ -1104,10 +1132,15 @@ export default function ClientRequestsHub() {
                                                             <button
                                                                 type="button"
                                                                 onClick={async () => {
-                                                                    await clientRequestsAdminService.togglePortalUser(u.id, !u.is_active);
-                                                                    setPortalUsers(prev =>
-                                                                        prev.map(x => (x.id === u.id ? { ...x, is_active: !u.is_active } : x))
-                                                                    );
+                                                                    try {
+                                                                        await clientRequestsAdminService.togglePortalUser(u.id, !u.is_active);
+                                                                        setPortalUsers(prev =>
+                                                                            prev.map(x => (x.id === u.id ? { ...x, is_active: !u.is_active } : x))
+                                                                        );
+                                                                        toast.success(u.is_active ? 'Acceso pausado' : 'Acceso activado');
+                                                                    } catch (err: any) {
+                                                                        toast.error(err?.message || 'No se pudo actualizar el acceso');
+                                                                    }
                                                                 }}
                                                                 className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                                                             >
@@ -1117,8 +1150,13 @@ export default function ClientRequestsHub() {
                                                                 type="button"
                                                                 onClick={async () => {
                                                                     if (!window.confirm(`¿Eliminar acceso de ${u.full_name}?`)) return;
-                                                                    await clientRequestsAdminService.deletePortalUser(u.id);
-                                                                    setPortalUsers(prev => prev.filter(x => x.id !== u.id));
+                                                                    try {
+                                                                        await clientRequestsAdminService.deletePortalUser(u.id);
+                                                                        setPortalUsers(prev => prev.filter(x => x.id !== u.id));
+                                                                        toast.success('Acceso eliminado');
+                                                                    } catch (err: any) {
+                                                                        toast.error(err?.message || 'No se pudo eliminar el acceso');
+                                                                    }
                                                                 }}
                                                                 className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                                                                 title="Eliminar acceso"

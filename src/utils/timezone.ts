@@ -37,9 +37,13 @@ export function localToUtcISO(localStr: string, ianaTimezone: string): string {
     const shownAsUtcMs = new Date(tzDisplayStr.replace(' ', 'T') + 'Z').getTime();
     const offsetMs = fakeUtc.getTime() - shownAsUtcMs;   // e.g. +6h for El Salvador
 
-    // Step 4: Apply offset to get the REAL UTC instant
-    // i.e., when converted back to ianaTimezone, it WILL show the original localStr time
-    return new Date(fakeUtc.getTime() + offsetMs).toISOString();
+    // Step 4: Second-pass DST refinement at the shifted UTC candidate
+    const candidateMs = fakeUtc.getTime() + offsetMs;
+    const refinedDisplayStr = tzFormatter.format(new Date(candidateMs));
+    const refinedAsUtcMs = new Date(refinedDisplayStr.replace(' ', 'T') + 'Z').getTime();
+    const refinedOffsetMs = candidateMs - refinedAsUtcMs;
+
+    return new Date(fakeUtc.getTime() + refinedOffsetMs).toISOString();
 }
 
 /**

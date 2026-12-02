@@ -56,8 +56,18 @@ export const WhatsAppAntiBanQuotaBanner: React.FC<WhatsAppAntiBanQuotaBannerProp
   if (!quota) return null;
 
   const isDisconnected = quota.block_reason === 'whatsapp_disconnected';
-  const isBlocked = !quota.can_send_now;
-  const isWarning = !isBlocked && quota.status_level === 'warning';
+  const aiQuotaExhausted =
+    isDisconnected ||
+    quota.ai.remaining_hour <= 0 ||
+    quota.ai.remaining_day <= 0 ||
+    quota.global.remaining_hour <= 0 ||
+    quota.global.remaining_day <= 0;
+  const isBlocked = mode === 'ai_monitor' ? aiQuotaExhausted : !quota.can_send_now;
+  const isWarning =
+    !isBlocked &&
+    (mode === 'ai_monitor'
+      ? quota.ai.remaining_hour <= 1 || quota.ai.remaining_day <= 4
+      : quota.status_level === 'warning');
 
   const containerCls = isBlocked
     ? 'border-rose-200 bg-rose-50/85 text-rose-900'

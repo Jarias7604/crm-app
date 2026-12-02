@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../lib/queryClient';
 import {
     AlertCircle,
     AlertTriangle,
@@ -180,7 +182,8 @@ export function PlanningAnalyticsTab({
 }: PlanningAnalyticsTabProps) {
     const navigate = useNavigate();
     const { profile } = useAuth();
-    const initialRange = getMetaAdsPresetRange('mtd');
+    const queryClient = useQueryClient();
+    const initialRange = useMemo(() => getMetaAdsPresetRange('mtd'), []);
 
     const [subTab, setSubTab] = useState<AnalyticsSubTab>(initialSubTab || 'overview');
 
@@ -190,23 +193,23 @@ export function PlanningAnalyticsTab({
     const [preset, setPreset] = useState<MetaAdsDatePreset>('mtd');
     const [since, setSince] = useState(initialRange.since);
     const [until, setUntil] = useState(initialRange.until);
+    const [draftSince, setDraftSince] = useState(initialRange.since);
+    const [draftUntil, setDraftUntil] = useState(initialRange.until);
     const [sourceScope, setSourceScope] = useState<SourceScope>('meta_ads');
     const [cohortScope, setCohortScope] = useState<CohortScope>('all');
     const [expandedQualityPanel, setExpandedQualityPanel] = useState<'none' | 'uncontacted' | 'erroneous'>('none');
     const [dateMenuOpen, setDateMenuOpen] = useState(false);
     const dateMenuRef = useRef<HTMLDivElement>(null);
-    const [loading, setLoading] = useState(true);
-    const [data, setData] = useState<MetaAdsInsightsResponse | null>(null);
     const [guardrailModalOpen, setGuardrailModalOpen] = useState(false);
-    const [overviewSelectedCampaign, setOverviewSelectedCampaign] = useState<MetaAdsCampaignPoint | null>(null);
+    const [overviewSelectedCampaignId, setOverviewSelectedCampaignId] = useState<string | null>(null);
     const [overviewTogglingId, setOverviewTogglingId] = useState<string | null>(null);
-    const [recsLoading, setRecsLoading] = useState(false);
-    const [recsData, setRecsData] = useState<MetaRecommendationsResponse | null>(null);
     const [relayModalOpen, setRelayModalOpen] = useState(false);
     const [relaySourceCampaign, setRelaySourceCampaign] = useState<MetaAdsCampaignPoint | null>(null);
 
     useEffect(() => {
         if (!dateMenuOpen) return;
+        setDraftSince(since);
+        setDraftUntil(until);
         const onClick = (e: MouseEvent) => {
             if (dateMenuRef.current && !dateMenuRef.current.contains(e.target as Node)) {
                 setDateMenuOpen(false);
@@ -221,7 +224,7 @@ export function PlanningAnalyticsTab({
             window.removeEventListener('mousedown', onClick);
             window.removeEventListener('keydown', onKey);
         };
-    }, [dateMenuOpen]);
+    }, [dateMenuOpen, since, until]);
 
     const handleSelectPreset = (next: MetaAdsDatePreset) => {
         setPreset(next);
@@ -229,56 +232,67 @@ export function PlanningAnalyticsTab({
             const range = getMetaAdsPresetRange(next);
             setSince(range.since);
             setUntil(range.until);
+            setDraftSince(range.since);
+            setDraftUntil(range.until);
             setDateMenuOpen(false);
         }
     };
 
-    const loadInsights = useCallback(async () => {
-        if (!companyId || !since || !until) return;
-        setLoading(true);
-        try {
-            const res = await metaAdsService.getInsights(companyId, {
+    const adAccCacheKey = selectedAdAccountId || 'default';
+    const insightsQuery = useQuery<MetaAdsInsightsResponse>({
+        queryKey: queryKeys.marketing.metaInsights(companyId, adAccCacheKey, since, until),
+        enabled: Boolean(companyId && since && until),
+        staleTime: 2 * 60 * 1000,
+        queryFn: () =>
+            metaAdsService.getInsights(companyId, {
                 since,
                 until,
                 ad_account_id: selectedAdAccountId || undefined,
-            });
-            setData(res);
-        } catch (err: any) {
-            toast.error(err?.message || 'Error al cargar Estadísticas & Ads');
-        } finally {
-            setLoading(false);
+            }),
+    });
+
+    const data = insightsQuery.data ?? null;
+    const loading = insightsQuery.isLoading || insightsQuery.isFetching;
+
+    useEffect(() => {
+        if (insightsQuery.isError) {
+            toast.error((insightsQuery.error as any)?.message || 'Error al cargar Estadísticas & Ads');
         }
-    }, [companyId, since, until, selectedAdAccountId]);
+    }, [insightsQuery.isError, insightsQuery.error]);
+
+    const recsQuery = useQuery<MetaRecommendationsResponse>({
+        queryKey: queryKeys.marketing.metaRecommendations(companyId, adAccCacheKey, since, until),
+        enabled: Boolean(companyId && since && until && (metaAdsAccounts.length > 0 || data?.connected)),
+        staleTime: 2 * 60 * 1000,
+        queryFn: () =>
+            metaAdsService.getRecommendations(companyId, {
+                since,
+                until,
+                ad_account_id: selectedAdAccountId || undefined,
+            }),
+    });
+
+    const recsData = recsQuery.data ?? null;
+    const recsLoading = recsQuery.isLoading || recsQuery.isFetching;
+
+    const loadInsights = useCallback(async () => {
+        if (!companyId) return;
+        await queryClient.invalidateQueries({
+            queryKey: queryKeys.marketing.metaInsights(companyId, adAccCacheKey, since, until),
+        });
+    }, [companyId, adAccCacheKey, since, until, queryClient]);
 
     const loadRecommendations = useCallback(async () => {
-        if (!companyId || !since || !until) return;
-        setRecsLoading(true);
-        try {
-            const res = await metaAdsService.getRecommendations(companyId, {
-                since,
-                until,
-                ad_account_id: selectedAdAccountId || undefined,
-            });
-            setRecsData(res);
-        } catch (err: any) {
-            console.warn('[PlanningAnalyticsTab] getRecommendations error:', err?.message || err);
-        } finally {
-            setRecsLoading(false);
-        }
-    }, [companyId, since, until, selectedAdAccountId]);
+        if (!companyId) return;
+        await queryClient.invalidateQueries({
+            queryKey: queryKeys.marketing.metaRecommendations(companyId, adAccCacheKey, since, until),
+        });
+    }, [companyId, adAccCacheKey, since, until, queryClient]);
 
     const refreshAll = useCallback(() => {
         loadInsights();
         loadRecommendations();
     }, [loadInsights, loadRecommendations]);
-
-    useEffect(() => {
-        loadInsights();
-    }, [loadInsights]);
-
-    useEffect(() => {
-        loadRecommendations();
-    }, [loadRecommendations]);
 
     const summary = data?.summary || {
         spend: 0,
@@ -576,20 +590,29 @@ export function PlanningAnalyticsTab({
             : null;
 
     const guardrailRule = data?.guardrail_rule || null;
-    const guardrailEvents = data?.guardrail_events || [];
-    const unackedGuardrailEvents = guardrailEvents.filter((e) => !e.acknowledged_at);
+    const guardrailEvents = useMemo(() => data?.guardrail_events || [], [data?.guardrail_events]);
+    const unackedGuardrailEvents = useMemo(
+        () => guardrailEvents.filter((e) => !e.acknowledged_at),
+        [guardrailEvents],
+    );
+    const overviewSelectedCampaign = useMemo(
+        () =>
+            overviewSelectedCampaignId
+                ? campaigns.find((c) => c.campaign_id === overviewSelectedCampaignId) ?? null
+                : null,
+        [campaigns, overviewSelectedCampaignId],
+    );
+    const setOverviewSelectedCampaign = useCallback(
+        (c: MetaAdsCampaignPoint | null) => setOverviewSelectedCampaignId(c?.campaign_id ?? null),
+        [],
+    );
     const canManageMetaAds =
         typeof data?.can_manage_meta_ads === 'boolean'
             ? data.can_manage_meta_ads
             : canManageMetaAdsRole(profile?.role, profile?.is_platform_owner);
 
-    // Re-render every minute so "hace X min" stays truthful without refetching.
-    const [heartbeatNow, setHeartbeatNow] = useState(() => Date.now());
-    useEffect(() => {
-        const t = window.setInterval(() => setHeartbeatNow(Date.now()), 60_000);
-        return () => window.clearInterval(t);
-    }, []);
-    const monitorStatus = formatMonitorHeartbeat(data?.monitor_heartbeat, heartbeatNow);
+    // Avoid re-rendering the entire 2,600-line analytics tree + Recharts charts every 60s
+    const monitorStatus = formatMonitorHeartbeat(data?.monitor_heartbeat, Date.now());
     const investmentBreakdown = buildInvestmentBreakdown({
         totalInvestment,
         metaSpend: summary.spend,
@@ -633,6 +656,10 @@ export function PlanningAnalyticsTab({
             return;
         }
         const nextStatus = forceStatus || (c.normalized_status === 'active' ? 'PAUSED' : 'ACTIVE');
+        const actionVerb = nextStatus === 'PAUSED' ? 'pausar' : 'activar';
+        if (!window.confirm(`¿Seguro que deseas ${actionVerb} la campaña "${c.campaign_name}" en Meta Ads?`)) {
+            return;
+        }
         setOverviewTogglingId(c.campaign_id);
         try {
             const res = await metaAdsService.toggleCampaignStatus(companyId, {
@@ -643,7 +670,7 @@ export function PlanningAnalyticsTab({
             const msg = buildToggleResultMessage(c.campaign_name, nextStatus, res);
             if (msg.warn) toast(msg.text, { icon: '⚠️', duration: 8000 });
             else toast.success(msg.text);
-            await loadInsights();
+            refreshAll();
         } catch (err: any) {
             toast.error(err?.message || 'No se pudo cambiar el estado en Meta');
             if (err?.needs_write_permission) onOpenConnect();
@@ -766,11 +793,8 @@ export function PlanningAnalyticsTab({
                                         <span className="text-[10.5px] font-semibold text-slate-500">Desde</span>
                                         <input
                                             type="date"
-                                            value={since}
-                                            onChange={(e) => {
-                                                setPreset('custom');
-                                                setSince(e.target.value);
-                                            }}
+                                            value={draftSince}
+                                            onChange={(e) => setDraftSince(e.target.value)}
                                             className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
                                         />
                                     </label>
@@ -778,11 +802,8 @@ export function PlanningAnalyticsTab({
                                         <span className="text-[10.5px] font-semibold text-slate-500">Hasta</span>
                                         <input
                                             type="date"
-                                            value={until}
-                                            onChange={(e) => {
-                                                setPreset('custom');
-                                                setUntil(e.target.value);
-                                            }}
+                                            value={draftUntil}
+                                            onChange={(e) => setDraftUntil(e.target.value)}
                                             className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
                                         />
                                     </label>
@@ -790,7 +811,20 @@ export function PlanningAnalyticsTab({
 
                                 <button
                                     type="button"
-                                    onClick={() => setDateMenuOpen(false)}
+                                    onClick={() => {
+                                        if (!draftSince || !draftUntil) {
+                                            toast.error('Selecciona fechas Desde y Hasta.');
+                                            return;
+                                        }
+                                        if (draftSince > draftUntil) {
+                                            toast.error('La fecha "Desde" no puede ser mayor que "Hasta".');
+                                            return;
+                                        }
+                                        setPreset('custom');
+                                        setSince(draftSince);
+                                        setUntil(draftUntil);
+                                        setDateMenuOpen(false);
+                                    }}
                                     className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer transition"
                                 >
                                     Aplicar período

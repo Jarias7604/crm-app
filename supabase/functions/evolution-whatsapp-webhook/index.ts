@@ -52,6 +52,9 @@ import {
   evaluateWatchdogHealDecision,
   evaluateReactivationQuota,
   resolveEffectiveWaConnectionState,
+  REACTIVATION_MAX_PER_HOUR,
+  REACTIVATION_MAX_PER_DAY,
+  REACTIVATION_MIN_GAP_SECONDS,
   type ReactivationQuotaStatus,
 } from './bridgeSafety.ts';
 import {
@@ -3813,10 +3816,11 @@ async function loadUnifiedAntiBanQuota(
     getBridgeState(supabase, 'reactivation_rate'),
     supabase
       .from('whatsapp_outbox')
-      .select('number, created_at')
+      .select('number, created_at, outbox_category')
       .is('created_by', null)
+      .neq('status', 'error')
       .gte('created_at', dayCutoffIso)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(500),
   ]);
 
@@ -4080,6 +4084,18 @@ async function handleSendReactivation(supabase: any, caller: Caller, payload: an
         if (!winner) return json({ ok: false, error: createErr.message }, 500);
         targetTicket = winner;
         const curMeta = cleanMeta(winner.metadata || {});
+        // Enforce 24h per-lead dedupe even on concurrent 23505 insert races
+        const winnerSentMs = curMeta.wa_reactivation_sent_at ? Date.parse(String(curMeta.wa_reactivation_sent_at)) : NaN;
+        if (Number.isFinite(winnerSentMs) && now.getTime() - winnerSentMs < 24 * 60 * 60 * 1000) {
+          return json(
+            {
+              ok: false,
+              duplicate_blocked: true,
+              error: 'Este prospecto ya recibió un mensaje de reactivación en las últimas 24 horas.',
+            },
+            409,
+          );
+        }
         const prevTouch = Number(curMeta.wa_reactivation_touch || (curMeta.wa_reactivation ? 1 : 0));
         nextTouchNumber = prevTouch + 1;
       } else {
@@ -4114,6 +4130,37 @@ async function handleSendReactivation(supabase: any, caller: Caller, payload: an
   delete curMeta.wa_delivery_error;
   const instanceName = normalizeInstance(curMeta.evolution_instance);
   const targetNumber = String(curMeta.whatsapp_jid || jid);
+
+  // Atomically claim team reactivation slot before enqueueing (eliminates multi-tab TOCTOU race)
+  let atomicClaimed = false;
+  try {
+    const { data: claimRes, error: claimErr } = await supabase.rpc('claim_reactivation_rate_slot', {
+      p_max_hour: REACTIVATION_MAX_PER_HOUR,
+      p_max_day: REACTIVATION_MAX_PER_DAY,
+      p_min_gap_seconds: REACTIVATION_MIN_GAP_SECONDS,
+    });
+    if (!claimErr && claimRes && typeof claimRes === 'object') {
+      if ((claimRes as any).allowed === false) {
+        const refreshed = await loadUnifiedAntiBanQuota(supabase, { enforceMinGap: true }).catch(() => null);
+        return json(
+          {
+            ok: false,
+            rate_limited: true,
+            block_reason: (claimRes as any).reason || 'min_gap_cooldown',
+            wait_seconds: (claimRes as any).wait_seconds ?? null,
+            quota: refreshed?.quota || preQuota,
+            error:
+              refreshed?.quota?.block_message ||
+              'Escudo Anti-Ban: otro envío acaba de usar el cupo. Espera unos segundos.',
+          },
+          429,
+        );
+      }
+      atomicClaimed = true;
+    }
+  } catch {
+    // Graceful fallback while migration rolls out
+  }
 
   let outboxId: string | null = null;
   let commentRow: any = null;
@@ -4196,13 +4243,15 @@ async function handleSendReactivation(supabase: any, caller: Caller, payload: an
     return json({ ok: false, error: 'No se pudo encolar el envío en whatsapp_outbox' }, 500);
   }
 
-  try {
-    await setBridgeState(supabase, 'reactivation_rate', {
-      timestamps: [...recentTimestamps, nowIso].slice(-120),
-      updated_at: nowIso,
-    });
-  } catch {
-    // non-blocking
+  if (!atomicClaimed) {
+    try {
+      await setBridgeState(supabase, 'reactivation_rate', {
+        timestamps: [...recentTimestamps, nowIso].slice(-120),
+        updated_at: nowIso,
+      });
+    } catch {
+      // non-blocking
+    }
   }
 
   const prevDesc = String(targetTicket.description || '');

@@ -145,11 +145,14 @@ async function processLeadAd(entry: any, explicitCompanyId: string | null) {
                 }
             }
 
+            const PLATFORM_OWNER_COMPANY_ID = '510fd480-c783-48f7-8583-98249129f612';
             const candidateTokens = [...new Set([
                 freshPageToken,
                 pageAcc?.access_token ? String(pageAcc.access_token).trim() : '',
                 ...metaAdsTokens,
-                String(Deno.env.get('META_PAGE_ACCESS_TOKEN') || '').trim(),
+                companyId === PLATFORM_OWNER_COMPANY_ID
+                    ? String(Deno.env.get('META_PAGE_ACCESS_TOKEN') || '').trim()
+                    : '',
             ].filter(Boolean))];
 
             if (candidateTokens.length === 0) {
@@ -398,6 +401,33 @@ async function processSupportWhatsAppMessage(params: {
     return { ok: true, ignored: true };
 }
 
+// ─── CONSTANT-TIME HMAC-SHA256 VERIFICATION FOR META WEBHOOKS ────────────────
+async function verifyMetaHubSignature(rawBody: string, sigHeader: string | null, appSecret: string): Promise<boolean> {
+    if (!appSecret) return true; // Only enforce when META_APP_SECRET is configured in env
+    if (!sigHeader || !sigHeader.startsWith('sha256=')) return false;
+    const providedHex = sigHeader.slice(7).trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(providedHex)) return false;
+
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(appSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+    );
+    const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(rawBody));
+    const expectedHex = Array.from(new Uint8Array(sigBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
+    let diff = 0;
+    for (let i = 0; i < expectedHex.length; i++) {
+        diff |= expectedHex.charCodeAt(i) ^ providedHex.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
 // ─── MAIN HANDLER ─────────────────────────────────────────────────────────────
 serve(async (req) => {
     try {
@@ -408,8 +438,9 @@ serve(async (req) => {
             const mode      = url.searchParams.get('hub.mode');
             const token     = url.searchParams.get('hub.verify_token');
             const challenge = url.searchParams.get('hub.challenge');
+            const expectedVerifyToken = String(Deno.env.get('META_WEBHOOK_VERIFY_TOKEN') || 'crm_secure_verify').trim();
 
-            if (mode === 'subscribe' && token === 'crm_secure_verify') {
+            if (mode === 'subscribe' && token === expectedVerifyToken) {
                 console.log('Meta Webhook Verified ✅');
                 return new Response(challenge, { status: 200 });
             }
@@ -418,7 +449,27 @@ serve(async (req) => {
 
         // ── POST: Incoming events ────────────────────────────────────────────
         if (req.method === 'POST') {
-            const body = await req.json();
+            const rawBody = await req.text();
+            let body: any = {};
+            try {
+                body = rawBody ? JSON.parse(rawBody) : {};
+            } catch {
+                return new Response('Invalid JSON', { status: 400 });
+            }
+
+            // Verify Meta X-Hub-Signature-256 on Meta Graph webhook payloads (page / whatsapp_business_account)
+            if (body?.object === 'page' || body?.object === 'whatsapp_business_account') {
+                const appSecret = String(Deno.env.get('META_APP_SECRET') || '').trim();
+                const sigOk = await verifyMetaHubSignature(
+                    rawBody,
+                    req.headers.get('x-hub-signature-256'),
+                    appSecret,
+                );
+                if (!sigOk) {
+                    console.warn('[meta-webhook] Invalid X-Hub-Signature-256 rejected');
+                    return new Response('Invalid signature', { status: 401 });
+                }
+            }
 
             // A0. EVOLUTION API WEBHOOK (Instancia `arias` / Número 50379718911) ──
             if (body.event || body.instance || body.instanceName || body.data?.key?.remoteJid) {

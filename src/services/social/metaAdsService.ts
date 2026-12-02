@@ -956,7 +956,7 @@ export const metaAdsService = {
             page_id: string;
             campaign_name: string;
             objective: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT';
-            daily_budget_usd: number;
+            daily_budget_usd?: number;
             countries: string[];
             age_min: number;
             age_max: number;

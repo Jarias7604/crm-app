@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
-test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all 5 webhook/cron Edge Functions', () => {
+test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all webhook/cron/portal Edge Functions', () => {
   const cfg = read('supabase/config.toml');
   const requiredNoJwt = [
     'evolution-whatsapp-webhook',
@@ -13,16 +13,25 @@ test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all 5 webho
     'lead-qualifier-engine',
     'arias-social-bridge',
     'meta-ads-insights',
+    'client-requests-portal',
+    'meta-webhook',
   ];
   for (const fn of requiredNoJwt) {
-    const rx = new RegExp(`\\[functions\\.${fn}\\][\\s\\S]*?verify_jwt\\s*=\\s*false`, 'm');
+    // Strictly single-section regex ([^[]*) so it can NEVER cross into the next [functions.*] block
+    const rx = new RegExp(`\\[functions\\.${fn}\\][^\\[]*?verify_jwt\\s*=\\s*false`, 'm');
     assert.match(cfg, rx, `Missing [functions.${fn}] verify_jwt = false in supabase/config.toml`);
   }
 });
 
-test('Invariant 2: WhatsApp Evolution bridge enforces anti-ban pacing and NEVER forces ?number= on silent auto-heals', () => {
+test('Invariant 2: WhatsApp Evolution bridge enforces anti-ban pacing (<=5 batch, >=5s sleep) and NEVER forces ?number= on silent auto-heals', () => {
   const bridge = read('supabase/functions/evolution-whatsapp-webhook/bridge.ts');
+  const bridgeSafety = read('supabase/functions/evolution-whatsapp-webhook/bridgeSafety.ts');
   const webhookIdx = read('supabase/functions/evolution-whatsapp-webhook/index.ts');
+
+  const batchMatch = bridgeSafety.match(/OUTBOX_MAX_BATCH_PER_POLL\s*=\s*(\d+)/);
+  const sleepMatch = bridgeSafety.match(/OUTBOX_PACE_SLEEP_SECONDS\s*=\s*(\d+)/);
+  assert.ok(batchMatch && Number(batchMatch[1]) <= 5, 'OUTBOX_MAX_BATCH_PER_POLL must be <= 5');
+  assert.ok(sleepMatch && Number(sleepMatch[1]) >= 5, 'OUTBOX_PACE_SLEEP_SECONDS must be >= 5');
 
   assert.ok(bridge.includes('shouldDrainOutboxNow('), 'bridge.ts must guard outbox draining with shouldDrainOutboxNow');
   assert.ok(bridge.includes('OUTBOX_MAX_BATCH_PER_POLL'), 'bridge.ts must cap outbox batch with OUTBOX_MAX_BATCH_PER_POLL');
@@ -38,7 +47,6 @@ test('Invariant 2: WhatsApp Evolution bridge enforces anti-ban pacing and NEVER 
     webhookIdx.includes('evaluateWatchdogHealDecision('),
     'evolution-whatsapp-webhook/index.ts must delegate watchdog decisions to evaluateWatchdogHealDecision',
   );
-  // Ensure watchdog handler never requests restart_and_catchup directly
   const wdStart = webhookIdx.indexOf('async function handleWatchdogCheck(');
   const wdEnd = webhookIdx.indexOf('function capExternalReadBy(');
   assert.ok(wdStart > 0 && wdEnd > wdStart);
@@ -50,8 +58,28 @@ test('Invariant 2: WhatsApp Evolution bridge enforces anti-ban pacing and NEVER 
   );
 });
 
-test('Invariant 3: Lead Qualifier silent follow-ups check WhatsApp session health and respect Anti-Ban caps', () => {
+test('Invariant 3: Lead Qualifier silent follow-ups require authenticated cron secret, check WhatsApp health, and respect Anti-Ban caps', () => {
   const qualIdx = read('supabase/functions/lead-qualifier-engine/index.ts');
+  const qualHelpers = read('supabase/functions/lead-qualifier-engine/helpers.ts');
+
+  const runCapMatch = qualHelpers.match(/SILENT_FOLLOWUP_MAX_PER_RUN\s*=\s*(\d+)/);
+  const hrCapMatch = qualHelpers.match(/SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR\s*=\s*(\d+)/);
+  const dayCapMatch = qualHelpers.match(/SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY\s*=\s*(\d+)/);
+  assert.ok(runCapMatch && Number(runCapMatch[1]) <= 4, 'SILENT_FOLLOWUP_MAX_PER_RUN must be <= 4');
+  assert.ok(hrCapMatch && Number(hrCapMatch[1]) <= 18, 'SILENT_FOLLOWUP_MAX_OUTBOX_PER_HOUR must be <= 18');
+  assert.ok(dayCapMatch && Number(dayCapMatch[1]) <= 55, 'SILENT_FOLLOWUP_MAX_OUTBOX_PER_DAY must be <= 55');
+
+  assert.ok(qualIdx.includes('isValidQualifierCronRequest('), 'lead-qualifier-engine must authenticate cron via x-cron-secret');
+  assert.equal(
+    qualIdx.includes('const isCronSweep = !rawAuth'),
+    false,
+    'lead-qualifier-engine must NOT allow unauthenticated run_silent_followups triggers',
+  );
+  assert.equal(
+    qualIdx.includes('if (anonKey && bearer === anonKey)'),
+    false,
+    'lead-qualifier-engine must NOT accept public SUPABASE_ANON_KEY as cron auth',
+  );
   assert.ok(qualIdx.includes('evaluateFollowupAntiBanGate('), 'run_silent_followups must check evaluateFollowupAntiBanGate');
   assert.ok(qualIdx.includes('resolveWaSessionStateFromBridge('), 'run_silent_followups must read WhatsApp bridge state');
   assert.equal(
@@ -61,9 +89,16 @@ test('Invariant 3: Lead Qualifier silent follow-ups check WhatsApp session healt
   );
 });
 
-test('Invariant 4: Meta Ads Edge Function enforces cron secret and Admin RBAC on all write mutations', () => {
+test('Invariant 4: Meta Ads Edge Function enforces cron secret, centralized Admin RBAC, SSRF guard, and fail-closed IDOR checks', () => {
   const metaIdx = read('supabase/functions/meta-ads-insights/index.ts');
   assert.ok(metaIdx.includes('isValidCronRequest('), 'meta-ads-insights must verify x-cron-secret on cron actions');
+  assert.ok(metaIdx.includes('ADMIN_ONLY_META_ACTIONS'), 'meta-ads-insights must enforce centralized ADMIN_ONLY_META_ACTIONS');
+  assert.ok(metaIdx.includes('isSafeImageFetchUrl('), 'meta-ads-insights must block SSRF in uploadImageToMetaHash');
+  assert.equal(
+    metaIdx.includes('if (ownerAccId && ownerAccId !== activeAcc.account_id)'),
+    false,
+    'meta-ads-insights anti-IDOR checks must fail CLOSED (!ownerAccId || ...), never fail open',
+  );
   for (const writeAction of [
     "action === 'toggle_campaign_status'",
     "action === 'toggle_entity_status'",

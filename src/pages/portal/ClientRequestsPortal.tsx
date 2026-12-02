@@ -80,6 +80,18 @@ export default function ClientRequestsPortal() {
     const [sessionToken, setSessionToken] = useState<string | null>(() =>
         slug ? externalPortalService.getStoredSessionToken(slug) : null
     );
+    const detailReqSeqRef = useRef(0);
+
+    // Keep session token cleanly scoped when navigating between portal slugs
+    useEffect(() => {
+        const stored = slug ? externalPortalService.getStoredSessionToken(slug) : null;
+        setSessionToken(stored);
+        setUser(null);
+        setRequests([]);
+        setSelectedRequestId(null);
+        setDetailRequest(null);
+        setDetailComments([]);
+    }, [slug]);
     const [user, setUser] = useState<{ id: string; email: string; full_name: string; role_label: string | null } | null>(null);
     const [teammates, setTeammates] = useState<Array<{ id: string; full_name: string; email: string; role_label: string | null }>>([]);
     const [showTeammates, setShowTeammates] = useState(false);
@@ -204,26 +216,59 @@ export default function ClientRequestsPortal() {
         }
     }, [searchParams, sessionToken, requests, selectedRequestId]);
 
-    // Load request detail + comments
+    // Single close helper so X button, backdrop click, and Escape never get trapped by ?req=
+    const closeDetailDrawer = useCallback(() => {
+        setSelectedRequestId(null);
+        if (searchParams.get('req')) {
+            const nextParams = new URLSearchParams(searchParams);
+            nextParams.delete('req');
+            setSearchParams(nextParams, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
+
+    // Escape key closes lightbox / detail drawer / new modal
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape') return;
+            if (lightboxUrl) {
+                setLightboxUrl(null);
+            } else if (selectedRequestId) {
+                closeDetailDrawer();
+            } else if (showNewModal) {
+                setShowNewModal(false);
+            } else if (showTeammates) {
+                setShowTeammates(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [lightboxUrl, selectedRequestId, showNewModal, showTeammates, closeDetailDrawer]);
+
+    // Load request detail + comments (guarded against out-of-order responses)
     const loadDetail = useCallback(
         async (requestId: string) => {
             if (!sessionToken) return;
+            const seq = ++detailReqSeqRef.current;
             setLoadingDetail(true);
             setShowAdjustInput(false);
             setShowClarificationBox(false);
             setAdjustNote('');
             try {
                 const res = await externalPortalService.getRequestDetail(sessionToken, requestId);
+                if (seq !== detailReqSeqRef.current) return;
                 setDetailRequest(res.request);
                 setDetailComments(res.comments || []);
             } catch (err: any) {
+                if (seq !== detailReqSeqRef.current) return;
                 toast.error(err.message || 'No se pudo cargar el detalle.');
-                setSelectedRequestId(null);
+                closeDetailDrawer();
             } finally {
-                setLoadingDetail(false);
+                if (seq === detailReqSeqRef.current) {
+                    setLoadingDetail(false);
+                }
             }
         },
-        [sessionToken]
+        [sessionToken, closeDetailDrawer]
     );
 
     useEffect(() => {
@@ -259,6 +304,7 @@ export default function ClientRequestsPortal() {
     };
 
     const handleVerifyOtp = async (codeOverride?: string) => {
+        if (authBusy) return;
         const code = (codeOverride ?? otpDigits.join('')).replace(/\D/g, '');
         if (code.length !== 6) {
             toast.error('Ingresa los 6 dígitos del código.');
@@ -479,7 +525,7 @@ export default function ClientRequestsPortal() {
     };
 
     const handleQueueDrop = (targetId: string) => {
-        if (!draggingId || draggingId === targetId) {
+        if (savingOrder || !draggingId || draggingId === targetId) {
             setDraggingId(null);
             setDragOverId(null);
             return;
@@ -745,7 +791,10 @@ export default function ClientRequestsPortal() {
     const approvalCount = requests.filter(r => r.status === 'ready_for_approval').length;
     const waitingCount = requests.filter(r => r.status === 'waiting_client').length;
     const firstName = (user.full_name || '').trim().split(/\s+/)[0] || user.full_name;
-    const visibleSections = resolvePortalVisibleSections(activeTab, sectionFilter);
+    // Prevent disappearing-pill trap if user resolves the last attention item while filtered on 'attention'
+    const effectiveSectionFilter: PortalSectionFilter =
+        sectionFilter === 'attention' && attentionCount === 0 ? 'all' : sectionFilter;
+    const visibleSections = resolvePortalVisibleSections(activeTab, effectiveSectionFilter);
     const displayedLocked = visibleSections.onlyAttention ? attentionItems : activeLocked;
 
     const toggleSectionPill = (target: 'in_progress' | 'queued' | 'attention') => {
@@ -1196,6 +1245,23 @@ export default function ClientRequestsPortal() {
                             </div>
 
                             {queued.length === 0 ? (
+                                (searchTerm.trim() || typeFilter !== 'all') ? (
+                                    <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-7 text-center">
+                                        <p className="text-sm font-bold text-slate-700">
+                                            Sin solicitudes en cola que coincidan con tu filtro
+                                        </p>
+                                        <p className="text-xs text-slate-500 mt-1">
+                                            Prueba limpiando la búsqueda o el filtro de tipo para ver todas tus solicitudes.
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => { setSearchTerm(''); setTypeFilter('all'); }}
+                                            className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                                        >
+                                            Limpiar filtros
+                                        </button>
+                                    </div>
+                                ) : (
                                 <div className="bg-white border border-dashed border-indigo-200/90 rounded-2xl p-7 sm:p-8 text-center">
                                     <p className="text-sm font-extrabold text-slate-800">
                                         {activeLocked.length > 0
@@ -1228,6 +1294,7 @@ export default function ClientRequestsPortal() {
                                         Nueva solicitud
                                     </button>
                                 </div>
+                                )
                             ) : (
                                 <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                                     {/* Desktop Table Header */}
@@ -1660,13 +1727,7 @@ export default function ClientRequestsPortal() {
             {selectedRequestId && (
                 <div
                     className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[1px] flex justify-end"
-                    onClick={() => {
-                        setSelectedRequestId(null);
-                        if (searchParams.get('req')) {
-                            searchParams.delete('req');
-                            setSearchParams(searchParams, { replace: true });
-                        }
-                    }}
+                    onClick={closeDetailDrawer}
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
@@ -1698,7 +1759,7 @@ export default function ClientRequestsPortal() {
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() => setSelectedRequestId(null)}
+                                        onClick={closeDetailDrawer}
                                         className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer shrink-0 transition-colors"
                                     >
                                         <X className="w-4 h-4" />

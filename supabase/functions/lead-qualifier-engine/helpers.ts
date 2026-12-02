@@ -939,7 +939,7 @@ export function evaluateSilentFollowupEligibility(
   if (ticketMeta.wa_delivery_error) {
     return skip('whatsapp_delivery_error');
   }
-  if (ticketMeta.last_message_from === 'customer') {
+  if (['client', 'customer'].includes(String(ticketMeta.last_message_from || '').toLowerCase())) {
     return skip('awaiting_inbound_reply_handling');
   }
   const staffBy = String(ticketMeta.last_staff_reply_by || '').trim();

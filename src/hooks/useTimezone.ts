@@ -4,6 +4,14 @@ import { DEFAULT_TIMEZONE } from '../utils/timezone';
 
 const companyTimezoneCache = new Map<string, string>();
 
+export function clearCompanyTimezoneCache(companyId?: string) {
+    if (companyId) {
+        companyTimezoneCache.delete(companyId);
+    } else {
+        companyTimezoneCache.clear();
+    }
+}
+
 /**
  * Resolves and caches a company's IANA timezone for non-React service calls.
  * Falls back to DEFAULT_TIMEZONE if unavailable.
@@ -37,7 +45,9 @@ export function useTimezone(companyId: string | undefined | null): { timezone: s
     const [timezone, setTimezone] = useState<string>(
         () => (companyId && companyTimezoneCache.get(companyId)) || DEFAULT_TIMEZONE
     );
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState<boolean>(
+        () => Boolean(companyId && !companyTimezoneCache.has(companyId))
+    );
 
     useEffect(() => {
         if (!companyId) {

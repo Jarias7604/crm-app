@@ -75,7 +75,19 @@ export function MetaGuardrailModal({
     const [testOutbox, setTestOutbox] = useState<{ id: string; number: string; status: string; error: string | null } | null>(null);
 
     const applyRuleToForm = (r: MetaAdsGuardrailRule | null | undefined) => {
-        if (!r) return;
+        if (!r) {
+            setEnabled(true);
+            setAutoPauseEnabled(true);
+            setDailyTolerancePct('120');
+            setMaxDailySpendUsd('');
+            setMaxCplUsd('18');
+            setMinSpendForCplUsd('20');
+            setBlockLifetimeRush(true);
+            setLifetimeRushCapUsd('35');
+            setNotifyEmail('');
+            setNotifyWhatsapp('');
+            return;
+        }
         setEnabled(r.enabled !== false);
         setAutoPauseEnabled(r.auto_pause_enabled !== false);
         setDailyTolerancePct(String(r.daily_budget_tolerance_pct || 120));
@@ -88,11 +100,16 @@ export function MetaGuardrailModal({
         setNotifyWhatsapp(r.notify_whatsapp_phone || '');
     };
 
+    // Hydrate ONLY when the modal opens or companyId changes — never wipe in-progress edits on parent re-renders
     useEffect(() => {
-        if (!open || !companyId) return;
+        if (!open) {
+            setTestOutbox(null);
+            return;
+        }
+        if (!companyId) return;
         applyRuleToForm(initialRule);
         if (initialEvents) setEvents(initialEvents);
-        if (initialHeartbeat) setHeartbeat(initialHeartbeat);
+        if (initialHeartbeat !== undefined) setHeartbeat(initialHeartbeat || null);
 
         let cancelled = false;
         setLoading(true);
@@ -100,7 +117,7 @@ export function MetaGuardrailModal({
             .getGuardrailStatus(companyId)
             .then((res) => {
                 if (cancelled) return;
-                if (res.default_rule) applyRuleToForm(res.default_rule);
+                applyRuleToForm(res.default_rule || null);
                 setEvents(res.events || []);
                 if (res.monitor_heartbeat !== undefined) setHeartbeat(res.monitor_heartbeat || null);
             })
@@ -113,26 +130,47 @@ export function MetaGuardrailModal({
         return () => {
             cancelled = true;
         };
-    }, [open, companyId, initialRule, initialEvents, initialHeartbeat]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, companyId]);
 
-    // Poll the WhatsApp test message status until it leaves the queue (max ~60 s)
+    // Poll the WhatsApp test message status until it leaves the queue (max ~60 s), guarded against unmount
     useEffect(() => {
-        if (!open || !testOutbox || testOutbox.status === 'sent' || testOutbox.status === 'error') return;
+        if (!open || !testOutbox || ['sent', 'error', 'timeout'].includes(testOutbox.status)) return;
+        let cancelled = false;
         let attempts = 0;
-        const t = window.setInterval(async () => {
+        let timerId: number | null = null;
+
+        const poll = async () => {
+            if (cancelled) return;
             attempts++;
             try {
                 const res = await metaAdsService.getGuardrailTestAlertStatus(companyId, testOutbox.id);
+                if (cancelled) return;
                 setTestOutbox((prev) =>
                     prev ? { ...prev, status: res.outbox.status, error: res.outbox.error } : prev,
                 );
+                if (res.outbox.status === 'sent' || res.outbox.status === 'error') return;
             } catch {
                 // ignore transient errors
             }
-            if (attempts >= 12) window.clearInterval(t);
-        }, 5000);
-        return () => window.clearInterval(t);
-    }, [open, companyId, testOutbox?.id, testOutbox?.status]);
+            if (cancelled) return;
+            if (attempts >= 12) {
+                setTestOutbox((prev) =>
+                    prev && !['sent', 'error'].includes(prev.status)
+                        ? { ...prev, status: 'timeout', error: 'Aún en cola tras 60s. Revisa el estado del puente WhatsApp.' }
+                        : prev,
+                );
+                return;
+            }
+            timerId = window.setTimeout(poll, 5000);
+        };
+
+        timerId = window.setTimeout(poll, 5000);
+        return () => {
+            cancelled = true;
+            if (timerId !== null) window.clearTimeout(timerId);
+        };
+    }, [open, companyId, testOutbox?.id]);
 
     useEffect(() => {
         if (!open) return;
@@ -182,6 +220,13 @@ export function MetaGuardrailModal({
     };
 
     const handleCheckNow = async () => {
+        if (!canManage) {
+            toast.error('Solo un administrador puede ejecutar una revisión en vivo de campañas.');
+            return;
+        }
+        if (autoPauseEnabled && !window.confirm('¿Revisar todas las campañas activas ahora? Si alguna rompe tus topes, se auto-pausará en Meta.')) {
+            return;
+        }
         setCheckingNow(true);
         try {
             const res = await metaAdsService.runGuardrailCheckNow(companyId, {
@@ -226,6 +271,10 @@ export function MetaGuardrailModal({
     };
 
     const handleAck = async (eventId: string) => {
+        if (!canManage) {
+            toast.error('Solo un administrador puede marcar alertas como revisadas.');
+            return;
+        }
         try {
             await metaAdsService.acknowledgeGuardrailEvent(companyId, eventId);
             setEvents((prev) =>
@@ -524,7 +573,8 @@ export function MetaGuardrailModal({
                             <button
                                 type="button"
                                 onClick={handleCheckNow}
-                                disabled={checkingNow}
+                                disabled={checkingNow || !canManage}
+                                title={!canManage ? 'Solo administradores' : undefined}
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
                             >
                                 {checkingNow ? (

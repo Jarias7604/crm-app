@@ -76,10 +76,39 @@ interface AuthContext {
   fullName: string;
 }
 
+let cachedQualCronSecret: string | null = null;
+let cachedQualCronSecretAt = 0;
+
+async function isValidQualifierCronRequest(req: Request, supabase: any): Promise<boolean> {
+  const provided = String(req.headers.get('x-cron-secret') || '').trim();
+  if (!provided || provided.length < 32) return false;
+  if (
+    cachedQualCronSecret &&
+    Date.now() - cachedQualCronSecretAt < 5 * 60 * 1000 &&
+    cachedQualCronSecret.length === provided.length
+  ) {
+    let diff = 0;
+    for (let i = 0; i < provided.length; i++) {
+      diff |= cachedQualCronSecret.charCodeAt(i) ^ provided.charCodeAt(i);
+    }
+    if (diff === 0) return true;
+  }
+  const { data, error } = await supabase.rpc('verify_lead_qualifier_cron_secret', { p_secret: provided });
+  if (error) {
+    console.error('[lead-qualifier-engine] cron secret verify error:', error.message);
+    return false;
+  }
+  if (data === true) {
+    cachedQualCronSecret = provided;
+    cachedQualCronSecretAt = Date.now();
+    return true;
+  }
+  return false;
+}
+
 async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | null> {
   const configuredSecret = (Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
   const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
-  const anonKey = (Deno.env.get('SUPABASE_ANON_KEY') || '').trim();
   const reqSecret = (req.headers.get('x-sheets-sync-secret') || '').trim();
   const authHeader = req.headers.get('Authorization') || '';
   const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -97,7 +126,8 @@ async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | n
     };
   }
 
-  if (anonKey && bearer === anonKey) {
+  // Dedicated x-cron-secret verification (replaces insecure ANON_KEY / unauthenticated bypass)
+  if (await isValidQualifierCronRequest(req, supabase)) {
     return {
       isInternal: true,
       isCronAnon: true,
@@ -1401,23 +1431,7 @@ Deno.serve(async (req: Request) => {
     const supabase = createClient(supabaseUrl, serviceKey);
     const payload = await req.json().catch(() => ({}));
     const action = String(payload?.action || '').trim();
-    const rawAuth = await resolveAuth(req, supabase);
-
-    // Allow scheduled pg_cron global sweep without legacy JWT while enforcing strict auth everywhere else
-    const isCronSweep = !rawAuth && action === 'run_silent_followups' && !payload?.company_id && !payload?.dry_run;
-    const auth: AuthContext | null =
-      rawAuth ||
-      (isCronSweep
-        ? {
-            isInternal: true,
-            isCronAnon: true,
-            userId: null,
-            companyId: null,
-            isPlatformAdmin: false,
-            fullName: 'Cron Seguimiento IA',
-          }
-        : null);
-
+    const auth = await resolveAuth(req, supabase);
     if (!auth) return json({ ok: false, error: 'Unauthorized' }, 401);
     if (auth.isCronAnon && action !== 'run_silent_followups' && action !== 'check_sla_escalations') {
       return json({ ok: false, error: 'Unauthorized cron action' }, 401);
@@ -1448,9 +1462,11 @@ Deno.serve(async (req: Request) => {
         supabase.from('whatsapp_bridge_state').select('value').eq('key', 'reactivation_rate').maybeSingle(),
         supabase
           .from('whatsapp_outbox')
-          .select('number, created_at')
+          .select('number, created_at, outbox_category')
           .is('created_by', null)
+          .neq('status', 'error')
           .gte('created_at', new Date(dayCutoffMs).toISOString())
+          .order('created_at', { ascending: false })
           .limit(500),
       ]);
       const waConnState = resolveWaSessionStateFromBridge(wdRowRes?.data?.value, healRowRes?.data?.value);
@@ -1597,7 +1613,28 @@ Deno.serve(async (req: Request) => {
                 status: 'human_takeover',
                 handoff_reason: `Asesor (${ticketMeta?.last_staff_reply_by || 'CRM'}) tomó el chat`,
                 handoff_at: nowIso,
+                updated_at: nowIso,
               })
+              .eq('id', sess.id);
+          } else if (
+            !dryRun &&
+            ['terminal_lead_status', 'ticket_qualifier_inactive', 'whatsapp_delivery_error', 'max_attempts_reached'].includes(
+              decision.reason,
+            )
+          ) {
+            // Prevent permanently-ineligible rows from starving the top-40 queue
+            await supabase
+              .from('lead_qualifier_sessions')
+              .update({
+                followup_exhausted_at: nowIso,
+                updated_at: nowIso,
+              })
+              .eq('id', sess.id);
+          } else if (!dryRun) {
+            // Bump updated_at so waiting sessions rotate cleanly past the .limit(40) window
+            await supabase
+              .from('lead_qualifier_sessions')
+              .update({ updated_at: nowIso })
               .eq('id', sess.id);
           }
           skippedCount++;
@@ -2134,6 +2171,50 @@ async function enrollSingleLead(
       }
 
       if (remainingIds.length > 0) {
+        // Anti-Ban & session health gate for batch cold outreach: NEVER dump 50 cold messages at once.
+        let batchAutoSlotsLeft = cfg.mode === 'auto' ? 0 : 0;
+        let waBatchState: string | null = null;
+        if (cfg.mode === 'auto') {
+          const nowBatch = Date.now();
+          const hrCut = nowBatch - 60 * 60 * 1000;
+          const dayCut = nowBatch - 24 * 60 * 60 * 1000;
+          const [wdB, healB, rateB, aiObB] = await Promise.all([
+            supabase.from('whatsapp_bridge_state').select('value').eq('key', 'evo_watchdog').maybeSingle(),
+            supabase.from('whatsapp_bridge_state').select('value').eq('key', 'evo_heal').maybeSingle(),
+            supabase.from('whatsapp_bridge_state').select('value').eq('key', 'reactivation_rate').maybeSingle(),
+            supabase
+              .from('whatsapp_outbox')
+              .select('number, created_at')
+              .is('created_by', null)
+              .neq('status', 'error')
+              .gte('created_at', new Date(dayCut).toISOString())
+              .order('created_at', { ascending: false })
+              .limit(500),
+          ]);
+          waBatchState = resolveWaSessionStateFromBridge(wdB?.data?.value, healB?.data?.value);
+          const aiHr = new Set<string>();
+          const aiDy = new Set<string>();
+          for (const r of (aiObB?.data || []) as Array<{ number?: string; created_at?: string }>) {
+            const t = Date.parse(String(r.created_at || ''));
+            const n = String(r.number || '').replace(/\D/g, '');
+            if (!Number.isFinite(t) || !n) continue;
+            aiDy.add(n);
+            if (t >= hrCut) aiHr.add(n);
+          }
+          const rTs: number[] = Array.isArray(rateB?.data?.value?.timestamps)
+            ? (rateB.data.value.timestamps as string[]).map((s) => Date.parse(String(s))).filter((t) => Number.isFinite(t) && t >= dayCut)
+            : [];
+          const gate = evaluateFollowupAntiBanGate({
+            connectionState: waBatchState,
+            sentInRun: 0,
+            outboxLastHour: aiHr.size + rTs.filter((t) => t >= hrCut).length,
+            outboxLast24h: aiDy.size + rTs.length,
+            aiLastHour: aiHr.size,
+            aiLast24h: aiDy.size,
+          });
+          batchAutoSlotsLeft = gate.allowed ? gate.remainingInRun : 0;
+        }
+
         const { data: leadsToEnroll } = await supabase
           .from('leads')
           .select('*')
@@ -2143,10 +2224,18 @@ async function enrollSingleLead(
         const foundSet = new Set<string>();
         for (const lead of leadsToEnroll || []) {
           foundSet.add(lead.id);
-          const res = await enrollSingleLead(supabase, cfg, lead, {
+          // Once remaining Anti-Ban slots are exhausted (or WA disconnected), enroll remaining leads as safe drafts
+          const effectiveCfg =
+            cfg.mode === 'auto' && batchAutoSlotsLeft <= 0
+              ? { ...cfg, mode: 'draft' as const }
+              : cfg;
+          const res = await enrollSingleLead(supabase, effectiveCfg, lead, {
             actorUserId: auth.userId,
             skipSourceCheck: true,
           });
+          if (!res.skipped && effectiveCfg.mode === 'auto') {
+            batchAutoSlotsLeft = Math.max(0, batchAutoSlotsLeft - 1);
+          }
           if (res.skipped) skippedCount++;
           else enrolledCount++;
           results.push(res);

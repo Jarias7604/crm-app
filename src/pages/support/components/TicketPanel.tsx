@@ -216,14 +216,22 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
         return () => window.removeEventListener('scroll', handleScroll, true);
     }, [isParentDropdownOpen]);
 
+    const toLocalDateTimeInput = (iso?: string | null): string => {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
     const [form, setForm] = useState({
         status: ticket.status as TicketStatus, priority: ticket.priority as TicketPriority,
         assigned_to: ticket.assigned_to || '', category_id: ticket.category_id || '',
         title: ticket.title, description: ticket.description || '',
-        due_date: ticket.due_date ? ticket.due_date.slice(0, 16) : '',
+        due_date: toLocalDateTimeInput(ticket.due_date),
         lead_id: ticket.lead_id || '',
         created_by: ticket.created_by || '',
-        resolved_at: ticket.resolved_at ? ticket.resolved_at.slice(0, 16) : '',
+        resolved_at: toLocalDateTimeInput(ticket.resolved_at),
         parent_ticket_id: ticket.parent_ticket_id || '',
     });
 
@@ -268,10 +276,10 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
             status: ticket.status as TicketStatus, priority: ticket.priority as TicketPriority,
             assigned_to: ticket.assigned_to || '', category_id: ticket.category_id || '',
             title: ticket.title, description: ticket.description || '',
-            due_date: ticket.due_date ? ticket.due_date.slice(0, 16) : '',
+            due_date: toLocalDateTimeInput(ticket.due_date),
             lead_id: ticket.lead_id || '',
             created_by: ticket.created_by || '',
-            resolved_at: ticket.resolved_at ? ticket.resolved_at.slice(0, 16) : '',
+            resolved_at: toLocalDateTimeInput(ticket.resolved_at),
             parent_ticket_id: ticket.parent_ticket_id || '',
         });
         setResForm({
@@ -481,6 +489,11 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
             ) {
                 clientRequestsAdminService.notifyClientStatusChange({ ticketId: updated.id }).then(res => {
                     if (res?.sent) toast.success('Cliente del portal notificado por correo ✓');
+                }).catch(() => { });
+            }
+            if (isPortalTicket) {
+                clientRequestsAdminService.getLinkedRequestForTicket(updated.id).then(req => {
+                    if (req) setLinkedPortalReq(req);
                 }).catch(() => { });
             }
             onUpdate(updated); setTab('info'); toast.success('Ticket actualizado ✓');

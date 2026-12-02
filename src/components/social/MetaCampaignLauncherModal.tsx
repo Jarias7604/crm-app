@@ -394,45 +394,48 @@ export function MetaCampaignLauncherModal({
         load();
     }, [open, companyId, selectedAdAccountId, relaySourceCampaign, preferredPageId]);
 
-    // Auto-save draft so switching tabs to ChatGPT/HeyGen or reloading never loses work
+    // Auto-save draft (debounced 500ms) so typing never blocks the main thread
     useEffect(() => {
         if (!open || !companyId || relaySourceCampaign) return;
-        try {
-            const payload = {
-                v: LAUNCHER_DRAFT_VERSION,
-                savedAt: new Date().toISOString(),
-                step,
-                launchMode,
-                existingCampaignId,
-                existingAdSetId,
-                objective,
-                strategyMode,
-                campaignName,
-                dailyBudgetUsd,
-                countryCode,
-                ageMin,
-                ageMax,
-                pageId,
-                leadFormId,
-                startDate,
-                stopDate,
-                headline,
-                primaryText,
-                description,
-                cta,
-                creativeMode,
-                carouselItems,
-                mediaUrl: mediaUrl.startsWith('data:') ? '' : mediaUrl,
-                mediaType,
-                mediaLabel,
-                publishStatus,
-                proposal,
-                selectedVariationIdx,
-            };
-            localStorage.setItem(getDraftStorageKey(companyId), JSON.stringify(payload));
-        } catch {
-            // ignore storage quota errors
-        }
+        const timer = window.setTimeout(() => {
+            try {
+                const payload = {
+                    v: LAUNCHER_DRAFT_VERSION,
+                    savedAt: new Date().toISOString(),
+                    step,
+                    launchMode,
+                    existingCampaignId,
+                    existingAdSetId,
+                    objective,
+                    strategyMode,
+                    campaignName,
+                    dailyBudgetUsd,
+                    countryCode,
+                    ageMin,
+                    ageMax,
+                    pageId,
+                    leadFormId,
+                    startDate,
+                    stopDate,
+                    headline,
+                    primaryText,
+                    description,
+                    cta,
+                    creativeMode,
+                    carouselItems,
+                    mediaUrl: mediaUrl.startsWith('data:') ? '' : mediaUrl,
+                    mediaType,
+                    mediaLabel,
+                    publishStatus,
+                    proposal,
+                    selectedVariationIdx,
+                };
+                localStorage.setItem(getDraftStorageKey(companyId), JSON.stringify(payload));
+            } catch {
+                // ignore storage quota errors
+            }
+        }, 500);
+        return () => window.clearTimeout(timer);
     }, [
         open,
         companyId,
@@ -713,7 +716,9 @@ export function MetaCampaignLauncherModal({
                 page_id: pageId,
                 campaign_name: campaignName.trim() || headline.trim(),
                 objective,
-                daily_budget_usd: Math.max(2, Number(dailyBudgetUsd) || 10),
+                ...(launchMode === 'existing_budget'
+                    ? {}
+                    : { daily_budget_usd: Math.max(2, Number(dailyBudgetUsd) || 5) }),
                 countries: [countryCode],
                 age_min: ageMin,
                 age_max: ageMax,
@@ -817,12 +822,14 @@ export function MetaCampaignLauncherModal({
             ? Boolean(
                   existingCampaignId &&
                       existingAdSetId &&
+                      !selectedExistingCampaign?.is_risky_shared &&
                       pageId &&
                       (objective !== 'OUTCOME_LEADS' || leadFormId.trim()),
               )
             : Boolean(
                   campaignName.trim() &&
                       Number(dailyBudgetUsd) >= 2 &&
+                      Number(dailyBudgetUsd) <= 500 &&
                       pageId &&
                       (objective !== 'OUTCOME_LEADS' || leadFormId.trim()),
               );
@@ -1089,11 +1096,13 @@ export function MetaCampaignLauncherModal({
                                             <button
                                                 type="button"
                                                 onClick={() => {
+                                                    const safeFirst = existingCampaigns.find((c) => !c.is_risky_shared);
+                                                    if (!safeFirst) {
+                                                        toast.error('No hay campañas activas seguras para compartir presupuesto. Usa "Campaña nueva".');
+                                                        return;
+                                                    }
                                                     setLaunchMode('existing_budget');
-                                                    const safeFirst =
-                                                        existingCampaigns.find((c) => !c.is_risky_shared) ||
-                                                        existingCampaigns[0];
-                                                    if (!existingCampaignId && safeFirst) {
+                                                    if (!existingCampaignId || selectedExistingCampaign?.is_risky_shared) {
                                                         setExistingCampaignId(safeFirst.id);
                                                         const as =
                                                             safeFirst.adsets.find((a) => a.status === 'ACTIVE') ||
@@ -1160,7 +1169,7 @@ export function MetaCampaignLauncherModal({
                                                                 ? ` · $${c.lifetime_budget_usd} total`
                                                                 : '';
                                                         return (
-                                                            <option key={c.id} value={c.id}>
+                                                            <option key={c.id} value={c.id} disabled={Boolean(c.is_risky_shared)}>
                                                                 [{stLabel}] {c.name}
                                                                 {budgetStr}
                                                             </option>

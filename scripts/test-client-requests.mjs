@@ -218,3 +218,51 @@ test('Portal summary status pills filter exclusively between En curso, En cola, 
     assert.match(portalSrc, /visibleSections\.showLocked/);
     assert.match(portalSrc, /visibleSections\.showQueued/);
 });
+
+test('Hardening invariants: Portal Edge Function blocks arbitrary storage paths, cross-tenant Resend hijack, body.origin phishing, and N+1 signing on list_requests', () => {
+    const fnSrc = fs.readFileSync(path.resolve('supabase/functions/client-requests-portal/index.ts'), 'utf8');
+    const hardenSql = fs.readFileSync(
+        path.resolve('supabase/migrations/20261202100000_client_requests_portal_hardening.sql'),
+        'utf8'
+    );
+
+    // No @ts-nocheck and no wildcard CORS
+    assert.equal(fnSrc.includes('@ts-nocheck'), false, 'client-requests-portal must NOT disable TypeScript via @ts-nocheck');
+    assert.equal(fnSrc.includes('"Access-Control-Allow-Origin": "*"'), false, 'client-requests-portal must NOT use wildcard CORS');
+
+    // Tenant-scoped storage path validation & batched createSignedUrls
+    assert.match(fnSrc, /function isSafeScopedPath\(/);
+    assert.match(fnSrc, /createSignedUrls\(/);
+    assert.match(fnSrc, /sanitizeIncomingAttachments\(/);
+
+    // Never borrow another tenant's Resend integration or trust client body.origin
+    assert.equal(fnSrc.includes('platformResend'), false, 'getResendConfig must NOT fall back to another tenant row');
+    assert.equal(fnSrc.includes('body?.origin'), false, 'notify_status_change must NOT trust client-supplied body.origin');
+
+    // Active staff check & atomic RPCs
+    assert.match(fnSrc, /is_active === false/);
+    assert.match(fnSrc, /verify_and_consume_portal_otp/);
+    assert.match(fnSrc, /allocate_client_request_slot/);
+    assert.match(fnSrc, /reorder_client_request_queue/);
+
+    // Hardening migration: composite FKs + GUC trigger guard + status-change guard
+    assert.match(hardenSql, /FOREIGN KEY \(company_id, portal_account_id\)/);
+    assert.match(hardenSql, /FOREIGN KEY \(company_id, request_id\)/);
+    assert.match(hardenSql, /app\.portal_chain_sync/);
+    assert.match(hardenSql, /WHEN NEW\.status IS DISTINCT FROM OLD\.status THEN/);
+
+    // Pure status mapping preserves in_review on 'open' and ready_for_approval bugs on 'resolved'
+    assert.equal(mod.mapTicketStatusToClientRequest('open', 'bug', 'in_review', false), 'in_review');
+    assert.equal(mod.mapTicketStatusToClientRequest('resolved', 'bug', 'ready_for_approval', false), 'ready_for_approval');
+
+    // Timezone-safe due_date comparison avoids false email on UTC evening rollover
+    assert.equal(
+        mod.shouldNotifyClientOnTicketChange({
+            previousStatus: 'open',
+            nextStatus: 'open',
+            previousDueDate: '2026-12-10T18:00:00Z',
+            nextDueDate: '2026-12-11T00:30:00Z', // still Dec 10 in America/El_Salvador (UTC-6)!
+        }),
+        false
+    );
+});

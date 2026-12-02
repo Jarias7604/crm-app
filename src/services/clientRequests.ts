@@ -43,6 +43,19 @@ async function callPortalEdge<T = any>(body: Record<string, any>, withAuth = fal
     return data as T;
 }
 
+export function revokeAttachmentPreviewUrls(attachments: Array<{ signed_url?: string | null }> | null | undefined) {
+    if (!Array.isArray(attachments)) return;
+    for (const att of attachments) {
+        if (att?.signed_url && att.signed_url.startsWith('blob:')) {
+            try {
+                URL.revokeObjectURL(att.signed_url);
+            } catch {
+                // ignore
+            }
+        }
+    }
+}
+
 export function validateUploadFile(file: File): string | null {
     const mime = file.type || 'application/octet-stream';
     if (!ALLOWED_REQUEST_MIME_TYPES.includes(mime)) {
@@ -380,7 +393,7 @@ export const clientRequestsAdminService = {
     },
 
     async listRequests(companyId: string): Promise<ClientRequestItem[]> {
-        const [{ data: rows, error }, { data: profiles }] = await Promise.all([
+        const [{ data: activeRows, error: activeErr }, { data: completedRows, error: compErr }, { data: profiles }] = await Promise.all([
             supabase
                 .from('client_requests')
                 .select(`
@@ -388,18 +401,30 @@ export const clientRequestsAdminService = {
                     portal_account:client_portal_accounts(id, name, slug, software_name)
                 `)
                 .eq('company_id', companyId)
+                .neq('status', 'completed')
                 .order('client_priority_rank', { ascending: true })
                 .order('created_at', { ascending: false })
-                .limit(500),
+                .limit(400),
+            supabase
+                .from('client_requests')
+                .select(`
+                    *,
+                    portal_account:client_portal_accounts(id, name, slug, software_name)
+                `)
+                .eq('company_id', companyId)
+                .eq('status', 'completed')
+                .order('completed_at', { ascending: false })
+                .limit(200),
             supabase
                 .from('profiles')
                 .select('id, full_name, avatar_url')
                 .eq('company_id', companyId),
         ]);
-        if (error) throw error;
+        if (activeErr) throw activeErr;
+        if (compErr) throw compErr;
         const pMap = new Map<string, any>();
         (profiles || []).forEach(p => pMap.set(p.id, p));
-        return (rows || []).map((r: any) => ({
+        return [...(activeRows || []), ...(completedRows || [])].map((r: any) => ({
             ...r,
             assigned_profile: r.assigned_to ? pMap.get(r.assigned_to) || null : null,
         })) as ClientRequestItem[];
@@ -548,7 +573,6 @@ export const clientRequestsAdminService = {
                 ticket_id: params.ticketId || undefined,
                 notify_all_company_users: Boolean(params.notifyAllCompanyUsers),
                 custom_message: params.customMessage || null,
-                origin: typeof window !== 'undefined' ? window.location.origin : 'https://www.ariascrm.com',
             },
             true
         );

@@ -116,11 +116,23 @@ function forbiddenNonAdmin() {
 // The secret lives only inside Postgres (private schema) and is verified via a
 // service_role-only RPC — it never appears in git or in client code.
 let cachedValidCronSecret: string | null = null;
+let cachedCronSecretAt = 0;
+const CRON_SECRET_CACHE_TTL_MS = 5 * 60 * 1000;
 
 async function isValidCronRequest(req: Request, supabase: any): Promise<boolean> {
   const provided = String(req.headers.get('x-cron-secret') || '').trim();
   if (!provided || provided.length < 32) return false;
-  if (cachedValidCronSecret && cachedValidCronSecret === provided) return true;
+  if (
+    cachedValidCronSecret &&
+    Date.now() - cachedCronSecretAt < CRON_SECRET_CACHE_TTL_MS &&
+    cachedValidCronSecret.length === provided.length
+  ) {
+    let diff = 0;
+    for (let i = 0; i < provided.length; i++) {
+      diff |= cachedValidCronSecret.charCodeAt(i) ^ provided.charCodeAt(i);
+    }
+    if (diff === 0) return true;
+  }
   const { data, error } = await supabase.rpc('verify_meta_ads_cron_secret', { p_secret: provided });
   if (error) {
     console.error('[meta-ads-insights] cron secret verify error:', error.message);
@@ -128,9 +140,92 @@ async function isValidCronRequest(req: Request, supabase: any): Promise<boolean>
   }
   if (data === true) {
     cachedValidCronSecret = provided;
+    cachedCronSecretAt = Date.now();
     return true;
   }
   return false;
+}
+
+const ADMIN_ONLY_META_ACTIONS = new Set([
+  'connect_token',
+  'exchange_oauth',
+  'disconnect',
+  'generate_ai_campaign_proposal',
+  'toggle_campaign_status',
+  'toggle_entity_status',
+  'update_entity_budget',
+  'apply_recommendation',
+  'restore_recommendation',
+  'save_guardrail_rule',
+  'run_guardrail_check_now',
+  'send_guardrail_test_alert',
+  'get_guardrail_test_alert_status',
+  'acknowledge_guardrail_event',
+  'create_meta_campaign',
+  'create_lead_form',
+  'sync_crm_campaign_leads',
+]);
+
+const ALLOWED_OAUTH_REDIRECT_URIS = new Set([
+  'https://ariascrm.com/integrations/meta/callback',
+  'https://www.ariascrm.com/integrations/meta/callback',
+  'http://localhost:5173/integrations/meta/callback',
+  'http://127.0.0.1:5173/integrations/meta/callback',
+]);
+
+const ALLOWED_MEDIA_HOST_SUFFIXES = [
+  '.supabase.co',
+  '.fbcdn.net',
+  '.ariascrm.com',
+];
+
+function isSafeImageFetchUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
+      return false;
+    }
+    return ALLOWED_MEDIA_HOST_SUFFIXES.some((s) => host.endsWith(s) || host === s.slice(1));
+  } catch {
+    return false;
+  }
+}
+
+async function invalidateInsightsCache(supabase: any, companyId: string) {
+  try {
+    await supabase.from('meta_ads_insights_cache').delete().eq('company_id', companyId);
+  } catch {
+    // non-blocking
+  }
+}
+
+async function fetchMetaGraphPaginated(
+  initialUrl: string,
+  opts: { maxPages?: number; timeoutMs?: number } = {},
+): Promise<{ ok: boolean; status: number; data: any[]; lastError?: any }> {
+  const maxPages = Math.max(1, Math.min(8, opts.maxPages ?? 5));
+  const timeoutMs = opts.timeoutMs ?? 12000;
+  const allRows: any[] = [];
+  let nextUrl: string | null = initialUrl;
+  let lastStatus = 200;
+
+  for (let page = 0; page < maxPages && nextUrl; page++) {
+    const res = await fetchJsonWithTimeout(nextUrl, timeoutMs);
+    lastStatus = res.status;
+    if (!res.ok || res.data?.error) {
+      if (page === 0) return { ok: false, status: res.status, data: [], lastError: res.data?.error };
+      break;
+    }
+    if (Array.isArray(res.data?.data)) {
+      allRows.push(...res.data.data);
+    }
+    nextUrl = typeof res.data?.paging?.next === 'string' && res.data.paging.next.startsWith('https://graph.facebook.com/')
+      ? res.data.paging.next
+      : null;
+  }
+  return { ok: true, status: lastStatus, data: allRows };
 }
 
 async function recordMonitorHeartbeat(
@@ -252,19 +347,17 @@ async function resolveActiveAdAccount(supabase: any, companyId: string, requeste
   return (normalizedReq && adAccounts.find((a: any) => a.account_id === normalizedReq)) || adAccounts[0];
 }
 
+// Tenant-isolated OpenAI key lookup: checks ONLY this company's row (never borrows another tenant's key!)
 async function loadOpenAiKey(supabase: any, companyId: string): Promise<string> {
-  const { data: rows } = await supabase
+  const { data: own } = await supabase
     .from('marketing_integrations')
-    .select('company_id, settings, is_active')
+    .select('settings')
+    .eq('company_id', companyId)
     .eq('provider', 'openai')
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .maybeSingle();
 
-  if (Array.isArray(rows) && rows.length > 0) {
-    const own = rows.find((r: any) => r.company_id === companyId && r.settings?.apiKey);
-    if (own?.settings?.apiKey) return String(own.settings.apiKey).trim();
-    const anyRow = rows.find((r: any) => r.settings?.apiKey);
-    if (anyRow?.settings?.apiKey) return String(anyRow.settings.apiKey).trim();
-  }
+  if (own?.settings?.apiKey) return String(own.settings.apiKey).trim();
   return String(Deno.env.get('OPENAI_API_KEY') || '').trim();
 }
 
@@ -400,6 +493,7 @@ async function syncCompanyCrmDirectLeads(params: {
   let skipped = 0;
   let needsLeadsPermission = false;
   let errorHint: string | null = null;
+  const pageTokenCache = new Map<string, string>();
 
   for (const camp of campaigns) {
     const targetId = String(camp.ad_id || camp.form_id || '').trim();
@@ -415,17 +509,23 @@ async function syncCompanyCrmDirectLeads(params: {
     );
     const defaultAdAcc = (accRows || []).find((r: any) => r.platform === 'meta_ads');
     const primaryAdToken = String(adAccRow?.access_token || defaultAdAcc?.access_token || '').trim();
-    const freshPageToken =
-      camp.page_id && primaryAdToken
-        ? await resolvePageAccessTokenForCompany(supabase, companyId, String(camp.page_id), primaryAdToken)
-        : '';
+    const pageKey = String(camp.page_id || '').trim();
+    let freshPageToken = '';
+    if (pageKey && primaryAdToken) {
+      if (pageTokenCache.has(pageKey)) {
+        freshPageToken = pageTokenCache.get(pageKey) || '';
+      } else {
+        freshPageToken = await resolvePageAccessTokenForCompany(supabase, companyId, pageKey, primaryAdToken);
+        pageTokenCache.set(pageKey, freshPageToken);
+      }
+    }
 
     const tokens = [...new Set([
       freshPageToken,
       adAccRow?.access_token,
       defaultAdAcc?.access_token,
       fbRow?.access_token,
-      Deno.env.get('META_PAGE_ACCESS_TOKEN'),
+      companyId === PLATFORM_OWNER_COMPANY_ID ? Deno.env.get('META_PAGE_ACCESS_TOKEN') : '',
     ].map((t) => String(t || '').trim()).filter(Boolean))];
 
     if (tokens.length === 0) continue;
@@ -437,13 +537,13 @@ async function syncCompanyCrmDirectLeads(params: {
         camp.match_scope === 'ad_only' && camp.ad_id
           ? [
               {
-                url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.ad_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.ad_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=100&access_token=${encodeURIComponent(tok)}`,
                 byAdId: true,
               },
               ...(camp.form_id
                 ? [
                     {
-                      url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.form_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                      url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(String(camp.form_id).trim())}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=100&access_token=${encodeURIComponent(tok)}`,
                       byAdId: false,
                     },
                   ]
@@ -451,19 +551,19 @@ async function syncCompanyCrmDirectLeads(params: {
             ]
           : [
               {
-                url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=50&access_token=${encodeURIComponent(tok)}`,
+                url: `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(targetId)}/leads?fields=id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform&limit=100&access_token=${encodeURIComponent(tok)}`,
                 byAdId: Boolean(camp.ad_id && targetId === String(camp.ad_id).trim()),
               },
             ];
 
       for (const target of candidateTargets) {
-        const res = await fetchJsonWithTimeout(target.url);
-        if (res.ok && !res.data?.error && Array.isArray(res.data?.data)) {
-          leadsList = res.data.data;
+        const res = await fetchMetaGraphPaginated(target.url, { maxPages: 4, timeoutMs: 10000 });
+        if (res.ok) {
+          leadsList = res.data;
           fetchedByAdId = target.byAdId;
           break;
         }
-        const errObj = res.data?.error;
+        const errObj = res.lastError;
         if (isMetaPermissionError(errObj) || /leads_retrieval|pages_manage_ads/i.test(String(errObj?.message || ''))) {
           needsLeadsPermission = true;
           errorHint = formatMetaGraphError(
@@ -1130,6 +1230,11 @@ Deno.serve(async (req: Request) => {
       return json({ ok: false, error: 'Empresa no autorizada' }, 403);
     }
 
+    // Centralized Admin RBAC gate for all mutating & billable Meta Ads actions
+    if (ADMIN_ONLY_META_ACTIONS.has(action) && !auth.canManageMetaAds) {
+      return forbiddenNonAdmin();
+    }
+
     // ── ACTION: connect_token (Business Manager System User / Marketing API Token) ──
     if (action === 'connect_token') {
       const token = String(payload?.access_token || '').trim();
@@ -1181,6 +1286,9 @@ Deno.serve(async (req: Request) => {
         .replace('://www.', '://')
         .trim();
       if (!code) return json({ ok: false, error: 'Falta código OAuth de Meta.' });
+      if (!ALLOWED_OAUTH_REDIRECT_URIS.has(redirectUri)) {
+        return json({ ok: false, error: 'redirect_uri OAuth no autorizado.' }, 400);
+      }
 
       const appId = Deno.env.get('META_APP_ID') || '1463889952375598';
       const appSecret = Deno.env.get('META_APP_SECRET') || '';
@@ -1241,13 +1349,17 @@ Deno.serve(async (req: Request) => {
     // ── ACTION: disconnect ───────────────────────────────────────────────────────
     if (action === 'disconnect') {
       const accountRowId = String(payload?.account_row_id || '').trim();
-      if (!accountRowId) return json({ ok: false, error: 'account_row_id es requerido' });
-      await supabase
+      if (!accountRowId) return json({ ok: false, error: 'account_row_id es requerido' }, 400);
+      const { error: discErr } = await supabase
         .from('social_accounts')
         .update({ is_active: false, updated_at: new Date().toISOString() })
         .eq('id', accountRowId)
         .eq('company_id', companyId)
         .eq('platform', 'meta_ads');
+      if (discErr) {
+        return json({ ok: false, error: 'No se pudo desconectar la cuenta publicitaria.' }, 500);
+      }
+      await invalidateInsightsCache(supabase, companyId);
       return json({ ok: true });
     }
 
@@ -1909,6 +2021,22 @@ Responde SOLO JSON válido con esta estructura exacta:
         return json({ ok: false, error: 'Cuenta Meta Ads no encontrada' }, 404);
       }
 
+      // Fail-closed anti-IDOR ownership check: confirm campaign belongs to active Ad Account
+      const ownerRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/${META_API_VERSION}/${campaignId}?fields=id,account_id&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+        8000,
+      );
+      if (!ownerRes.ok || ownerRes.data?.error) {
+        return json({
+          ok: false,
+          error: formatMetaGraphError(ownerRes.data?.error, 'No se pudo verificar la propiedad de la campaña en Meta.'),
+        }, 400);
+      }
+      const campOwnerAccId = normalizeAdAccountId(ownerRes.data?.account_id);
+      if (!campOwnerAccId || campOwnerAccId !== activeAcc.account_id) {
+        return json({ ok: false, error: 'La campaña no pertenece a la cuenta publicitaria activa.' }, 403);
+      }
+
       const updateRes = await postMetaForm(
         `https://graph.facebook.com/${META_API_VERSION}/${campaignId}`,
         { status: nextStatus, access_token: activeAcc.access_token },
@@ -1954,19 +2082,36 @@ Responde SOLO JSON válido con esta estructura exacta:
         }
 
         if (draftIds.size > 0) {
+          const draftIdList = [...draftIds];
           const activations = await Promise.all(
-            [...draftIds].map((childId) =>
+            draftIdList.map((childId) =>
               postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${childId}`, {
                 status: 'ACTIVE',
                 access_token: activeAcc.access_token,
               }),
             ),
           );
-          draftChildrenActivated = activations.filter((r) => r.ok && !r.data?.error).length;
-          await supabase
-            .from('meta_crm_campaigns')
-            .update({ first_activated_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-            .in('id', neverActivated.map((r: any) => r.id));
+          const succeededIds = new Set<string>();
+          activations.forEach((r, idx) => {
+            if (r.ok && !r.data?.error) succeededIds.add(draftIdList[idx]);
+          });
+          draftChildrenActivated = succeededIds.size;
+
+          // Only stamp first_activated_at on rows whose required draft children ACTUALLY activated
+          const activatedRowIds = neverActivated
+            .filter((r: any) => {
+              const adSetReq = r.adset_id && r.match_scope !== 'ad_only' ? String(r.adset_id) : null;
+              const adReq = r.ad_id ? String(r.ad_id) : null;
+              return (!adSetReq || succeededIds.has(adSetReq)) && (!adReq || succeededIds.has(adReq));
+            })
+            .map((r: any) => r.id);
+
+          if (activatedRowIds.length > 0) {
+            await supabase
+              .from('meta_crm_campaigns')
+              .update({ first_activated_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+              .in('id', activatedRowIds);
+          }
         }
 
         const adsRes = await fetchJsonWithTimeout(
@@ -2042,7 +2187,7 @@ Responde SOLO JSON válido con esta estructura exacta:
         }, 400);
       }
       const ownerAccId = normalizeAdAccountId(preRes.data?.account_id);
-      if (ownerAccId && ownerAccId !== activeAcc.account_id) {
+      if (!ownerAccId || ownerAccId !== activeAcc.account_id) {
         return json({ ok: false, error: 'El elemento no pertenece a la cuenta publicitaria activa.' }, 403);
       }
 
@@ -2131,7 +2276,7 @@ Responde SOLO JSON válido con esta estructura exacta:
         }, 400);
       }
       const ownerAccId = normalizeAdAccountId(preRes.data?.account_id);
-      if (ownerAccId && ownerAccId !== activeAcc.account_id) {
+      if (!ownerAccId || ownerAccId !== activeAcc.account_id) {
         return json({ ok: false, error: 'El elemento no pertenece a la cuenta publicitaria activa.' }, 403);
       }
 
@@ -2680,7 +2825,7 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       // Anti-IDOR ownership check
       const ownerAccId = normalizeAdAccountId(preRes.data?.account_id);
-      if (ownerAccId && ownerAccId !== activeAcc.account_id) {
+      if (!ownerAccId || ownerAccId !== activeAcc.account_id) {
         return json({ ok: false, error: 'El elemento no pertenece a la cuenta publicitaria activa.' }, 403);
       }
 
@@ -3044,6 +3189,18 @@ Responde SOLO JSON válido con esta estructura exacta:
 
     if (action === 'send_guardrail_test_alert') {
       if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      // Anti-spam cooldown: max 1 test WhatsApp alert per 60s per company
+      const testCooldownCutoff = new Date(Date.now() - 60_000).toISOString();
+      const { count: recentTestCount } = await supabase
+        .from('whatsapp_outbox')
+        .select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId)
+        .eq('payload->>source', 'meta_ads_guardrail')
+        .gte('created_at', testCooldownCutoff);
+      if ((recentTestCount || 0) > 0) {
+        return json({ ok: false, error: 'Espera 60 segundos antes de enviar otra alerta de prueba.' }, 429);
+      }
+
       const { data: ruleRow } = await supabase
         .from('meta_ads_guardrail_rules')
         .select('notify_whatsapp_phone')
@@ -3074,6 +3231,7 @@ Responde SOLO JSON válido con esta estructura exacta:
         .select('id, status, error, created_at, dispatched_at, acked_at')
         .eq('id', outboxId)
         .eq('company_id', companyId)
+        .eq('payload->>source', 'meta_ads_guardrail')
         .maybeSingle();
       if (!row) return json({ ok: false, error: 'Mensaje no encontrado' }, 404);
       return json({ ok: true, outbox: row });
@@ -3082,11 +3240,15 @@ Responde SOLO JSON válido con esta estructura exacta:
     if (action === 'acknowledge_guardrail_event') {
       const eventId = String(payload?.event_id || '').trim();
       if (!eventId) return json({ ok: false, error: 'event_id requerido' }, 400);
-      await supabase
+      const { error: ackErr } = await supabase
         .from('meta_ads_guardrail_events')
         .update({ acknowledged_at: new Date().toISOString() })
         .eq('id', eventId)
         .eq('company_id', companyId);
+      if (ackErr) {
+        return json({ ok: false, error: 'No se pudo marcar la alerta como revisada.' }, 500);
+      }
+      await invalidateInsightsCache(supabase, companyId);
       return json({ ok: true });
     }
 
@@ -3106,6 +3268,9 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       const campaignName = String(payload?.campaign_name || '').trim();
       const pageId = String(payload?.page_id || '').trim();
+      if (!/^\d+$/.test(pageId)) {
+        return json({ ok: false, error: 'page_id inválido. Selecciona una página de Facebook válida.' }, 400);
+      }
       const objective = payload?.objective === 'OUTCOME_ENGAGEMENT' ? 'OUTCOME_ENGAGEMENT' : 'OUTCOME_LEADS';
       const rawBudgetNum = Number(payload?.daily_budget_usd);
       if (!isExistingBudget && (!Number.isFinite(rawBudgetNum) || rawBudgetNum < 2 || rawBudgetNum > 500)) {
@@ -3180,16 +3345,28 @@ Responde SOLO JSON válido con esta estructura exacta:
       let createdAdSetId = existingAdSetId;
 
       if (isExistingBudget) {
+        if (!/^\d+$/.test(existingCampaignId) || !/^\d+$/.test(existingAdSetId)) {
+          return json({ ok: false, error: 'IDs de campaña o conjunto existentes inválidos.' }, 400);
+        }
         const [campCheckRes, adSetCheckRes] = await Promise.all([
           fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingCampaignId)}?fields=id,name,status,effective_status,stop_time,daily_budget,lifetime_budget&access_token=${encodeURIComponent(token)}`,
+            `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingCampaignId)}?fields=id,account_id,name,status,effective_status,stop_time,daily_budget,lifetime_budget&access_token=${encodeURIComponent(token)}`,
             5000,
           ),
           fetchJsonWithTimeout(
-            `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,name,end_time,status,effective_status,daily_budget,lifetime_budget,optimization_goal,destination_type&access_token=${encodeURIComponent(token)}`,
+            `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(existingAdSetId)}?fields=id,account_id,name,end_time,status,effective_status,daily_budget,lifetime_budget,optimization_goal,destination_type&access_token=${encodeURIComponent(token)}`,
             5000,
           ),
         ]);
+        const sharedCampOwner = normalizeAdAccountId(campCheckRes.data?.account_id);
+        const sharedAdSetOwner = normalizeAdAccountId(adSetCheckRes.data?.account_id);
+        if (
+          !campCheckRes.ok || !adSetCheckRes.ok ||
+          !sharedCampOwner || sharedCampOwner !== adAccountId ||
+          !sharedAdSetOwner || sharedAdSetOwner !== adAccountId
+        ) {
+          return json({ ok: false, error: 'La campaña o conjunto seleccionado no pertenece a la cuenta publicitaria activa.' }, 403);
+        }
         if (
           adSetCheckRes.ok &&
           isMetaScheduleExpired(
@@ -3349,11 +3526,32 @@ Responde SOLO JSON válido con esta estructura exacta:
       const uploadImageToMetaHash = async (url: string): Promise<string> => {
         let b64 = parseDataUrlToBase64(url);
         if (!b64) {
-          const imgFetch = await fetch(url);
+          if (!isSafeImageFetchUrl(url)) {
+            throw new Error('URL de imagen no permitida. Usa una imagen subida en tu biblioteca del CRM.');
+          }
+          const imgCtrl = new AbortController();
+          const imgTimer = setTimeout(() => imgCtrl.abort(), 10_000);
+          let imgFetch: Response;
+          try {
+            imgFetch = await fetch(url, { signal: imgCtrl.signal, redirect: 'error' });
+          } finally {
+            clearTimeout(imgTimer);
+          }
           if (!imgFetch.ok) {
             throw new Error(`No se pudo descargar la imagen seleccionada (${imgFetch.status}).`);
           }
+          const ct = String(imgFetch.headers.get('content-type') || '').toLowerCase();
+          if (ct && !ct.startsWith('image/')) {
+            throw new Error('El recurso seleccionado no es una imagen válida.');
+          }
+          const cl = Number(imgFetch.headers.get('content-length') || 0);
+          if (cl > 10 * 1024 * 1024) {
+            throw new Error('La imagen supera el límite seguro de 10 MB.');
+          }
           const bytes = new Uint8Array(await imgFetch.arrayBuffer());
+          if (bytes.byteLength > 10 * 1024 * 1024) {
+            throw new Error('La imagen supera el límite seguro de 10 MB.');
+          }
           b64 = uint8ToBase64(bytes);
         }
         const upRes = await postMetaForm(
@@ -3512,15 +3710,17 @@ Responde SOLO JSON válido con esta estructura exacta:
       }
       const createdAdId = String(adRes.data.id);
 
-      // 5) Optionally activate if user picked ACTIVE (in shared mode, activate only the new Ad)
+      // 5) Optionally activate if user picked ACTIVE (verify responses before stamping first_activated_at)
+      let allActivationsSucceeded = false;
       if (publishStatus === 'ACTIVE') {
         if (isExistingBudget) {
-          await postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
+          const actRes = await postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
             status: 'ACTIVE',
             access_token: token,
           });
+          allActivationsSucceeded = Boolean(actRes.ok && !actRes.data?.error);
         } else {
-          await Promise.all([
+          const actResults = await Promise.all([
             postMetaForm(`https://graph.facebook.com/${META_API_VERSION}/${createdAdId}`, {
               status: 'ACTIVE',
               access_token: token,
@@ -3534,6 +3734,7 @@ Responde SOLO JSON válido con esta estructura exacta:
               access_token: token,
             }),
           ]);
+          allActivationsSucceeded = actResults.every((r) => Boolean(r.ok && !r.data?.error));
         }
       }
 
@@ -3573,13 +3774,14 @@ Responde SOLO JSON válido con esta estructura exacta:
           intake_mode: 'crm_direct',
           match_scope: isExistingBudget ? 'ad_only' : 'campaign',
           daily_budget_usd: isExistingBudget ? null : dailyBudgetUsd,
-          first_activated_at: publishStatus === 'ACTIVE' ? new Date().toISOString() : null,
+          first_activated_at: publishStatus === 'ACTIVE' && allActivationsSucceeded ? new Date().toISOString() : null,
           webhook_subscribed: webhookSubscribed,
           updated_at: new Date().toISOString(),
         });
       if (regErr) {
         console.error('[meta-ads-insights] meta_crm_campaigns insert warning:', regErr);
       }
+      await invalidateInsightsCache(supabase, companyId);
 
       return json({
         ok: true,
@@ -3589,6 +3791,7 @@ Responde SOLO JSON válido con esta estructura exacta:
         ad_id: createdAdId,
         campaign_name: effectiveLabel,
         status: publishStatus,
+        activation_complete: publishStatus === 'ACTIVE' ? allActivationsSucceeded : true,
         shared_budget: isExistingBudget,
         crm_direct_registered: !regErr,
         webhook_subscribed: webhookSubscribed,
@@ -3599,7 +3802,7 @@ Responde SOLO JSON válido con esta estructura exacta:
     if (action === 'create_lead_form') {
       const pageId = String(payload?.page_id || '').trim();
       const pageName = String(payload?.page_name || '').trim();
-      if (!pageId) return json({ ok: false, error: 'Selecciona la página de Facebook primero.' }, 400);
+      if (!/^\d+$/.test(pageId)) return json({ ok: false, error: 'Selecciona una página de Facebook válida primero.' }, 400);
 
       const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
       if (!activeAcc?.access_token) {
@@ -3752,7 +3955,7 @@ Responde SOLO JSON válido con esta estructura exacta:
 
       const campMetaUrl =
         `https://graph.facebook.com/${META_API_VERSION}/${campaignId}` +
-        `?fields=id,name,status,effective_status,objective,daily_budget,lifetime_budget,stop_time&access_token=${tokenParam}`;
+        `?fields=id,account_id,name,status,effective_status,objective,daily_budget,lifetime_budget,stop_time&access_token=${tokenParam}`;
 
       const adsetsMetaUrl =
         `https://graph.facebook.com/${META_API_VERSION}/${campaignId}/adsets` +
@@ -3816,6 +4019,14 @@ Responde SOLO JSON válido con esta estructura exacta:
           .lte('internal_won_date', untilTs)
           .limit(1000),
       ]);
+
+      // Fail-closed anti-IDOR check for campaign detail
+      if (campMetaRes?.ok && campMetaRes?.data?.id) {
+        const detailOwnerAccId = normalizeAdAccountId(campMetaRes.data?.account_id);
+        if (!detailOwnerAccId || detailOwnerAccId !== activeAcc.account_id) {
+          return json({ ok: false, error: 'La campaña no pertenece a la cuenta publicitaria activa.' }, 403);
+        }
+      }
 
       let adsetsMetaRows: any[] = [];
       if (adsetsMetaRes?.ok && !adsetsMetaRes?.data?.error && Array.isArray(adsetsMetaRes?.data?.data)) {
@@ -3933,6 +4144,11 @@ Responde SOLO JSON válido con esta estructura exacta:
       });
     }
 
+    // Reject unknown/misspelled actions explicitly instead of burning get_insights quota
+    if (action !== 'get_insights') {
+      return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
+    }
+
     // ── ACTION: get_insights (Default) ───────────────────────────────────────────
     const fallbackRange = computeDateRangePreset('mtd');
     const since = /^\d{4}-\d{2}-\d{2}$/.test(String(payload?.since || ''))
@@ -3941,6 +4157,27 @@ Responde SOLO JSON válido con esta estructura exacta:
     const until = /^\d{4}-\d{2}-\d{2}$/.test(String(payload?.until || ''))
       ? String(payload.until)
       : fallbackRange.until;
+    const forceRefresh = Boolean(payload?.force_refresh);
+    const cacheAdAccKey = normalizeAdAccountId(payload?.ad_account_id) || 'default';
+    const insightsCacheKey = `insights:${since}:${until}`;
+
+    if (!forceRefresh) {
+      const { data: cachedRow } = await supabase
+        .from('meta_ads_insights_cache')
+        .select('payload, expires_at')
+        .eq('company_id', companyId)
+        .eq('ad_account_id', cacheAdAccKey)
+        .eq('cache_key', insightsCacheKey)
+        .gt('expires_at', new Date().toISOString())
+        .maybeSingle();
+      if (cachedRow?.payload && typeof cachedRow.payload === 'object') {
+        return json({
+          ...(cachedRow.payload as Record<string, unknown>),
+          can_manage_meta_ads: auth.canManageMetaAds,
+          cached: true,
+        });
+      }
+    }
 
     const sinceTs = `${since}T00:00:00-06:00`;
     const untilTs = `${until}T23:59:59.999-06:00`;
@@ -4432,14 +4669,15 @@ Responde SOLO JSON válido con esta estructura exacta:
       fetchJsonWithTimeout(lifetimeAdSetSpendUrl, 15000).catch(() => null),
       supabase
         .from('meta_crm_campaigns')
-        .select('campaign_id, daily_budget_usd')
+        .select('campaign_id, ad_id, match_scope, intake_mode, form_id, webhook_subscribed, leads_synced_count, last_lead_sync_at, daily_budget_usd')
         .eq('company_id', companyId)
-        .not('daily_budget_usd', 'is', null),
+        .limit(500),
       supabase
         .from('meta_ads_guardrail_rules')
         .select('*')
         .eq('company_id', companyId)
-        .order('created_at', { ascending: true }),
+        .order('created_at', { ascending: true })
+        .limit(200),
       supabase
         .from('meta_ads_guardrail_events')
         .select('*')
@@ -4650,17 +4888,13 @@ Responde SOLO JSON válido con esta estructura exacta:
       metaWonDeals: crmStats.won_meta_deals,
     });
 
-    const { data: crmDirectRows } = await supabase
-      .from('meta_crm_campaigns')
-      .select('campaign_id, ad_id, match_scope, intake_mode, form_id, webhook_subscribed, leads_synced_count, last_lead_sync_at')
-      .eq('company_id', companyId)
-      .eq('intake_mode', 'crm_direct');
+    const crmDirectRows = (crmDirectBudgetRes?.data || []).filter((r: any) => r.intake_mode === 'crm_direct');
 
     const allGuardrailRules = guardrailRulesRes?.data || [];
     const defaultGuardrailRule = allGuardrailRules.find((r: any) => !r.campaign_id) || null;
     const campaignGuardrailRules = allGuardrailRules.filter((r: any) => Boolean(r.campaign_id));
 
-    return json({
+    const insightsPayload = {
       ok: true,
       connected: true,
       since,
@@ -4678,7 +4912,7 @@ Responde SOLO JSON válido con esta estructura exacta:
       campaigns: enrichedCampaignData.campaigns,
       campaign_winner: enrichedCampaignData.winner,
       unattributed_crm: enrichedCampaignData.unattributed_crm,
-      crm_direct_campaigns: crmDirectRows || [],
+      crm_direct_campaigns: crmDirectRows,
       guardrail_rule: defaultGuardrailRule,
       guardrail_campaign_rules: campaignGuardrailRules,
       guardrail_events: guardrailEventsRes?.data || [],
@@ -4689,9 +4923,30 @@ Responde SOLO JSON válido con esta estructura exacta:
       roi,
       comparison,
       ...(metaError ? { meta_error: metaError } : {}),
-    });
+    };
+
+    // Store clean insights snapshot for 2 minutes (only when Meta succeeded without errors)
+    if (!metaError) {
+      const expiresIso = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+      await supabase
+        .from('meta_ads_insights_cache')
+        .upsert(
+          {
+            company_id: companyId,
+            ad_account_id: cacheAdAccKey,
+            cache_key: insightsCacheKey,
+            payload: insightsPayload,
+            expires_at: expiresIso,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'company_id,ad_account_id,cache_key' },
+        )
+        .catch(() => null);
+    }
+
+    return json(insightsPayload);
   } catch (err: any) {
     console.error('[meta-ads-insights] Error:', err?.message || err);
-    return json({ ok: false, error: err?.message || 'Error interno en meta-ads-insights' }, 500);
+    return json({ ok: false, error: 'Error interno al consultar Meta Ads. Intenta de nuevo.' }, 500);
   }
 });

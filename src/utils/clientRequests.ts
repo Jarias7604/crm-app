@@ -470,11 +470,11 @@ export function mapTicketStatusToClientRequest(
         case 'new':
             return currentReqStatus === 'in_review' ? 'in_review' : 'queued';
         case 'open':
-            return 'in_progress';
+            return currentReqStatus === 'in_review' ? 'in_review' : 'in_progress';
         case 'pending':
             return 'waiting_client';
         case 'resolved':
-            if (requestType === 'feature' && !alreadyApproved) {
+            if (!alreadyApproved && (requestType === 'feature' || currentReqStatus === 'ready_for_approval')) {
                 return 'ready_for_approval';
             }
             return 'completed';
@@ -503,6 +503,27 @@ export function mapClientRequestStatusToTicket(reqStatus: ClientRequestStatus): 
     }
 }
 
+function toElSalvadorDateKey(iso?: string | null): string {
+    if (!iso) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/El_Salvador',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).formatToParts(d);
+        const y = parts.find(p => p.type === 'year')?.value;
+        const m = parts.find(p => p.type === 'month')?.value;
+        const day = parts.find(p => p.type === 'day')?.value;
+        return y && m && day ? `${y}-${m}-${day}` : iso.slice(0, 10);
+    } catch {
+        return iso.slice(0, 10);
+    }
+}
+
 /**
  * Anti-spam rule: only email external clients when a ticket moves to a
  * meaningful customer-facing milestone (never on raw 'new' or no-op saves).
@@ -514,8 +535,8 @@ export function shouldNotifyClientOnTicketChange(params: {
     nextDueDate?: string | null;
 }): boolean {
     const statusChanged = params.previousStatus !== params.nextStatus;
-    const prevDay = (params.previousDueDate || '').slice(0, 10);
-    const nextDay = (params.nextDueDate || '').slice(0, 10);
+    const prevDay = toElSalvadorDateKey(params.previousDueDate);
+    const nextDay = toElSalvadorDateKey(params.nextDueDate);
     const dueChanged = prevDay !== nextDay && Boolean(nextDay);
     if (statusChanged && ['open', 'pending', 'resolved', 'closed'].includes(params.nextStatus)) {
         return true;

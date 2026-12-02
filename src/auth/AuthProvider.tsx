@@ -121,8 +121,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
         }
 
-        // Failsafe: never let the app hang on a spinner if getSession() or fetchProfile() stalls.
-        loadingFailsafeRef.current = setTimeout(() => setLoading(false), 6000);
+        // Failsafe: avoid infinite spinner on broken networks without prematurely bouncing slow logins
+        loadingFailsafeRef.current = setTimeout(() => setLoading(false), 12000);
 
         // Get initial session & revalidate in background
         supabase.auth.getSession().then(({ data: { session } }) => {
@@ -143,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     clearTimeout(loadingFailsafeRef.current);
                     loadingFailsafeRef.current = null;
                 }
+                warmCachedUserIdRef.current = null;
                 sessionStorage.removeItem('crm_cached_profile_v1');
                 setProfile(null);
                 setLoading(false);
@@ -181,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     clearTimeout(loadingFailsafeRef.current);
                     loadingFailsafeRef.current = null;
                 }
+                warmCachedUserIdRef.current = null;
                 setProfile(null);
                 setLoading(false);
             }
@@ -702,6 +704,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         queryClient.clear();
         sessionStorage.removeItem('crm_cached_profile_v1');
         localStorage.removeItem('crm_cached_profile_v1');
+        warmCachedUserIdRef.current = null;
         prevUserIdRef.current = null;
         localStorage.removeItem('simulated_role');
         localStorage.removeItem('simulated_company_id');

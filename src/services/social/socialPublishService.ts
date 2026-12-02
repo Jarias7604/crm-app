@@ -9,7 +9,7 @@ export interface SocialAccount {
     display_name: string | null;
     account_id: string | null;
     avatar_url: string | null;
-    access_token: string | null;
+    access_token?: string | null;
     token_expires_at: string | null;
     is_active: boolean;
     is_default: boolean;
@@ -40,7 +40,13 @@ export const socialPublishService = {
     // ── Accounts ────────────────────────────────────────────────────
 
     async getAccounts(): Promise<SocialAccount[]> {
-        const query = supabase.from('social_accounts').select('*').eq('is_active', true).order('platform');
+        // Explicit non-secret projection: NEVER load plaintext OAuth access_token into browser memory
+        const query = supabase
+            .from('social_accounts')
+            .select('id, company_id, platform, account_name, display_name, account_id, avatar_url, token_expires_at, is_active, is_default, follower_count, metadata, created_at, updated_at')
+            .eq('is_active', true)
+            .order('platform')
+            .limit(100);
         const { data, error } = await simGuard(query);
         if (error) throw error;
         return (data || []) as SocialAccount[];
@@ -50,7 +56,7 @@ export const socialPublishService = {
         const { data, error } = await supabase
             .from('social_accounts')
             .upsert(account, { onConflict: 'company_id,platform,account_id' })
-            .select()
+            .select('id, company_id, platform, account_name, display_name, account_id, avatar_url, token_expires_at, is_active, is_default, follower_count, metadata, created_at, updated_at')
             .single();
         if (error) throw error;
         return data as SocialAccount;

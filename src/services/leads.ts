@@ -937,6 +937,7 @@ export const leadsService = {
                         .eq('completed', false)
                         .gte('date', todayStartIso)
                         .lte('date', todayEndIso)
+                        .or(`action_type.neq.meeting,date.lte.${nowIso}`)
                         .neq('id', data.id);
                 } catch (prevErr) {
                     console.warn('Non-fatal: could not auto-complete today follow-ups:', prevErr);

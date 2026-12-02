@@ -279,14 +279,17 @@ export default function Calendar() {
         return () => clearTimeout(timer);
     }, [currentDate, queryClient, prevMonthStart, prevMonthEnd, nextMonthStart, nextMonthEnd, effectiveCalendarAssigneeId]);
 
-    // Realtime: invalidar cache cuando cambia un follow-up
+    // Realtime: invalidar cache cuando cambia un follow-up de esta empresa
     useEffect(() => {
-        const channel = supabase.channel('calendar-live')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'follow_ups' },
+        if (!profile?.company_id) return;
+        const channel = supabase.channel(`calendar-live-${profile.company_id}`)
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'follow_ups', filter: `company_id=eq.${profile.company_id}` },
                 () => queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] })
             ).subscribe();
         return () => { supabase.removeChannel(channel); };
-    }, [queryClient]);
+    }, [queryClient, profile?.company_id]);
 
     // Cargar perfiles para filtro de responsable (admins o roles con acceso a calendario de equipo)
     useEffect(() => {
@@ -314,10 +317,9 @@ export default function Calendar() {
     }, []);
 
 
-    // Real Google Calendar Events from integration
-    // queryKey includes windowStart so navigating months triggers a fresh fetch
+    // Real Google Calendar Events from integration (cached across month clicks; Edge Function returns active window)
     const { data: googleEventsData } = useQuery({
-        queryKey: ['google-calendar-events', profile?.id, profile?.company_id, canViewAllCalendar, windowStart],
+        queryKey: ['google-calendar-events', profile?.id, profile?.company_id, canViewAllCalendar],
         queryFn: async () => {
             if (!profile?.id || !profile?.company_id) return [];
             const simId = localStorage.getItem('simulated_company_id');
@@ -509,7 +511,7 @@ export default function Calendar() {
         if (!window.confirm('¿Estás seguro de que deseas eliminar este seguimiento?')) return;
         try {
             await leadsService.deleteFollowUp(evId);
-            queryClient.setQueryData<CalendarEvent[]>(['calendar-follow-ups', windowStart, windowEnd, selectedCalendarCollabId], (prev) =>
+            queryClient.setQueryData<CalendarEvent[]>(['calendar-follow-ups', windowStart, windowEnd, effectiveCalendarAssigneeId], (prev) =>
                 (prev ?? []).filter(ev => ev.id !== evId)
             );
             // Also invalidate queries to ensure consistency
@@ -519,7 +521,7 @@ export default function Calendar() {
         } catch (err) {
             toast.error('Error al eliminar seguimiento');
         }
-    }, [queryClient, windowStart, windowEnd, selectedCalendarCollabId]);
+    }, [queryClient, windowStart, windowEnd, effectiveCalendarAssigneeId]);
 
     // ─── Pre-indexed event map — O(n) once, O(1) per cell lookup ──────────────
     // BEFORE: getDailyEvents filtered ALL events for EACH of 42 grid cells
@@ -2104,7 +2106,9 @@ export default function Calendar() {
                                 <div>
                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fecha & Hora</p>
                                     <p className="text-sm font-bold text-slate-800 leading-snug mt-0.5">
-                                        {selectedCrmEvent.date ? format(utcToLocalDate(selectedCrmEvent.date, companyTimezone), "EEEE, d 'de' MMMM · h:mm a", { locale: es }) : ''}
+                                        {selectedCrmEvent.date
+                                            ? `${format(utcToLocalDate(selectedCrmEvent.date, companyTimezone), "EEEE, d 'de' MMMM", { locale: es })} · ${formatTimeInZone(selectedCrmEvent.date, companyTimezone)}`
+                                            : ''}
                                     </p>
                                 </div>
                             </div>

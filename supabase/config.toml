@@ -56,3 +56,10 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/client-requests-portal/index.ts"
 
+[functions.meta-webhook]
+enabled = true
+# Meta Webhooks (Lead Ads & WhatsApp Cloud API) authenticate via X-Hub-Signature-256 HMAC.
+verify_jwt = false
+entrypoint = "./functions/meta-webhook/index.ts"
+
+
