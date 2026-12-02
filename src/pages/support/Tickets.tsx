@@ -694,16 +694,17 @@ export default function Tickets() {
                                     Portal Clientes ({portalTicketsCount})
                                 </button>
                                 {(portalOnly || portalCompanyFilter) && portalCompanies.length > 0 && (
-                                    <select
+                                    <CustomSelect
                                         value={portalCompanyFilter}
-                                        onChange={e => setPortalCompanyFilter(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 focus:outline-none focus:border-slate-900"
-                                    >
-                                        <option value="">Todas las empresas ({portalCompanies.length})</option>
-                                        {portalCompanies.map(name => (
-                                            <option key={name} value={name}>{name}</option>
-                                        ))}
-                                    </select>
+                                        onChange={setPortalCompanyFilter}
+                                        searchable={portalCompanies.length >= 6}
+                                        className="min-w-[165px]"
+                                        buttonClassName="w-full h-8 flex items-center justify-between gap-2 bg-white border border-slate-300 hover:border-indigo-500 rounded-xl px-2.5 text-left transition-all cursor-pointer"
+                                        options={[
+                                            { value: '', label: `Todas las empresas (${portalCompanies.length})` },
+                                            ...portalCompanies.map(name => ({ value: name, label: name })),
+                                        ]}
+                                    />
                                 )}
                                 {/* Clear all */}
                                 {(catFilter || agentFilter || portalOnly || portalCompanyFilter || priorityFilter.length || dateFrom || dateTo || closedFrom || closedTo) && (

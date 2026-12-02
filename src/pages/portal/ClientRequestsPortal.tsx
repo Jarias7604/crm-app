@@ -44,6 +44,7 @@ import {
     extractFilesFromClipboard,
 } from '../../services/clientRequests';
 import { PasteAttachmentZone } from '../../components/portal/PasteAttachmentZone';
+import { CustomSelect } from '../../components/ui/CustomSelect';
 
 function formatShortDate(iso?: string | null): string {
     if (!iso) return '—';
@@ -746,28 +747,26 @@ export default function ClientRequestsPortal() {
                     : `Bienvenido al centro de solicitudes de ${portalInfo.name}. Reporta errores o solicita mejoras pegando capturas directo con Ctrl + V.`;
 
     return (
-        <div className="min-h-screen bg-[#F6F7FC] text-slate-900">
-            {/* Crisp Top Hairline */}
-            <div className="h-[2.5px] w-full bg-gradient-to-r from-[#0f172a] via-[#3730a3] to-[#6d28d9]" />
-
-            {/* Crisp Executive Top Header */}
-            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+        <div className="min-h-screen bg-[#F1F4F9] text-slate-900">
+            {/* Executive Dark Midnight-Navy-Indigo Top Header (Arias CRM Signature — depth, never "flat paper") */}
+            <header className="sticky top-0 z-30 bg-gradient-to-r from-[#0B1120] via-[#131C3A] to-[#1E1B4B] text-white border-b border-white/10 shadow-[0_4px_20px_rgba(11,17,32,0.16)]">
+                <div className="h-[2px] w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-400/80" />
                 <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#0f172a] ring-1 ring-inset ring-white/10 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0 shadow-xs">
+                        <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 backdrop-blur-sm text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-sm sm:text-[15px] font-bold text-slate-950 truncate tracking-tight">
+                                <h1 className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
                                     {portalInfo.name}
                                 </h1>
-                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold tracking-wide">
+                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-indigo-400/15 border border-indigo-300/25 text-indigo-200 text-[10px] font-semibold tracking-wide">
                                     {portalInfo.software_name}
                                 </span>
                             </div>
-                            <p className="text-[11px] text-slate-500 truncate">
-                                Portal de Solicitudes · <span className="font-medium text-slate-700">{user.full_name}</span>
+                            <p className="text-[11px] text-slate-300/80 truncate">
+                                Portal de Solicitudes · <span className="font-medium text-white">{user.full_name}</span>
                             </p>
                         </div>
                     </div>
@@ -778,14 +777,14 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setShowTeammates(v => !v)}
-                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-xs font-medium text-white/90 transition-colors cursor-pointer"
                                     title="Personas de tu empresa con acceso a este tablero"
                                 >
-                                    <Users className="w-3.5 h-3.5 text-slate-400" />
+                                    <Users className="w-3.5 h-3.5 text-indigo-300" />
                                     {teammates.length} en tu equipo
                                 </button>
                                 {showTeammates && (
-                                    <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3.5 z-40">
+                                    <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 border border-slate-200 rounded-xl shadow-xl p-3.5 z-40">
                                         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                                             Acceso compartido ({portalInfo.name})
                                         </p>
@@ -805,16 +804,16 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => setShowNewModal(true)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0f172a] hover:bg-[#1e1b4b] ring-1 ring-inset ring-white/10 text-white text-xs sm:text-[13px] font-semibold transition-all shadow-xs cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 ring-1 ring-inset ring-white/20 text-white text-xs sm:text-[13px] font-semibold transition-all shadow-sm shadow-indigo-950/40 cursor-pointer"
                         >
-                            <Plus className="w-4 h-4 text-indigo-300" />
+                            <Plus className="w-4 h-4" />
                             <span>Nueva solicitud</span>
                         </button>
 
                         <button
                             type="button"
                             onClick={handleLogout}
-                            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                            className="p-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition-colors cursor-pointer"
                             title="Cerrar sesión"
                         >
                             <LogOut className="w-4 h-4" />
@@ -825,108 +824,109 @@ export default function ClientRequestsPortal() {
 
             {/* Main Container */}
             <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
-                {/* Compact 1-Line Guided Context & Inline Counters (Linear/Stripe style — zero bloated cards) */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pb-4 border-b border-slate-200/80">
-                    <div className="min-w-0">
+                {/* Unified Elevated Command Bar: Greeting + Inline Counters + Filters (crisp depth, zero clutter) */}
+                <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
+                    {/* Row 1: Guided Context + Inline Status Counters */}
+                    <div className="px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-100">
                         <p className="text-[13px] text-slate-600 leading-snug">
                             <span className="font-bold text-slate-950">Hola, {firstName}.</span>{' '}
                             {guidedSummaryText}
                         </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {attentionCount > 0 && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-[11px] font-semibold text-violet-700">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {attentionCount > 0 && (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-[11px] font-semibold text-violet-700">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
+                                    {attentionCount} por revisar
+                                </span>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('active')}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                            >
+                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                                <span className="font-bold tabular-nums text-slate-950">{activeLocked.length}</span> en curso
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('active')}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-violet-300 hover:bg-violet-50/40 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                            >
                                 <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
-                                {attentionCount} por revisar
-                            </span>
-                        )}
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('active')}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 hover:border-indigo-300 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
-                        >
-                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
-                            <span className="font-bold tabular-nums text-slate-950">{activeLocked.length}</span> en curso
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('active')}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 hover:border-violet-300 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
-                        >
-                            <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
-                            <span className="font-bold tabular-nums text-slate-950">{queued.length}</span> en cola
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('completed')}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 hover:border-emerald-300 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
-                        >
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            <span className="font-bold tabular-nums text-slate-950">{completed.length}</span> completadas
-                        </button>
-                    </div>
-                </div>
-
-                {/* Filter & Tabs Toolbar */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/60 self-start">
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('active')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                activeTab === 'active'
-                                    ? 'bg-white text-slate-950 shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                            Activas ({activeCount})
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('completed')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                activeTab === 'completed'
-                                    ? 'bg-white text-slate-950 shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                            Completadas ({completed.length})
-                        </button>
+                                <span className="font-bold tabular-nums text-slate-950">{queued.length}</span> en cola
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('completed')}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/40 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                            >
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                <span className="font-bold tabular-nums text-slate-950">{completed.length}</span> completadas
+                            </button>
+                        </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
-                            {(
-                                [
-                                    ['all', 'Todas'],
-                                    ['bug', 'Errores'],
-                                    ['feature', 'Mejoras'],
-                                ] as const
-                            ).map(([k, lbl]) => (
-                                <button
-                                    key={k}
-                                    type="button"
-                                    onClick={() => setTypeFilter(k)}
-                                    className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                                        typeFilter === k
-                                            ? 'bg-[#0f172a] text-white'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {lbl}
-                                </button>
-                            ))}
+                    {/* Row 2: Tabs + Type Filter + Search */}
+                    <div className="px-4 sm:px-5 py-2.5 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 self-start">
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('active')}
+                                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                    activeTab === 'active'
+                                        ? 'bg-white text-slate-950 shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Activas ({activeCount})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('completed')}
+                                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                    activeTab === 'completed'
+                                        ? 'bg-white text-slate-950 shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Completadas ({completed.length})
+                            </button>
                         </div>
 
-                        <div className="relative flex-1 sm:w-56">
-                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                            <input
-                                type="text"
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                placeholder="Buscar por código o título..."
-                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-500"
-                            />
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+                                {(
+                                    [
+                                        ['all', 'Todas'],
+                                        ['bug', 'Errores'],
+                                        ['feature', 'Mejoras'],
+                                    ] as const
+                                ).map(([k, lbl]) => (
+                                    <button
+                                        key={k}
+                                        type="button"
+                                        onClick={() => setTypeFilter(k)}
+                                        className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                                            typeFilter === k
+                                                ? 'bg-[#0f172a] text-white'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {lbl}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="relative flex-1 sm:w-56">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                    type="text"
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    placeholder="Buscar por código o título..."
+                                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-500"
+                                />
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1453,39 +1453,59 @@ export default function ClientRequestsPortal() {
                                 />
                             </div>
 
-                            {/* Module & Urgency */}
+                            {/* Module & Urgency (Modern Floating Dropdowns — zero native OS select) */}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                                         Módulo / Área
                                     </label>
-                                    <select
+                                    <CustomSelect
                                         value={newModule}
-                                        onChange={(e) => setNewModule(e.target.value)}
-                                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-slate-900"
-                                    >
-                                        <option value="">General</option>
-                                        {(portalInfo.modules || []).map((mod) => (
-                                            <option key={mod} value={mod}>
-                                                {mod}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        onChange={setNewModule}
+                                        searchable={(portalInfo.modules || []).length >= 7}
+                                        buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                        options={[
+                                            { value: '', label: 'General' },
+                                            ...(portalInfo.modules || []).map((mod) => ({
+                                                value: mod,
+                                                label: mod,
+                                            })),
+                                        ]}
+                                    />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                                         Impacto
                                     </label>
-                                    <select
+                                    <CustomSelect
                                         value={newUrgency}
-                                        onChange={(e) => setNewUrgency(e.target.value as ClientRequestUrgency)}
-                                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-slate-900"
-                                    >
-                                        <option value="low">Bajo</option>
-                                        <option value="normal">Normal</option>
-                                        <option value="high">Alto</option>
-                                        <option value="critical">Crítico (detiene operación)</option>
-                                    </select>
+                                        onChange={(val) => setNewUrgency(val as ClientRequestUrgency)}
+                                        searchable={false}
+                                        buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                        options={[
+                                            {
+                                                value: 'low',
+                                                label: 'Bajo',
+                                                icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />,
+                                            },
+                                            {
+                                                value: 'normal',
+                                                label: 'Normal',
+                                                icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" />,
+                                            },
+                                            {
+                                                value: 'high',
+                                                label: 'Alto',
+                                                icon: <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />,
+                                            },
+                                            {
+                                                value: 'critical',
+                                                label: 'Crítico (detiene operación)',
+                                                shortLabel: 'Crítico',
+                                                icon: <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />,
+                                            },
+                                        ]}
+                                    />
                                 </div>
                             </div>
 

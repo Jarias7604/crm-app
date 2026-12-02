@@ -52,6 +52,7 @@ import {
     extractFilesFromClipboard,
 } from '../../services/clientRequests';
 import { PasteAttachmentZone } from '../../components/portal/PasteAttachmentZone';
+import { CustomSelect } from '../../components/ui/CustomSelect';
 
 const PRESET_PORTAL_MODULES = [
     'Facturación / DTE',
@@ -712,38 +713,51 @@ export default function ClientRequestsHub() {
                             />
                         </div>
 
-                        <select
+                        <CustomSelect
                             value={accountFilter}
-                            onChange={(e) => setAccountFilter(e.target.value)}
-                            className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white"
-                        >
-                            <option value="all">Todas las empresas ({accounts.length})</option>
-                            {accounts.map(a => (
-                                <option key={a.id} value={a.id}>{a.name} ({a.software_name})</option>
-                            ))}
-                        </select>
+                            onChange={setAccountFilter}
+                            searchable={accounts.length >= 6}
+                            className="min-w-[170px]"
+                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                            options={[
+                                { value: 'all', label: `Todas las empresas (${accounts.length})` },
+                                ...accounts.map(a => ({
+                                    value: a.id,
+                                    label: `${a.name} (${a.software_name})`,
+                                    shortLabel: a.name,
+                                })),
+                            ]}
+                        />
 
-                        <select
+                        <CustomSelect
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
-                            className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white"
-                        >
-                            <option value="active">Activas (todas)</option>
-                            <option value="all">Todas (incl. completadas)</option>
-                            {CLIENT_REQUEST_STATUS_ORDER.map(st => (
-                                <option key={st} value={st}>{CLIENT_REQUEST_STATUS_META[st].label}</option>
-                            ))}
-                        </select>
+                            onChange={setStatusFilter}
+                            searchable={false}
+                            className="min-w-[165px]"
+                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                            options={[
+                                { value: 'active', label: 'Activas (todas)', icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> },
+                                { value: 'all', label: 'Todas (incl. completadas)', icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" /> },
+                                ...CLIENT_REQUEST_STATUS_ORDER.map(st => ({
+                                    value: st,
+                                    label: CLIENT_REQUEST_STATUS_META[st].label,
+                                    icon: <span className={`w-2 h-2 rounded-full inline-block ${CLIENT_REQUEST_STATUS_META[st].dotCls}`} />,
+                                })),
+                            ]}
+                        />
 
-                        <select
+                        <CustomSelect
                             value={typeFilter}
-                            onChange={(e) => setTypeFilter(e.target.value as any)}
-                            className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white"
-                        >
-                            <option value="all">Errores y Mejoras</option>
-                            <option value="bug">Solo Errores</option>
-                            <option value="feature">Solo Mejoras</option>
-                        </select>
+                            onChange={(val) => setTypeFilter(val as any)}
+                            searchable={false}
+                            className="min-w-[155px]"
+                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                            options={[
+                                { value: 'all', label: 'Errores y Mejoras' },
+                                { value: 'bug', label: 'Solo Errores', icon: <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> },
+                                { value: 'feature', label: 'Solo Mejoras', icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> },
+                            ]}
+                        />
 
                         <button
                             type="button"
@@ -1185,20 +1199,21 @@ export default function ClientRequestsHub() {
                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                                             Estado (salto libre)
                                         </label>
-                                        <select
+                                        <CustomSelect
                                             value={editStatus}
-                                            onChange={(e) => setEditStatus(e.target.value as ClientRequestStatus)}
-                                            className="w-full px-2.5 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
-                                        >
-                                            {CLIENT_REQUEST_STATUS_ORDER.map(st => {
+                                            onChange={(val) => setEditStatus(val as ClientRequestStatus)}
+                                            searchable={false}
+                                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                            options={CLIENT_REQUEST_STATUS_ORDER.map(st => {
                                                 const m = CLIENT_REQUEST_STATUS_META[st];
-                                                return (
-                                                    <option key={st} value={st}>
-                                                        {m.label}{m.isOptional ? ' (opcional)' : ''}
-                                                    </option>
-                                                );
+                                                return {
+                                                    value: st,
+                                                    label: `${m.label}${m.isOptional ? ' (opcional)' : ''}`,
+                                                    shortLabel: m.label,
+                                                    icon: <span className={`w-2 h-2 rounded-full inline-block ${m.dotCls}`} />,
+                                                };
                                             })}
-                                        </select>
+                                        />
                                     </div>
                                     <div>
                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
@@ -1208,23 +1223,26 @@ export default function ClientRequestsHub() {
                                             type="date"
                                             value={editDueDate}
                                             onChange={(e) => setEditDueDate(e.target.value)}
-                                            className="w-full px-2.5 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl"
+                                            className="w-full h-9 px-2.5 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
                                         />
                                     </div>
                                     <div>
                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                                             Responsable técnico
                                         </label>
-                                        <select
+                                        <CustomSelect
                                             value={editAssignee}
-                                            onChange={(e) => setEditAssignee(e.target.value)}
-                                            className="w-full px-2.5 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl"
-                                        >
-                                            <option value="">Sin asignar</option>
-                                            {staffProfiles.map(s => (
-                                                <option key={s.id} value={s.id}>{s.full_name}</option>
-                                            ))}
-                                        </select>
+                                            onChange={setEditAssignee}
+                                            searchable={staffProfiles.length >= 6}
+                                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                            options={[
+                                                { value: '', label: 'Sin asignar' },
+                                                ...staffProfiles.map(s => ({
+                                                    value: s.id,
+                                                    label: s.full_name,
+                                                })),
+                                            ]}
+                                        />
                                     </div>
                                 </div>
 
