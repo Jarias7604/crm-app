@@ -522,3 +522,33 @@ export function shouldNotifyClientOnTicketChange(params: {
     }
     return dueChanged;
 }
+
+export type PortalSectionFilter = 'all' | 'in_progress' | 'queued' | 'attention';
+
+/**
+ * Pure visibility resolver for the external Client Requests Portal summary pills
+ * (`en curso`, `en cola`, `por revisar`, `completadas`) and main tabs (`Activas`, `Completadas`).
+ */
+export function resolvePortalVisibleSections(
+    activeTab: 'active' | 'completed',
+    sectionFilter: PortalSectionFilter
+): {
+    showLocked: boolean;
+    showQueued: boolean;
+    showCompleted: boolean;
+    onlyAttention: boolean;
+} {
+    if (activeTab === 'completed') {
+        return { showLocked: false, showQueued: false, showCompleted: true, onlyAttention: false };
+    }
+    if (sectionFilter === 'in_progress') {
+        return { showLocked: true, showQueued: false, showCompleted: false, onlyAttention: false };
+    }
+    if (sectionFilter === 'queued') {
+        return { showLocked: false, showQueued: true, showCompleted: false, onlyAttention: false };
+    }
+    if (sectionFilter === 'attention') {
+        return { showLocked: true, showQueued: false, showCompleted: false, onlyAttention: true };
+    }
+    return { showLocked: true, showQueued: true, showCompleted: false, onlyAttention: false };
+}

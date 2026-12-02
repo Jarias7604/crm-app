@@ -226,7 +226,8 @@ export default function ClientRequestsHub() {
             : requests.filter(r => r.portal_account_id === accountFilter);
         return {
             queued: scoped.filter(r => r.status === 'queued').length,
-            in_progress: scoped.filter(r => r.status === 'in_progress' || r.status === 'in_review').length,
+            in_review: scoped.filter(r => r.status === 'in_review').length,
+            in_progress: scoped.filter(r => r.status === 'in_progress').length,
             waiting: scoped.filter(r => r.status === 'waiting_client').length,
             approval: scoped.filter(r => r.status === 'ready_for_approval').length,
             completed: scoped.filter(r => r.status === 'completed').length,
@@ -671,6 +672,9 @@ export default function ClientRequestsHub() {
                     <div className="flex flex-wrap items-center gap-1.5">
                         {[
                             { label: 'En cola', value: kpis.queued, dot: 'bg-slate-800', key: 'queued' },
+                            ...(kpis.in_review > 0
+                                ? [{ label: 'En revisión', value: kpis.in_review, dot: 'bg-violet-500', key: 'in_review' }]
+                                : []),
                             { label: 'En progreso', value: kpis.in_progress, dot: 'bg-indigo-600', key: 'in_progress' },
                             { label: 'Esperando cliente', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client' },
                             { label: 'Por aprobar', value: kpis.approval, dot: 'bg-violet-600', key: 'ready_for_approval' },

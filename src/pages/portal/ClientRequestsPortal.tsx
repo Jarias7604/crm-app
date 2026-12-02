@@ -33,11 +33,13 @@ import {
     CLIENT_REQUEST_URGENCY_META,
     getClientVisibleSteps,
     partitionClientRequests,
+    resolvePortalVisibleSections,
     type ClientRequestAttachment,
     type ClientRequestComment,
     type ClientRequestItem,
     type ClientRequestType,
     type ClientRequestUrgency,
+    type PortalSectionFilter,
 } from '../../utils/clientRequests';
 import {
     externalPortalService,
@@ -95,6 +97,7 @@ export default function ClientRequestsPortal() {
     const [requests, setRequests] = useState<ClientRequestItem[]>([]);
     const [loadingBoard, setLoadingBoard] = useState(false);
     const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
+    const [sectionFilter, setSectionFilter] = useState<PortalSectionFilter>('all');
     const [typeFilter, setTypeFilter] = useState<'all' | ClientRequestType>('all');
     const [searchTerm, setSearchTerm] = useState('');
 
@@ -401,6 +404,7 @@ export default function ClientRequestsPortal() {
             setNewAttachments([]);
             setNewUrgency('normal');
             setActiveTab('active');
+            setSectionFilter('all');
             toast.success(`Solicitud ${created.request_code} enviada a tu cola`);
         } catch (err: any) {
             toast.error(err.message || 'Error al crear la solicitud.');
@@ -734,10 +738,34 @@ export default function ClientRequestsPortal() {
 
     // ─── MAIN PORTAL BOARD (AUTHENTICATED EXTERNAL CLIENT) ────────────────────
     const activeCount = activeLocked.length + queued.length;
-    const attentionCount = requests.filter(r => r.status === 'ready_for_approval' || r.status === 'waiting_client').length;
+    const attentionItems = activeLocked.filter(
+        r => r.status === 'ready_for_approval' || r.status === 'waiting_client'
+    );
+    const attentionCount = attentionItems.length;
     const approvalCount = requests.filter(r => r.status === 'ready_for_approval').length;
     const waitingCount = requests.filter(r => r.status === 'waiting_client').length;
     const firstName = (user.full_name || '').trim().split(/\s+/)[0] || user.full_name;
+    const visibleSections = resolvePortalVisibleSections(activeTab, sectionFilter);
+    const displayedLocked = visibleSections.onlyAttention ? attentionItems : activeLocked;
+
+    const toggleSectionPill = (target: 'in_progress' | 'queued' | 'attention') => {
+        if (activeTab === 'active' && sectionFilter === target) {
+            setSectionFilter('all');
+        } else {
+            setActiveTab('active');
+            setSectionFilter(target);
+        }
+    };
+
+    const toggleCompletedPill = () => {
+        if (activeTab === 'completed') {
+            setActiveTab('active');
+            setSectionFilter('all');
+        } else {
+            setActiveTab('completed');
+            setSectionFilter('all');
+        }
+    };
 
     const guidedSummaryText = approvalCount > 0
         ? `Tienes ${approvalCount} entrega${approvalCount > 1 ? 's' : ''} lista${approvalCount > 1 ? 's' : ''} para tu aprobación. Haz clic en la fila resaltada para probar y cerrar.`
@@ -837,63 +865,113 @@ export default function ClientRequestsPortal() {
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             {attentionCount > 0 && (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-[11px] font-semibold text-violet-700">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
-                                    {attentionCount} por revisar
-                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => toggleSectionPill('attention')}
+                                    aria-pressed={activeTab === 'active' && sectionFilter === 'attention'}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer ${
+                                        activeTab === 'active' && sectionFilter === 'attention'
+                                            ? 'bg-violet-700 border-violet-700 text-white shadow-xs'
+                                            : 'bg-violet-50 border-violet-200 hover:border-violet-400 text-violet-700'
+                                    }`}
+                                >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'active' && sectionFilter === 'attention' ? 'bg-white' : 'bg-violet-600'}`} />
+                                    <span className="font-bold tabular-nums">{attentionCount}</span> por revisar
+                                </button>
                             )}
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('active')}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                                onClick={() => toggleSectionPill('in_progress')}
+                                aria-pressed={activeTab === 'active' && sectionFilter === 'in_progress'}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                    activeTab === 'active' && sectionFilter === 'in_progress'
+                                        ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-xs'
+                                        : 'bg-slate-50 border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40 text-slate-600'
+                                }`}
                             >
-                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
-                                <span className="font-bold tabular-nums text-slate-950">{activeLocked.length}</span> en curso
+                                <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'active' && sectionFilter === 'in_progress' ? 'bg-indigo-400' : 'bg-indigo-600'}`} />
+                                <span className={`font-bold tabular-nums ${activeTab === 'active' && sectionFilter === 'in_progress' ? 'text-white' : 'text-slate-950'}`}>{activeLocked.length}</span> en curso
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('active')}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-violet-300 hover:bg-violet-50/40 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                                onClick={() => toggleSectionPill('queued')}
+                                aria-pressed={activeTab === 'active' && sectionFilter === 'queued'}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                    activeTab === 'active' && sectionFilter === 'queued'
+                                        ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-xs'
+                                        : 'bg-slate-50 border-slate-200/80 hover:border-violet-300 hover:bg-violet-50/40 text-slate-600'
+                                }`}
                             >
-                                <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
-                                <span className="font-bold tabular-nums text-slate-950">{queued.length}</span> en cola
+                                <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'active' && sectionFilter === 'queued' ? 'bg-violet-400' : 'bg-violet-600'}`} />
+                                <span className={`font-bold tabular-nums ${activeTab === 'active' && sectionFilter === 'queued' ? 'text-white' : 'text-slate-950'}`}>{queued.length}</span> en cola
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('completed')}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/40 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                                onClick={toggleCompletedPill}
+                                aria-pressed={activeTab === 'completed'}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                    activeTab === 'completed'
+                                        ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-xs'
+                                        : 'bg-slate-50 border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/40 text-slate-600'
+                                }`}
                             >
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                <span className="font-bold tabular-nums text-slate-950">{completed.length}</span> completadas
+                                <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'completed' ? 'bg-emerald-400' : 'bg-emerald-500'}`} />
+                                <span className={`font-bold tabular-nums ${activeTab === 'completed' ? 'text-white' : 'text-slate-950'}`}>{completed.length}</span> completadas
                             </button>
                         </div>
                     </div>
 
                     {/* Row 2: Tabs + Type Filter + Search */}
                     <div className="px-4 sm:px-5 py-2.5 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 self-start">
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab('active')}
-                                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                    activeTab === 'active'
-                                        ? 'bg-white text-slate-950 shadow-2xs'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                            >
-                                Activas ({activeCount})
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab('completed')}
-                                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                    activeTab === 'completed'
-                                        ? 'bg-white text-slate-950 shadow-2xs'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                            >
-                                Completadas ({completed.length})
-                            </button>
+                        <div className="flex flex-wrap items-center gap-2 self-start">
+                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setActiveTab('active');
+                                        setSectionFilter('all');
+                                    }}
+                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                        activeTab === 'active'
+                                            ? 'bg-white text-slate-950 shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    Activas ({activeCount})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setActiveTab('completed');
+                                        setSectionFilter('all');
+                                    }}
+                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                        activeTab === 'completed'
+                                            ? 'bg-white text-slate-950 shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    Completadas ({completed.length})
+                                </button>
+                            </div>
+
+                            {activeTab === 'active' && sectionFilter !== 'all' && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSectionFilter('all')}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[11px] font-semibold transition-colors cursor-pointer"
+                                    title="Quitar filtro y mostrar todas las activas"
+                                >
+                                    <span>
+                                        {sectionFilter === 'in_progress'
+                                            ? 'Viendo: Solo en curso'
+                                            : sectionFilter === 'queued'
+                                                ? 'Viendo: Solo en cola'
+                                                : 'Viendo: Por revisar'}
+                                    </span>
+                                    <X className="w-3 h-3" />
+                                </button>
+                            )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -938,10 +1016,10 @@ export default function ClientRequestsPortal() {
                     <div className="bg-white border border-slate-200 rounded-2xl p-16 flex items-center justify-center">
                         <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
                     </div>
-                ) : activeTab === 'active' ? (
+                ) : !visibleSections.showCompleted ? (
                     <div className="space-y-7">
                         {/* ZONE 1: IN PROGRESS / LOCKED ORDER */}
-                        {activeLocked.length > 0 && (
+                        {visibleSections.showLocked && (displayedLocked.length > 0 || sectionFilter === 'in_progress' || sectionFilter === 'attention') && (
                             <section className="space-y-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                                     <div className="flex items-center gap-2">
@@ -949,7 +1027,9 @@ export default function ClientRequestsPortal() {
                                             <Lock className="w-3 h-3" />
                                         </span>
                                         <h2 className="text-xs font-extrabold uppercase tracking-wider text-indigo-950">
-                                            En curso · Orden bloqueado ({activeLocked.length})
+                                            {visibleSections.onlyAttention
+                                                ? `Requieren tu revisión (${displayedLocked.length})`
+                                                : `En curso · Orden bloqueado (${displayedLocked.length})`}
                                         </h2>
                                     </div>
                                     <span className="text-[11px] text-slate-500">
@@ -957,6 +1037,22 @@ export default function ClientRequestsPortal() {
                                     </span>
                                 </div>
 
+                                {displayedLocked.length === 0 ? (
+                                    <div className="bg-white border border-dashed border-indigo-200/90 rounded-2xl p-8 text-center">
+                                        <p className="text-sm font-semibold text-slate-700">
+                                            {visibleSections.onlyAttention
+                                                ? 'No tienes solicitudes pendientes de tu revisión.'
+                                                : 'No hay solicitudes en curso en este momento.'}
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSectionFilter('all')}
+                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                        >
+                                            Ver todas las activas ({activeCount})
+                                        </button>
+                                    </div>
+                                ) : (
                                 <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                                     {/* Desktop Table Header */}
                                     <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
@@ -969,7 +1065,7 @@ export default function ClientRequestsPortal() {
                                         <span className="text-right">Estado</span>
                                     </div>
                                     <div className="divide-y divide-slate-100">
-                                        {activeLocked.map((req) => {
+                                        {displayedLocked.map((req) => {
                                             const st = CLIENT_REQUEST_STATUS_META[req.status];
                                             const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
                                             const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
@@ -1075,10 +1171,12 @@ export default function ClientRequestsPortal() {
                                         })}
                                     </div>
                                 </div>
+                                )}
                             </section>
                         )}
 
                         {/* ZONE 2: CLIENT-PRIORITIZED QUEUE (DRAG & DROP ENABLED) */}
+                        {visibleSections.showQueued && (
                         <section className="space-y-2.5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-1">
                                 <div className="flex items-center gap-2">
@@ -1303,6 +1401,7 @@ export default function ClientRequestsPortal() {
                                 </div>
                             )}
                         </section>
+                        )}
                     </div>
                 ) : (
                     /* TAB 2: COMPLETED REQUESTS */

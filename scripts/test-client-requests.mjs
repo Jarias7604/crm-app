@@ -178,3 +178,43 @@ test('Anti-chat guardrails block comments on completed requests server-side and 
     assert.match(portalSrc, /Alcance original de la solicitud/);
     assert.equal(portalSrc.includes('<select'), false, 'ClientRequestsPortal must use modern CustomSelect instead of native <select>');
 });
+
+test('Portal summary status pills filter exclusively between En curso, En cola, Por revisar, and Completadas', () => {
+    assert.deepEqual(mod.resolvePortalVisibleSections('active', 'all'), {
+        showLocked: true,
+        showQueued: true,
+        showCompleted: false,
+        onlyAttention: false,
+    });
+    assert.deepEqual(mod.resolvePortalVisibleSections('active', 'in_progress'), {
+        showLocked: true,
+        showQueued: false,
+        showCompleted: false,
+        onlyAttention: false,
+    });
+    assert.deepEqual(mod.resolvePortalVisibleSections('active', 'queued'), {
+        showLocked: false,
+        showQueued: true,
+        showCompleted: false,
+        onlyAttention: false,
+    });
+    assert.deepEqual(mod.resolvePortalVisibleSections('active', 'attention'), {
+        showLocked: true,
+        showQueued: false,
+        showCompleted: false,
+        onlyAttention: true,
+    });
+    assert.deepEqual(mod.resolvePortalVisibleSections('completed', 'in_progress'), {
+        showLocked: false,
+        showQueued: false,
+        showCompleted: true,
+        onlyAttention: false,
+    });
+
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+    assert.match(portalSrc, /toggleSectionPill\('in_progress'\)/);
+    assert.match(portalSrc, /toggleSectionPill\('queued'\)/);
+    assert.match(portalSrc, /toggleCompletedPill/);
+    assert.match(portalSrc, /visibleSections\.showLocked/);
+    assert.match(portalSrc, /visibleSections\.showQueued/);
+});
