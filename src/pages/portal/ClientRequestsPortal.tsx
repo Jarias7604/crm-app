@@ -824,79 +824,48 @@ export default function ClientRequestsPortal() {
             </header>
 
             {/* Main Container */}
-            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6">
-                {/* Executive Summary & Guided Context Bar (Stripe/Linear clean — zero AI pastel boxes) */}
-                <section className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80">
-                        <div className="p-5 sm:px-6 sm:py-5 space-y-1 flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-semibold text-indigo-700 tracking-wide">
-                                    Resumen de solicitudes
-                                </span>
-                                {attentionCount > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 text-[10px] font-semibold">
-                                        {attentionCount} requiere tu atención
-                                    </span>
-                                )}
-                            </div>
-                            <h2 className="text-[17px] sm:text-lg font-bold text-slate-950 tracking-tight">
-                                Hola, {firstName}
-                            </h2>
-                            <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed max-w-2xl">
-                                {guidedSummaryText}
-                            </p>
-                        </div>
-
-                        {/* Unified Segmented Metric Strip (pure white, hairline dividers, tabular-nums) */}
-                        <div className="grid grid-cols-3 divide-x divide-slate-200/80 shrink-0 bg-slate-50/40 lg:bg-white">
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab('active')}
-                                className="px-5 py-4 lg:py-5 text-left hover:bg-slate-50/90 transition-colors cursor-pointer min-w-[116px] group"
-                            >
-                                <div className="flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
-                                    <span className="text-[11px] font-medium text-slate-500 group-hover:text-slate-800 transition-colors">
-                                        En curso
-                                    </span>
-                                </div>
-                                <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
-                                    {activeLocked.length}
-                                </p>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab('active')}
-                                className="px-5 py-4 lg:py-5 text-left hover:bg-slate-50/90 transition-colors cursor-pointer min-w-[116px] group"
-                            >
-                                <div className="flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
-                                    <span className="text-[11px] font-medium text-slate-500 group-hover:text-slate-800 transition-colors">
-                                        En cola
-                                    </span>
-                                </div>
-                                <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
-                                    {queued.length}
-                                </p>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab('completed')}
-                                className="px-5 py-4 lg:py-5 text-left hover:bg-slate-50/90 transition-colors cursor-pointer min-w-[116px] group"
-                            >
-                                <div className="flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                    <span className="text-[11px] font-medium text-slate-500 group-hover:text-slate-800 transition-colors">
-                                        Completadas
-                                    </span>
-                                </div>
-                                <p className="text-2xl font-bold tabular-nums tracking-tight text-slate-950 mt-1">
-                                    {completed.length}
-                                </p>
-                            </button>
-                        </div>
+            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+                {/* Compact 1-Line Guided Context & Inline Counters (Linear/Stripe style — zero bloated cards) */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pb-4 border-b border-slate-200/80">
+                    <div className="min-w-0">
+                        <p className="text-[13px] text-slate-600 leading-snug">
+                            <span className="font-bold text-slate-950">Hola, {firstName}.</span>{' '}
+                            {guidedSummaryText}
+                        </p>
                     </div>
-                </section>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {attentionCount > 0 && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-[11px] font-semibold text-violet-700">
+                                <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
+                                {attentionCount} por revisar
+                            </span>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('active')}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 hover:border-indigo-300 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                            <span className="font-bold tabular-nums text-slate-950">{activeLocked.length}</span> en curso
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('active')}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 hover:border-violet-300 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
+                            <span className="font-bold tabular-nums text-slate-950">{queued.length}</span> en cola
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('completed')}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/90 hover:border-emerald-300 text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            <span className="font-bold tabular-nums text-slate-950">{completed.length}</span> completadas
+                        </button>
+                    </div>
+                </div>
 
                 {/* Filter & Tabs Toolbar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
