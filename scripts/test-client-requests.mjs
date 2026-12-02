@@ -113,4 +113,58 @@ test('Edge Function client-requests-portal exists, keeps verify_jwt = false in c
     assert.match(fnSrc, /if \(row\.status !== "queued"\)/);
     assert.match(fnSrc, /sanitizeRequestForClient/);
     assert.match(fnSrc, /\.eq\("is_internal", false\)/);
+    assert.match(fnSrc, /get_linked_request_for_ticket/);
+    assert.match(fnSrc, /source:\s*"client_portal"/);
+});
+
+test('Lean Chain Sync maps Tickets <-> Client Requests deterministically (bugs fast-close, features enter ready_for_approval)', () => {
+    assert.equal(mod.mapTicketStatusToClientRequest('new', 'bug', 'queued', false), 'queued');
+    assert.equal(mod.mapTicketStatusToClientRequest('open', 'bug', 'queued', false), 'in_progress');
+    assert.equal(mod.mapTicketStatusToClientRequest('pending', 'feature', 'in_progress', false), 'waiting_client');
+    assert.equal(mod.mapTicketStatusToClientRequest('resolved', 'bug', 'in_progress', false), 'completed');
+    assert.equal(mod.mapTicketStatusToClientRequest('resolved', 'feature', 'in_progress', false), 'ready_for_approval');
+    assert.equal(mod.mapTicketStatusToClientRequest('resolved', 'feature', 'ready_for_approval', true), 'completed');
+    assert.equal(mod.mapTicketStatusToClientRequest('closed', 'feature', 'ready_for_approval', false), 'completed');
+
+    assert.equal(mod.mapClientRequestStatusToTicket('queued'), 'new');
+    assert.equal(mod.mapClientRequestStatusToTicket('in_progress'), 'open');
+    assert.equal(mod.mapClientRequestStatusToTicket('waiting_client'), 'pending');
+    assert.equal(mod.mapClientRequestStatusToTicket('ready_for_approval'), 'resolved');
+    assert.equal(mod.mapClientRequestStatusToTicket('completed'), 'closed');
+});
+
+test('Anti-spam email guard only notifies clients on meaningful ticket milestones or due date updates', () => {
+    assert.equal(
+        mod.shouldNotifyClientOnTicketChange({ previousStatus: 'new', nextStatus: 'new', previousDueDate: null, nextDueDate: null }),
+        false
+    );
+    assert.equal(
+        mod.shouldNotifyClientOnTicketChange({ previousStatus: 'new', nextStatus: 'open', previousDueDate: null, nextDueDate: null }),
+        true
+    );
+    assert.equal(
+        mod.shouldNotifyClientOnTicketChange({ previousStatus: 'open', nextStatus: 'open', previousDueDate: '2026-12-04T18:00:00Z', nextDueDate: '2026-12-05T18:00:00Z' }),
+        true
+    );
+    assert.equal(
+        mod.shouldNotifyClientOnTicketChange({ previousStatus: 'open', nextStatus: 'resolved', previousDueDate: null, nextDueDate: null }),
+        true
+    );
+});
+
+test('Chain sync SQL migration and TicketPanel privacy guards remain intact (internal notes NEVER cross to portal)', () => {
+    const migSql = fs.readFileSync(
+        path.resolve('supabase/migrations/20261202000000_client_requests_tickets_chain_sync.sql'),
+        'utf8'
+    );
+    const panelSrc = fs.readFileSync(
+        path.resolve('src/pages/support/components/TicketPanel.tsx'),
+        'utf8'
+    );
+
+    assert.match(migSql, /pg_trigger_depth\(\) > 1/);
+    assert.match(migSql, /IF COALESCE\(NEW\.is_internal, true\) = true THEN\s+RETURN NEW;/);
+    assert.match(migSql, /trg_chain_sync_ticket_to_client_request/);
+    assert.match(migSql, /trg_chain_sync_client_request_to_ticket/);
+    assert.match(panelSrc, /useState\(isPortalTicket\)/);
 });

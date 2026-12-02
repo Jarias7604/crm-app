@@ -85,6 +85,7 @@ export interface ClientRequestItem {
     approved_by_name?: string | null;
     approved_at?: string | null;
     completed_at?: string | null;
+    linked_ticket_id?: string | null;
     requested_at: string;
     created_at: string;
     updated_at: string;
@@ -451,4 +452,73 @@ export function partitionClientRequests<T extends Pick<ClientRequestItem, 'id' |
     });
 
     return { activeLocked, queued, completed };
+}
+
+/**
+ * Pure chain-sync status mapping helpers (mirrors PostgreSQL triggers in
+ * 20261202000000_client_requests_tickets_chain_sync.sql).
+ */
+export type LinkedTicketStatus = 'new' | 'open' | 'pending' | 'resolved' | 'closed';
+
+export function mapTicketStatusToClientRequest(
+    ticketStatus: LinkedTicketStatus,
+    requestType: ClientRequestType,
+    currentReqStatus: ClientRequestStatus = 'queued',
+    alreadyApproved = false
+): ClientRequestStatus {
+    switch (ticketStatus) {
+        case 'new':
+            return currentReqStatus === 'in_review' ? 'in_review' : 'queued';
+        case 'open':
+            return 'in_progress';
+        case 'pending':
+            return 'waiting_client';
+        case 'resolved':
+            if (requestType === 'feature' && !alreadyApproved) {
+                return 'ready_for_approval';
+            }
+            return 'completed';
+        case 'closed':
+            return 'completed';
+        default:
+            return currentReqStatus;
+    }
+}
+
+export function mapClientRequestStatusToTicket(reqStatus: ClientRequestStatus): LinkedTicketStatus {
+    switch (reqStatus) {
+        case 'queued':
+            return 'new';
+        case 'in_review':
+        case 'in_progress':
+            return 'open';
+        case 'waiting_client':
+            return 'pending';
+        case 'ready_for_approval':
+            return 'resolved';
+        case 'completed':
+            return 'closed';
+        default:
+            return 'new';
+    }
+}
+
+/**
+ * Anti-spam rule: only email external clients when a ticket moves to a
+ * meaningful customer-facing milestone (never on raw 'new' or no-op saves).
+ */
+export function shouldNotifyClientOnTicketChange(params: {
+    previousStatus: LinkedTicketStatus;
+    nextStatus: LinkedTicketStatus;
+    previousDueDate?: string | null;
+    nextDueDate?: string | null;
+}): boolean {
+    const statusChanged = params.previousStatus !== params.nextStatus;
+    const prevDay = (params.previousDueDate || '').slice(0, 10);
+    const nextDay = (params.nextDueDate || '').slice(0, 10);
+    const dueChanged = prevDay !== nextDay && Boolean(nextDay);
+    if (statusChanged && ['open', 'pending', 'resolved', 'closed'].includes(params.nextStatus)) {
+        return true;
+    }
+    return dueChanged;
 }

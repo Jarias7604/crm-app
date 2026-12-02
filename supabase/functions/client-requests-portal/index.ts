@@ -592,26 +592,67 @@ serve(async (req) => {
     }
 
     // ─── 4. STAFF ACTIONS (Verified via Supabase Auth JWT) ───────────────────
+    if (action === "get_linked_request_for_ticket") {
+      const staff = await verifyStaffAuth(req, supabase);
+      if (!staff) return json({ error: "No autorizado" }, 401);
+
+      const ticketId = String(body?.ticket_id || "");
+      if (!ticketId) return json({ error: "ticket_id requerido" }, 400);
+
+      const { data: reqRow } = await supabase
+        .from("client_requests")
+        .select(`
+          id, company_id, portal_account_id, linked_ticket_id,
+          requester_name, requester_email, request_code, request_type,
+          title, module_name, status, client_priority_rank, urgency,
+          due_date, attachments, approved_by_name, approved_at, requested_at,
+          account:client_portal_accounts(id, name, slug, software_name)
+        `)
+        .eq("linked_ticket_id", ticketId)
+        .maybeSingle();
+
+      if (!reqRow) return json({ request: null });
+      if (staff.profile.role !== "super_admin" && reqRow.company_id !== staff.profile.company_id) {
+        return json({ error: "Sin permisos sobre esta empresa" }, 403);
+      }
+
+      const signedAttachments = await signAttachments(supabase, reqRow.attachments || []);
+      return json({
+        request: {
+          ...reqRow,
+          attachments: signedAttachments,
+        },
+      });
+    }
+
     if (action === "notify_status_change") {
       const staff = await verifyStaffAuth(req, supabase);
       if (!staff) return json({ error: "No autorizado" }, 401);
 
       const requestId = String(body?.request_id || "");
+      const ticketId = String(body?.ticket_id || "");
       const notifyAllCompany = Boolean(body?.notify_all_company_users);
       const customMessage = body?.custom_message ? String(body.custom_message).trim() : null;
       const appOrigin = String(body?.origin || "https://www.ariascrm.com").replace(/\/$/, "");
 
-      const { data: reqRow } = await supabase
+      let reqQuery = supabase
         .from("client_requests")
         .select(`
-          id, company_id, portal_account_id, requester_name, requester_email,
+          id, company_id, portal_account_id, linked_ticket_id, requester_name, requester_email,
           request_code, request_type, title, status, due_date,
           account:client_portal_accounts(id, name, slug, software_name)
-        `)
-        .eq("id", requestId)
-        .maybeSingle();
+        `);
+      if (requestId) {
+        reqQuery = reqQuery.eq("id", requestId);
+      } else if (ticketId) {
+        reqQuery = reqQuery.eq("linked_ticket_id", ticketId);
+      } else {
+        return json({ error: "request_id o ticket_id requerido" }, 400);
+      }
 
-      if (!reqRow) return json({ error: "Solicitud no encontrada" }, 404);
+      const { data: reqRow } = await reqQuery.maybeSingle();
+
+      if (!reqRow) return json({ sent: false, recipients: [], skipped: true, reason: "Solicitud no vinculada" });
       if (staff.profile.role !== "super_admin" && reqRow.company_id !== staff.profile.company_id) {
         return json({ error: "Sin permisos sobre esta empresa" }, 403);
       }
@@ -913,6 +954,53 @@ serve(async (req) => {
 
       if (createErr) throw createErr;
 
+      // Lean single-engine chain: automatically create & link the operational Ticket in public.tickets
+      const ticketPriority =
+        urgency === "critical" ? "urgent" : urgency === "high" ? "high" : urgency === "low" ? "low" : "medium";
+      let linkedTicketId: string | null = null;
+      try {
+        const { data: createdTicket, error: ticketErr } = await supabase
+          .from("tickets")
+          .insert({
+            company_id: account.company_id,
+            title: `[${nextCode}] ${title}`,
+            description,
+            status: "new",
+            priority: ticketPriority,
+            lead_name: `🌐 ${account.name} · ${nextCode}`,
+            metadata: {
+              source: "client_portal",
+              client_request_id: created.id,
+              client_request_code: nextCode,
+              portal_account_id: account.id,
+              portal_account_name: account.name,
+              portal_slug: account.slug,
+              software_name: account.software_name,
+              request_type: requestType,
+              module_name: moduleName,
+              requester_name: portalUser.full_name,
+              requester_email: portalUser.email,
+              client_priority_rank: nextRank,
+              portal_status: "queued",
+              portal_attachments: attachments,
+            },
+          })
+          .select("id")
+          .single();
+
+        if (!ticketErr && createdTicket?.id) {
+          linkedTicketId = createdTicket.id;
+          await supabase
+            .from("client_requests")
+            .update({ linked_ticket_id: linkedTicketId })
+            .eq("id", created.id);
+        } else if (ticketErr) {
+          console.error("[client-requests-portal] Auto-ticket link failed:", ticketErr);
+        }
+      } catch (tErr) {
+        console.error("[client-requests-portal] Auto-ticket exception:", tErr);
+      }
+
       await supabase.from("client_request_comments").insert({
         company_id: account.company_id,
         request_id: created.id,
@@ -925,7 +1013,7 @@ serve(async (req) => {
 
       return json({
         request: {
-          ...sanitizeRequestForClient(created),
+          ...sanitizeRequestForClient({ ...created, linked_ticket_id: linkedTicketId }),
           attachments: await signAttachments(supabase, created.attachments || []),
         },
       });

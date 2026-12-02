@@ -530,7 +530,8 @@ export const clientRequestsAdminService = {
     },
 
     async notifyClientStatusChange(params: {
-        requestId: string;
+        requestId?: string;
+        ticketId?: string;
         notifyAllCompanyUsers?: boolean;
         customMessage?: string;
     }) {
@@ -539,15 +540,29 @@ export const clientRequestsAdminService = {
             recipients: string[];
             email_id: string | null;
             error: string | null;
+            skipped?: boolean;
         }>(
             {
                 action: 'notify_status_change',
-                request_id: params.requestId,
+                request_id: params.requestId || undefined,
+                ticket_id: params.ticketId || undefined,
                 notify_all_company_users: Boolean(params.notifyAllCompanyUsers),
                 custom_message: params.customMessage || null,
                 origin: typeof window !== 'undefined' ? window.location.origin : 'https://www.ariascrm.com',
             },
             true
         );
+    },
+
+    async getLinkedRequestForTicket(ticketId: string): Promise<(ClientRequestItem & { account?: { id: string; name: string; slug: string; software_name: string } | null }) | null> {
+        try {
+            const res = await callPortalEdge<{ request: any }>(
+                { action: 'get_linked_request_for_ticket', ticket_id: ticketId },
+                true
+            );
+            return res?.request || null;
+        } catch {
+            return null;
+        }
     },
 };

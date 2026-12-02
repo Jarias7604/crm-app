@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
@@ -26,6 +27,8 @@ import {
     Check,
     ChevronDown,
     Pencil,
+    Link2,
+    Presentation,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
@@ -84,6 +87,7 @@ function formatDateShort(iso?: string | null): string {
 }
 
 export default function ClientRequestsHub() {
+    const navigate = useNavigate();
     const { profile } = useAuth();
     const companyId = useMemo(
         () => localStorage.getItem('simulated_company_id') || profile?.company_id || '',
@@ -102,6 +106,7 @@ export default function ClientRequestsHub() {
     const [accountFilter, setAccountFilter] = useState<string>('all');
     const [statusFilter, setStatusFilter] = useState<string>('active');
     const [typeFilter, setTypeFilter] = useState<'all' | ClientRequestType>('all');
+    const [onlyMine, setOnlyMine] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
 
     // Selected request drawer
@@ -208,16 +213,24 @@ export default function ClientRequestsHub() {
         }
     };
 
-    // ─── KPIs & Filtering ─────────────────────────────────────────────────────
+    // ─── KPIs & Filtering (Scoped to selected company pill for client review calls) ─
+    const selectedAccount = useMemo(
+        () => (accountFilter === 'all' ? null : accounts.find(a => a.id === accountFilter) || null),
+        [accounts, accountFilter]
+    );
+
     const kpis = useMemo(() => {
+        const scoped = accountFilter === 'all'
+            ? requests
+            : requests.filter(r => r.portal_account_id === accountFilter);
         return {
-            queued: requests.filter(r => r.status === 'queued').length,
-            in_progress: requests.filter(r => r.status === 'in_progress' || r.status === 'in_review').length,
-            waiting: requests.filter(r => r.status === 'waiting_client').length,
-            approval: requests.filter(r => r.status === 'ready_for_approval').length,
-            completed: requests.filter(r => r.status === 'completed').length,
+            queued: scoped.filter(r => r.status === 'queued').length,
+            in_progress: scoped.filter(r => r.status === 'in_progress' || r.status === 'in_review').length,
+            waiting: scoped.filter(r => r.status === 'waiting_client').length,
+            approval: scoped.filter(r => r.status === 'ready_for_approval').length,
+            completed: scoped.filter(r => r.status === 'completed').length,
         };
-    }, [requests]);
+    }, [requests, accountFilter]);
 
     const filteredRequests = useMemo(() => {
         const q = searchTerm.trim().toLowerCase();
@@ -233,6 +246,7 @@ export default function ClientRequestsHub() {
         return requests
             .filter(r => {
                 if (accountFilter !== 'all' && r.portal_account_id !== accountFilter) return false;
+                if (onlyMine && profile?.id && r.assigned_to !== profile.id) return false;
                 if (typeFilter !== 'all' && r.request_type !== typeFilter) return false;
                 if (statusFilter === 'active' && r.status === 'completed') return false;
                 if (statusFilter !== 'all' && statusFilter !== 'active' && r.status !== statusFilter) return false;
@@ -251,7 +265,7 @@ export default function ClientRequestsHub() {
                 }
                 return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
             });
-    }, [requests, accountFilter, statusFilter, typeFilter, searchTerm]);
+    }, [requests, accountFilter, onlyMine, profile?.id, statusFilter, typeFilter, searchTerm]);
 
     // ─── Save Request Update + Optional Resend Email Notification ──────────────
     const handleSaveRequestUpdate = async () => {
@@ -583,6 +597,63 @@ export default function ClientRequestsHub() {
 
             {activeTab === 'requests' ? (
                 <>
+                    {/* 1-Click Company Pills + Modo Reunión (clean client review without leaking other clients) */}
+                    {accounts.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-2xl px-3.5 py-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountFilter('all')}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                        accountFilter === 'all'
+                                            ? 'bg-slate-900 text-white shadow-2xs'
+                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                    }`}
+                                >
+                                    Todas ({requests.filter(r => r.status !== 'completed').length})
+                                </button>
+                                {accounts.map((acc) => {
+                                    const openCount = requests.filter(
+                                        r => r.portal_account_id === acc.id && r.status !== 'completed'
+                                    ).length;
+                                    const active = accountFilter === acc.id;
+                                    return (
+                                        <button
+                                            key={acc.id}
+                                            type="button"
+                                            onClick={() => setAccountFilter(active ? 'all' : acc.id)}
+                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                                active
+                                                    ? 'bg-slate-900 text-white shadow-2xs'
+                                                    : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                            }`}
+                                        >
+                                            <span>{acc.name}</span>
+                                            <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
+                                                active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'
+                                            }`}>
+                                                {openCount}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {selectedAccount && (
+                                <a
+                                    href={`/portal/solicitudes/${selectedAccount.slug}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-2xs transition-colors shrink-0"
+                                    title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
+                                >
+                                    <Presentation className="w-3.5 h-3.5" />
+                                    Modo Reunión · {selectedAccount.name}
+                                </a>
+                            )}
+                        </div>
+                    )}
+
                     {/* KPI Strip */}
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                         {[
@@ -653,6 +724,18 @@ export default function ClientRequestsHub() {
                             <option value="bug">Solo Errores</option>
                             <option value="feature">Solo Mejoras</option>
                         </select>
+
+                        <button
+                            type="button"
+                            onClick={() => setOnlyMine(prev => !prev)}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+                                onlyMine
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            }`}
+                        >
+                            Mis asignadas
+                        </button>
                     </div>
 
                     {/* Requests List */}
@@ -759,6 +842,20 @@ export default function ClientRequestsHub() {
                                                             <Paperclip className="w-3 h-3" />
                                                             {req.attachments.length}
                                                         </span>
+                                                    )}
+                                                    {req.linked_ticket_id && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                navigate(`/support/tickets?ticket=${req.linked_ticket_id}`);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold transition-colors cursor-pointer"
+                                                            title="Sincronizado en cadena con Tickets — clic para abrir el Ticket técnico"
+                                                        >
+                                                            <Link2 className="w-2.5 h-2.5" />
+                                                            Ticket
+                                                        </button>
                                                     )}
                                                 </div>
                                                 <p className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">{req.title}</p>
@@ -1041,6 +1138,26 @@ export default function ClientRequestsHub() {
 
                         {/* Body */}
                         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                            {/* Chain Sync Strip -> Direct link to Tickets */}
+                            {selectedReq.linked_ticket_id && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-200/80 rounded-xl px-3.5 py-2.5">
+                                    <div className="flex items-center gap-2 text-xs text-indigo-900">
+                                        <Link2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                                        <span>
+                                            <strong>Sincronizado en cadena con Tickets:</strong> cualquier cambio aquí o en Tickets se refleja en ambos lados automáticamente.
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate(`/support/tickets?ticket=${selectedReq.linked_ticket_id}`)}
+                                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                    >
+                                        Abrir Ticket
+                                        <ExternalLink className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            )}
+
                             {/* Quick Status & Delivery Controls */}
                             <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3.5">
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

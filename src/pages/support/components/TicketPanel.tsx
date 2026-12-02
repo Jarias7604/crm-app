@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Edit2, Save, RefreshCw, ChevronRight, ChevronDown, UserCheck, MessageSquare, Lock, CalendarDays, Activity, ShieldCheck, CheckCircle2, Send, Search, Trash2, AlertTriangle, Clock, Paperclip, Image, FileVideo, ExternalLink, Microscope, Lightbulb, SearchCode, FileUp, FileBadge2, UploadCloud, Check, Plus, Bell } from 'lucide-react';
+import { X, Edit2, Save, RefreshCw, ChevronRight, ChevronDown, UserCheck, MessageSquare, Lock, CalendarDays, Activity, ShieldCheck, CheckCircle2, Send, Search, Trash2, AlertTriangle, Clock, Paperclip, Image, FileVideo, ExternalLink, Microscope, Lightbulb, SearchCode, FileUp, FileBadge2, UploadCloud, Check, Plus, Bell, Globe, Mail, FileText } from 'lucide-react';
 import { storageService } from '../../../services/storage';
 import { ticketService, computeTicketAiTimeBenchmark, type Ticket, type TicketCategory, type TicketStatus, type TicketPriority, type CompanyAgent, type TicketComment, type TicketLead, type ResolutionAttachment } from '../../../services/tickets';
 import { TICKET_STATUS_META } from '../../../lib/ticketWorkflow';
+import { clientRequestsAdminService } from '../../../services/clientRequests';
+import { shouldNotifyClientOnTicketChange, type ClientRequestItem } from '../../../utils/clientRequests';
 import { formatDistanceToNow, format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import toast from 'react-hot-toast';
@@ -84,23 +86,40 @@ function SlaBar({ ticket, slaHours }: { ticket: Ticket; slaHours: number }) {
     );
 }
 
-function CommentThread({ ticketId, companyId, authorId, agents }: { ticketId: string; companyId: string; authorId: string; agents: CompanyAgent[] }) {
+function CommentThread({ ticketId, companyId, authorId, agents, isPortalTicket = false }: { ticketId: string; companyId: string; authorId: string; agents: CompanyAgent[]; isPortalTicket?: boolean }) {
     const [comments, setComments] = useState<TicketComment[]>([]);
     const [body, setBody] = useState('');
-    const [isInternal, setIsInternal] = useState(false);
+    // Safety by default: on external Client Portal tickets, keep comments INTERNAL unless explicitly marked visible to client
+    const [isInternal, setIsInternal] = useState(isPortalTicket);
     const [sending, setSending] = useState(false);
     const [loading, setLoading] = useState(true);
     const bottomRef = useRef<HTMLDivElement>(null);
+    useEffect(() => { setIsInternal(isPortalTicket); }, [ticketId, isPortalTicket]);
     useEffect(() => { ticketService.getComments(ticketId).then(setComments).catch(() => { }).finally(() => setLoading(false)); }, [ticketId]);
     useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [comments]);
     async function send() {
         if (!body.trim()) return;
         setSending(true);
-        try { const c = await ticketService.addComment(ticketId, companyId, authorId, body.trim(), isInternal); setComments(p => [...p, c]); setBody(''); }
+        try {
+            const c = await ticketService.addComment(ticketId, companyId, authorId, body.trim(), isInternal);
+            setComments(p => [...p, c]);
+            setBody('');
+            if (isPortalTicket && !isInternal) {
+                toast.success('Respuesta sincronizada al Portal del Cliente ✓');
+            }
+        }
         catch { toast.error('Error al agregar nota'); } finally { setSending(false); }
     }
     return (
         <div className="flex flex-col gap-3">
+            {isPortalTicket && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex items-center gap-2">
+                    <Globe className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span>
+                        Las <strong>Notas internas</strong> son 100% privadas. Solo las respuestas marcadas <strong>Visible al cliente</strong> aparecen en el Portal.
+                    </span>
+                </div>
+            )}
             {loading ? <div className="text-center py-6 text-[10px] text-gray-300 font-bold">Cargando...</div>
                 : comments.length === 0 ? (
                     <div className="text-center py-8"><MessageSquare className="w-8 h-8 text-gray-100 mx-auto mb-2" /><p className="text-[10px] font-bold text-gray-300 uppercase">Sin seguimientos</p></div>
@@ -108,15 +127,23 @@ function CommentThread({ ticketId, companyId, authorId, agents }: { ticketId: st
                     <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                         {comments.map(c => {
                             const agent = agents.find(a => a.id === c.author_id);
+                            const isFromClient = !c.author_id && String(c.body || '').startsWith('🌐');
                             return (
-                                <div key={c.id} className={`rounded-xl p-3 text-xs ${c.is_internal ? 'bg-amber-50 border border-amber-100' : 'bg-gray-50'}`}>
+                                <div key={c.id} className={`rounded-xl p-3 text-xs ${isFromClient ? 'bg-sky-50 border border-sky-200' : c.is_internal ? 'bg-amber-50 border border-amber-100' : 'bg-gray-50'}`}>
                                     <div className="flex items-center gap-1.5 mb-1">
-                                        <div className="w-5 h-5 rounded-md bg-indigo-100 flex items-center justify-center text-[9px] font-black text-indigo-600">{agent?.full_name?.charAt(0) || '?'}</div>
-                                        <span className="font-black text-gray-700 text-[10px]">{agent?.full_name || 'Agente'}</span>
+                                        <div className={`w-5 h-5 rounded-md flex items-center justify-center text-[9px] font-black ${isFromClient ? 'bg-sky-600 text-white' : 'bg-indigo-100 text-indigo-600'}`}>
+                                            {isFromClient ? '🌐' : (agent?.full_name?.charAt(0) || '?')}
+                                        </div>
+                                        <span className="font-black text-gray-700 text-[10px]">{isFromClient ? 'Cliente (Portal)' : (agent?.full_name || 'Agente')}</span>
                                         {c.is_internal && <span className="flex items-center gap-0.5 text-[8px] font-black text-amber-600"><Lock className="w-2.5 h-2.5" />Interna</span>}
+                                        {!c.is_internal && isPortalTicket && !isFromClient && (
+                                            <span className="flex items-center gap-0.5 text-[8px] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                                                <Globe className="w-2.5 h-2.5" />Visible al cliente
+                                            </span>
+                                        )}
                                         <span className="ml-auto text-[9px] text-gray-400">{formatDistanceToNow(new Date(c.created_at), { addSuffix: true, locale: es })}</span>
                                     </div>
-                                    <p className="text-gray-600 leading-relaxed">{c.body}</p>
+                                    <p className="text-gray-600 leading-relaxed whitespace-pre-wrap">{c.body}</p>
                                 </div>
                             );
                         })}
@@ -124,10 +151,13 @@ function CommentThread({ ticketId, companyId, authorId, agents }: { ticketId: st
                     </div>
                 )}
             <div className="border border-gray-100 rounded-xl overflow-hidden">
-                <textarea rows={2} value={body} onChange={e => setBody(e.target.value)} placeholder="Escribe un seguimiento..." className="w-full px-3 py-2 text-xs resize-none border-none focus:ring-0" />
+                <textarea rows={2} value={body} onChange={e => setBody(e.target.value)} placeholder={isPortalTicket ? (isInternal ? 'Nota interna privada (el cliente NO la verá)...' : 'Respuesta visible para el cliente en su Portal...') : 'Escribe un seguimiento...'} className="w-full px-3 py-2 text-xs resize-none border-none focus:ring-0" />
                 <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-t border-gray-100">
-                    <button onClick={() => setIsInternal(p => !p)} className={`flex items-center gap-1 text-[9px] font-black uppercase px-2 py-1 rounded-lg ${isInternal ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'}`}><Lock className="w-3 h-3" />{isInternal ? 'Interna' : 'Pública'}</button>
-                    <button onClick={send} disabled={!body.trim() || sending} className="flex items-center gap-1 bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold disabled:opacity-40"><Send className="w-3 h-3" />Enviar</button>
+                    <button type="button" onClick={() => setIsInternal(p => !p)} className={`flex items-center gap-1 text-[9px] font-black uppercase px-2 py-1 rounded-lg transition-colors ${isInternal ? 'bg-amber-100 text-amber-700' : isPortalTicket ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-400'}`}>
+                        {isInternal ? <Lock className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
+                        {isInternal ? 'Interna (privada)' : isPortalTicket ? 'Visible al cliente' : 'Pública'}
+                    </button>
+                    <button type="button" onClick={send} disabled={!body.trim() || sending} className="flex items-center gap-1 bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold disabled:opacity-40"><Send className="w-3 h-3" />Enviar</button>
                 </div>
             </div>
         </div>
@@ -214,6 +244,24 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
     const [savingWatchers, setSavingWatchers] = useState(false);
     const resFileRef = useRef<HTMLInputElement>(null);
     const existingResAttachments: ResolutionAttachment[] = (ticket.metadata?.resolution_attachments as ResolutionAttachment[]) || [];
+
+    // External Client Portal chain-sync state
+    const isPortalTicket = ticket.metadata?.source === 'client_portal' || Boolean(ticket.metadata?.client_request_id);
+    const [linkedPortalReq, setLinkedPortalReq] = useState<(ClientRequestItem & { account?: { id: string; name: string; slug: string; software_name: string } | null }) | null>(null);
+    const [notifyPortalClient, setNotifyPortalClient] = useState(true);
+    const [portalLightboxUrl, setPortalLightboxUrl] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!isPortalTicket) {
+            setLinkedPortalReq(null);
+            return;
+        }
+        let cancelled = false;
+        clientRequestsAdminService.getLinkedRequestForTicket(ticket.id).then(req => {
+            if (!cancelled) setLinkedPortalReq(req);
+        }).catch(() => { });
+        return () => { cancelled = true; };
+    }, [ticket.id, isPortalTicket]);
 
     useEffect(() => {
         setForm({
@@ -348,6 +396,11 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
                     agents,
                     extraWatcherIds: watchers,
                 });
+                if (isPortalTicket && notifyPortalClient) {
+                    clientRequestsAdminService.notifyClientStatusChange({ ticketId: updated.id }).then(res => {
+                        if (res?.sent) toast.success('Cliente del portal notificado por correo ✓');
+                    }).catch(() => { });
+                }
                 toast.success('Ticket marcado como Completado ✓ y equipo notificado');
                 setTab('info');
             } else {
@@ -415,6 +468,20 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
                     agents,
                     extraWatcherIds: watchers,
                 });
+            }
+            if (
+                isPortalTicket &&
+                notifyPortalClient &&
+                shouldNotifyClientOnTicketChange({
+                    previousStatus: ticket.status,
+                    nextStatus: updated.status,
+                    previousDueDate: ticket.due_date,
+                    nextDueDate: updated.due_date,
+                })
+            ) {
+                clientRequestsAdminService.notifyClientStatusChange({ ticketId: updated.id }).then(res => {
+                    if (res?.sent) toast.success('Cliente del portal notificado por correo ✓');
+                }).catch(() => { });
             }
             onUpdate(updated); setTab('info'); toast.success('Ticket actualizado ✓');
         } catch (err: any) {
@@ -636,6 +703,98 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
                 {tab === 'info' && (
                     <>
+                        {/* External Client Portal Chain-Sync Banner + Client Ctrl+V Attachments */}
+                        {isPortalTicket && (
+                            <div className="bg-slate-900 text-white rounded-2xl p-4 space-y-3 shadow-sm">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/15 text-[10px] font-black uppercase tracking-wider">
+                                                <Globe className="w-3 h-3" />
+                                                Portal Externo · Cadena Activa
+                                            </span>
+                                            {linkedPortalReq?.request_code && (
+                                                <span className="font-mono text-[10px] font-bold text-slate-300">
+                                                    {linkedPortalReq.request_code}
+                                                </span>
+                                            )}
+                                            {ticket.status === 'new' && Boolean(linkedPortalReq?.client_priority_rank || ticket.metadata?.client_priority_rank) && (
+                                                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px] font-bold">
+                                                    Cola #{String(linkedPortalReq?.client_priority_rank || ticket.metadata?.client_priority_rank)}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-xs font-bold text-white mt-1.5 truncate">
+                                            {linkedPortalReq?.account?.name || String(ticket.metadata?.portal_account_name || 'Empresa cliente')}
+                                            {linkedPortalReq?.requester_name || ticket.metadata?.requester_name
+                                                ? ` · Solicitó: ${linkedPortalReq?.requester_name || String(ticket.metadata?.requester_name)}`
+                                                : ''}
+                                        </p>
+                                        <p className="text-[10px] text-slate-300 mt-0.5 leading-relaxed">
+                                            Actualiza todo solo aquí — el estado, fecha límite y respuestas públicas se sincronizan en cadena con el Portal del Cliente.
+                                        </p>
+                                    </div>
+                                    {Boolean(linkedPortalReq?.account?.slug || ticket.metadata?.portal_slug) && (
+                                        <a
+                                            href={`/portal/solicitudes/${linkedPortalReq?.account?.slug || String(ticket.metadata?.portal_slug)}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white inline-flex items-center gap-1 shrink-0 transition-colors"
+                                            title="Abrir vista limpia del portal del cliente"
+                                        >
+                                            <ExternalLink className="w-3 h-3" />
+                                            Portal
+                                        </a>
+                                    )}
+                                </div>
+
+                                <label className="flex items-center gap-2 pt-2 border-t border-white/10 text-[11px] text-slate-200 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={notifyPortalClient}
+                                        onChange={e => setNotifyPortalClient(e.target.checked)}
+                                        className="rounded border-white/30 bg-white/10"
+                                    />
+                                    <Mail className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                                    <span>Avisar al cliente por correo (Resend) al cambiar estado o fecha límite</span>
+                                </label>
+
+                                {linkedPortalReq && linkedPortalReq.attachments && linkedPortalReq.attachments.length > 0 && (
+                                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1">
+                                            <Paperclip className="w-3 h-3" />
+                                            Capturas / archivos del cliente ({linkedPortalReq.attachments.length})
+                                        </p>
+                                        <div className="grid grid-cols-3 gap-1.5">
+                                            {linkedPortalReq.attachments.map((att) =>
+                                                att.mime_type?.startsWith('image/') && att.signed_url ? (
+                                                    <button
+                                                        key={att.path}
+                                                        type="button"
+                                                        onClick={() => setPortalLightboxUrl(att.signed_url!)}
+                                                        className="aspect-video rounded-lg overflow-hidden border border-white/20 bg-white/5 hover:border-white/50 transition-all cursor-pointer"
+                                                    >
+                                                        <img src={att.signed_url} alt={att.name} className="w-full h-full object-cover" />
+                                                    </button>
+                                                ) : (
+                                                    <a
+                                                        key={att.path}
+                                                        href={att.signed_url || '#'}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] text-white truncate"
+                                                    >
+                                                        <FileText className="w-3.5 h-3.5 shrink-0 text-slate-300" />
+                                                        <span className="truncate">{att.name}</span>
+                                                    </a>
+                                                )
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         <div className="grid grid-cols-2 gap-2.5">
                             <div className={`rounded-xl p-3.5 ${SC[ticket.status].bg} border border-black/5`}>
                                 <p className="text-[9px] font-black text-gray-400 uppercase mb-0.5">Estado</p>
@@ -1279,7 +1438,7 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
                     </div>
                 )}
 
-                {tab === 'comments' && <CommentThread ticketId={ticket.id} companyId={companyId} authorId={authorId} agents={agents} />}
+                {tab === 'comments' && <CommentThread ticketId={ticket.id} companyId={companyId} authorId={authorId} agents={agents} isPortalTicket={isPortalTicket} />}
 
                 {tab === 'resolution' && (
                     <div className="space-y-5">
@@ -1820,7 +1979,19 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
 
             {/* ── Save Button (Edit tab) ── */}
             {tab === 'edit' && (
-                <div className="px-5 py-4 border-t border-gray-100 bg-gradient-to-t from-gray-50/80 to-white">
+                <div className="px-5 py-4 border-t border-gray-100 bg-gradient-to-t from-gray-50/80 to-white space-y-2.5">
+                    {isPortalTicket && (
+                        <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
+                            <input
+                                type="checkbox"
+                                checked={notifyPortalClient}
+                                onChange={e => setNotifyPortalClient(e.target.checked)}
+                                className="rounded border-slate-300"
+                            />
+                            <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                            <span>Avisar al cliente por email si cambia el estado o fecha límite</span>
+                        </label>
+                    )}
                     <button onClick={handleSave} disabled={saving} className="w-full bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-200/50 disabled:opacity-60 transition-all">
                         {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}{saving ? 'Guardando...' : 'Guardar Cambios'}
                     </button>
@@ -1850,6 +2021,27 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
                             {['resolved', 'closed'].includes(ticket.status) ? 'Guardar Resolución ✓' : 'Completar Ticket y Notificar ✓'}
                         </button>
                     </div>
+                </div>
+            )}
+
+            {portalLightboxUrl && (
+                <div
+                    className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-6"
+                    onClick={() => setPortalLightboxUrl(null)}
+                >
+                    <button
+                        type="button"
+                        onClick={() => setPortalLightboxUrl(null)}
+                        className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                    <img
+                        src={portalLightboxUrl}
+                        alt="Captura del cliente"
+                        onClick={e => e.stopPropagation()}
+                        className="max-w-full max-h-full rounded-xl shadow-2xl"
+                    />
                 </div>
             )}
         </div>
