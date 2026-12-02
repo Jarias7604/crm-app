@@ -168,3 +168,13 @@ test('Chain sync SQL migration and TicketPanel privacy guards remain intact (int
     assert.match(migSql, /trg_chain_sync_client_request_to_ticket/);
     assert.match(panelSrc, /useState\(isPortalTicket\)/);
 });
+
+test('Anti-chat guardrails block comments on completed requests server-side and collapse chat box by default in Portal UI', () => {
+    const fnSrc = fs.readFileSync(path.resolve('supabase/functions/client-requests-portal/index.ts'), 'utf8');
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+
+    assert.match(fnSrc, /if \(reqRow\.status === "completed"\)/);
+    assert.match(portalSrc, /showClarificationBox/);
+    assert.match(portalSrc, /Alcance original de la solicitud/);
+    assert.equal(portalSrc.includes('<select'), false, 'ClientRequestsPortal must use modern CustomSelect instead of native <select>');
+});

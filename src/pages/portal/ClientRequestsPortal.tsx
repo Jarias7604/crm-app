@@ -123,6 +123,7 @@ export default function ClientRequestsPortal() {
     const [commentAttachments, setCommentAttachments] = useState<ClientRequestAttachment[]>([]);
     const [commentUploadingCount, setCommentUploadingCount] = useState(0);
     const [sendingComment, setSendingComment] = useState(false);
+    const [showClarificationBox, setShowClarificationBox] = useState(false);
 
     // Approval decision UI (when status === 'ready_for_approval')
     const [showAdjustInput, setShowAdjustInput] = useState(false);
@@ -206,6 +207,7 @@ export default function ClientRequestsPortal() {
             if (!sessionToken) return;
             setLoadingDetail(true);
             setShowAdjustInput(false);
+            setShowClarificationBox(false);
             setAdjustNote('');
             try {
                 const res = await externalPortalService.getRequestDetail(sessionToken, requestId);
@@ -520,6 +522,7 @@ export default function ClientRequestsPortal() {
             }
             setCommentBody('');
             setCommentAttachments([]);
+            setShowClarificationBox(false);
         } catch (err: any) {
             toast.error(err.message || 'No se pudo enviar el comentario.');
         } finally {
@@ -949,8 +952,8 @@ export default function ClientRequestsPortal() {
                                             En curso · Orden bloqueado ({activeLocked.length})
                                         </h2>
                                     </div>
-                                    <span className="text-[11px] font-medium text-indigo-600/80 bg-indigo-50/70 border border-indigo-100 px-2.5 py-0.5 rounded-full">
-                                        Haz clic en cualquier fila para ver avances o escribir al equipo
+                                    <span className="text-[11px] text-slate-500">
+                                        Orden bloqueado · haz clic en una fila para ver avances
                                     </span>
                                 </div>
 
@@ -1087,7 +1090,7 @@ export default function ClientRequestsPortal() {
                                     </h2>
                                     {savingOrder && <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin" />}
                                 </div>
-                                <span className="text-[11px] font-medium text-violet-700/80 bg-violet-50/70 border border-violet-100 px-2.5 py-0.5 rounded-full self-start sm:self-auto">
+                                <span className="text-[11px] text-slate-500 self-start sm:self-auto">
                                     {canReorderNow
                                         ? 'Arrastra con ⋮⋮ o usa ↑ ↓ para elegir qué solicitud entra #1'
                                         : 'Quita los filtros para cambiar el orden de prioridad'}
@@ -1382,6 +1385,7 @@ export default function ClientRequestsPortal() {
                         onClick={(e) => e.stopPropagation()}
                         className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden"
                     >
+                        <div className="h-1 w-full bg-gradient-to-r from-[#0B1120] via-indigo-600 to-violet-600 shrink-0" />
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                             <div>
                                 <h2 className="text-base font-bold text-slate-900">Nueva solicitud</h2>
@@ -1734,13 +1738,16 @@ export default function ClientRequestsPortal() {
                                         </div>
                                     </div>
 
-                                    {/* Description */}
+                                    {/* Description (Immutable Pinned Scope) */}
                                     {detailRequest.description && (
                                         <div>
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                                                Descripción
-                                            </p>
-                                            <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed bg-slate-50/70 border border-slate-100 rounded-xl p-3.5">
+                                            <div className="flex items-center justify-between mb-1.5">
+                                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                                    Alcance original de la solicitud
+                                                </p>
+                                                <span className="text-[10px] text-slate-400">Referencia fija</span>
+                                            </div>
+                                            <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
                                                 {detailRequest.description}
                                             </div>
                                         </div>
@@ -1786,107 +1793,184 @@ export default function ClientRequestsPortal() {
                                         </div>
                                     )}
 
-                                    {/* Comments Thread */}
-                                    <div className="pt-2 border-t border-slate-100 space-y-3">
+                                    {/* Activity & Clarifications Thread (clean separation between system events & human notes) */}
+                                    <div className="pt-3 border-t border-slate-100 space-y-2.5">
                                         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                                             <MessageSquare className="w-3.5 h-3.5" />
-                                            Actualizaciones y comentarios ({detailComments.length})
+                                            Bitácora de avances ({detailComments.length})
                                         </p>
 
                                         {detailComments.length === 0 ? (
-                                            <p className="text-xs text-slate-400 py-3">Sin actualizaciones todavía.</p>
+                                            <p className="text-xs text-slate-400 py-2">Sin actualizaciones todavía.</p>
                                         ) : (
-                                            <div className="space-y-2.5">
-                                                {detailComments.map((c) => (
-                                                    <div
-                                                        key={c.id}
-                                                        className={`p-3 rounded-xl border text-xs ${
-                                                            c.author_type === 'system'
-                                                                ? 'bg-slate-50/70 border-slate-100 text-slate-500'
-                                                                : c.author_type === 'staff'
-                                                                    ? 'bg-blue-50/40 border-blue-100 text-slate-800'
-                                                                    : 'bg-white border-slate-200 text-slate-800'
-                                                        }`}
-                                                    >
-                                                        <div className="flex items-center justify-between gap-2 mb-1">
-                                                            <span className="font-bold text-slate-800">
-                                                                {c.author_name}
-                                                                {c.author_type === 'staff' && (
-                                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[9px] font-bold uppercase">
-                                                                        Soporte
-                                                                    </span>
-                                                                )}
-                                                            </span>
-                                                            <span className="text-[10px] text-slate-400">
+                                            <div className="space-y-2">
+                                                {detailComments.map((c) =>
+                                                    c.author_type === 'system' ? (
+                                                        <div
+                                                            key={c.id}
+                                                            className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] text-slate-500"
+                                                        >
+                                                            <span className="whitespace-pre-line leading-snug">{c.body}</span>
+                                                            <span className="text-[10px] text-slate-400 shrink-0">
                                                                 {format(new Date(c.created_at), 'd MMM · h:mm a', { locale: es })}
                                                             </span>
                                                         </div>
-                                                        <p className="whitespace-pre-line leading-relaxed">{c.body}</p>
-                                                        {c.attachments?.length > 0 && (
-                                                            <div className="flex flex-wrap gap-2 mt-2">
-                                                                {c.attachments.map(att =>
-                                                                    att.mime_type?.startsWith('image/') && att.signed_url ? (
-                                                                        <img
-                                                                            key={att.path}
-                                                                            src={att.signed_url}
-                                                                            alt={att.name}
-                                                                            onClick={() => setLightboxUrl(att.signed_url!)}
-                                                                            className="w-24 h-16 rounded-lg object-cover border border-slate-200 cursor-pointer"
-                                                                        />
-                                                                    ) : (
-                                                                        <a
-                                                                            key={att.path}
-                                                                            href={att.signed_url || '#'}
-                                                                            target="_blank"
-                                                                            rel="noopener noreferrer"
-                                                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] text-slate-700"
-                                                                        >
-                                                                            <FileText className="w-3 h-3" />
-                                                                            {att.name}
-                                                                        </a>
-                                                                    )
-                                                                )}
+                                                    ) : (
+                                                        <div
+                                                            key={c.id}
+                                                            className={`p-3 rounded-xl border text-xs ${
+                                                                c.author_type === 'staff'
+                                                                    ? 'bg-indigo-50/50 border-indigo-100 text-slate-800'
+                                                                    : 'bg-white border-slate-200 text-slate-800'
+                                                            }`}
+                                                        >
+                                                            <div className="flex items-center justify-between gap-2 mb-1">
+                                                                <span className="font-bold text-slate-800">
+                                                                    {c.author_name}
+                                                                    {c.author_type === 'staff' && (
+                                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[9px] font-bold uppercase">
+                                                                            Soporte
+                                                                        </span>
+                                                                    )}
+                                                                </span>
+                                                                <span className="text-[10px] text-slate-400">
+                                                                    {format(new Date(c.created_at), 'd MMM · h:mm a', { locale: es })}
+                                                                </span>
                                                             </div>
-                                                        )}
-                                                    </div>
-                                                ))}
+                                                            <p className="whitespace-pre-line leading-relaxed">{c.body}</p>
+                                                            {c.attachments?.length > 0 && (
+                                                                <div className="flex flex-wrap gap-2 mt-2">
+                                                                    {c.attachments.map(att =>
+                                                                        att.mime_type?.startsWith('image/') && att.signed_url ? (
+                                                                            <img
+                                                                                key={att.path}
+                                                                                src={att.signed_url}
+                                                                                alt={att.name}
+                                                                                onClick={() => setLightboxUrl(att.signed_url!)}
+                                                                                className="w-24 h-16 rounded-lg object-cover border border-slate-200 cursor-pointer"
+                                                                            />
+                                                                        ) : (
+                                                                            <a
+                                                                                key={att.path}
+                                                                                href={att.signed_url || '#'}
+                                                                                target="_blank"
+                                                                                rel="noopener noreferrer"
+                                                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] text-slate-700"
+                                                                            >
+                                                                                <FileText className="w-3 h-3" />
+                                                                                {att.name}
+                                                                            </a>
+                                                                        )
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )
+                                                )}
                                             </div>
                                         )}
                                     </div>
                                 </div>
 
-                                {/* Comment Composer (With Ctrl+V) */}
-                                <form
-                                    onSubmit={handleSendComment}
-                                    onPaste={handleCommentPaste}
-                                    className="p-4 border-t border-slate-200 bg-slate-50/70 space-y-2.5 shrink-0"
-                                >
-                                    <div className="flex items-end gap-2">
-                                        <textarea
-                                            rows={2}
-                                            value={commentBody}
-                                            onChange={(e) => setCommentBody(e.target.value)}
-                                            placeholder="Escribe un comentario o pega una captura con Ctrl + V..."
-                                            className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900 resize-none"
-                                        />
+                                {/* Anti-Chat State-Driven Footer (prevents WhatsApp-style thread sprawl) */}
+                                {detailRequest.status === 'completed' ? (
+                                    <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <Lock className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            <p className="text-xs text-slate-600 leading-snug">
+                                                <strong className="text-slate-900">Solicitud cerrada.</strong> Para reportar otro error o pedir un nuevo cambio, crea una nueva solicitud.
+                                            </p>
+                                        </div>
                                         <button
-                                            type="submit"
-                                            disabled={sendingComment || commentUploadingCount > 0 || (!commentBody.trim() && commentAttachments.length === 0)}
-                                            className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedRequestId(null);
+                                                setShowNewModal(true);
+                                            }}
+                                            className="px-3 py-1.5 rounded-xl bg-[#0f172a] hover:bg-[#1e1b4b] text-white text-xs font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
                                         >
-                                            {sendingComment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                                            Enviar
+                                            <Plus className="w-3.5 h-3.5" />
+                                            Nueva solicitud
                                         </button>
                                     </div>
-                                    <PasteAttachmentZone
-                                        compact
-                                        hintText="Ctrl + V o clic para adjuntar captura/documento"
-                                        attachments={commentAttachments}
-                                        uploadingCount={commentUploadingCount}
-                                        onFilesSelected={(files) => uploadFilesInto(files, 'comment')}
-                                        onRemove={(p) => setCommentAttachments(prev => prev.filter(a => a.path !== p))}
-                                    />
-                                </form>
+                                ) : detailRequest.status === 'ready_for_approval' ? (
+                                    <div className="px-5 py-3.5 border-t border-teal-100 bg-teal-50/50 text-xs text-teal-800 flex items-center justify-between gap-2 shrink-0">
+                                        <span>Usa los botones <strong>Aprobar y cerrar</strong> o <strong>Pedir ajuste</strong> arriba para concluir esta entrega.</span>
+                                    </div>
+                                ) : detailRequest.status === 'waiting_client' || showClarificationBox ? (
+                                    <form
+                                        onSubmit={handleSendComment}
+                                        onPaste={handleCommentPaste}
+                                        className={`p-4 border-t space-y-2.5 shrink-0 ${
+                                            detailRequest.status === 'waiting_client'
+                                                ? 'border-amber-200 bg-amber-50/60'
+                                                : 'border-slate-200 bg-slate-50/80'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className={`text-[11px] font-semibold ${
+                                                detailRequest.status === 'waiting_client' ? 'text-amber-900' : 'text-slate-600'
+                                            }`}>
+                                                {detailRequest.status === 'waiting_client'
+                                                    ? 'El equipo espera tu respuesta para continuar'
+                                                    : 'Aclaración solo para esta solicitud (si es otro tema, crea una nueva)'}
+                                            </span>
+                                            {detailRequest.status !== 'waiting_client' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowClarificationBox(false)}
+                                                    className="text-[11px] text-slate-400 hover:text-slate-700 font-medium cursor-pointer"
+                                                >
+                                                    Ocultar
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="flex items-end gap-2">
+                                            <textarea
+                                                rows={2}
+                                                autoFocus
+                                                value={commentBody}
+                                                onChange={(e) => setCommentBody(e.target.value)}
+                                                placeholder={
+                                                    detailRequest.status === 'waiting_client'
+                                                        ? 'Responde al equipo o pega una captura con Ctrl + V...'
+                                                        : 'Agrega un dato o captura adicional para este mismo caso...'
+                                                }
+                                                className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-none"
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={sendingComment || commentUploadingCount > 0 || (!commentBody.trim() && commentAttachments.length === 0)}
+                                                className="h-9 px-3.5 rounded-xl bg-[#0f172a] hover:bg-[#1e1b4b] disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                                            >
+                                                {sendingComment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                                Enviar
+                                            </button>
+                                        </div>
+                                        <PasteAttachmentZone
+                                            compact
+                                            hintText="Ctrl + V o clic para adjuntar evidencia"
+                                            attachments={commentAttachments}
+                                            uploadingCount={commentUploadingCount}
+                                            onFilesSelected={(files) => uploadFilesInto(files, 'comment')}
+                                            onRemove={(p) => setCommentAttachments(prev => prev.filter(a => a.path !== p))}
+                                        />
+                                    </form>
+                                ) : (
+                                    <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
+                                        <span className="text-[11px] text-slate-500">
+                                            Te avisaremos por correo cuando haya un avance o necesitemos tu respuesta.
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowClarificationBox(true)}
+                                            className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 hover:text-indigo-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                                        >
+                                            <Plus className="w-3.5 h-3.5" />
+                                            Agregar aclaración
+                                        </button>
+                                    </div>
+                                )}
                             </>
                         )}
                     </div>

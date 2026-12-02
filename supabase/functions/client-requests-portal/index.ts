@@ -1098,6 +1098,15 @@ serve(async (req) => {
         .maybeSingle();
 
       if (!reqRow) return json({ error: "Solicitud no encontrada" }, 404);
+      if (reqRow.status === "completed") {
+        return json(
+          {
+            error:
+              "Esta solicitud ya fue completada y cerrada. Crea una nueva solicitud para reportar un nuevo error o mejora.",
+          },
+          409
+        );
+      }
 
       const { data: inserted, error: cErr } = await supabase
         .from("client_request_comments")
