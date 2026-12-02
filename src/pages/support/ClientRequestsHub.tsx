@@ -31,6 +31,7 @@ import {
     Pencil,
     Link2,
     Presentation,
+    RefreshCw,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
@@ -40,6 +41,7 @@ import {
     CLIENT_REQUEST_STATUS_ORDER,
     CLIENT_REQUEST_TYPE_META,
     CLIENT_REQUEST_URGENCY_META,
+    isNewClientRequest,
     slugifyPortalName,
     type ClientPortalAccount,
     type ClientPortalUser,
@@ -162,10 +164,21 @@ export default function ClientRequestsHub() {
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
     const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
-    const hubQuery = useQuery({
+    type HubQueryPayload = {
+        accs: ClientPortalAccount[];
+        users: ClientPortalUser[];
+        reqs: ClientRequestItem[];
+        staff: Array<{ id: string; full_name: string; email?: string | null }>;
+    };
+
+    const lastSyncedAtRef = useRef<number>(0);
+
+    const hubQuery = useQuery<HubQueryPayload>({
         queryKey: queryKeys.clientRequests.hub(companyId),
         enabled: Boolean(companyId),
-        staleTime: 2 * 60 * 1000,
+        staleTime: 10 * 1000,
+        refetchOnMount: 'always',
+        refetchOnWindowFocus: true,
         queryFn: async () => {
             const [accsRes, usersRes, reqsRes, staffRes] = await Promise.allSettled([
                 clientRequestsAdminService.listPortalAccounts(companyId),
@@ -198,8 +211,29 @@ export default function ClientRequestsHub() {
         },
     });
 
+    const patchHubCache = useCallback(
+        (updater: (prev: HubQueryPayload) => HubQueryPayload) => {
+            if (!companyId) return;
+            queryClient.setQueryData<HubQueryPayload>(
+                queryKeys.clientRequests.hub(companyId),
+                (old) => {
+                    const base: HubQueryPayload = old || {
+                        accs: accounts,
+                        users: portalUsers,
+                        reqs: requests,
+                        staff: staffProfiles,
+                    };
+                    return updater(base);
+                }
+            );
+        },
+        [companyId, queryClient, accounts, portalUsers, requests, staffProfiles]
+    );
+
+    // Sync ONLY when a genuinely newer server snapshot arrives (never overwrite optimistic edits on isFetching)
     useEffect(() => {
-        if (hubQuery.data) {
+        if (hubQuery.data && hubQuery.dataUpdatedAt > lastSyncedAtRef.current) {
+            lastSyncedAtRef.current = hubQuery.dataUpdatedAt;
             setAccounts(hubQuery.data.accs);
             setPortalUsers(hubQuery.data.users);
             setRequests(hubQuery.data.reqs);
@@ -211,7 +245,36 @@ export default function ClientRequestsHub() {
         } else if (!hubQuery.isLoading && !hubQuery.isFetching) {
             setLoading(false);
         }
-    }, [hubQuery.data, hubQuery.isError, hubQuery.error, hubQuery.isLoading, hubQuery.isFetching]);
+    }, [hubQuery.data, hubQuery.dataUpdatedAt, hubQuery.isError, hubQuery.error, hubQuery.isLoading, hubQuery.isFetching]);
+
+    // Reset sync timestamp when switching company
+    useEffect(() => {
+        lastSyncedAtRef.current = 0;
+    }, [companyId]);
+
+    // Real-time subscription: new client submissions & Ticket chain-sync updates appear live
+    useEffect(() => {
+        if (!companyId) return;
+        const channel = supabase
+            .channel(`client-requests-hub:${companyId}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: '*',
+                    schema: 'public',
+                    table: 'client_requests',
+                    filter: `company_id=eq.${companyId}`,
+                },
+                () => {
+                    queryClient.invalidateQueries({ queryKey: queryKeys.clientRequests.hub(companyId) });
+                }
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [companyId, queryClient]);
 
     const loadAll = useCallback(async () => {
         if (!companyId) return;
@@ -261,6 +324,7 @@ export default function ClientRequestsHub() {
             ? requests
             : requests.filter(r => r.portal_account_id === accountFilter);
         return {
+            nuevas: scoped.filter(r => isNewClientRequest(r)).length,
             queued: scoped.filter(r => r.status === 'queued').length,
             in_review: scoped.filter(r => r.status === 'in_review').length,
             in_progress: scoped.filter(r => r.status === 'in_progress').length,
@@ -286,8 +350,13 @@ export default function ClientRequestsHub() {
                 if (accountFilter !== 'all' && r.portal_account_id !== accountFilter) return false;
                 if (onlyMine && profile?.id && r.assigned_to !== profile.id) return false;
                 if (typeFilter !== 'all' && r.request_type !== typeFilter) return false;
-                if (statusFilter === 'active' && r.status === 'completed') return false;
-                if (statusFilter !== 'all' && statusFilter !== 'active' && r.status !== statusFilter) return false;
+                if (statusFilter === 'new_incoming') {
+                    if (!isNewClientRequest(r)) return false;
+                } else if (statusFilter === 'active') {
+                    if (r.status === 'completed') return false;
+                } else if (statusFilter !== 'all' && r.status !== statusFilter) {
+                    return false;
+                }
                 if (q) {
                     const hay = `${r.request_code} ${r.title} ${r.requester_name} ${r.requester_email} ${r.portal_account?.name || ''} ${r.module_name || ''}`.toLowerCase();
                     if (!hay.includes(q)) return false;
@@ -310,6 +379,8 @@ export default function ClientRequestsHub() {
         if (!selectedReq) return;
         const statusChanged = editStatus !== selectedReq.status;
         const dueChanged = (editDueDate || null) !== (selectedReq.due_date || null);
+        const noteText = customEmailNote.trim();
+        const reqCompanyId = selectedReq.company_id || companyId;
         setSavingReq(true);
         try {
             const updated = await clientRequestsAdminService.updateRequest(selectedReq.id, {
@@ -319,8 +390,31 @@ export default function ClientRequestsHub() {
                 internal_notes: editInternalNotes.trim() || null,
             });
 
-            // Log visible system comment if status or due_date changed
-            if (statusChanged || dueChanged) {
+            const assignedProfile = editAssignee
+                ? staffProfiles.find(s => s.id === editAssignee) || null
+                : null;
+            const merged: ClientRequestItem = {
+                ...selectedReq,
+                ...updated,
+                assigned_profile: assignedProfile
+                    ? { id: assignedProfile.id, full_name: assignedProfile.full_name, avatar_url: null }
+                    : null,
+            };
+
+            // Commit immediately to local state AND React Query cache so tab-switch never reverts it
+            setSelectedReq(merged);
+            setEditStatus(merged.status);
+            setEditDueDate(merged.due_date || '');
+            setEditAssignee(merged.assigned_to || '');
+            setRequests(prev => prev.map(r => (r.id === merged.id ? merged : r)));
+            patchHubCache(prev => ({
+                ...prev,
+                reqs: prev.reqs.map(r => (r.id === merged.id ? merged : r)),
+            }));
+            setCustomEmailNote('');
+
+            // Log visible system comment if status, due_date, or custom client note changed
+            if (statusChanged || dueChanged || noteText) {
                 const parts: string[] = [];
                 if (statusChanged) {
                     parts.push(`Estado actualizado a "${CLIENT_REQUEST_STATUS_META[editStatus].clientLabel}"`);
@@ -332,26 +426,30 @@ export default function ClientRequestsHub() {
                             : 'Fecha tentativa de entrega removida'
                     );
                 }
-                if (customEmailNote.trim()) {
-                    parts.push(customEmailNote.trim());
+                if (noteText) {
+                    parts.push(noteText);
                 }
-                await clientRequestsAdminService.addStaffComment({
-                    company_id: companyId,
-                    request_id: selectedReq.id,
-                    author_name: profile?.full_name || 'Soporte',
-                    author_email: profile?.email || null,
-                    body: parts.join('\n'),
-                    is_internal: false,
-                });
+                try {
+                    await clientRequestsAdminService.addStaffComment({
+                        company_id: reqCompanyId,
+                        request_id: selectedReq.id,
+                        author_name: profile?.full_name || 'Soporte',
+                        author_email: profile?.email || null,
+                        body: parts.join('\n'),
+                        is_internal: false,
+                    });
+                } catch (commErr: any) {
+                    console.warn('[ClientRequestsHub] Comment log failed after save:', commErr);
+                }
             }
 
-            let emailToast = 'Solicitud actualizada';
-            if (sendEmailOnSave && (statusChanged || dueChanged || customEmailNote.trim())) {
+            let emailToast = 'Solicitud actualizada ✓';
+            if (sendEmailOnSave && (statusChanged || dueChanged || noteText)) {
                 try {
                     const notifyRes = await clientRequestsAdminService.notifyClientStatusChange({
                         requestId: selectedReq.id,
                         notifyAllCompanyUsers: notifyAllCompany,
-                        customMessage: customEmailNote.trim() || undefined,
+                        customMessage: noteText || undefined,
                     });
                     if (notifyRes.sent) {
                         emailToast = `Actualizado y correo enviado a ${notifyRes.recipients.length} destinatario(s)`;
@@ -367,21 +465,9 @@ export default function ClientRequestsHub() {
 
             if (emailToast) toast.success(emailToast);
 
-            const assignedProfile = editAssignee
-                ? staffProfiles.find(s => s.id === editAssignee) || null
-                : null;
-            const merged: ClientRequestItem = {
-                ...selectedReq,
-                ...updated,
-                assigned_profile: assignedProfile
-                    ? { id: assignedProfile.id, full_name: assignedProfile.full_name, avatar_url: null }
-                    : null,
-            };
-            setSelectedReq(merged);
-            setRequests(prev => prev.map(r => (r.id === merged.id ? merged : r)));
-            setCustomEmailNote('');
             const freshComments = await clientRequestsAdminService.getComments(selectedReq.id);
             setComments(freshComments);
+            void loadAll();
         } catch (err: any) {
             toast.error(err.message || 'Error al actualizar solicitud');
         } finally {
@@ -424,7 +510,7 @@ export default function ClientRequestsHub() {
         setSendingReply(true);
         try {
             await clientRequestsAdminService.addStaffComment({
-                company_id: companyId,
+                company_id: selectedReq.company_id || companyId,
                 request_id: selectedReq.id,
                 author_name: profile?.full_name || 'Soporte',
                 author_email: profile?.email || null,
@@ -520,9 +606,11 @@ export default function ClientRequestsHub() {
                     modules: modulesList,
                     allowed_domains: domainsList,
                 });
-                setAccounts(prev =>
-                    prev.map(a => (a.id === updated.id ? updated : a)).sort((a, b) => a.name.localeCompare(b.name))
-                );
+                setAccounts(prev => {
+                    const next = prev.map(a => (a.id === updated.id ? updated : a)).sort((a, b) => a.name.localeCompare(b.name));
+                    patchHubCache(p => ({ ...p, accs: next }));
+                    return next;
+                });
                 toast.success(`Portal actualizado para ${updated.name}`);
             } else {
                 const created = await clientRequestsAdminService.createPortalAccount({
@@ -533,7 +621,11 @@ export default function ClientRequestsHub() {
                     modules: modulesList,
                     allowed_domains: domainsList,
                 });
-                setAccounts(prev => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+                setAccounts(prev => {
+                    const next = [...prev, created].sort((a, b) => a.name.localeCompare(b.name));
+                    patchHubCache(p => ({ ...p, accs: next }));
+                    return next;
+                });
                 toast.success(`Portal creado para ${created.name}`);
             }
             setShowAccountModal(false);
@@ -560,7 +652,11 @@ export default function ClientRequestsHub() {
                 email: newUserEmail.trim().toLowerCase(),
                 role_label: newUserRole.trim() || null,
             });
-            setPortalUsers(prev => [...prev, created]);
+            setPortalUsers(prev => {
+                const next = [...prev, created];
+                patchHubCache(p => ({ ...p, users: next }));
+                return next;
+            });
             setNewUserName('');
             setNewUserEmail('');
             setNewUserRole('');
@@ -633,6 +729,16 @@ export default function ClientRequestsHub() {
 
                     <button
                         type="button"
+                        onClick={() => void loadAll()}
+                        disabled={hubQuery.isFetching}
+                        title="Actualizar bandeja"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                        <RefreshCw className={`w-3.5 h-3.5 ${hubQuery.isFetching ? 'animate-spin text-indigo-600' : ''}`} />
+                    </button>
+
+                    <button
+                        type="button"
                         onClick={openNewAccountModal}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold transition-all cursor-pointer shadow-md shadow-indigo-500/20"
                     >
@@ -666,6 +772,9 @@ export default function ClientRequestsHub() {
                                     const openCount = requests.filter(
                                         r => r.portal_account_id === acc.id && r.status !== 'completed'
                                     ).length;
+                                    const newCount = requests.filter(
+                                        r => r.portal_account_id === acc.id && isNewClientRequest(r)
+                                    ).length;
                                     const active = accountFilter === acc.id;
                                     return (
                                         <button
@@ -684,6 +793,18 @@ export default function ClientRequestsHub() {
                                             }`}>
                                                 {openCount}
                                             </span>
+                                            {newCount > 0 && (
+                                                <span
+                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-extrabold uppercase tracking-wide ${
+                                                        active
+                                                            ? 'bg-emerald-400 text-emerald-950'
+                                                            : 'bg-emerald-500 text-white'
+                                                    }`}
+                                                    title={`${newCount} solicitud(es) nueva(s) sin atender`}
+                                                >
+                                                    +{newCount} nueva{newCount > 1 ? 's' : ''}
+                                                </span>
+                                            )}
                                         </button>
                                     );
                                 })}
@@ -710,6 +831,26 @@ export default function ClientRequestsHub() {
 
                     {/* Compact 1-Line Status Filter Strip (Linear/Stripe style — zero bloated KPI cards) */}
                     <div className="flex flex-wrap items-center gap-1.5">
+                        {kpis.nuevas > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setStatusFilter(prev => (prev === 'new_incoming' ? 'active' : 'new_incoming'))}
+                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all cursor-pointer ${
+                                    statusFilter === 'new_incoming'
+                                        ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm shadow-emerald-200'
+                                        : 'bg-emerald-50 border-emerald-200 hover:border-emerald-400 text-emerald-800'
+                                }`}
+                                title="Solicitudes recién llegadas en las últimas 24h sin asignar ni gestionar"
+                            >
+                                <span className={`w-2 h-2 rounded-full ${statusFilter === 'new_incoming' ? 'bg-white' : 'bg-emerald-500'} animate-pulse`} />
+                                <span className="font-bold">Nuevas</span>
+                                <span className={`font-extrabold tabular-nums px-1.5 py-0.2 rounded-md text-[11px] ${
+                                    statusFilter === 'new_incoming' ? 'bg-white/20 text-white' : 'bg-emerald-500 text-white'
+                                }`}>
+                                    {kpis.nuevas}
+                                </span>
+                            </button>
+                        )}
                         {[
                             { label: 'En cola', value: kpis.queued, dot: 'bg-slate-800', key: 'queued' },
                             ...(kpis.in_review > 0
@@ -781,6 +922,7 @@ export default function ClientRequestsHub() {
                             buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                             options={[
                                 { value: 'active', label: 'Activas (todas)', icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> },
+                                { value: 'new_incoming', label: 'Solo Nuevas (sin atender)', icon: <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> },
                                 { value: 'all', label: 'Todas (incl. completadas)', icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" /> },
                                 ...CLIENT_REQUEST_STATUS_ORDER.map(st => ({
                                     value: st,
@@ -860,11 +1002,16 @@ export default function ClientRequestsHub() {
                                     const st = CLIENT_REQUEST_STATUS_META[req.status];
                                     const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
                                     const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
+                                    const isNew = isNewClientRequest(req);
                                     return (
                                         <div
                                             key={req.id}
                                             onClick={() => openRequestDrawer(req)}
-                                            className="px-4 py-3.5 lg:px-5 lg:grid lg:grid-cols-[54px_minmax(0,1fr)_94px_145px_108px_112px_142px] lg:gap-3 lg:items-center flex flex-col gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                            className={`px-4 py-3.5 lg:px-5 lg:grid lg:grid-cols-[54px_minmax(0,1fr)_94px_145px_108px_112px_142px] lg:gap-3 lg:items-center flex flex-col gap-2.5 transition-colors cursor-pointer ${
+                                                isNew
+                                                    ? 'border-l-4 border-l-emerald-500 bg-emerald-50/45 hover:bg-emerald-50/75'
+                                                    : 'hover:bg-slate-50/80'
+                                            }`}
                                         >
                                             {/* Col 1: Order / Lock */}
                                             <div className="flex items-center justify-between lg:justify-start shrink-0">
@@ -872,9 +1019,11 @@ export default function ClientRequestsHub() {
                                                     {req.status === 'queued' ? (
                                                         <span
                                                             className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
-                                                                req.client_priority_rank === 1
-                                                                    ? 'bg-slate-900 text-white'
-                                                                    : 'bg-slate-100 text-slate-600'
+                                                                isNew
+                                                                    ? 'bg-emerald-600 text-white shadow-2xs'
+                                                                    : req.client_priority_rank === 1
+                                                                        ? 'bg-slate-900 text-white'
+                                                                        : 'bg-slate-100 text-slate-600'
                                                             }`}
                                                             title="Prioridad elegida por el cliente en su cola"
                                                         >
@@ -900,6 +1049,15 @@ export default function ClientRequestsHub() {
                                             {/* Col 2: Solicitud + Empresa */}
                                             <div className="min-w-0">
                                                 <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                                                    {isNew && (
+                                                        <span
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-2xs"
+                                                            title="Solicitud recién llegada — aún sin asignar ni gestionar"
+                                                        >
+                                                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                                                            Nueva
+                                                        </span>
+                                                    )}
                                                     <span className="font-mono text-[11px] font-bold text-slate-400">
                                                         {req.request_code}
                                                     </span>
@@ -1202,6 +1360,12 @@ export default function ClientRequestsHub() {
                         <div className="px-6 py-4 bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#3730a3] text-white flex items-start justify-between gap-3 shrink-0">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    {isNewClientRequest(selectedReq) && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400 text-emerald-950 text-[10px] font-extrabold uppercase tracking-wider">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-900 animate-pulse" />
+                                            Nueva
+                                        </span>
+                                    )}
                                     <span className="font-mono text-[11px] font-bold text-indigo-200 bg-white/10 px-2 py-0.5 rounded-md">{selectedReq.request_code}</span>
                                     <span className="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">
                                         {selectedReq.portal_account?.name}

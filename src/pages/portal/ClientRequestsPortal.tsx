@@ -175,9 +175,13 @@ export default function ClientRequestsPortal() {
     }, [slug]);
 
     // 2. Load requests when session token is available
+    const [refreshingBoard, setRefreshingBoard] = useState(false);
+    const lastSilentSyncRef = useRef<number>(0);
+
     const loadBoard = useCallback(
         async (token: string, silent = false) => {
             if (!silent) setLoadingBoard(true);
+            else setRefreshingBoard(true);
             try {
                 const res = await externalPortalService.listRequests(token);
                 setUser(res.user);
@@ -195,6 +199,7 @@ export default function ClientRequestsPortal() {
                 }
             } finally {
                 if (!silent) setLoadingBoard(false);
+                else setRefreshingBoard(false);
             }
         },
         [slug]
@@ -246,13 +251,15 @@ export default function ClientRequestsPortal() {
 
     // Load request detail + comments (guarded against out-of-order responses)
     const loadDetail = useCallback(
-        async (requestId: string) => {
+        async (requestId: string, silent = false) => {
             if (!sessionToken) return;
             const seq = ++detailReqSeqRef.current;
-            setLoadingDetail(true);
-            setShowAdjustInput(false);
-            setShowClarificationBox(false);
-            setAdjustNote('');
+            if (!silent) {
+                setLoadingDetail(true);
+                setShowAdjustInput(false);
+                setShowClarificationBox(false);
+                setAdjustNote('');
+            }
             try {
                 const res = await externalPortalService.getRequestDetail(sessionToken, requestId);
                 if (seq !== detailReqSeqRef.current) return;
@@ -260,10 +267,12 @@ export default function ClientRequestsPortal() {
                 setDetailComments(res.comments || []);
             } catch (err: any) {
                 if (seq !== detailReqSeqRef.current) return;
-                toast.error(err.message || 'No se pudo cargar el detalle.');
-                closeDetailDrawer();
+                if (!silent) {
+                    toast.error(err.message || 'No se pudo cargar el detalle.');
+                    closeDetailDrawer();
+                }
             } finally {
-                if (seq === detailReqSeqRef.current) {
+                if (!silent && seq === detailReqSeqRef.current) {
                     setLoadingDetail(false);
                 }
             }
@@ -273,12 +282,49 @@ export default function ClientRequestsPortal() {
 
     useEffect(() => {
         if (selectedRequestId) {
-            loadDetail(selectedRequestId);
+            loadDetail(selectedRequestId, false);
         } else {
             setDetailRequest(null);
             setDetailComments([]);
         }
     }, [selectedRequestId, loadDetail]);
+
+    // Auto-refresh board & open drawer whenever the client returns to this tab or every 20s while visible
+    const syncPortalNow = useCallback(
+        (force = false) => {
+            if (!sessionToken) return;
+            const now = Date.now();
+            if (!force && now - lastSilentSyncRef.current < 3000) return;
+            lastSilentSyncRef.current = now;
+            void loadBoard(sessionToken, true);
+            if (selectedRequestId) {
+                void loadDetail(selectedRequestId, true);
+            }
+        },
+        [sessionToken, selectedRequestId, loadBoard, loadDetail]
+    );
+
+    useEffect(() => {
+        if (!sessionToken) return;
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                syncPortalNow(false);
+            }
+        };
+        const onFocus = () => syncPortalNow(false);
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                syncPortalNow(true);
+            }
+        }, 20_000);
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('focus', onFocus);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('focus', onFocus);
+        };
+    }, [sessionToken, syncPortalNow]);
 
     // ─── OTP Handlers ─────────────────────────────────────────────────────────
     const handleRequestOtp = async (e: React.FormEvent) => {
@@ -880,6 +926,17 @@ export default function ClientRequestsPortal() {
                                 )}
                             </div>
                         )}
+
+                        <button
+                            type="button"
+                            onClick={() => syncPortalNow(true)}
+                            disabled={refreshingBoard}
+                            title="Actualizar estado de solicitudes"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-white/90 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                            <RotateCcw className={`w-3.5 h-3.5 text-indigo-200 ${refreshingBoard ? 'animate-spin' : ''}`} />
+                            <span className="hidden md:inline">Actualizar</span>
+                        </button>
 
                         <button
                             type="button"

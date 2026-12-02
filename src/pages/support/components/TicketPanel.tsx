@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../../lib/queryClient';
 import { X, Edit2, Save, RefreshCw, ChevronRight, ChevronDown, UserCheck, MessageSquare, Lock, CalendarDays, Activity, ShieldCheck, CheckCircle2, Send, Search, Trash2, AlertTriangle, Clock, Paperclip, Image, FileVideo, ExternalLink, Microscope, Lightbulb, SearchCode, FileUp, FileBadge2, UploadCloud, Check, Plus, Bell, Globe, Mail, FileText } from 'lucide-react';
 import { storageService } from '../../../services/storage';
 import { ticketService, computeTicketAiTimeBenchmark, type Ticket, type TicketCategory, type TicketStatus, type TicketPriority, type CompanyAgent, type TicketComment, type TicketLead, type ResolutionAttachment } from '../../../services/tickets';
@@ -174,6 +176,7 @@ interface PanelProps {
 }
 
 export function TicketPanel({ ticket, allTickets, categories, agents, leads, companyId, authorId, onClose, onUpdate, onDelete, onSelectTicket, onCreateSubticket }: PanelProps) {
+    const queryClient = useQueryClient();
     const subTickets = allTickets.filter(t => t.parent_ticket_id === ticket.id);
     const parentTicket = ticket.parent_ticket_id ? allTickets.find(t => t.id === ticket.parent_ticket_id) : null;
     const [tab, setTab] = useState<PanelTab>('info');
@@ -390,6 +393,9 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
                 updatePayload.resolved_at = ticket.resolved_at || new Date().toISOString();
             }
             const updated = await ticketService.updateTicket(ticket.id, updatePayload);
+            if (isPortalTicket && companyId) {
+                queryClient.invalidateQueries({ queryKey: queryKeys.clientRequests.hub(companyId) });
+            }
             onUpdate(updated);
             setResFiles([]);
             if (closeTicketAfterSave) {
@@ -492,6 +498,9 @@ export function TicketPanel({ ticket, allTickets, categories, agents, leads, com
                 }).catch(() => { });
             }
             if (isPortalTicket) {
+                if (companyId) {
+                    queryClient.invalidateQueries({ queryKey: queryKeys.clientRequests.hub(companyId) });
+                }
                 clientRequestsAdminService.getLinkedRequestForTicket(updated.id).then(req => {
                     if (req) setLinkedPortalReq(req);
                 }).catch(() => { });

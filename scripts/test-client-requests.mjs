@@ -266,3 +266,64 @@ test('Hardening invariants: Portal Edge Function blocks arbitrary storage paths,
         false
     );
 });
+
+test('isNewClientRequest highlights freshly arrived unhandled requests and clears once triaged', () => {
+    const now = new Date('2026-12-02T17:00:00Z').getTime();
+
+    // Fresh queued request without assignee or due date -> NUEVA
+    assert.equal(
+        mod.isNewClientRequest(
+            { status: 'queued', assigned_to: null, due_date: null, requested_at: '2026-12-02T15:00:00Z', created_at: '2026-12-02T15:00:00Z' },
+            now
+        ),
+        true
+    );
+
+    // Assigned -> no longer NUEVA
+    assert.equal(
+        mod.isNewClientRequest(
+            { status: 'queued', assigned_to: 'user-1', due_date: null, requested_at: '2026-12-02T15:00:00Z', created_at: '2026-12-02T15:00:00Z' },
+            now
+        ),
+        false
+    );
+
+    // Due date set -> no longer NUEVA
+    assert.equal(
+        mod.isNewClientRequest(
+            { status: 'queued', assigned_to: null, due_date: '2026-12-05', requested_at: '2026-12-02T15:00:00Z', created_at: '2026-12-02T15:00:00Z' },
+            now
+        ),
+        false
+    );
+
+    // Moved out of queued -> no longer NUEVA
+    assert.equal(
+        mod.isNewClientRequest(
+            { status: 'in_progress', assigned_to: null, due_date: null, requested_at: '2026-12-02T15:00:00Z', created_at: '2026-12-02T15:00:00Z' },
+            now
+        ),
+        false
+    );
+
+    // Older than 24h -> no longer NUEVA
+    assert.equal(
+        mod.isNewClientRequest(
+            { status: 'queued', assigned_to: null, due_date: null, requested_at: '2026-12-01T10:00:00Z', created_at: '2026-12-01T10:00:00Z' },
+            now
+        ),
+        false
+    );
+
+    // Static sync invariants: Hub updates React Query cache + Realtime; Portal auto-refreshes on tab visibility
+    const hubSrc = fs.readFileSync(path.resolve('src/pages/support/ClientRequestsHub.tsx'), 'utf8');
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+    const ticketPanelSrc = fs.readFileSync(path.resolve('src/pages/support/components/TicketPanel.tsx'), 'utf8');
+
+    assert.match(hubSrc, /setQueryData/);
+    assert.match(hubSrc, /postgres_changes/);
+    assert.match(hubSrc, /isNewClientRequest/);
+    assert.match(portalSrc, /visibilitychange/);
+    assert.match(portalSrc, /syncPortalNow/);
+    assert.match(ticketPanelSrc, /queryKeys\.clientRequests\.hub/);
+});

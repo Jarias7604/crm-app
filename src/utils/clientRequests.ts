@@ -454,6 +454,29 @@ export function partitionClientRequests<T extends Pick<ClientRequestItem, 'id' |
     return { activeLocked, queued, completed };
 }
 
+export const NEW_CLIENT_REQUEST_WINDOW_HOURS = 24;
+
+/**
+ * Flags freshly arrived unhandled requests so the support team immediately
+ * distinguishes new incoming items from existing backlog.
+ * Automatically clears as soon as the team assigns someone, sets a delivery date,
+ * or moves the request out of `queued`.
+ */
+export function isNewClientRequest(
+    req: Pick<ClientRequestItem, 'status' | 'assigned_to' | 'due_date' | 'requested_at' | 'created_at'>,
+    nowMs = Date.now(),
+    windowHours = NEW_CLIENT_REQUEST_WINDOW_HOURS
+): boolean {
+    if (req.status !== 'queued') return false;
+    if (req.assigned_to || req.due_date) return false;
+    const rawTs = req.requested_at || req.created_at;
+    if (!rawTs) return false;
+    const ts = new Date(rawTs).getTime();
+    if (Number.isNaN(ts)) return false;
+    const ageMs = nowMs - ts;
+    return ageMs >= -60_000 && ageMs <= windowHours * 60 * 60 * 1000;
+}
+
 /**
  * Pure chain-sync status mapping helpers (mirrors PostgreSQL triggers in
  * 20261202000000_client_requests_tickets_chain_sync.sql).
