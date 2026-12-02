@@ -11,8 +11,6 @@ import {
     Bug,
     Sparkles,
     Lock,
-    Calendar,
-    User,
     Users,
     Send,
     Mail,
@@ -23,7 +21,6 @@ import {
     EyeOff,
     Trash2,
     FileText,
-    Clock,
     Paperclip,
     UserPlus,
     Check,
@@ -37,6 +34,7 @@ import {
     CLIENT_REQUEST_STATUS_META,
     CLIENT_REQUEST_STATUS_ORDER,
     CLIENT_REQUEST_TYPE_META,
+    CLIENT_REQUEST_URGENCY_META,
     slugifyPortalName,
     type ClientPortalAccount,
     type ClientPortalUser,
@@ -684,51 +682,70 @@ export default function ClientRequestsHub() {
                             )}
                         </div>
                     ) : (
-                        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-100">
-                            {filteredRequests.map((req) => {
-                                const st = CLIENT_REQUEST_STATUS_META[req.status];
-                                const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
-                                return (
-                                    <div
-                                        key={req.id}
-                                        onClick={() => openRequestDrawer(req)}
-                                        className="px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer"
-                                    >
-                                        <div className="flex items-start gap-3 min-w-0 flex-1">
-                                            {/* Client Priority Rank or Lock */}
-                                            <div className="pt-0.5 shrink-0">
-                                                {req.status === 'queued' ? (
-                                                    <span
-                                                        className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
-                                                            req.client_priority_rank === 1
-                                                                ? 'bg-slate-900 text-white'
-                                                                : 'bg-slate-100 text-slate-600'
-                                                        }`}
-                                                        title="Prioridad elegida por el cliente en su cola"
-                                                    >
-                                                        #{req.client_priority_rank}
-                                                    </span>
-                                                ) : req.status === 'completed' ? (
-                                                    <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                                                ) : (
-                                                    <span
-                                                        className="w-7 h-6 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center"
-                                                        title="Orden bloqueado (en curso)"
-                                                    >
-                                                        <Lock className="w-3 h-3" />
-                                                    </span>
-                                                )}
+                        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                            {/* Desktop Column Header */}
+                            <div className="hidden lg:grid lg:grid-cols-[54px_minmax(0,1fr)_145px_94px_108px_112px_142px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                <span>Orden</span>
+                                <span>Solicitud · Empresa</span>
+                                <span>Solicitante</span>
+                                <span>Prioridad</span>
+                                <span>Solicitada</span>
+                                <span>Entrega est.</span>
+                                <span className="text-right">Estado</span>
+                            </div>
+
+                            <div className="divide-y divide-slate-100">
+                                {filteredRequests.map((req) => {
+                                    const st = CLIENT_REQUEST_STATUS_META[req.status];
+                                    const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                    const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
+                                    return (
+                                        <div
+                                            key={req.id}
+                                            onClick={() => openRequestDrawer(req)}
+                                            className="px-4 py-3.5 lg:px-5 lg:grid lg:grid-cols-[54px_minmax(0,1fr)_145px_94px_108px_112px_142px] lg:gap-3 lg:items-center flex flex-col gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                        >
+                                            {/* Col 1: Order / Lock */}
+                                            <div className="flex items-center justify-between lg:justify-start shrink-0">
+                                                <div>
+                                                    {req.status === 'queued' ? (
+                                                        <span
+                                                            className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
+                                                                req.client_priority_rank === 1
+                                                                    ? 'bg-slate-900 text-white'
+                                                                    : 'bg-slate-100 text-slate-600'
+                                                            }`}
+                                                            title="Prioridad elegida por el cliente en su cola"
+                                                        >
+                                                            #{req.client_priority_rank}
+                                                        </span>
+                                                    ) : req.status === 'completed' ? (
+                                                        <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                                                    ) : (
+                                                        <span
+                                                            className="w-7 h-6 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center"
+                                                            title="Orden bloqueado (en curso)"
+                                                        >
+                                                            <Lock className="w-3 h-3" />
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <span className={`lg:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeCls}`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                    {st.label}
+                                                </span>
                                             </div>
 
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                            {/* Col 2: Solicitud + Empresa */}
+                                            <div className="min-w-0">
+                                                <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                                                     <span className="font-mono text-[11px] font-bold text-slate-400">
                                                         {req.request_code}
                                                     </span>
                                                     <span className="px-2 py-0.5 rounded-md bg-slate-900/5 text-slate-700 text-[10px] font-bold">
                                                         {req.portal_account?.name || 'Cliente'}
                                                     </span>
-                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${tp.badgeCls}`}>
+                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${tp.badgeCls}`}>
                                                         {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                         {tp.shortLabel}
                                                     </span>
@@ -737,47 +754,63 @@ export default function ClientRequestsHub() {
                                                             {req.module_name}
                                                         </span>
                                                     )}
-                                                </div>
-                                                <p className="text-sm font-bold text-slate-900 leading-snug">{req.title}</p>
-                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500">
-                                                    <span className="inline-flex items-center gap-1">
-                                                        <User className="w-3 h-3 text-slate-400" />
-                                                        {req.requester_name}
-                                                    </span>
-                                                    <span className="inline-flex items-center gap-1">
-                                                        <Clock className="w-3 h-3 text-slate-400" />
-                                                        {formatDateShort(req.requested_at)}
-                                                    </span>
-                                                    {req.due_date && (
-                                                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                                                            <Calendar className="w-3 h-3 text-slate-500" />
-                                                            Due: {formatDateShort(req.due_date)}
-                                                        </span>
-                                                    )}
-                                                    {req.assigned_profile?.full_name && (
-                                                        <span className="text-indigo-600 font-semibold">
-                                                            · Resp: {req.assigned_profile.full_name}
-                                                        </span>
-                                                    )}
                                                     {req.attachments?.length > 0 && (
-                                                        <span className="inline-flex items-center gap-1 text-slate-400">
+                                                        <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
                                                             <Paperclip className="w-3 h-3" />
                                                             {req.attachments.length}
                                                         </span>
                                                     )}
                                                 </div>
+                                                <p className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">{req.title}</p>
+                                                {req.assigned_profile?.full_name && (
+                                                    <p className="text-[11px] text-indigo-600 font-semibold mt-0.5">
+                                                        Resp: {req.assigned_profile.full_name}
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                            {/* Col 3: Solicitante */}
+                                            <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
+                                                <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                    {(req.requester_name || '?').slice(0, 1).toUpperCase()}
+                                                </span>
+                                                <span className="truncate font-medium">{req.requester_name}</span>
+                                            </div>
+
+                                            {/* Col 4: Prioridad / Impacto */}
+                                            <div>
+                                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                    {urg.label}
+                                                </span>
+                                            </div>
+
+                                            {/* Col 5: Solicitada */}
+                                            <div className="text-xs text-slate-600 font-medium whitespace-nowrap">
+                                                <span className="lg:hidden text-slate-400 mr-1">Solicitada:</span>
+                                                {formatDateShort(req.requested_at)}
+                                            </div>
+
+                                            {/* Col 6: Entrega estimada */}
+                                            <div className="text-xs whitespace-nowrap">
+                                                {req.due_date ? (
+                                                    <span className="font-semibold text-slate-800">{formatDateShort(req.due_date)}</span>
+                                                ) : (
+                                                    <span className="text-slate-400">Por definir</span>
+                                                )}
+                                            </div>
+
+                                            {/* Col 7: Estado */}
+                                            <div className="hidden lg:flex justify-end">
+                                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap ${st.badgeCls}`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                    {st.label}
+                                                </span>
                                             </div>
                                         </div>
-
-                                        <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
-                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${st.badgeCls}`}>
-                                                <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
-                                                {st.label}
-                                            </span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                                    );
+                                })}
+                            </div>
                         </div>
                     )}
                 </>

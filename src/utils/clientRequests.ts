@@ -221,6 +221,33 @@ export const CLIENT_REQUEST_TYPE_META: Record<ClientRequestType, {
     },
 };
 
+export const CLIENT_REQUEST_URGENCY_META: Record<ClientRequestUrgency, {
+    label: string;
+    badgeCls: string;
+    dotCls: string;
+}> = {
+    critical: {
+        label: 'Crítico',
+        badgeCls: 'bg-rose-50 text-rose-700 border-rose-200',
+        dotCls: 'bg-rose-500',
+    },
+    high: {
+        label: 'Alta',
+        badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
+        dotCls: 'bg-amber-500',
+    },
+    normal: {
+        label: 'Normal',
+        badgeCls: 'bg-slate-100 text-slate-600 border-slate-200',
+        dotCls: 'bg-slate-400',
+    },
+    low: {
+        label: 'Baja',
+        badgeCls: 'bg-slate-50 text-slate-500 border-slate-200',
+        dotCls: 'bg-slate-300',
+    },
+};
+
 export const ALLOWED_REQUEST_MIME_TYPES = [
     'image/png',
     'image/jpeg',

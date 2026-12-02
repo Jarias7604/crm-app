@@ -12,8 +12,6 @@ import {
     AlertCircle,
     Sparkles,
     Bug,
-    Calendar,
-    User,
     Users,
     MessageSquare,
     Paperclip,
@@ -27,12 +25,12 @@ import {
     RotateCcw,
     FileText,
     ExternalLink,
-    Clock,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
     CLIENT_REQUEST_STATUS_META,
     CLIENT_REQUEST_TYPE_META,
+    CLIENT_REQUEST_URGENCY_META,
     getClientVisibleSteps,
     partitionClientRequests,
     type ClientRequestAttachment,
@@ -733,7 +731,7 @@ export default function ClientRequestsPortal() {
         <div className="min-h-screen bg-[#FAFAFB] text-slate-900">
             {/* Minimalist Top Header */}
             <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-                <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+                <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
                         <div
                             className="w-9 h-9 rounded-xl text-white flex items-center justify-center font-bold text-xs shrink-0"
@@ -808,7 +806,7 @@ export default function ClientRequestsPortal() {
             </header>
 
             {/* Main Container */}
-            <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
                 {/* Filter & Tabs Toolbar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/60 self-start">
@@ -894,37 +892,57 @@ export default function ClientRequestsPortal() {
                                     </span>
                                 </div>
 
-                                <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-2xs">
-                                    {activeLocked.map((req) => {
-                                        const st = CLIENT_REQUEST_STATUS_META[req.status];
-                                        const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
-                                        const needsApproval = req.status === 'ready_for_approval';
-                                        const needsReply = req.status === 'waiting_client';
-                                        return (
-                                            <div
-                                                key={req.id}
-                                                onClick={() => setSelectedRequestId(req.id)}
-                                                className={`px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer ${
-                                                    needsApproval
-                                                        ? 'bg-teal-50/30'
-                                                        : needsReply
-                                                            ? 'bg-amber-50/30'
-                                                            : ''
-                                                }`}
-                                            >
-                                                <div className="flex items-start gap-3 min-w-0 flex-1">
-                                                    <div
-                                                        className="mt-0.5 w-6 h-6 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0"
-                                                        title="Orden bloqueado — en análisis o ejecución"
-                                                    >
-                                                        <Lock className="w-3 h-3" />
+                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                                    {/* Desktop Table Header */}
+                                    <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_135px_96px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                        <span>Orden</span>
+                                        <span>Solicitud</span>
+                                        <span>Solicitante</span>
+                                        <span>Prioridad</span>
+                                        <span>Solicitada</span>
+                                        <span>Entrega est.</span>
+                                        <span className="text-right">Estado</span>
+                                    </div>
+                                    <div className="divide-y divide-slate-100">
+                                        {activeLocked.map((req) => {
+                                            const st = CLIENT_REQUEST_STATUS_META[req.status];
+                                            const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                            const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
+                                            const needsApproval = req.status === 'ready_for_approval';
+                                            const needsReply = req.status === 'waiting_client';
+                                            return (
+                                                <div
+                                                    key={req.id}
+                                                    onClick={() => setSelectedRequestId(req.id)}
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[56px_minmax(0,1fr)_135px_96px_110px_110px_142px] md:gap-3 md:items-center flex flex-col gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                                                        needsApproval
+                                                            ? 'bg-teal-50/30'
+                                                            : needsReply
+                                                                ? 'bg-amber-50/30'
+                                                                : ''
+                                                    }`}
+                                                >
+                                                    {/* Col 1: Lock */}
+                                                    <div className="flex items-center justify-between md:justify-start">
+                                                        <div
+                                                            className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0"
+                                                            title="Orden bloqueado — en análisis o ejecución"
+                                                        >
+                                                            <Lock className="w-3.5 h-3.5" />
+                                                        </div>
+                                                        <span className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                            {st.clientLabel}
+                                                        </span>
                                                     </div>
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+
+                                                    {/* Col 2: Solicitud */}
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                                                             <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                                 {req.request_code}
                                                             </span>
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
                                                                 {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                                 {tp.shortLabel}
                                                             </span>
@@ -933,49 +951,64 @@ export default function ClientRequestsPortal() {
                                                                     {req.module_name}
                                                                 </span>
                                                             )}
-                                                            {needsApproval && (
-                                                                <span className="px-2 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold">
-                                                                    Requiere tu aprobación
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        <p className="text-sm font-semibold text-slate-900 leading-snug">
-                                                            {req.title}
-                                                        </p>
-                                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-slate-500">
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <User className="w-3 h-3 text-slate-400" />
-                                                                {req.requester_name}
-                                                            </span>
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <Clock className="w-3 h-3 text-slate-400" />
-                                                                Pedida: {formatShortDate(req.requested_at)}
-                                                            </span>
-                                                            {req.due_date && (
-                                                                <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                                                                    <Calendar className="w-3 h-3 text-slate-500" />
-                                                                    Entrega est.: {formatShortDate(req.due_date)}
-                                                                </span>
-                                                            )}
                                                             {req.attachments?.length > 0 && (
-                                                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                                                <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
                                                                     <Paperclip className="w-3 h-3" />
                                                                     {req.attachments.length}
                                                                 </span>
                                                             )}
+                                                            {needsApproval && (
+                                                                <span className="px-2 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold">
+                                                                    Aprobar
+                                                                </span>
+                                                            )}
                                                         </div>
+                                                        <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
+                                                            {req.title}
+                                                        </p>
+                                                    </div>
+
+                                                    {/* Col 3: Solicitante */}
+                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
+                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                            {(req.requester_name || '?').slice(0, 1).toUpperCase()}
+                                                        </span>
+                                                        <span className="truncate font-medium">{req.requester_name}</span>
+                                                    </div>
+
+                                                    {/* Col 4: Prioridad / Impacto */}
+                                                    <div>
+                                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                            {urg.label}
+                                                        </span>
+                                                    </div>
+
+                                                    {/* Col 5: Fecha solicitada */}
+                                                    <div className="text-xs text-slate-600 font-medium whitespace-nowrap">
+                                                        {formatShortDate(req.requested_at)}
+                                                    </div>
+
+                                                    {/* Col 6: Entrega estimada */}
+                                                    <div className="text-xs whitespace-nowrap">
+                                                        {req.due_date ? (
+                                                            <span className="font-semibold text-slate-800">{formatShortDate(req.due_date)}</span>
+                                                        ) : (
+                                                            <span className="text-slate-400">Por definir</span>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Col 7: Estado */}
+                                                    <div className="hidden md:flex justify-end">
+                                                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${st.badgeCls}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                            {st.clientLabel}
+                                                        </span>
                                                     </div>
                                                 </div>
-
-                                                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
-                                                        <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
-                                                        {st.clientLabel}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             </section>
                         )}
@@ -1017,73 +1050,91 @@ export default function ClientRequestsPortal() {
                                     </button>
                                 </div>
                             ) : (
-                                <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-2xs">
-                                    {queued.map((req, idx) => {
-                                        const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
-                                        const isFirst = idx === 0 && canReorderNow;
-                                        const isDragOver = dragOverId === req.id && draggingId !== req.id;
+                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                                    {/* Desktop Table Header */}
+                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_135px_96px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                        <span>Orden</span>
+                                        <span>Solicitud</span>
+                                        <span>Solicitante</span>
+                                        <span>Prioridad</span>
+                                        <span>Solicitada</span>
+                                        <span>Entrega est.</span>
+                                        <span className="text-right">Mover</span>
+                                    </div>
+                                    <div className="divide-y divide-slate-100">
+                                        {queued.map((req, idx) => {
+                                            const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                            const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
+                                            const isFirst = idx === 0 && canReorderNow;
+                                            const isDragOver = dragOverId === req.id && draggingId !== req.id;
 
-                                        return (
-                                            <div
-                                                key={req.id}
-                                                draggable={canReorderNow}
-                                                onDragStart={() => setDraggingId(req.id)}
-                                                onDragOver={(e) => {
-                                                    if (!canReorderNow) return;
-                                                    e.preventDefault();
-                                                    setDragOverId(req.id);
-                                                }}
-                                                onDragLeave={() => setDragOverId(prev => (prev === req.id ? null : prev))}
-                                                onDrop={(e) => {
-                                                    e.preventDefault();
-                                                    if (canReorderNow) handleQueueDrop(req.id);
-                                                }}
-                                                onDragEnd={() => {
-                                                    setDraggingId(null);
-                                                    setDragOverId(null);
-                                                }}
-                                                onClick={() => setSelectedRequestId(req.id)}
-                                                className={`px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all cursor-pointer ${
-                                                    draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
-                                                } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
-                                            >
-                                                <div className="flex items-start gap-3 min-w-0 flex-1">
-                                                    {/* Drag handle + Priority Rank Pill */}
+                                            return (
+                                                <div
+                                                    key={req.id}
+                                                    draggable={canReorderNow}
+                                                    onDragStart={() => setDraggingId(req.id)}
+                                                    onDragOver={(e) => {
+                                                        if (!canReorderNow) return;
+                                                        e.preventDefault();
+                                                        setDragOverId(req.id);
+                                                    }}
+                                                    onDragLeave={() => setDragOverId(prev => (prev === req.id ? null : prev))}
+                                                    onDrop={(e) => {
+                                                        e.preventDefault();
+                                                        if (canReorderNow) handleQueueDrop(req.id);
+                                                    }}
+                                                    onDragEnd={() => {
+                                                        setDraggingId(null);
+                                                        setDragOverId(null);
+                                                    }}
+                                                    onClick={() => setSelectedRequestId(req.id)}
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_135px_96px_110px_108px_72px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer ${
+                                                        draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
+                                                    } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
+                                                >
+                                                    {/* Col 1: Drag Handle + Queue Order # */}
                                                     <div
-                                                        className="flex items-center gap-1.5 pt-0.5 shrink-0"
+                                                        className="flex items-center justify-between md:justify-start gap-1.5"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
-                                                        {canReorderNow && (
+                                                        <div className="flex items-center gap-1.5">
+                                                            {canReorderNow && (
+                                                                <span
+                                                                    className="text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                                                                    title="Arrastra para cambiar prioridad"
+                                                                >
+                                                                    <GripVertical className="w-4 h-4" />
+                                                                </span>
+                                                            )}
                                                             <span
-                                                                className="text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing"
-                                                                title="Arrastra para cambiar prioridad"
+                                                                className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
+                                                                    isFirst
+                                                                        ? 'bg-slate-900 text-white'
+                                                                        : 'bg-slate-100 text-slate-600'
+                                                                }`}
                                                             >
-                                                                <GripVertical className="w-4 h-4" />
+                                                                #{req.client_priority_rank}
                                                             </span>
-                                                        )}
-                                                        <span
-                                                            className={`min-w-[26px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
-                                                                isFirst
-                                                                    ? 'bg-slate-900 text-white'
-                                                                    : 'bg-slate-100 text-slate-600'
-                                                            }`}
-                                                        >
-                                                            #{req.client_priority_rank}
+                                                        </div>
+                                                        <span className={`md:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${urg.badgeCls}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                            {urg.label}
                                                         </span>
                                                     </div>
 
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                                    {/* Col 2: Solicitud */}
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                                                             <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                                 {req.request_code}
                                                             </span>
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
                                                                 {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                                 {tp.shortLabel}
                                                             </span>
                                                             {isFirst && (
                                                                 <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-semibold">
-                                                                    Prioridad #1 · Siguiente
+                                                                    Siguiente
                                                                 </span>
                                                             )}
                                                             {req.module_name && (
@@ -1091,64 +1142,83 @@ export default function ClientRequestsPortal() {
                                                                     {req.module_name}
                                                                 </span>
                                                             )}
-                                                        </div>
-                                                        <p className="text-sm font-semibold text-slate-900 leading-snug">
-                                                            {req.title}
-                                                        </p>
-                                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-slate-500">
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <User className="w-3 h-3 text-slate-400" />
-                                                                {req.requester_name}
-                                                            </span>
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <Clock className="w-3 h-3 text-slate-400" />
-                                                                {formatShortDate(req.requested_at)}
-                                                            </span>
-                                                            {req.due_date && (
-                                                                <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                                                                    <Calendar className="w-3 h-3 text-slate-500" />
-                                                                    Entrega est.: {formatShortDate(req.due_date)}
-                                                                </span>
-                                                            )}
                                                             {req.attachments?.length > 0 && (
-                                                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                                                <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
                                                                     <Paperclip className="w-3 h-3" />
                                                                     {req.attachments.length}
                                                                 </span>
                                                             )}
                                                         </div>
+                                                        <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
+                                                            {req.title}
+                                                        </p>
                                                     </div>
-                                                </div>
 
-                                                {/* Quick Up/Down Priority Controls (Great on Mobile & Desktop) */}
-                                                {canReorderNow && queued.length > 1 && (
+                                                    {/* Col 3: Solicitante */}
+                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
+                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                            {(req.requester_name || '?').slice(0, 1).toUpperCase()}
+                                                        </span>
+                                                        <span className="truncate font-medium">{req.requester_name}</span>
+                                                    </div>
+
+                                                    {/* Col 4: Prioridad / Impacto */}
+                                                    <div className="hidden md:block">
+                                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                            {urg.label}
+                                                        </span>
+                                                    </div>
+
+                                                    {/* Col 5: Fecha solicitada */}
+                                                    <div className="text-xs text-slate-600 font-medium whitespace-nowrap">
+                                                        <span className="md:hidden text-slate-400 mr-1">Solicitada:</span>
+                                                        {formatShortDate(req.requested_at)}
+                                                    </div>
+
+                                                    {/* Col 6: Entrega estimada */}
+                                                    <div className="text-xs whitespace-nowrap">
+                                                        {req.due_date ? (
+                                                            <span className="font-semibold text-slate-800">{formatShortDate(req.due_date)}</span>
+                                                        ) : (
+                                                            <span className="text-slate-400">Por definir</span>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Col 7: Up/Down Controls */}
                                                     <div
-                                                        className="flex items-center gap-1 shrink-0 self-end sm:self-center"
+                                                        className="flex items-center justify-end gap-1 shrink-0"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
-                                                        <button
-                                                            type="button"
-                                                            disabled={idx === 0 || savingOrder}
-                                                            onClick={() => handleMoveQueueItem(req.id, 'up')}
-                                                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
-                                                            title="Subir prioridad"
-                                                        >
-                                                            <ArrowUp className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            disabled={idx === queued.length - 1 || savingOrder}
-                                                            onClick={() => handleMoveQueueItem(req.id, 'down')}
-                                                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
-                                                            title="Bajar prioridad"
-                                                        >
-                                                            <ArrowDown className="w-3.5 h-3.5" />
-                                                        </button>
+                                                        {canReorderNow && queued.length > 1 ? (
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={idx === 0 || savingOrder}
+                                                                    onClick={() => handleMoveQueueItem(req.id, 'up')}
+                                                                    className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                                    title="Subir prioridad"
+                                                                >
+                                                                    <ArrowUp className="w-3.5 h-3.5" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={idx === queued.length - 1 || savingOrder}
+                                                                    onClick={() => handleMoveQueueItem(req.id, 'down')}
+                                                                    className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                                    title="Bajar prioridad"
+                                                                >
+                                                                    <ArrowDown className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            </>
+                                                        ) : (
+                                                            <span className="text-[11px] text-slate-300">—</span>
+                                                        )}
                                                     </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             )}
                         </section>
@@ -1161,39 +1231,62 @@ export default function ClientRequestsPortal() {
                                 <p className="text-sm font-medium text-slate-500">Aún no hay solicitudes completadas.</p>
                             </div>
                         ) : (
-                            <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-2xs">
-                                {completed.map((req) => {
-                                    const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
-                                    return (
-                                        <div
-                                            key={req.id}
-                                            onClick={() => setSelectedRequestId(req.id)}
-                                            className="px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer"
-                                        >
-                                            <div className="flex items-start gap-3 min-w-0">
-                                                <CheckCircle2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
-                                                <div className="min-w-0">
-                                                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                                                        <span className="font-mono text-[11px] font-semibold text-slate-400">
-                                                            {req.request_code}
-                                                        </span>
-                                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tp.badgeCls}`}>
-                                                            {tp.shortLabel}
-                                                        </span>
+                            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                                <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_140px_96px_110px_110px_120px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <span>Solicitud</span>
+                                    <span>Solicitante</span>
+                                    <span>Prioridad</span>
+                                    <span>Solicitada</span>
+                                    <span>Entregada</span>
+                                    <span className="text-right">Estado</span>
+                                </div>
+                                <div className="divide-y divide-slate-100">
+                                    {completed.map((req) => {
+                                        const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
+                                        const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
+                                        return (
+                                            <div
+                                                key={req.id}
+                                                onClick={() => setSelectedRequestId(req.id)}
+                                                className="px-4 py-3.5 md:px-5 md:grid md:grid-cols-[minmax(0,1fr)_140px_96px_110px_110px_120px] md:gap-3 md:items-center flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                            >
+                                                <div className="flex items-start gap-2.5 min-w-0">
+                                                    <CheckCircle2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                                                            <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                                {req.request_code}
+                                                            </span>
+                                                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                                {tp.shortLabel}
+                                                            </span>
+                                                            {req.approved_by_name && (
+                                                                <span className="text-[10px] text-emerald-700 font-medium">
+                                                                    Aprobada por {req.approved_by_name}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-sm font-semibold text-slate-700 line-clamp-2">{req.title}</p>
                                                     </div>
-                                                    <p className="text-sm font-semibold text-slate-700">{req.title}</p>
-                                                    <p className="text-[11px] text-slate-400 mt-1">
-                                                        Solicitó: {req.requester_name} · Entregada: {formatShortDate(req.completed_at || req.updated_at)}
-                                                        {req.approved_by_name ? ` · Aprobada por ${req.approved_by_name}` : ''}
-                                                    </p>
+                                                </div>
+                                                <div className="text-xs text-slate-600 font-medium truncate">{req.requester_name}</div>
+                                                <div>
+                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                        {urg.label}
+                                                    </span>
+                                                </div>
+                                                <div className="text-xs text-slate-500 whitespace-nowrap">{formatShortDate(req.requested_at)}</div>
+                                                <div className="text-xs text-emerald-700 font-semibold whitespace-nowrap">{formatShortDate(req.completed_at || req.updated_at)}</div>
+                                                <div className="flex md:justify-end">
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                        Completado
+                                                    </span>
                                                 </div>
                                             </div>
-                                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200 self-end sm:self-center shrink-0">
-                                                Completado
-                                            </span>
-                                        </div>
-                                    );
-                                })}
+                                        );
+                                    })}
+                                </div>
                             </div>
                         )}
                     </section>
