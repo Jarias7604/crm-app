@@ -545,26 +545,31 @@ export default function ClientRequestsHub() {
 
     return (
         <div className="max-w-7xl mx-auto space-y-5">
-            {/* Page Header */}
+            {/* Page Header (Arias CRM Signature Indigo / Violet / Ink-Black) */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                    <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-                        Solicitudes de Clientes
-                    </h1>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                        Portal externo SaaS multi-empresa · Errores y mejoras priorizadas por cada cliente
-                    </p>
+                <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
+                        <Inbox className="w-5 h-5" />
+                    </div>
+                    <div>
+                        <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+                            Solicitudes de Clientes
+                        </h1>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                            Sincronizado en cadena con <strong className="text-indigo-700">Tickets</strong> y <strong className="text-indigo-700">Atrasados</strong> · Filtra una empresa en 1 clic para revisiones con clientes
+                        </p>
+                    </div>
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+                    <div className="inline-flex items-center p-1 rounded-xl bg-indigo-50/80 border border-indigo-100">
                         <button
                             type="button"
                             onClick={() => setActiveTab('requests')}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'requests'
-                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                    : 'text-slate-500 hover:text-slate-900'
+                                    ? 'bg-white text-indigo-950 shadow-xs'
+                                    : 'text-indigo-700/70 hover:text-indigo-950'
                             }`}
                         >
                             <Inbox className="w-3.5 h-3.5" />
@@ -575,8 +580,8 @@ export default function ClientRequestsHub() {
                             onClick={() => setActiveTab('portals')}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'portals'
-                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                    : 'text-slate-500 hover:text-slate-900'
+                                    ? 'bg-white text-indigo-950 shadow-xs'
+                                    : 'text-indigo-700/70 hover:text-indigo-950'
                             }`}
                         >
                             <Building2 className="w-3.5 h-3.5" />
@@ -587,7 +592,7 @@ export default function ClientRequestsHub() {
                     <button
                         type="button"
                         onClick={openNewAccountModal}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold transition-all cursor-pointer shadow-md shadow-indigo-500/20"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         Nueva Empresa
@@ -599,15 +604,18 @@ export default function ClientRequestsHub() {
                 <>
                     {/* 1-Click Company Pills + Modo Reunión (clean client review without leaking other clients) */}
                     {accounts.length > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-2xl px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-indigo-100/90 rounded-2xl px-4 py-2.5 shadow-2xs">
                             <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-400 mr-1 hidden sm:inline">
+                                    Cliente:
+                                </span>
                                 <button
                                     type="button"
                                     onClick={() => setAccountFilter('all')}
                                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                                         accountFilter === 'all'
-                                            ? 'bg-slate-900 text-white shadow-2xs'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                            ? 'bg-gradient-to-r from-[#0f172a] to-indigo-700 text-white shadow-xs'
+                                            : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
                                     }`}
                                 >
                                     Todas ({requests.filter(r => r.status !== 'completed').length})
@@ -624,13 +632,13 @@ export default function ClientRequestsHub() {
                                             onClick={() => setAccountFilter(active ? 'all' : acc.id)}
                                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                                                 active
-                                                    ? 'bg-slate-900 text-white shadow-2xs'
-                                                    : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-200'
+                                                    : 'bg-indigo-50/40 border border-indigo-100 text-slate-700 hover:bg-indigo-50 hover:border-indigo-200'
                                             }`}
                                         >
                                             <span>{acc.name}</span>
-                                            <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
-                                                active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'
+                                            <span className={`px-1.5 rounded-md text-[10px] font-black ${
+                                                active ? 'bg-white/20 text-white' : 'bg-indigo-100/80 text-indigo-700'
                                             }`}>
                                                 {openCount}
                                             </span>
@@ -639,17 +647,21 @@ export default function ClientRequestsHub() {
                                 })}
                             </div>
 
-                            {selectedAccount && (
+                            {selectedAccount ? (
                                 <a
                                     href={`/portal/solicitudes/${selectedAccount.slug}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-2xs transition-colors shrink-0"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition-colors shrink-0"
                                     title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
                                 >
-                                    <Presentation className="w-3.5 h-3.5" />
+                                    <Presentation className="w-3.5 h-3.5 text-indigo-300" />
                                     Modo Reunión · {selectedAccount.name}
                                 </a>
+                            ) : (
+                                <span className="hidden lg:inline text-[11px] text-slate-400">
+                                    Tip: selecciona un cliente para activar <strong>Modo Reunión</strong>
+                                </span>
                             )}
                         </div>
                     )}
@@ -657,23 +669,24 @@ export default function ClientRequestsHub() {
                     {/* KPI Strip */}
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                         {[
-                            { label: 'En cola', value: kpis.queued, color: 'text-slate-800', key: 'queued' },
-                            { label: 'En progreso', value: kpis.in_progress, color: 'text-blue-600', key: 'in_progress' },
-                            { label: 'Esperando cliente', value: kpis.waiting, color: 'text-amber-600', key: 'waiting_client' },
-                            { label: 'Listo para aprobar', value: kpis.approval, color: 'text-teal-600', key: 'ready_for_approval' },
-                            { label: 'Completadas', value: kpis.completed, color: 'text-emerald-600', key: 'completed' },
+                            { label: 'En cola', value: kpis.queued, color: 'text-slate-900', bar: 'bg-slate-800', key: 'queued' },
+                            { label: 'En progreso', value: kpis.in_progress, color: 'text-indigo-700', bar: 'bg-indigo-600', key: 'in_progress' },
+                            { label: 'Esperando cliente', value: kpis.waiting, color: 'text-amber-600', bar: 'bg-amber-500', key: 'waiting_client' },
+                            { label: 'Listo para aprobar', value: kpis.approval, color: 'text-violet-700', bar: 'bg-violet-600', key: 'ready_for_approval' },
+                            { label: 'Completadas', value: kpis.completed, color: 'text-emerald-600', bar: 'bg-emerald-500', key: 'completed' },
                         ].map((k) => (
                             <button
                                 key={k.key}
                                 type="button"
                                 onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
-                                className={`bg-white border rounded-xl p-3.5 text-left transition-all cursor-pointer ${
+                                className={`relative overflow-hidden bg-white border rounded-2xl p-3.5 text-left transition-all cursor-pointer ${
                                     statusFilter === k.key
-                                        ? 'border-slate-900 ring-1 ring-slate-900/10'
-                                        : 'border-slate-200/80 hover:border-slate-300'
+                                        ? 'border-indigo-600 ring-2 ring-indigo-500/15 shadow-sm'
+                                        : 'border-indigo-100/80 hover:border-indigo-300 shadow-2xs'
                                 }`}
                             >
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{k.label}</p>
+                                <div className={`absolute top-0 left-0 right-0 h-1 ${k.bar}`} />
+                                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mt-0.5">{k.label}</p>
                                 <p className={`text-2xl font-black mt-1 ${k.color}`}>{k.value}</p>
                             </button>
                         ))}
@@ -765,9 +778,9 @@ export default function ClientRequestsHub() {
                             )}
                         </div>
                     ) : (
-                        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                        <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                             {/* Desktop Column Header */}
-                            <div className="hidden lg:grid lg:grid-cols-[54px_minmax(0,1fr)_94px_145px_108px_112px_142px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            <div className="hidden lg:grid lg:grid-cols-[54px_minmax(0,1fr)_94px_145px_108px_112px_142px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                 <span>Orden</span>
                                 <span>Solicitud · Empresa</span>
                                 <span>Prioridad</span>
@@ -1110,27 +1123,27 @@ export default function ClientRequestsHub() {
                         onClick={(e) => e.stopPropagation()}
                         className="bg-white w-full max-w-2xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
                     >
-                        {/* Header */}
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                        {/* Header (Arias CRM Signature Dark Navy-Indigo-Violet) */}
+                        <div className="px-6 py-4 bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#3730a3] text-white flex items-start justify-between gap-3 shrink-0">
                             <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                                    <span className="font-mono text-xs font-bold text-slate-400">{selectedReq.request_code}</span>
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
+                                <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    <span className="font-mono text-[11px] font-bold text-indigo-200 bg-white/10 px-2 py-0.5 rounded-md">{selectedReq.request_code}</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">
                                         {selectedReq.portal_account?.name}
                                     </span>
-                                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${CLIENT_REQUEST_TYPE_META[selectedReq.request_type].badgeCls}`}>
+                                    <span className="px-2 py-0.5 rounded-md bg-violet-500/30 border border-violet-300/30 text-violet-100 text-[10px] font-bold">
                                         {CLIENT_REQUEST_TYPE_META[selectedReq.request_type].label}
                                     </span>
                                 </div>
-                                <h2 className="text-base font-bold text-slate-900 leading-snug">{selectedReq.title}</h2>
-                                <p className="text-[11px] text-slate-500 mt-0.5">
-                                    Solicitó: <strong>{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {formatDateShort(selectedReq.requested_at)}
+                                <h2 className="text-base font-extrabold text-white leading-snug">{selectedReq.title}</h2>
+                                <p className="text-[11px] text-indigo-200/90 mt-1">
+                                    Solicitó: <strong className="text-white">{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {formatDateShort(selectedReq.requested_at)}
                                 </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setSelectedReq(null)}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
+                                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer transition-colors"
                             >
                                 <X className="w-4 h-4" />
                             </button>

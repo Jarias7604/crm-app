@@ -581,43 +581,43 @@ export default function ClientRequestsPortal() {
         );
     }
 
-    // ─── OTP LOGIN SCREEN (Minimalist Swiss/Linear) ───────────────────────────
+    // ─── OTP LOGIN SCREEN (Arias CRM Indigo / Violet / Ink-Black Signature) ───
     if (!sessionToken || !user) {
         return (
-            <div className="min-h-screen bg-[#FAFAFB] flex flex-col justify-center items-center p-5">
-                <div className="w-full max-w-[420px]">
-                    <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
-                        <div className="h-1.5 w-full bg-slate-900" style={{ backgroundColor: portalInfo.accent_color || '#0f172a' }} />
+            <div className="min-h-screen bg-gradient-to-b from-indigo-50/70 via-[#F6F7FC] to-[#F6F7FC] flex flex-col justify-center items-center p-5">
+                <div className="w-full max-w-[440px]">
+                    <div className="bg-white border border-indigo-100/90 rounded-2xl shadow-lg shadow-indigo-950/5 overflow-hidden">
+                        <div className="h-1.5 w-full bg-gradient-to-r from-[#0f172a] via-indigo-600 to-violet-600" />
                         <div className="p-7 sm:p-8">
-                            <div className="flex items-center gap-3 mb-6">
-                                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                            <div className="flex items-center gap-3.5 mb-6">
+                                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center font-black text-sm shrink-0 shadow-md shadow-indigo-500/20">
                                     {portalInfo.name.slice(0, 2).toUpperCase()}
                                 </div>
                                 <div className="min-w-0">
-                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                                    <span className="inline-flex px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
                                         {portalInfo.software_name}
-                                    </p>
-                                    <h1 className="text-base font-bold text-slate-900 truncate">{portalInfo.name}</h1>
+                                    </span>
+                                    <h1 className="text-base font-extrabold text-slate-900 truncate mt-0.5">{portalInfo.name}</h1>
                                 </div>
                             </div>
 
                             {loginStep === 'email' ? (
                                 <form onSubmit={handleRequestOtp} className="space-y-4">
                                     <div>
-                                        <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                                        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
                                             Portal de Solicitudes
                                         </h2>
-                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                            Ingresa tu correo para recibir un código de 6 dígitos y ver o crear solicitudes de tu empresa.
+                                        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                                            Ingresa tu correo corporativo y te enviaremos un <strong className="text-slate-700">código seguro de 6 dígitos</strong> para ver, crear y priorizar las solicitudes de tu empresa.
                                         </p>
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                                            Correo electrónico
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                            Correo electrónico autorizado
                                         </label>
                                         <div className="relative">
-                                            <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                            <Mail className="w-4 h-4 text-indigo-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                                             <input
                                                 type="email"
                                                 required
@@ -625,7 +625,7 @@ export default function ClientRequestsPortal() {
                                                 value={loginEmail}
                                                 onChange={(e) => setLoginEmail(e.target.value)}
                                                 placeholder="nombre@tuempresa.com"
-                                                className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                                                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                                             />
                                         </div>
                                     </div>
@@ -633,7 +633,7 @@ export default function ClientRequestsPortal() {
                                     <button
                                         type="submit"
                                         disabled={authBusy}
-                                        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 disabled:opacity-60 text-white text-sm font-bold transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
                                     >
                                         {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
                                         Enviar código de acceso
@@ -642,17 +642,17 @@ export default function ClientRequestsPortal() {
                             ) : (
                                 <div className="space-y-4">
                                     <div>
-                                        <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                                        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
                                             Revisa tu correo
                                         </h2>
                                         <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                            Enviamos un código de 6 dígitos a <strong className="text-slate-800">{loginEmail}</strong>. Puedes pegarlo directo con <code>Ctrl + V</code>.
+                                            Enviamos un código de 6 dígitos a <strong className="text-indigo-700">{loginEmail}</strong>. Puedes pegarlo directo con <code>Ctrl + V</code>.
                                         </p>
                                     </div>
 
                                     {needsName && (
                                         <div>
-                                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
                                                 Tu nombre completo
                                             </label>
                                             <input
@@ -660,7 +660,7 @@ export default function ClientRequestsPortal() {
                                                 value={loginName}
                                                 onChange={(e) => setLoginName(e.target.value)}
                                                 placeholder="Ej. María González"
-                                                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                                                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                                             />
                                         </div>
                                     )}
@@ -680,7 +680,7 @@ export default function ClientRequestsPortal() {
                                                         otpRefs.current[i - 1]?.focus();
                                                     }
                                                 }}
-                                                className="w-11 h-12 text-center text-lg font-bold font-mono text-slate-900 border border-slate-200 rounded-xl bg-slate-50/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all"
+                                                className="w-11 h-12 text-center text-lg font-extrabold font-mono text-indigo-950 border border-indigo-200 rounded-xl bg-indigo-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-600 transition-all"
                                             />
                                         ))}
                                     </div>
@@ -689,7 +689,7 @@ export default function ClientRequestsPortal() {
                                         type="button"
                                         disabled={authBusy}
                                         onClick={() => handleVerifyOtp()}
-                                        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 disabled:opacity-60 text-white text-sm font-bold transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
                                     >
                                         {authBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                                         Verificar y entrar
@@ -707,7 +707,7 @@ export default function ClientRequestsPortal() {
                                             type="button"
                                             disabled={authBusy}
                                             onClick={handleRequestOtp}
-                                            className="text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+                                            className="text-indigo-600 hover:text-indigo-800 font-bold cursor-pointer"
                                         >
                                             Reenviar código
                                         </button>
@@ -716,9 +716,13 @@ export default function ClientRequestsPortal() {
                             )}
                         </div>
                     </div>
-                    <p className="text-center text-[11px] text-slate-400 mt-4">
-                        Acceso privado exclusivo para colaboradores autorizados de {portalInfo.name}.
-                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-slate-400 mt-4">
+                        <span>Sin contraseñas</span>
+                        <span>·</span>
+                        <span>Sesión segura 30 días</span>
+                        <span>·</span>
+                        <span>Exclusivo {portalInfo.name}</span>
+                    </div>
                 </div>
             </div>
         );
@@ -726,30 +730,44 @@ export default function ClientRequestsPortal() {
 
     // ─── MAIN PORTAL BOARD (AUTHENTICATED EXTERNAL CLIENT) ────────────────────
     const activeCount = activeLocked.length + queued.length;
+    const attentionCount = requests.filter(r => r.status === 'ready_for_approval' || r.status === 'waiting_client').length;
+    const approvalCount = requests.filter(r => r.status === 'ready_for_approval').length;
+    const waitingCount = requests.filter(r => r.status === 'waiting_client').length;
+    const firstName = (user.full_name || '').trim().split(/\s+/)[0] || user.full_name;
+
+    const guidedSummaryText = approvalCount > 0
+        ? `Tienes ${approvalCount} entrega${approvalCount > 1 ? 's' : ''} lista${approvalCount > 1 ? 's' : ''} para tu aprobación. Haz clic en la fila resaltada para probar y cerrar.`
+        : waitingCount > 0
+            ? `El equipo espera tu confirmación en ${waitingCount} solicitud${waitingCount > 1 ? 'es' : ''} para continuar avanzando.`
+            : queued.length > 1
+                ? `Tienes ${queued.length} solicitudes en cola. Arrastra con ⋮⋮ o usa ↑ ↓ para elegir cuál atendemos #1 siguiente.`
+                : activeLocked.length > 0
+                    ? `Nuestro equipo ya está trabajando ${activeLocked.length} solicitud${activeLocked.length > 1 ? 'es' : ''} de ${portalInfo.name}. Haz clic en cualquier fila para ver avances o escribirnos.`
+                    : `Bienvenido al centro de solicitudes de ${portalInfo.name}. Reporta errores o solicita mejoras pegando capturas directo con Ctrl + V.`;
 
     return (
-        <div className="min-h-screen bg-[#FAFAFB] text-slate-900">
-            {/* Minimalist Top Header */}
-            <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+        <div className="min-h-screen bg-[#F6F7FC] text-slate-900">
+            {/* Signature Arias CRM Top Gradient Bar */}
+            <div className="h-1 w-full bg-gradient-to-r from-[#0f172a] via-indigo-600 to-violet-600" />
+
+            {/* Crisp Executive Top Header */}
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-indigo-100/80 shadow-[0_1px_12px_rgba(30,27,75,0.04)]">
                 <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div
-                            className="w-9 h-9 rounded-xl text-white flex items-center justify-center font-bold text-xs shrink-0"
-                            style={{ backgroundColor: portalInfo.accent_color || '#0f172a' }}
-                        >
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm shadow-indigo-500/20">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                                <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate tracking-tight">
                                     {portalInfo.name}
                                 </h1>
-                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium">
+                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
                                     {portalInfo.software_name}
                                 </span>
                             </div>
                             <p className="text-[11px] text-slate-500 truncate">
-                                Portal de Solicitudes · {user.full_name}
+                                Portal de Solicitudes · <span className="font-semibold text-slate-700">{user.full_name}</span>
                             </p>
                         </div>
                     </div>
@@ -760,15 +778,15 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setShowTeammates(v => !v)}
-                                    className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 cursor-pointer"
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 hover:bg-indigo-100/70 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer"
                                     title="Personas de tu empresa con acceso a este tablero"
                                 >
-                                    <Users className="w-3.5 h-3.5 text-slate-400" />
+                                    <Users className="w-3.5 h-3.5 text-indigo-500" />
                                     {teammates.length} en tu equipo
                                 </button>
                                 {showTeammates && (
-                                    <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-40">
-                                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+                                    <div className="absolute right-0 mt-2 w-64 bg-white border border-indigo-100 rounded-2xl shadow-xl p-3.5 z-40">
+                                        <p className="text-[10px] font-extrabold text-indigo-600 uppercase tracking-wider mb-2">
                                             Acceso compartido ({portalInfo.name})
                                         </p>
                                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -787,7 +805,7 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => setShowNewModal(true)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-all shadow-xs cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs sm:text-sm font-bold transition-all shadow-md shadow-indigo-500/20 cursor-pointer"
                         >
                             <Plus className="w-4 h-4" />
                             <span>Nueva solicitud</span>
@@ -806,17 +824,71 @@ export default function ClientRequestsPortal() {
             </header>
 
             {/* Main Container */}
-            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6">
+                {/* Self-Guiding Executive Welcome & Live Summary Card */}
+                <section className="relative overflow-hidden bg-white border border-indigo-100/90 rounded-2xl p-5 sm:p-6 shadow-xs">
+                    <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-violet-100/40 via-indigo-50/30 to-transparent rounded-full -translate-y-1/2 translate-x-1/3 pointer-events-none" />
+                    <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="space-y-1 max-w-2xl">
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
+                                    Tablero en tiempo real
+                                </span>
+                                {attentionCount > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-bold">
+                                        {attentionCount} requiere tu atención
+                                    </span>
+                                )}
+                            </div>
+                            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                                Hola, {firstName} — aquí ves el estado real de tus solicitudes
+                            </h2>
+                            <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                                {guidedSummaryText}
+                            </p>
+                        </div>
+
+                        {/* 4 Crisp Clickable Summary Counters */}
+                        <div className="grid grid-cols-3 gap-2.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('active')}
+                                className="px-3.5 py-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 hover:border-indigo-300 text-left transition-all cursor-pointer min-w-[96px]"
+                            >
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">En curso</p>
+                                <p className="text-xl font-black text-indigo-950 mt-0.5">{activeLocked.length}</p>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('active')}
+                                className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-slate-300 text-left transition-all cursor-pointer min-w-[96px]"
+                            >
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">En cola</p>
+                                <p className="text-xl font-black text-slate-900 mt-0.5">{queued.length}</p>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('completed')}
+                                className="px-3.5 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 hover:border-emerald-300 text-left transition-all cursor-pointer min-w-[96px]"
+                            >
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Completadas</p>
+                                <p className="text-xl font-black text-emerald-700 mt-0.5">{completed.length}</p>
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
                 {/* Filter & Tabs Toolbar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/60 self-start">
+                    <div className="inline-flex items-center p-1 rounded-xl bg-indigo-100/60 border border-indigo-200/50 self-start">
                         <button
                             type="button"
                             onClick={() => setActiveTab('active')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'active'
-                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-white text-indigo-950 shadow-xs'
+                                    : 'text-indigo-700/70 hover:text-indigo-950'
                             }`}
                         >
                             Activas ({activeCount})
@@ -824,10 +896,10 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => setActiveTab('completed')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'completed'
-                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-white text-indigo-950 shadow-xs'
+                                    : 'text-indigo-700/70 hover:text-indigo-950'
                             }`}
                         >
                             Completadas ({completed.length})
@@ -835,7 +907,7 @@ export default function ClientRequestsPortal() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+                        <div className="inline-flex items-center rounded-xl border border-indigo-100 bg-white p-0.5 text-xs shadow-2xs">
                             {(
                                 [
                                     ['all', 'Todas'],
@@ -847,10 +919,10 @@ export default function ClientRequestsPortal() {
                                     key={k}
                                     type="button"
                                     onClick={() => setTypeFilter(k)}
-                                    className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                                         typeFilter === k
-                                            ? 'bg-slate-900 text-white'
-                                            : 'text-slate-600 hover:text-slate-900'
+                                            ? 'bg-gradient-to-r from-[#0f172a] to-indigo-700 text-white shadow-2xs'
+                                            : 'text-slate-600 hover:text-indigo-700'
                                     }`}
                                 >
                                     {lbl}
@@ -858,14 +930,14 @@ export default function ClientRequestsPortal() {
                             ))}
                         </div>
 
-                        <div className="relative flex-1 sm:w-52">
-                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <div className="relative flex-1 sm:w-56">
+                            <Search className="w-3.5 h-3.5 text-indigo-400 absolute left-3 top-1/2 -translate-y-1/2" />
                             <input
                                 type="text"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
-                                placeholder="Buscar solicitud..."
-                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                                placeholder="Buscar por código o título..."
+                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-indigo-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-400"
                             />
                         </div>
                     </div>
@@ -880,21 +952,23 @@ export default function ClientRequestsPortal() {
                         {/* ZONE 1: IN PROGRESS / LOCKED ORDER */}
                         {activeLocked.length > 0 && (
                             <section className="space-y-2.5">
-                                <div className="flex items-center justify-between px-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                                     <div className="flex items-center gap-2">
-                                        <Lock className="w-3.5 h-3.5 text-slate-500" />
-                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                        <span className="w-5 h-5 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                                            <Lock className="w-3 h-3" />
+                                        </span>
+                                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-indigo-950">
                                             En curso · Orden bloqueado ({activeLocked.length})
                                         </h2>
                                     </div>
-                                    <span className="hidden sm:inline text-[11px] text-slate-400">
-                                        El equipo ya está analizando o trabajando estas solicitudes
+                                    <span className="text-[11px] font-medium text-indigo-600/80 bg-indigo-50/70 border border-indigo-100 px-2.5 py-0.5 rounded-full">
+                                        Haz clic en cualquier fila para ver avances o escribir al equipo
                                     </span>
                                 </div>
 
-                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                                <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -914,18 +988,18 @@ export default function ClientRequestsPortal() {
                                                 <div
                                                     key={req.id}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] md:gap-3 md:items-center flex flex-col gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] md:gap-3 md:items-center flex flex-col gap-2.5 border-l-[3px] hover:bg-indigo-50/30 transition-colors cursor-pointer ${
                                                         needsApproval
-                                                            ? 'bg-teal-50/30'
+                                                            ? 'border-l-teal-500 bg-teal-50/30'
                                                             : needsReply
-                                                                ? 'bg-amber-50/30'
-                                                                : ''
+                                                                ? 'border-l-amber-500 bg-amber-50/30'
+                                                                : 'border-l-indigo-500'
                                                     }`}
                                                 >
                                                     {/* Col 1: Lock */}
                                                     <div className="flex items-center justify-between md:justify-start">
                                                         <div
-                                                            className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0"
+                                                            className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-500 border border-indigo-100 flex items-center justify-center shrink-0"
                                                             title="Orden bloqueado — en análisis o ejecución"
                                                         >
                                                             <Lock className="w-3.5 h-3.5" />
@@ -1015,44 +1089,60 @@ export default function ClientRequestsPortal() {
 
                         {/* ZONE 2: CLIENT-PRIORITIZED QUEUE (DRAG & DROP ENABLED) */}
                         <section className="space-y-2.5">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-1">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-1">
                                 <div className="flex items-center gap-2">
-                                    <GripVertical className="w-3.5 h-3.5 text-slate-500" />
-                                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                    <span className="w-5 h-5 rounded-md bg-violet-100 text-violet-700 flex items-center justify-center">
+                                        <GripVertical className="w-3 h-3" />
+                                    </span>
+                                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
                                         En cola · Tu prioridad ({queued.length})
                                     </h2>
-                                    {savingOrder && <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" />}
+                                    {savingOrder && <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin" />}
                                 </div>
-                                <span className="text-[11px] text-slate-500">
+                                <span className="text-[11px] font-medium text-violet-700/80 bg-violet-50/70 border border-violet-100 px-2.5 py-0.5 rounded-full self-start sm:self-auto">
                                     {canReorderNow
-                                        ? 'Arrastra o usa ↑ ↓ para elegir qué solicitud quieres primero (#1 entra siguiente)'
+                                        ? 'Arrastra con ⋮⋮ o usa ↑ ↓ para elegir qué solicitud entra #1'
                                         : 'Quita los filtros para cambiar el orden de prioridad'}
                                 </span>
                             </div>
 
                             {queued.length === 0 ? (
-                                <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-10 text-center">
-                                    <p className="text-sm font-semibold text-slate-700">
+                                <div className="bg-white border border-dashed border-indigo-200/90 rounded-2xl p-7 sm:p-8 text-center">
+                                    <p className="text-sm font-extrabold text-slate-800">
                                         {activeLocked.length > 0
-                                            ? 'No tienes solicitudes pendientes en cola'
-                                            : 'Aún no hay solicitudes registradas'}
+                                            ? 'No tienes solicitudes pendientes en cola — todo está en atención'
+                                            : '¿Necesitas reportar un error o pedir una mejora?'}
                                     </p>
-                                    <p className="text-xs text-slate-400 mt-1">
-                                        Crea una nueva solicitud para reportar un error o pedir una mejora personalizada.
+                                    <p className="text-xs text-slate-500 mt-1 max-w-lg mx-auto">
+                                        Así de fácil funciona tu portal en 3 pasos:
                                     </p>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto mt-4 text-left">
+                                        <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-100/80">
+                                            <p className="text-[11px] font-extrabold text-indigo-700">1. Crea y pega fotos</p>
+                                            <p className="text-[11px] text-slate-600 mt-0.5">Presiona <code>Ctrl + V</code> para pegar capturas o archivos al instante.</p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-violet-50/50 border border-violet-100/80">
+                                            <p className="text-[11px] font-extrabold text-violet-700">2. Elige qué va #1</p>
+                                            <p className="text-[11px] text-slate-600 mt-0.5">Si agregas varias, arrastra arriba la más importante para tu empresa.</p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                                            <p className="text-[11px] font-extrabold text-slate-800">3. Recibe avisos</p>
+                                            <p className="text-[11px] text-slate-600 mt-0.5">Te avisamos por correo cada vez que cambia de estado o fecha entrega.</p>
+                                        </div>
+                                    </div>
                                     <button
                                         type="button"
                                         onClick={() => setShowNewModal(true)}
-                                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                                        className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold shadow-md shadow-indigo-500/20 transition-all cursor-pointer"
                                     >
                                         <Plus className="w-3.5 h-3.5" />
                                         Nueva solicitud
                                     </button>
                                 </div>
                             ) : (
-                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                                <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_96px_135px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_96px_135px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -1107,9 +1197,9 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                             <span
-                                                                className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
+                                                                className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center ${
                                                                     isFirst
-                                                                        ? 'bg-slate-900 text-white'
+                                                                        ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
                                                                         : 'bg-slate-100 text-slate-600'
                                                                 }`}
                                                             >
@@ -1133,7 +1223,7 @@ export default function ClientRequestsPortal() {
                                                                 {tp.shortLabel}
                                                             </span>
                                                             {isFirst && (
-                                                                <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-semibold">
+                                                                <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
                                                                     Siguiente
                                                                 </span>
                                                             )}
@@ -1477,28 +1567,28 @@ export default function ClientRequestsPortal() {
                             </div>
                         ) : (
                             <>
-                                {/* Drawer Header */}
-                                <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                                {/* Drawer Header (Arias CRM Signature Dark Navy-Indigo-Violet) */}
+                                <div className="px-6 py-4 bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#3730a3] text-white flex items-start justify-between gap-3 shrink-0">
                                     <div className="min-w-0">
-                                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                                            <span className="font-mono text-xs font-bold text-slate-400">
+                                        <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                            <span className="font-mono text-[11px] font-bold text-indigo-200 bg-white/10 px-2 py-0.5 rounded-md">
                                                 {detailRequest.request_code}
                                             </span>
-                                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${CLIENT_REQUEST_TYPE_META[detailRequest.request_type].badgeCls}`}>
+                                            <span className="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">
                                                 {CLIENT_REQUEST_TYPE_META[detailRequest.request_type].label}
                                             </span>
-                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${CLIENT_REQUEST_STATUS_META[detailRequest.status].badgeCls}`}>
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/30 border border-indigo-300/30 text-indigo-100 text-[10px] font-bold">
                                                 {CLIENT_REQUEST_STATUS_META[detailRequest.status].clientLabel}
                                             </span>
                                         </div>
-                                        <h2 className="text-base font-bold text-slate-900 leading-snug">
+                                        <h2 className="text-base font-extrabold text-white leading-snug">
                                             {detailRequest.title}
                                         </h2>
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => setSelectedRequestId(null)}
-                                        className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer shrink-0 transition-colors"
                                     >
                                         <X className="w-4 h-4" />
                                     </button>
