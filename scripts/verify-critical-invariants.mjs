@@ -115,6 +115,13 @@ test('Invariant 4: Meta Ads Edge Function enforces cron secret, centralized Admi
       `${writeAction} must enforce Admin RBAC`,
     );
   }
+
+  // PostgrestBuilder is a PromiseLike with .then() only — calling .catch() directly throws TypeError at runtime
+  assert.equal(
+    /\.from\('meta_ads_insights_cache'\)[\s\S]{0,400}?\.catch\(/.test(metaIdx),
+    false,
+    'meta-ads-insights must use try/catch (not .catch()) around PostgrestBuilder calls',
+  );
 });
 
 test('Invariant 5: Critical security protocols and AGENTS.md remain intact', () => {

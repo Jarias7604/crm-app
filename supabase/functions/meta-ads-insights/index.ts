@@ -4162,20 +4162,24 @@ Responde SOLO JSON válido con esta estructura exacta:
     const insightsCacheKey = `insights:${since}:${until}`;
 
     if (!forceRefresh) {
-      const { data: cachedRow } = await supabase
-        .from('meta_ads_insights_cache')
-        .select('payload, expires_at')
-        .eq('company_id', companyId)
-        .eq('ad_account_id', cacheAdAccKey)
-        .eq('cache_key', insightsCacheKey)
-        .gt('expires_at', new Date().toISOString())
-        .maybeSingle();
-      if (cachedRow?.payload && typeof cachedRow.payload === 'object') {
-        return json({
-          ...(cachedRow.payload as Record<string, unknown>),
-          can_manage_meta_ads: auth.canManageMetaAds,
-          cached: true,
-        });
+      try {
+        const { data: cachedRow } = await supabase
+          .from('meta_ads_insights_cache')
+          .select('payload, expires_at')
+          .eq('company_id', companyId)
+          .eq('ad_account_id', cacheAdAccKey)
+          .eq('cache_key', insightsCacheKey)
+          .gt('expires_at', new Date().toISOString())
+          .maybeSingle();
+        if (cachedRow?.payload && typeof cachedRow.payload === 'object') {
+          return json({
+            ...(cachedRow.payload as Record<string, unknown>),
+            can_manage_meta_ads: auth.canManageMetaAds,
+            cached: true,
+          });
+        }
+      } catch {
+        // non-blocking cache read
       }
     }
 
@@ -4926,22 +4930,26 @@ Responde SOLO JSON válido con esta estructura exacta:
     };
 
     // Store clean insights snapshot for 2 minutes (only when Meta succeeded without errors)
+    // NOTE: PostgrestBuilder has no .catch() method — MUST use try/catch.
     if (!metaError) {
-      const expiresIso = new Date(Date.now() + 2 * 60 * 1000).toISOString();
-      await supabase
-        .from('meta_ads_insights_cache')
-        .upsert(
-          {
-            company_id: companyId,
-            ad_account_id: cacheAdAccKey,
-            cache_key: insightsCacheKey,
-            payload: insightsPayload,
-            expires_at: expiresIso,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'company_id,ad_account_id,cache_key' },
-        )
-        .catch(() => null);
+      try {
+        const expiresIso = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+        await supabase
+          .from('meta_ads_insights_cache')
+          .upsert(
+            {
+              company_id: companyId,
+              ad_account_id: cacheAdAccKey,
+              cache_key: insightsCacheKey,
+              payload: insightsPayload,
+              expires_at: expiresIso,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'company_id,ad_account_id,cache_key' },
+          );
+      } catch {
+        // non-blocking cache write
+      }
     }
 
     return json(insightsPayload);
