@@ -145,12 +145,15 @@ async function processLeadAd(entry: any, explicitCompanyId: string | null) {
                 }
             }
 
-            const PLATFORM_OWNER_COMPANY_ID = '510fd480-c783-48f7-8583-98249129f612';
+            const PLATFORM_OWNER_COMPANY_IDS = new Set([
+                '7a582ba5-f7d0-4ae3-9985-35788deb1c30',
+                '510fd480-c783-48f7-8583-98249129f612',
+            ]);
             const candidateTokens = [...new Set([
                 freshPageToken,
                 pageAcc?.access_token ? String(pageAcc.access_token).trim() : '',
                 ...metaAdsTokens,
-                companyId === PLATFORM_OWNER_COMPANY_ID
+                PLATFORM_OWNER_COMPANY_IDS.has(companyId)
                     ? String(Deno.env.get('META_PAGE_ACCESS_TOKEN') || '').trim()
                     : '',
             ].filter(Boolean))];
@@ -205,6 +208,7 @@ async function processLeadAd(entry: any, explicitCompanyId: string | null) {
                 leadData,
                 platform: isIg ? 'instagram' : 'facebook',
                 matchedCrmCampaign: matched,
+                metaTokens: candidateTokens,
             });
 
             if (ingestRes.action === 'created' || ingestRes.action === 'existing_noted') {

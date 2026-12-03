@@ -52,6 +52,152 @@ function normKey(raw: string): string {
     .trim();
 }
 
+// Canonical Arias CRM Meta Lead Form option labels (mirrors MetaLeadFormBuilderModal.tsx).
+// Used as fallback whenever Meta Graph API returns internal option keys like `urgencia_de_proyecto_opt_1`.
+export const DEFAULT_META_FORM_OPTION_LABELS: Record<string, string> = {
+  // rubro_industria
+  rubro_industria_opt_1: 'Comercio y tiendas',
+  rubro_industria_opt_2: 'Distribución y ventas al por mayor',
+  rubro_industria_opt_3: 'Restaurantes y alimentos',
+  rubro_industria_opt_4: 'Servicios profesionales',
+  rubro_industria_opt_5: 'Manufactura e industria',
+  rubro_industria_opt_6: 'Otro',
+  rubro_industria_opt_7: 'Prefiero no responder',
+  // facturas_anuales
+  facturas_anuales_opt_1: 'Menos de 500',
+  facturas_anuales_opt_2: 'De 500 a 2,000',
+  facturas_anuales_opt_3: 'De 2,001 a 5,000',
+  facturas_anuales_opt_4: 'De 5,001 a 10,000',
+  facturas_anuales_opt_5: 'Más de 10,000',
+  facturas_anuales_opt_6: 'No conozco el dato exacto',
+  facturas_anuales_opt_7: 'Prefiero no responder',
+  // metodo_actual
+  metodo_actual_opt_1: 'Manualmente (Excel, papel, etc.)',
+  metodo_actual_opt_2: 'Con un sistema propio',
+  metodo_actual_opt_3: 'Con un sistema contratado o arrendado',
+  metodo_actual_opt_4: 'Combinamos procesos manuales y digitales',
+  metodo_actual_opt_5: 'Prefiero no responder',
+  // punto_de_mejora
+  punto_de_mejora_opt_1: 'Facturación electrónica',
+  punto_de_mejora_opt_2: 'Inventarios y productos',
+  punto_de_mejora_opt_3: 'Ventas y compras',
+  punto_de_mejora_opt_4: 'Contabilidad y finanzas',
+  punto_de_mejora_opt_5: 'Control integral del negocio',
+  punto_de_mejora_opt_6: 'Prefiero no responder',
+  // urgencia_de_proyecto
+  urgencia_de_proyecto_opt_1: 'Lo antes posible',
+  urgencia_de_proyecto_opt_2: 'En los próximos 1 a 3 meses',
+  urgencia_de_proyecto_opt_3: 'En los próximos 3 a 6 meses',
+  urgencia_de_proyecto_opt_4: 'Por ahora solo estoy buscando información',
+  urgencia_de_proyecto_opt_5: 'Prefiero no responder',
+  // proyectos_disponibles (SIPLE)
+  proyectos_disponibles_opt_1: '1 a 3 proyectos',
+  proyectos_disponibles_opt_2: '4 a 6 proyectos',
+  proyectos_disponibles_opt_3: '7 a 9 proyectos',
+  proyectos_disponibles_opt_4: '10 a 15 proyectos',
+  proyectos_disponibles_opt_5: 'Más de 15 proyectos',
+  proyectos_disponibles_opt_6: 'Prefiero no responder',
+};
+
+export const META_OPT_CODE_RE = /\b[a-z0-9_]+_opt_\d+\b/i;
+
+export function hasMetaOptionKeyCode(value: unknown): boolean {
+  if (typeof value === 'string') return META_OPT_CODE_RE.test(value);
+  if (Array.isArray(value)) return value.some((v) => hasMetaOptionKeyCode(v));
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((v) => hasMetaOptionKeyCode(v));
+  }
+  return false;
+}
+
+export function buildMetaFormOptionLabelMap(questions: any): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!Array.isArray(questions)) return map;
+  for (const q of questions) {
+    if (!q || !Array.isArray(q.options)) continue;
+    for (const opt of q.options) {
+      const k = String(opt?.key || '').trim();
+      const v = String(opt?.value || '').trim();
+      if (k && v) {
+        map[k.toLowerCase()] = v;
+      }
+    }
+  }
+  return map;
+}
+
+export function resolveMetaOptionValue(
+  rawValue: string,
+  optionLabelMap?: Record<string, string> | null,
+): string {
+  const clean = String(rawValue ?? '').trim();
+  if (!clean) return '';
+
+  const lookupOne = (token: string): string => {
+    const t = token.trim();
+    if (!t) return '';
+    const lower = t.toLowerCase();
+    if (optionLabelMap) {
+      if (optionLabelMap[lower]) return optionLabelMap[lower];
+      if (optionLabelMap[t]) return optionLabelMap[t];
+    }
+    if (DEFAULT_META_FORM_OPTION_LABELS[lower]) {
+      return DEFAULT_META_FORM_OPTION_LABELS[lower];
+    }
+    return t;
+  };
+
+  if (!clean.includes(',')) {
+    return lookupOne(clean);
+  }
+  // Only split by comma when at least one segment is an internal _opt_N code (preserves commas inside human labels like "De 5,001 a 10,000")
+  if (!META_OPT_CODE_RE.test(clean)) {
+    return clean;
+  }
+  return clean
+    .split(',')
+    .map((part) => lookupOne(part))
+    .filter(Boolean)
+    .join(', ');
+}
+
+export async function fetchMetaFormOptionMap(
+  formId: string | null | undefined,
+  tokens: string[] | undefined,
+  cache?: Map<string, Record<string, string>>,
+): Promise<Record<string, string>> {
+  const cleanFormId = String(formId || '').trim();
+  if (!cleanFormId || !/^\d+$/.test(cleanFormId)) return {};
+  if (cache?.has(cleanFormId)) return cache.get(cleanFormId) || {};
+
+  const tokenList = (tokens || []).map((t) => String(t || '').trim()).filter(Boolean);
+  for (const tok of tokenList) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      let res: Response;
+      try {
+        res = await fetch(
+          `https://graph.facebook.com/v22.0/${encodeURIComponent(cleanFormId)}?fields=id,name,questions&access_token=${encodeURIComponent(tok)}`,
+          { signal: ctrl.signal },
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+      const parsed = await res.json().catch(() => ({}));
+      if (res.ok && !parsed?.error && Array.isArray(parsed?.questions)) {
+        const map = buildMetaFormOptionLabelMap(parsed.questions);
+        cache?.set(cleanFormId, map);
+        return map;
+      }
+    } catch {
+      // Try next token or fall back to DEFAULT_META_FORM_OPTION_LABELS
+    }
+  }
+  cache?.set(cleanFormId, {});
+  return {};
+}
+
 export function mapMetaIndustryToCrm(input: {
   rawIndustry?: string | null;
   companyName?: string | null;
@@ -139,17 +285,25 @@ export function normalizeMetaEmail(raw?: unknown): string | null {
 
 export function normalizeMetaDirectLead(
   leadData: any,
-  metaCtx?: { campaignName?: string | null; adName?: string | null; formName?: string | null; platform?: string | null },
+  metaCtx?: {
+    campaignName?: string | null;
+    adName?: string | null;
+    formName?: string | null;
+    platform?: string | null;
+    optionLabelMap?: Record<string, string> | null;
+  },
 ): NormalizedMetaDirectLead {
   const metaRawFields: Record<string, string> = {};
   const fieldEntries: Array<{ keyNorm: string; label: string; value: string }> = [];
+  const optMap = metaCtx?.optionLabelMap || null;
 
   for (const field of Array.isArray(leadData?.field_data) ? leadData.field_data : []) {
     const label = String(field?.name || '').trim();
-    const val = Array.isArray(field?.values)
+    const rawVal = Array.isArray(field?.values)
       ? field.values.map((v: any) => String(v ?? '').trim()).filter(Boolean).join(', ')
       : String(field?.value ?? '').trim();
-    if (!label || !val) continue;
+    if (!label || !rawVal) continue;
+    const val = resolveMetaOptionValue(rawVal, optMap);
     metaRawFields[label] = val;
     fieldEntries.push({ keyNorm: normKey(label), label, value: val });
   }
@@ -466,6 +620,203 @@ function doesContactMatch(
   return null;
 }
 
+export function replaceMetaOptionCodesInText(
+  text: string,
+  optionLabelMap?: Record<string, string> | null,
+): string {
+  if (!text || !META_OPT_CODE_RE.test(text)) return text;
+  return text.replace(/\b[a-z0-9_]+_opt_\d+\b/gi, (match) =>
+    resolveMetaOptionValue(match, optionLabelMap),
+  );
+}
+
+export function replaceMetaOptionCodesDeep(
+  value: unknown,
+  optionLabelMap?: Record<string, string> | null,
+): unknown {
+  if (typeof value === 'string') {
+    return replaceMetaOptionCodesInText(value, optionLabelMap);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => replaceMetaOptionCodesDeep(item, optionLabelMap));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = replaceMetaOptionCodesDeep(v, optionLabelMap);
+    }
+    return out;
+  }
+  return value;
+}
+
+export async function repairExistingMetaOptionLead(
+  supabase: any,
+  params: {
+    companyId: string;
+    leadId: string;
+    existingLead: {
+      priority?: string | null;
+      industry?: string | null;
+      next_action_notes?: string | null;
+      raw_meta_payload?: any;
+    };
+    norm?: NormalizedMetaDirectLead | null;
+    metaCtx?: { campaignName?: string | null; adName?: string | null; formName?: string | null; formId?: string | null; syncedAt?: string };
+    optionLabelMap?: Record<string, string> | null;
+  },
+): Promise<boolean> {
+  const { companyId, leadId, existingLead, norm, metaCtx, optionLabelMap } = params;
+  const hasBadNotes = hasMetaOptionKeyCode(existingLead.next_action_notes);
+  const hasBadMeta = hasMetaOptionKeyCode(existingLead.raw_meta_payload);
+  const hasBadIndustry = hasMetaOptionKeyCode(existingLead.industry);
+  if (!hasBadNotes && !hasBadMeta && !hasBadIndustry) return false;
+
+  const nowIso = new Date().toISOString();
+  const repairedMeta = replaceMetaOptionCodesDeep(existingLead.raw_meta_payload || {}, optionLabelMap) as Record<string, any>;
+  if (norm) {
+    repairedMeta.fields = { ...(repairedMeta.fields || {}), ...norm.rawFields };
+    repairedMeta.meta_raw_fields = { ...(repairedMeta.meta_raw_fields || {}), ...norm.metaRawFields };
+  }
+  const repairedNotes = existingLead.next_action_notes
+    ? replaceMetaOptionCodesInText(existingLead.next_action_notes, optionLabelMap)
+    : norm
+      ? buildDirectMetaLeadNotes(norm, metaCtx)
+      : null;
+
+  const urgencyStr = String(
+    norm?.urgency ||
+      repairedMeta?.fields?.['URGENCIA DE PROYECTO'] ||
+      repairedMeta?.meta_raw_fields?.urgencia_de_proyecto ||
+      '',
+  );
+  let nextPriority = existingLead.priority || 'medium';
+  if (/inmediat|urgente|hoy|lo\s+antes\s+posible|esta\s+semana/i.test(urgencyStr)) {
+    nextPriority = 'very_high';
+  } else if (norm?.priority && (!existingLead.priority || existingLead.priority === 'medium')) {
+    nextPriority = norm.priority;
+  }
+
+  const rawIndustryFromMeta = String(
+    norm?.rawIndustry ||
+      repairedMeta?.fields?.['INDUSTRIA'] ||
+      repairedMeta?.meta_raw_fields?.rubro_industria ||
+      '',
+  ).trim() || null;
+  const currentIndustryClean =
+    existingLead.industry && !hasMetaOptionKeyCode(existingLead.industry) ? existingLead.industry : null;
+  const nextIndustry =
+    currentIndustryClean ||
+    norm?.mappedIndustry ||
+    mapMetaIndustryToCrm({ rawIndustry: rawIndustryFromMeta }) ||
+    null;
+
+  await supabase
+    .from('leads')
+    .update({
+      next_action_notes: repairedNotes,
+      raw_meta_payload: repairedMeta,
+      priority: nextPriority,
+      ...(nextIndustry ? { industry: nextIndustry } : {}),
+      updated_at: nowIso,
+    })
+    .eq('id', leadId)
+    .eq('company_id', companyId);
+
+  try {
+    const { data: memRow } = await supabase
+      .from('lead_ai_memory')
+      .select('known_facts')
+      .eq('lead_id', leadId)
+      .maybeSingle();
+    if (memRow?.known_facts && hasMetaOptionKeyCode(memRow.known_facts)) {
+      const cleanedFacts = replaceMetaOptionCodesDeep(memRow.known_facts, optionLabelMap) as Record<string, unknown>;
+      cleanedFacts.prioridad_urgencia = nextPriority;
+      await supabase
+        .from('lead_ai_memory')
+        .update({ known_facts: cleanedFacts, updated_at: nowIso })
+        .eq('lead_id', leadId);
+    }
+  } catch {
+    // non-blocking
+  }
+
+  try {
+    const { data: noteRows } = await supabase
+      .from('lead_notes')
+      .select('id, content')
+      .eq('lead_id', leadId)
+      .ilike('content', '%_opt_%')
+      .limit(20);
+    for (const nRow of noteRows || []) {
+      const fixedContent = replaceMetaOptionCodesInText(String(nRow.content || ''), optionLabelMap);
+      if (fixedContent !== nRow.content) {
+        await supabase.from('lead_notes').update({ content: fixedContent }).eq('id', nRow.id);
+      }
+    }
+  } catch {
+    // non-blocking
+  }
+
+  return true;
+}
+
+export async function repairLegacyMetaOptionLeads(
+  supabase: any,
+  params: {
+    companyId: string;
+    tokens?: string[];
+    formOptionMapCache?: Map<string, Record<string, string>>;
+  },
+): Promise<number> {
+  const { companyId, tokens, formOptionMapCache } = params;
+  const cache = formOptionMapCache || new Map<string, Record<string, string>>();
+  let repairedCount = 0;
+
+  try {
+    const [{ data: notesHits }, { data: recentDirect }] = await Promise.all([
+      supabase
+        .from('leads')
+        .select('id, priority, industry, next_action_notes, raw_meta_payload')
+        .eq('company_id', companyId)
+        .ilike('next_action_notes', '%_opt_%')
+        .limit(100),
+      supabase
+        .from('leads')
+        .select('id, priority, industry, next_action_notes, raw_meta_payload')
+        .eq('company_id', companyId)
+        .eq('raw_meta_payload->>source', 'meta_direct')
+        .order('created_at', { ascending: false })
+        .limit(100),
+    ]);
+
+    const seen = new Set<string>();
+    const badLeads: any[] = [];
+    for (const row of [...(notesHits || []), ...(recentDirect || [])]) {
+      if (!row?.id || seen.has(row.id)) continue;
+      seen.add(row.id);
+      if (hasMetaOptionKeyCode(row.next_action_notes) || hasMetaOptionKeyCode(row.raw_meta_payload)) {
+        badLeads.push(row);
+      }
+    }
+
+    for (const row of badLeads) {
+      const fId = String(row?.raw_meta_payload?.form_id || '').trim();
+      const optMap = fId && tokens?.length ? await fetchMetaFormOptionMap(fId, tokens, cache) : {};
+      const repaired = await repairExistingMetaOptionLead(supabase, {
+        companyId,
+        leadId: row.id,
+        existingLead: row,
+        optionLabelMap: optMap,
+      });
+      if (repaired) repairedCount++;
+    }
+  } catch (err: any) {
+    console.warn('[metaDirectLeadIntake] repairLegacyMetaOptionLeads warn:', err?.message || err);
+  }
+  return repairedCount;
+}
+
 export async function ingestDirectMetaLead(
   supabase: any,
   params: {
@@ -476,24 +827,44 @@ export async function ingestDirectMetaLead(
     leadData: any;
     platform: 'facebook' | 'instagram';
     matchedCrmCampaign: any;
+    metaTokens?: string[];
+    optionLabelMap?: Record<string, string> | null;
+    formOptionMapCache?: Map<string, Record<string, string>>;
   },
 ): Promise<{
-  action: 'created' | 'existing_noted' | 'already_synced' | 'invalid';
+  action: 'created' | 'existing_noted' | 'already_synced' | 'repaired' | 'invalid';
   leadId?: string | null;
   reason?: string;
 }> {
-  const { companyId, supabaseUrl, serviceRoleKey, sheetsSecret, leadData, platform, matchedCrmCampaign } = params;
+  const {
+    companyId,
+    supabaseUrl,
+    serviceRoleKey,
+    sheetsSecret,
+    leadData,
+    platform,
+    matchedCrmCampaign,
+    metaTokens,
+    formOptionMapCache,
+  } = params;
   const now = new Date();
   const nowIso = now.toISOString();
   const leadgenId = String(leadData?.id || leadData?.leadgen_id || '').trim();
+  const resolvedFormId = String(leadData?.form_id || matchedCrmCampaign?.form_id || '').trim() || null;
+
+  let optionLabelMap: Record<string, string> | null = params.optionLabelMap || null;
+  if (!optionLabelMap && resolvedFormId && metaTokens?.length && hasMetaOptionKeyCode(leadData?.field_data)) {
+    optionLabelMap = await fetchMetaFormOptionMap(resolvedFormId, metaTokens, formOptionMapCache);
+  }
 
   const metaCtx = {
     campaignName: String(leadData?.campaign_name || matchedCrmCampaign?.campaign_name || '').trim() || null,
     adName: String(leadData?.ad_name || '').trim() || null,
     formName: String(matchedCrmCampaign?.form_name || '').trim() || null,
-    formId: String(leadData?.form_id || matchedCrmCampaign?.form_id || '').trim() || null,
+    formId: resolvedFormId,
     platform,
     syncedAt: nowIso,
+    optionLabelMap,
   };
 
   const norm = normalizeMetaDirectLead(leadData, metaCtx);
@@ -501,17 +872,25 @@ export async function ingestDirectMetaLead(
     return { action: 'invalid', reason: 'Lead sin teléfono ni correo válido' };
   }
 
-  // 1) Deduplicate by Meta leadgen_id first
+  // 1) Deduplicate by Meta leadgen_id first (and auto-repair if previously stored with raw _opt_N keys)
   if (leadgenId) {
     const { data: exactIdHit } = await supabase
       .from('leads')
-      .select('id')
+      .select('id, priority, industry, next_action_notes, raw_meta_payload')
       .eq('company_id', companyId)
       .eq('raw_meta_payload->>meta_leadgen_id', leadgenId)
       .maybeSingle();
 
     if (exactIdHit?.id) {
-      return { action: 'already_synced', leadId: exactIdHit.id };
+      const repaired = await repairExistingMetaOptionLead(supabase, {
+        companyId,
+        leadId: exactIdHit.id,
+        existingLead: exactIdHit,
+        norm,
+        metaCtx,
+        optionLabelMap,
+      });
+      return { action: repaired ? 'repaired' : 'already_synced', leadId: exactIdHit.id };
     }
   }
 
@@ -531,7 +910,7 @@ export async function ingestDirectMetaLead(
     const tail4 = norm.phoneMatchKey.slice(-4);
     const { data: phoneHits } = await supabase
       .from('leads')
-      .select('id, name, phone, email, status, assigned_to, next_action_notes, raw_meta_payload, updated_at')
+      .select('id, name, phone, email, status, priority, industry, assigned_to, next_action_notes, raw_meta_payload, updated_at')
       .eq('company_id', companyId)
       .or(`phone.ilike.%${norm.phoneMatchKey},phone.ilike.%${tail4}`)
       .limit(20);
@@ -540,7 +919,7 @@ export async function ingestDirectMetaLead(
   if (norm.email) {
     const { data: emailHits } = await supabase
       .from('leads')
-      .select('id, name, phone, email, status, assigned_to, next_action_notes, raw_meta_payload, updated_at')
+      .select('id, name, phone, email, status, priority, industry, assigned_to, next_action_notes, raw_meta_payload, updated_at')
       .eq('company_id', companyId)
       .eq('email', norm.email)
       .limit(10);
@@ -559,7 +938,13 @@ export async function ingestDirectMetaLead(
         : {};
     const prevIds: string[] = Array.isArray(prevMeta.meta_leadgen_ids) ? prevMeta.meta_leadgen_ids : [];
     if (leadgenId && prevIds.includes(leadgenId)) {
-      return { action: 'already_synced', leadId: existing.id };
+      const repaired = await repairExistingMetaOptionLead(supabase, {
+        companyId,
+        leadId: existing.id,
+        existingLead: existing,
+        optionLabelMap,
+      });
+      return { action: repaired ? 'repaired' : 'already_synced', leadId: existing.id };
     }
 
     const prevReentries = Array.isArray(prevMeta.reentries) ? prevMeta.reentries : [];

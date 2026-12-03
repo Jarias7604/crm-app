@@ -207,3 +207,50 @@ test('5. Recognizes Meta Direct leads with sourceKind=meta_direct, form name, ca
   assert.equal(profile.entries.some((e) => e.isExtra), false);
   assert.equal(mod.isAutoSheetIntakeNote(directMetaLead.next_action_notes), true);
 });
+
+test('6. Translates legacy Meta *_opt_N codes and formats ISO FECHA DE INGRESO cleanly in UI fallback', () => {
+  const rawLegacyLead = {
+    id: 'lead-beatriz-legacy',
+    created_at: '2026-12-02T22:40:00Z',
+    next_action_notes: [
+      '📋 Entrada directa Meta Ads → Arias CRM (sin Google Sheet)',
+      '• Cargo: Socia',
+      '• Facturas anuales: facturas_anuales_opt_4',
+      '• Gestión actual: metodo_actual_opt_1',
+      '• Punto de Mejora: punto_de_mejora_opt_2',
+      '• Urgencia: urgencia_de_proyecto_opt_1',
+    ].join('\n'),
+    raw_meta_payload: {
+      source: 'meta_direct',
+      intake_mode: 'crm_direct',
+      fields: {
+        CARGO: 'Socia',
+        'FACTURAS ANUAL': 'facturas_anuales_opt_4',
+        'METODO DE GESTION ACTUAL': 'metodo_actual_opt_1',
+        'PUNTO DE MEJORA': 'punto_de_mejora_opt_2',
+        'URGENCIA DE PROYECTO': 'urgencia_de_proyecto_opt_1',
+        'FECHA DE INGRESO': '2026-12-02T22:35:02+0000',
+      },
+      reentries: [
+        {
+          at: '2026-12-02T23:00:00Z',
+          urgency: 'urgencia_de_proyecto_opt_1',
+          improvement_area: 'punto_de_mejora_opt_1',
+        },
+      ],
+    },
+  };
+
+  const profile = mod.extractLeadIntakeProfile(rawLegacyLead);
+  assert.equal(profile.values.urgencia, 'Lo antes posible');
+  assert.equal(profile.urgencyLevel, 'high');
+  assert.equal(profile.values.punto_de_mejora, 'Inventarios y productos');
+  assert.equal(profile.values.facturas_anual, 'De 5,001 a 10,000');
+  assert.equal(profile.values.metodo_actual, 'Manualmente (Excel, papel, etc.)');
+  assert.equal(profile.reentries[0].urgency, 'Lo antes posible');
+  assert.equal(profile.reentries[0].improvementArea, 'Facturación electrónica');
+  // Formatted date must NOT be raw ISO UTC string
+  assert.equal(profile.values.fecha_formulario.includes('T22:35:02'), false);
+  assert.match(profile.values.fecha_formulario, /2026/);
+  assert.match(profile.values.fecha_formulario, /4:35|04:35/);
+});

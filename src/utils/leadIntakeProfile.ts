@@ -261,7 +261,10 @@ function parseIntakeFromNotes(notes?: string | null): {
 
         for (const mapping of NOTE_PREFIX_TO_CANONICAL) {
             if (mapping.prefix.test(rawLabel) && !result.values[mapping.key]) {
-                result.values[mapping.key] = val;
+                result.values[mapping.key] =
+                    mapping.key === 'fecha_formulario'
+                        ? formatLeadIntakeFormDate(val)
+                        : resolveLeadIntakeOptionValue(val);
                 break;
             }
         }
@@ -274,6 +277,77 @@ const CANONICAL_BY_KEY = new Map<string, IntakeFieldDefinition>(
     CANONICAL_INTAKE_FIELDS.map((f) => [f.key, f]),
 );
 
+const DEFAULT_META_OPTION_LABELS: Record<string, string> = {
+    rubro_industria_opt_1: 'Comercio y tiendas',
+    rubro_industria_opt_2: 'Distribución y ventas al por mayor',
+    rubro_industria_opt_3: 'Restaurantes y alimentos',
+    rubro_industria_opt_4: 'Servicios profesionales',
+    rubro_industria_opt_5: 'Manufactura e industria',
+    rubro_industria_opt_6: 'Otro',
+    rubro_industria_opt_7: 'Prefiero no responder',
+    facturas_anuales_opt_1: 'Menos de 500',
+    facturas_anuales_opt_2: 'De 500 a 2,000',
+    facturas_anuales_opt_3: 'De 2,001 a 5,000',
+    facturas_anuales_opt_4: 'De 5,001 a 10,000',
+    facturas_anuales_opt_5: 'Más de 10,000',
+    facturas_anuales_opt_6: 'No conozco el dato exacto',
+    facturas_anuales_opt_7: 'Prefiero no responder',
+    metodo_actual_opt_1: 'Manualmente (Excel, papel, etc.)',
+    metodo_actual_opt_2: 'Con un sistema propio',
+    metodo_actual_opt_3: 'Con un sistema contratado o arrendado',
+    metodo_actual_opt_4: 'Combinamos procesos manuales y digitales',
+    metodo_actual_opt_5: 'Prefiero no responder',
+    punto_de_mejora_opt_1: 'Facturación electrónica',
+    punto_de_mejora_opt_2: 'Inventarios y productos',
+    punto_de_mejora_opt_3: 'Ventas y compras',
+    punto_de_mejora_opt_4: 'Contabilidad y finanzas',
+    punto_de_mejora_opt_5: 'Control integral del negocio',
+    punto_de_mejora_opt_6: 'Prefiero no responder',
+    urgencia_de_proyecto_opt_1: 'Lo antes posible',
+    urgencia_de_proyecto_opt_2: 'En los próximos 1 a 3 meses',
+    urgencia_de_proyecto_opt_3: 'En los próximos 3 a 6 meses',
+    urgencia_de_proyecto_opt_4: 'Por ahora solo estoy buscando información',
+    urgencia_de_proyecto_opt_5: 'Prefiero no responder',
+    proyectos_disponibles_opt_1: '1 a 3 proyectos',
+    proyectos_disponibles_opt_2: '4 a 6 proyectos',
+    proyectos_disponibles_opt_3: '7 a 9 proyectos',
+    proyectos_disponibles_opt_4: '10 a 15 proyectos',
+    proyectos_disponibles_opt_5: 'Más de 15 proyectos',
+    proyectos_disponibles_opt_6: 'Prefiero no responder',
+};
+
+export function resolveLeadIntakeOptionValue(rawValue: string): string {
+    const clean = String(rawValue ?? '').trim();
+    if (!clean || !/\b[a-z0-9_]+_opt_\d+\b/i.test(clean)) return clean;
+    return clean.replace(/\b[a-z0-9_]+_opt_\d+\b/gi, (m) => DEFAULT_META_OPTION_LABELS[m.toLowerCase()] || m);
+}
+
+export function formatLeadIntakeFormDate(rawValue: string, timeZone = 'America/El_Salvador'): string {
+    const clean = String(rawValue ?? '').trim();
+    if (!clean) return '';
+    // Format ISO timestamps like "2026-12-02T22:35:02+0000" into clean readable local date & time
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) {
+        const normalizedIso = clean.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+        const parsed = new Date(normalizedIso);
+        if (!Number.isNaN(parsed.getTime())) {
+            try {
+                return new Intl.DateTimeFormat('es-SV', {
+                    timeZone,
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                }).format(parsed);
+            } catch {
+                // fallback below
+            }
+        }
+    }
+    return clean;
+}
+
 function mapRawFieldsToEntries(
     rawFields: Record<string, unknown> | null | undefined,
     customLabels?: Record<string, string>,
@@ -283,12 +357,15 @@ function mapRawFieldsToEntries(
 
     if (rawFields && typeof rawFields === 'object') {
         for (const [rawKey, rawVal] of Object.entries(rawFields)) {
-            const val = String(rawVal ?? '').trim();
-            if (!val) continue;
+            const rawTrimmed = String(rawVal ?? '').trim();
+            if (!rawTrimmed) continue;
             const norm = normalizeIntakeKey(rawKey);
             if (!norm || BASE_LEAD_HEADER_ALIASES.has(norm)) continue;
 
             const canonical = ALIAS_TO_CANONICAL.get(norm);
+            const val = canonical?.key === 'fecha_formulario'
+                ? formatLeadIntakeFormDate(rawTrimmed)
+                : resolveLeadIntakeOptionValue(rawTrimmed);
             if (canonical) {
                 if (!values[canonical.key]) {
                     values[canonical.key] = val;
@@ -416,8 +493,8 @@ export function extractLeadIntakeProfile(
             rowNumber: r?.row_number ? Number(r.row_number) : null,
             adName: r?.ad_name ? String(r.ad_name) : null,
             product: r?.product ? String(r.product) : null,
-            urgency: r?.urgency ? String(r.urgency) : null,
-            improvementArea: r?.improvement_area ? String(r.improvement_area) : null,
+            urgency: r?.urgency ? resolveLeadIntakeOptionValue(String(r.urgency)) : null,
+            improvementArea: r?.improvement_area ? resolveLeadIntakeOptionValue(String(r.improvement_area)) : null,
             comments: r?.comments ? String(r.comments) : null,
             fields: r?.fields && typeof r.fields === 'object' ? r.fields : {},
         }))

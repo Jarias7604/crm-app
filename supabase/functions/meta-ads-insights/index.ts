@@ -50,6 +50,7 @@ import {
 import {
   ingestDirectMetaLead,
   matchesCrmDirectCampaign,
+  repairLegacyMetaOptionLeads,
 } from '../_shared/metaDirectLeadIntake.ts';
 
 const META_API_VERSION = 'v22.0';
@@ -512,10 +513,13 @@ async function syncCompanyCrmDirectLeads(params: {
 
   let created = 0;
   let existing = 0;
+  let repaired = 0;
   let skipped = 0;
   let needsLeadsPermission = false;
   let errorHint: string | null = null;
   const pageTokenCache = new Map<string, string>();
+  const formOptionMapCache = new Map<string, Record<string, string>>();
+  const allCompanyTokens = new Set<string>();
 
   for (const camp of campaigns) {
     const targetId = String(camp.ad_id || camp.form_id || '').trim();
@@ -551,6 +555,7 @@ async function syncCompanyCrmDirectLeads(params: {
     ].map((t) => String(t || '').trim()).filter(Boolean))];
 
     if (tokens.length === 0) continue;
+    for (const tok of tokens) allCompanyTokens.add(tok);
 
     let leadsList: any[] | null = null;
     let fetchedByAdId = Boolean(camp.ad_id && String(camp.ad_id).trim() === targetId);
@@ -623,6 +628,8 @@ async function syncCompanyCrmDirectLeads(params: {
         leadData: leadRow,
         platform: isIg ? 'instagram' : 'facebook',
         matchedCrmCampaign: camp,
+        metaTokens: tokens,
+        formOptionMapCache,
       });
 
       if (out.action === 'created') {
@@ -630,6 +637,8 @@ async function syncCompanyCrmDirectLeads(params: {
         createdForCampaign++;
       } else if (out.action === 'existing_noted') {
         existing++;
+      } else if (out.action === 'repaired') {
+        repaired++;
       }
     }
 
@@ -645,11 +654,19 @@ async function syncCompanyCrmDirectLeads(params: {
       .eq('id', camp.id);
   }
 
+  // Self-heal any older leads in this company that still hold raw Meta *_opt_N option codes
+  repaired += await repairLegacyMetaOptionLeads(supabase, {
+    companyId,
+    tokens: [...allCompanyTokens],
+    formOptionMapCache,
+  });
+
   return {
     ok: true,
     campaigns_checked: campaigns.length,
     created,
     existing,
+    repaired,
     skipped,
     needs_leads_permission: needsLeadsPermission,
     error_hint: errorHint,

@@ -650,3 +650,81 @@ test('14. isMetaScheduleExpired rejects past end_time (Oct 31, 2026) and COMPLET
   assert.equal(helpersMod.isMetaScheduleExpired('2026-12-31T23:59:59-06:00', 'ACTIVE', nowMs), false);
   assert.equal(helpersMod.isMetaScheduleExpired(null, 'ACTIVE', nowMs), false);
 });
+
+test('15. normalizeMetaDirectLead translates Meta internal *_opt_N keys (live Meta map & default fallback) and restores very_high priority', () => {
+  // Real Beatriz Cuenca payload with internal Meta option keys
+  const normFallback = mod.normalizeMetaDirectLead(
+    {
+      id: 'lead-beatriz-01',
+      created_time: '2026-12-02T22:35:02+0000',
+      campaign_name: 'CLIENTES_POTENCIAL_LEADS_ALWAYS_ON_SV',
+      ad_name: 'Anuncio 1',
+      field_data: [
+        { name: 'full_name', values: ['Beatriz Cuenca'] },
+        { name: 'phone_number', values: ['76001234'] },
+        { name: 'company_name', values: ['Grupo Tora'] },
+        { name: 'job_title', values: ['Socia'] },
+        { name: 'urgencia_de_proyecto', values: ['urgencia_de_proyecto_opt_1'] },
+        { name: 'punto_de_mejora', values: ['punto_de_mejora_opt_2'] },
+        { name: 'facturas_anuales', values: ['facturas_anuales_opt_4'] },
+        { name: 'metodo_actual', values: ['metodo_actual_opt_1'] },
+        { name: 'rubro_industria', values: ['rubro_industria_opt_1'] },
+      ],
+    },
+    { campaignName: 'CLIENTES_POTENCIAL_LEADS_ALWAYS_ON_SV', adName: 'Anuncio 1' },
+  );
+
+  assert.equal(normFallback.urgency, 'Lo antes posible');
+  assert.equal(normFallback.improvementArea, 'Inventarios y productos');
+  assert.equal(normFallback.volume, 'De 5,001 a 10,000');
+  assert.equal(normFallback.currentMethod, 'Manualmente (Excel, papel, etc.)');
+  assert.equal(normFallback.rawIndustry, 'Comercio y tiendas');
+  assert.equal(normFallback.priority, 'very_high');
+  assert.equal(normFallback.rawFields['URGENCIA DE PROYECTO'], 'Lo antes posible');
+  assert.equal(normFallback.rawFields['PUNTO DE MEJORA'], 'Inventarios y productos');
+  assert.equal(normFallback.rawFields['FACTURAS ANUAL'], 'De 5,001 a 10,000');
+  assert.equal(normFallback.rawFields['METODO DE GESTION ACTUAL'], 'Manualmente (Excel, papel, etc.)');
+
+  // Live Meta Graph API form questions map overrides defaults for customized forms
+  const liveMap = mod.buildMetaFormOptionLabelMap([
+    {
+      key: 'punto_de_mejora',
+      type: 'CUSTOM',
+      options: [
+        { key: 'punto_de_mejora_opt_1', value: 'Nómina y planilla' },
+        { key: 'punto_de_mejora_opt_2', value: 'Control de sucursales' },
+      ],
+    },
+  ]);
+  assert.equal(liveMap.punto_de_mejora_opt_2, 'Control de sucursales');
+
+  const normLive = mod.normalizeMetaDirectLead(
+    {
+      id: 'lead-custom-02',
+      field_data: [
+        { name: 'full_name', values: ['Luis Custom'] },
+        { name: 'phone_number', values: ['79001122'] },
+        { name: 'punto_de_mejora', values: ['punto_de_mejora_opt_2'] },
+      ],
+    },
+    { optionLabelMap: liveMap },
+  );
+  assert.equal(normLive.improvementArea, 'Control de sucursales');
+
+  // Deep payload & notes repair helper cleans nested fields + reentries without breaking commas in numbers
+  const repairedDeep = mod.replaceMetaOptionCodesDeep(
+    {
+      fields: {
+        'URGENCIA DE PROYECTO': 'urgencia_de_proyecto_opt_1',
+        'FACTURAS ANUAL': 'facturas_anuales_opt_4',
+      },
+      reentries: [{ urgency: 'urgencia_de_proyecto_opt_2', improvement_area: 'punto_de_mejora_opt_2' }],
+    },
+    liveMap,
+  );
+  assert.equal(repairedDeep.fields['URGENCIA DE PROYECTO'], 'Lo antes posible');
+  assert.equal(repairedDeep.fields['FACTURAS ANUAL'], 'De 5,001 a 10,000');
+  assert.equal(repairedDeep.reentries[0].urgency, 'En los próximos 1 a 3 meses');
+  assert.equal(repairedDeep.reentries[0].improvement_area, 'Control de sucursales');
+  assert.equal(mod.hasMetaOptionKeyCode(repairedDeep), false);
+});
