@@ -1334,12 +1334,12 @@ export default function ClientRequestsPortal() {
                                             <p className="text-[11px] text-slate-600 mt-0.5">Presiona <code>Ctrl + V</code> para pegar capturas o archivos al instante.</p>
                                         </div>
                                         <div className="p-3 rounded-xl bg-violet-50/50 border border-violet-100/80">
-                                            <p className="text-[11px] font-extrabold text-violet-700">2. Elige qué va #1</p>
+                                            <p className="text-[11px] font-extrabold text-violet-700">2. Define prioridad</p>
                                             <p className="text-[11px] text-slate-600 mt-0.5">Si agregas varias, arrastra arriba la más importante para tu empresa.</p>
                                         </div>
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                                            <p className="text-[11px] font-extrabold text-slate-800">3. Recibe avisos</p>
-                                            <p className="text-[11px] text-slate-600 mt-0.5">Te avisamos por correo cada vez que cambia de estado o fecha entrega.</p>
+                                            <p className="text-[11px] font-extrabold text-slate-800">3. Recibe notificaciones</p>
+                                            <p className="text-[11px] text-slate-600 mt-0.5">Te notificamos por correo cada vez que cambie el estado o la fecha de entrega.</p>
                                         </div>
                                     </div>
                                     <button
