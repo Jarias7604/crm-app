@@ -148,3 +148,63 @@ test('Invariant 6: Unified WhatsApp Anti-Ban Semáforo is enforced on server & U
   assert.equal(modal.includes('setBatchLimit(0)'), false, 'WhatsAppReactivationModal must NOT allow unlimited "Ver todos" batch bypass');
   assert.ok(qualUi.includes('WhatsAppAntiBanQuotaBanner'), 'LeadQualifierConfig must display the shared Anti-Ban Semáforo monitor');
 });
+
+test('Invariant 7: External Client Portal NEVER flashes OAuth HTML text, CRM sidebar skeleton, or OTP login on F5 reload', () => {
+  const indexHtml = read('index.html');
+  const appSrc = read('src/App.tsx');
+  const portalSrc = read('src/pages/portal/ClientRequestsPortal.tsx');
+  const skeletonSrc = read('src/components/portal/PortalBoardSkeleton.tsx');
+  const serviceSrc = read('src/services/clientRequests.ts');
+
+  // 1. Pre-React <head> guard in index.html must hide #oauth-static-fallback BEFORE <body> parses
+  const headEnd = indexHtml.indexOf('</head>');
+  assert.ok(headEnd > 0, 'index.html missing </head>');
+  const headSection = indexHtml.slice(0, headEnd);
+  assert.match(
+    headSection,
+    /html\.js-enabled\s+#oauth-static-fallback\s*\{\s*display:\s*none\s*!important;/,
+    'index.html <head> must synchronously hide #oauth-static-fallback when js-enabled is set',
+  );
+  assert.ok(
+    headSection.includes("classList.add('js-enabled')"),
+    'index.html <head> must synchronously add js-enabled before <body> renders',
+  );
+  assert.ok(
+    headSection.includes('/portal/solicitudes/') && headSection.includes("classList.add('portal-boot')"),
+    'index.html <head> must apply portal-boot canvas immediately for /portal/solicitudes/*',
+  );
+  // Preserve semantic crawler fallback for non-JS Google/Meta OAuth verification bots
+  const bodySection = indexHtml.slice(headEnd);
+  assert.ok(bodySection.includes('id="oauth-static-fallback"'), 'index.html must keep #oauth-static-fallback on <main>');
+  assert.ok(bodySection.includes('href="/privacy"') && bodySection.includes('href="/terms"'), 'index.html must keep OAuth Privacy/Terms links');
+
+  // 2. App.tsx Suspense must be route-aware (NEVER flash CRM PageSkeleton sidebar on /portal/solicitudes/*)
+  assert.equal(
+    appSrc.includes('<Suspense fallback={<PageSkeleton />}>'),
+    false,
+    'App.tsx must NOT use unconditional <PageSkeleton /> fallback (flashes CRM sidebar on external client portals)',
+  );
+  assert.ok(appSrc.includes('<Suspense fallback={<RouteSuspenseFallback />}>'), 'App.tsx must use <RouteSuspenseFallback />');
+  assert.ok(appSrc.includes("pathname.startsWith('/portal/solicitudes/')"), 'RouteSuspenseFallback must handle /portal/solicitudes/*');
+  assert.ok(appSrc.includes('<PortalBoardSkeleton />'), 'RouteSuspenseFallback must render <PortalBoardSkeleton /> for active sessions');
+
+  // Session key prefix must stay in sync between App.tsx and externalPortalService
+  assert.ok(
+    serviceSrc.includes('arias_client_req_session_') && appSrc.includes('arias_client_req_session_'),
+    'Session storage key prefix (arias_client_req_session_) must match between App.tsx and services/clientRequests.ts',
+  );
+
+  // 3. Shared PortalBoardSkeleton must not flash transient loading text or internal CRM branding
+  assert.equal(/Cargando tus solicitudes/i.test(skeletonSrc), false, 'PortalBoardSkeleton must not flash loading text');
+  assert.equal(/Arias CRM/i.test(skeletonSrc), false, 'PortalBoardSkeleton must not flash internal CRM branding');
+
+  // 4. ClientRequestsPortal must resolve viewState and render restoring_session/session_error BEFORE login
+  assert.ok(portalSrc.includes('resolvePortalViewState('), 'ClientRequestsPortal must use resolvePortalViewState');
+  assert.ok(portalSrc.includes('boardReqSeqRef'), 'ClientRequestsPortal must guard loadBoard against stale out-of-order responses');
+  const restoringPos = portalSrc.indexOf("viewState === 'restoring_session'");
+  const sessionErrPos = portalSrc.indexOf("viewState === 'session_error'");
+  const loginPos = portalSrc.indexOf("viewState === 'login'");
+  assert.ok(restoringPos > 0 && sessionErrPos > 0 && loginPos > 0, 'ClientRequestsPortal missing explicit viewState branches');
+  assert.ok(restoringPos < loginPos, 'restoring_session branch MUST precede OTP login screen to prevent F5 login flash');
+  assert.ok(sessionErrPos < loginPos, 'session_error branch MUST precede OTP login screen so transient errors do not flash login');
+});
