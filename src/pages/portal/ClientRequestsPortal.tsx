@@ -33,6 +33,7 @@ import {
     CLIENT_REQUEST_URGENCY_META,
     getClientVisibleSteps,
     partitionClientRequests,
+    resolvePortalViewState,
     resolvePortalVisibleSections,
     type ClientRequestAttachment,
     type ClientRequestComment,
@@ -80,13 +81,23 @@ export default function ClientRequestsPortal() {
     const [sessionToken, setSessionToken] = useState<string | null>(() =>
         slug ? externalPortalService.getStoredSessionToken(slug) : null
     );
+    const [sessionLoadError, setSessionLoadError] = useState<string | null>(null);
+    const boardReqSeqRef = useRef(0);
     const detailReqSeqRef = useRef(0);
+    const prevSlugRef = useRef(slug);
 
-    // Keep session token cleanly scoped when navigating between portal slugs
+    // Keep session token & branding cleanly scoped when navigating between portal slugs
     useEffect(() => {
+        if (prevSlugRef.current === slug) return;
+        prevSlugRef.current = slug;
+        boardReqSeqRef.current += 1;
         const stored = slug ? externalPortalService.getStoredSessionToken(slug) : null;
         setSessionToken(stored);
         setUser(null);
+        setSessionLoadError(null);
+        setPortalInfo(null);
+        setPortalError(null);
+        setBootLoading(true);
         setRequests([]);
         setSelectedRequestId(null);
         setDetailRequest(null);
@@ -180,26 +191,40 @@ export default function ClientRequestsPortal() {
 
     const loadBoard = useCallback(
         async (token: string, silent = false) => {
-            if (!silent) setLoadingBoard(true);
-            else setRefreshingBoard(true);
+            const seq = ++boardReqSeqRef.current;
+            if (!silent) {
+                setLoadingBoard(true);
+                setSessionLoadError(null);
+            } else {
+                setRefreshingBoard(true);
+            }
             try {
                 const res = await externalPortalService.listRequests(token);
+                if (seq !== boardReqSeqRef.current) return;
                 setUser(res.user);
+                setSessionLoadError(null);
+                setPortalError(null);
                 setPortalInfo(prev => ({ ...(prev || {}), ...res.account }));
                 setTeammates(res.teammates || []);
                 setRequests(res.requests || []);
             } catch (err: any) {
+                if (seq !== boardReqSeqRef.current) return;
                 if (err.status === 401 || err.code === 'SESSION_EXPIRED') {
                     externalPortalService.clearSessionToken(slug);
                     setSessionToken(null);
                     setUser(null);
+                    setSessionLoadError(null);
                     if (!silent) toast.error('Tu sesión expiró. Solicita un nuevo código.');
                 } else if (!silent) {
-                    toast.error(err.message || 'No se pudieron cargar las solicitudes.');
+                    const msg = err.message || 'No se pudieron cargar las solicitudes.';
+                    setSessionLoadError(msg);
+                    toast.error(msg);
                 }
             } finally {
-                if (!silent) setLoadingBoard(false);
-                else setRefreshingBoard(false);
+                if (seq === boardReqSeqRef.current) {
+                    if (!silent) setLoadingBoard(false);
+                    else setRefreshingBoard(false);
+                }
             }
         },
         [slug]
@@ -371,6 +396,7 @@ export default function ClientRequestsPortal() {
             externalPortalService.saveSessionToken(slug, res.session_token);
             setSessionToken(res.session_token);
             setUser(res.user);
+            setSessionLoadError(null);
             toast.success(`Bienvenido, ${res.user.full_name}`);
         } catch (err: any) {
             toast.error(err.message || 'Código incorrecto.');
@@ -411,12 +437,14 @@ export default function ClientRequestsPortal() {
     };
 
     const handleLogout = async () => {
+        boardReqSeqRef.current += 1;
         if (sessionToken) {
             externalPortalService.logout(sessionToken).catch(() => {});
         }
         externalPortalService.clearSessionToken(slug);
         setSessionToken(null);
         setUser(null);
+        setSessionLoadError(null);
         setRequests([]);
         setLoginStep('email');
         setOtpDigits(['', '', '', '', '', '']);
@@ -658,8 +686,17 @@ export default function ClientRequestsPortal() {
         }
     };
 
-    // ─── Loading / Not Found States ───────────────────────────────────────────
-    if (bootLoading) {
+    // ─── Loading / Session Hydration / Not Found States ───────────────────────
+    const viewState = resolvePortalViewState({
+        bootLoading,
+        hasPortalInfo: Boolean(portalInfo),
+        portalError,
+        hasSessionToken: Boolean(sessionToken),
+        hasUser: Boolean(user),
+        sessionLoadError,
+    });
+
+    if (viewState === 'boot_loading') {
         return (
             <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center">
                 <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
@@ -667,7 +704,116 @@ export default function ClientRequestsPortal() {
         );
     }
 
-    if (portalError || !portalInfo) {
+    if (viewState === 'restoring_session') {
+        return (
+            <div className="min-h-screen bg-[#F1F4F9] text-slate-900">
+                <header className="sticky top-0 z-30 bg-gradient-to-r from-[#0B1120] via-[#131C3A] to-[#1E1B4B] text-white border-b border-white/10 shadow-[0_4px_20px_rgba(11,17,32,0.16)]">
+                    <div className="h-[2px] w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-400/80" />
+                    <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
+                                {portalInfo ? portalInfo.name.slice(0, 2).toUpperCase() : <Loader2 className="w-4 h-4 animate-spin text-indigo-300" />}
+                            </div>
+                            <div className="min-w-0">
+                                {portalInfo ? (
+                                    <>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
+                                                {portalInfo.name}
+                                            </span>
+                                            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-indigo-400/15 border border-indigo-300/25 text-indigo-200 text-[10px] font-semibold tracking-wide">
+                                                {portalInfo.software_name}
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-300/75">Cargando tus solicitudes...</p>
+                                    </>
+                                ) : (
+                                    <div className="space-y-1.5">
+                                        <div className="h-3.5 w-28 rounded-full bg-white/15 animate-pulse" />
+                                        <div className="h-2.5 w-36 rounded-full bg-white/10 animate-pulse" />
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <div className="h-9 w-24 rounded-xl bg-white/10 animate-pulse hidden sm:block" />
+                            <div className="h-9 w-32 rounded-xl bg-indigo-500/40 animate-pulse" />
+                        </div>
+                    </div>
+                </header>
+
+                <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+                    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
+                        <div className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-100">
+                            <div className="h-3.5 w-72 max-w-full rounded-full bg-slate-200/80 animate-pulse" />
+                            <div className="flex items-center gap-2">
+                                <div className="h-6 w-20 rounded-lg bg-slate-100 animate-pulse" />
+                                <div className="h-6 w-20 rounded-lg bg-slate-100 animate-pulse" />
+                                <div className="h-6 w-24 rounded-lg bg-slate-100 animate-pulse" />
+                            </div>
+                        </div>
+                        <div className="px-4 sm:px-5 py-3 bg-slate-50/50 flex items-center justify-between gap-3">
+                            <div className="h-8 w-44 rounded-xl bg-slate-200/70 animate-pulse" />
+                            <div className="h-8 w-52 rounded-xl bg-slate-200/60 animate-pulse hidden sm:block" />
+                        </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
+                        <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between">
+                            <div className="h-3 w-40 rounded-full bg-slate-200/80 animate-pulse" />
+                            <div className="h-3 w-28 rounded-full bg-slate-100 animate-pulse" />
+                        </div>
+                        {[1, 2, 3, 4].map(idx => (
+                            <div key={idx} className="px-5 py-4 border-b border-slate-100 last:border-0 flex items-center justify-between gap-4">
+                                <div className="flex items-center gap-3 flex-1 min-w-0">
+                                    <div className="w-7 h-7 rounded-lg bg-slate-100 animate-pulse shrink-0" />
+                                    <div className="space-y-2 flex-1 min-w-0">
+                                        <div className="h-2.5 w-28 rounded-full bg-slate-100 animate-pulse" />
+                                        <div className="h-3.5 rounded-full bg-slate-200/80 animate-pulse" style={{ width: `${55 + ((idx * 13) % 30)}%` }} />
+                                    </div>
+                                </div>
+                                <div className="h-6 w-24 rounded-full bg-slate-100 animate-pulse shrink-0" />
+                            </div>
+                        ))}
+                    </div>
+                </main>
+            </div>
+        );
+    }
+
+    if (viewState === 'session_error') {
+        return (
+            <div className="min-h-screen bg-[#F1F4F9] flex items-center justify-center p-6">
+                <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
+                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4">
+                        <AlertCircle className="w-5 h-5" />
+                    </div>
+                    <h1 className="text-lg font-bold text-slate-900">No pudimos conectar con tu portal</h1>
+                    <p className="text-sm text-slate-500 mt-1.5">
+                        {sessionLoadError || 'Ocurrió un problema temporal al cargar tus solicitudes.'}
+                    </p>
+                    <div className="mt-5 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                        <button
+                            type="button"
+                            onClick={() => sessionToken && loadBoard(sessionToken)}
+                            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                            Reintentar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                            Cambiar cuenta
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    if (viewState === 'portal_error' || !portalInfo) {
         return (
             <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center p-6">
                 <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
@@ -682,7 +828,7 @@ export default function ClientRequestsPortal() {
     }
 
     // ─── OTP LOGIN SCREEN (Arias CRM Indigo / Violet / Ink-Black Signature) ───
-    if (!sessionToken || !user) {
+    if (viewState === 'login' || !sessionToken || !user) {
         return (
             <div className="min-h-screen bg-gradient-to-b from-indigo-50/70 via-[#F6F7FC] to-[#F6F7FC] flex flex-col justify-center items-center p-5">
                 <div className="w-full max-w-[440px]">

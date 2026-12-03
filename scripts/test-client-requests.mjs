@@ -327,3 +327,102 @@ test('isNewClientRequest highlights freshly arrived unhandled requests and clear
     assert.match(portalSrc, /syncPortalNow/);
     assert.match(ticketPanelSrc, /queryKeys\.clientRequests\.hub/);
 });
+
+test('resolvePortalViewState prevents OTP login flash on F5 reload while stored session hydrates', () => {
+    // 1. Authenticated F5 reload at t=0ms (token in localStorage, branding & listRequests in flight)
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: true,
+            hasPortalInfo: false,
+            portalError: null,
+            hasSessionToken: true,
+            hasUser: false,
+            sessionLoadError: null,
+        }),
+        'restoring_session'
+    );
+
+    // 2. Authenticated F5 reload at t=150ms (getPortalInfo finished BEFORE listRequests -> MUST NOT flash login!)
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: false,
+            hasPortalInfo: true,
+            portalError: null,
+            hasSessionToken: true,
+            hasUser: false,
+            sessionLoadError: null,
+        }),
+        'restoring_session'
+    );
+
+    // 3. Authenticated F5 reload when listRequests finishes (even if getPortalInfo is still settling)
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: true,
+            hasPortalInfo: true,
+            portalError: null,
+            hasSessionToken: true,
+            hasUser: true,
+            sessionLoadError: null,
+        }),
+        'board'
+    );
+
+    // 4. Transient network error while restoring stored session -> show retry screen, NOT OTP login
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: false,
+            hasPortalInfo: true,
+            portalError: null,
+            hasSessionToken: true,
+            hasUser: false,
+            sessionLoadError: 'Error de red temporal',
+        }),
+        'session_error'
+    );
+
+    // 5. Expired token cleared after 401 -> cleanly show OTP login screen
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: false,
+            hasPortalInfo: true,
+            portalError: null,
+            hasSessionToken: false,
+            hasUser: false,
+            sessionLoadError: null,
+        }),
+        'login'
+    );
+
+    // 6. Unauthenticated first visit while branding loads -> boot_loading
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: true,
+            hasPortalInfo: false,
+            portalError: null,
+            hasSessionToken: false,
+            hasUser: false,
+            sessionLoadError: null,
+        }),
+        'boot_loading'
+    );
+
+    // 7. Invalid portal slug -> portal_error even if a stale token existed
+    assert.equal(
+        mod.resolvePortalViewState({
+            bootLoading: false,
+            hasPortalInfo: false,
+            portalError: 'Portal no encontrado.',
+            hasSessionToken: true,
+            hasUser: false,
+            sessionLoadError: null,
+        }),
+        'portal_error'
+    );
+
+    // Static guard: ClientRequestsPortal uses resolvePortalViewState and renders restoring_session skeleton
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+    assert.match(portalSrc, /resolvePortalViewState/);
+    assert.match(portalSrc, /viewState === 'restoring_session'/);
+    assert.match(portalSrc, /viewState === 'session_error'/);
+});

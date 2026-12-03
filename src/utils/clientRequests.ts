@@ -569,6 +569,37 @@ export function shouldNotifyClientOnTicketChange(params: {
 
 export type PortalSectionFilter = 'all' | 'in_progress' | 'queued' | 'attention';
 
+export type PortalViewState =
+    | 'boot_loading'
+    | 'portal_error'
+    | 'restoring_session'
+    | 'session_error'
+    | 'login'
+    | 'board';
+
+/**
+ * Pure state machine for the external Client Requests Portal screen lifecycle.
+ * Prevents the F5 flash of the OTP login screen whenever a stored session token
+ * is present and still hydrating `user` via `listRequests`.
+ */
+export function resolvePortalViewState(input: {
+    bootLoading: boolean;
+    hasPortalInfo: boolean;
+    portalError: string | null;
+    hasSessionToken: boolean;
+    hasUser: boolean;
+    sessionLoadError: string | null;
+}): PortalViewState {
+    if (input.portalError && !input.hasPortalInfo) return 'portal_error';
+    if (input.hasSessionToken && !input.hasUser) {
+        return input.sessionLoadError ? 'session_error' : 'restoring_session';
+    }
+    if (input.bootLoading && !input.hasPortalInfo) return 'boot_loading';
+    if (!input.hasPortalInfo) return 'portal_error';
+    if (!input.hasSessionToken || !input.hasUser) return 'login';
+    return 'board';
+}
+
 /**
  * Pure visibility resolver for the external Client Requests Portal summary pills
  * (`en curso`, `en cola`, `por revisar`, `completadas`) and main tabs (`Activas`, `Completadas`).
