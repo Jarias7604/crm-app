@@ -141,6 +141,8 @@ export interface FollowUp {
     created_at: string;
     completed?: boolean;
     completed_at?: string | null;
+    cancelled_at?: string | null;
+    cancelled_reason?: string | null;
     assigned_to?: string | null;
     google_event_id?: string | null;   // Google Calendar event ID
     meet_link?: string | null;          // Google Meet link

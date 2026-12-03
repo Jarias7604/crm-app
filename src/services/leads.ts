@@ -6,6 +6,11 @@ import { safeSelect } from './safeQuery';
 import { simGuard } from './simGuard';
 import { resolveCompanyTimezone } from '../hooks/useTimezone';
 import { getTodayBoundsUtc } from '../utils/followUpStatus';
+import {
+    buildFollowUpCancelReason,
+    filterActiveCalendarFollowUps,
+    shouldAutoCancelPendingFollowUps,
+} from '../utils/leadLifecycle';
 
 export const isAutoWhatsAppCampaignFollowUp = (notes?: string | null): boolean => {
     if (!notes) return false;
@@ -760,24 +765,75 @@ export const leadsService = {
         }
     },
 
+    // Administratively cancel pending today/future commercial follow-ups when a lead enters
+    // a terminal state (Perdido / Erróneo / Cerrado / Cliente). Preserves historical completed
+    // and pre-closure follow-ups so KPIs and compliance audits are never distorted.
+    async cancelPendingFollowUpsForTerminalStatus(
+        leadId: string,
+        status: string,
+        companyId?: string | null,
+        excludeFollowUpId?: string | null,
+    ) {
+        if (!leadId || !shouldAutoCancelPendingFollowUps(status)) return;
+        try {
+            const now = new Date();
+            const nowIso = now.toISOString();
+            const resolvedCompanyId = companyId || await this.getActiveCompanyId();
+            const companyTimezone = await resolveCompanyTimezone(resolvedCompanyId || undefined);
+            const { startIso: todayStartIso } = getTodayBoundsUtc(companyTimezone, now);
+
+            let q = supabase
+                .from('follow_ups')
+                .update({
+                    cancelled_at: nowIso,
+                    cancelled_reason: buildFollowUpCancelReason(status),
+                })
+                .eq('lead_id', leadId)
+                .eq('completed', false)
+                .is('cancelled_at', null)
+                .gte('date', todayStartIso);
+
+            if (excludeFollowUpId) {
+                q = q.neq('id', excludeFollowUpId);
+            }
+
+            await q;
+        } catch (err) {
+            console.warn('Non-fatal: could not cancel pending follow-ups for terminal lead:', err);
+        }
+    },
+
     // Update an existing lead
     async updateLead(id: string, updates: Partial<Lead>) {
+        const effectiveUpdates: Partial<Lead> = { ...updates };
+        const enteringTerminal = Boolean(
+            effectiveUpdates.status && shouldAutoCancelPendingFollowUps(effectiveUpdates.status)
+        );
+        if (enteringTerminal && !('next_followup_date' in effectiveUpdates)) {
+            effectiveUpdates.next_followup_date = null;
+        }
+
         const { data, error } = await supabase
             .from('leads')
-            .update(updates)
+            .update(effectiveUpdates)
             .eq('id', id)
             .select()
             .single();
 
         if (error) throw error;
 
+        if (enteringTerminal && effectiveUpdates.status) {
+            await this.cancelPendingFollowUpsForTerminalStatus(id, effectiveUpdates.status, data?.company_id);
+        }
+
         // Keep pending follow_ups synchronized when lead owner changes
-        if (updates.assigned_to) {
+        if (effectiveUpdates.assigned_to) {
             supabase
                 .from('follow_ups')
-                .update({ assigned_to: updates.assigned_to })
+                .update({ assigned_to: effectiveUpdates.assigned_to })
                 .eq('lead_id', id)
                 .eq('completed', false)
+                .is('cancelled_at', null)
                 .then(() => {});
         }
 
@@ -935,6 +991,7 @@ export const leadsService = {
                         })
                         .eq('lead_id', followUp.lead_id)
                         .eq('completed', false)
+                        .is('cancelled_at', null)
                         .gte('date', todayStartIso)
                         .lte('date', todayEndIso)
                         .or(`action_type.neq.meeting,date.lte.${nowIso}`)
@@ -1052,9 +1109,10 @@ export const leadsService = {
             .from('follow_ups')
             .select(`
                 id, lead_id, date, created_at, notes, action_type, assigned_to,
-                completed, completed_at,
+                completed, completed_at, cancelled_at, cancelled_reason,
                 lead:leads(id, name, company_name, phone, email, status, assigned_to)
             `)
+            .is('cancelled_at', null)
             .gte('date', from)
             .lte('date', to)
             .order('date', { ascending: false })
@@ -1080,7 +1138,9 @@ export const leadsService = {
 
         if (followUpsResult.error) throw followUpsResult.error;
 
-        const followUps = (followUpsResult.data || []).filter(item => !isAutoWhatsAppCampaignFollowUp(item.notes));
+        const followUps = filterActiveCalendarFollowUps(
+            (followUpsResult.data || []).filter(item => !isAutoWhatsAppCampaignFollowUp(item.notes)) as any[]
+        );
         const profilesMap = new Map<string, { id: string; full_name: string | null; avatar_url: string | null }>();
 
         if (profilesResult.data) {

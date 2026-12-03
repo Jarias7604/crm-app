@@ -8,6 +8,7 @@ import { StatusBadge } from './StatusBadge';
 import { PriorityBadge } from './PriorityBadge';
 import { LeadScoreBadge } from './LeadScoreBadge';
 import { ResponseVelocityBadge } from '../ui/ResponseVelocityBadge';
+import { isTerminalLeadStatus } from '../../utils/leadLifecycle';
 
 interface LeadGridProps {
     paginatedLeads: Lead[];
@@ -104,7 +105,7 @@ export const LeadGrid: React.FC<LeadGridProps> = ({
                                                     })()}
                                                 </span>
                                             </div>
-                                        ) : lead.next_followup_date && (
+                                        ) : (!isTerminalLeadStatus(lead.status) && lead.next_followup_date) && (
                                             <div className="col-span-2 bg-blue-50/50 rounded-lg p-2.5 flex items-center justify-between border border-blue-100/30">
                                                 <div className="flex items-center gap-2">
                                                     <Clock className="w-3.5 h-3.5 text-blue-500" />

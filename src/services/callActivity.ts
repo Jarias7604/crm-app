@@ -152,6 +152,7 @@ export const callActivityService = {
                     })
                     .eq('lead_id', data.leadId)
                     .eq('completed', false)
+                    .is('cancelled_at', null)
                     .gte('date', todayStartIso)
                     .lte('date', todayEndIso);
 

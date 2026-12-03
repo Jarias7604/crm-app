@@ -27,6 +27,7 @@ import { supabase } from '../services/supabase';
 import { isAutoWhatsAppCampaignFollowUp } from '../services/leads';
 import { formatTimeInZone, localToUtcISO } from '../utils/timezone';
 import { buildSameDayCreditIndex, evaluateFollowUpStatus, isFollowUpCompletedOnTime } from '../utils/followUpStatus';
+import { isCancelledFollowUp, isTerminalLeadStatus } from '../utils/leadLifecycle';
 
 type PeriodMode = 'day' | 'week' | '1m' | '2m' | '3m' | '6m' | '9m' | '12m' | 'custom';
 
@@ -50,7 +51,9 @@ interface RawFollowUp {
     assigned_to: string | null;
     completed: boolean;
     completed_at: string | null;
-    lead: { id: string; name: string; company_name: string | null } | null;
+    cancelled_at?: string | null;
+    cancelled_reason?: string | null;
+    lead: { id: string; name: string; company_name: string | null; status?: string | null } | null;
 }
 
 interface RawCallActivity {
@@ -405,17 +408,19 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                         .order('full_name'),
                     supabase
                         .from('follow_ups')
-                        .select('id, lead_id, date, created_at, notes, action_type, assigned_to, completed, completed_at, lead:leads(id, name, company_name, assigned_to)')
+                        .select('id, lead_id, date, created_at, notes, action_type, assigned_to, completed, completed_at, cancelled_at, cancelled_reason, lead:leads(id, name, company_name, assigned_to, status)')
                         .eq('company_id', companyId)
+                        .is('cancelled_at', null)
                         .gte('date', dateWindow.startIso)
                         .lte('date', dateWindow.endIso)
                         .order('date', { ascending: true })
                         .limit(4000),
                     supabase
                         .from('follow_ups')
-                        .select('id, lead_id, date, created_at, notes, action_type, assigned_to, completed, completed_at, lead:leads(id, name, company_name, assigned_to)')
+                        .select('id, lead_id, date, created_at, notes, action_type, assigned_to, completed, completed_at, cancelled_at, cancelled_reason, lead:leads(id, name, company_name, assigned_to, status)')
                         .eq('company_id', companyId)
                         .eq('action_type', 'meeting')
+                        .is('cancelled_at', null)
                         .gt('date', dateWindow.endIso)
                         .lte('date', future14DaysIso)
                         .order('date', { ascending: true })
@@ -454,12 +459,15 @@ export const CalendarPerformanceReportModal: React.FC<Props> = ({
                 setProfiles((profRes.data || []) as AdvisorProfile[]);
                 setFollowUps(
                     ((fuRes.data || []) as unknown as RawFollowUp[]).filter(
-                        f => !isAutoWhatsAppCampaignFollowUp(f.notes)
+                        f => !isAutoWhatsAppCampaignFollowUp(f.notes) && !isCancelledFollowUp(f)
                     )
                 );
                 setUpcomingFollowUps(
                     ((upFuRes.data || []) as unknown as RawFollowUp[]).filter(
-                        f => !isAutoWhatsAppCampaignFollowUp(f.notes)
+                        f =>
+                            !isAutoWhatsAppCampaignFollowUp(f.notes) &&
+                            !isCancelledFollowUp(f) &&
+                            !( !f.completed && f.lead?.status && isTerminalLeadStatus(f.lead.status) )
                     )
                 );
                 setCallActivities((actRes.data || []) as unknown as RawCallActivity[]);

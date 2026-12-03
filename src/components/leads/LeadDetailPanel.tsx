@@ -15,7 +15,12 @@ import { callActivityService, ACTION_TYPE_CONFIG, CALL_OUTCOME_CONFIG } from '..
 import { logger } from '../../utils/logger';
 import { PRIORITY_CONFIG, STATUS_CONFIG, SOURCE_CONFIG, ACTION_TYPES } from '../../types';
 import { useLeadSources } from '../../hooks/useLeadSources';
-import type { Lead, FollowUp, LeadStatus, LeadPriority } from '../../types';
+import type { Lead, FollowUp, LeadStatus, LeadPriority, LossReason } from '../../types';
+import {
+    getLeadStatusCategory,
+    isCancelledFollowUp,
+    isTerminalLeadStatus,
+} from '../../utils/leadLifecycle';
 import { salesAuditService } from '../../services/salesAuditService';
 import type { SalesCallAudit } from '../../types/salesExcellence';
 import { type CallActivity } from '../../services/callActivity';
@@ -47,7 +52,9 @@ interface LeadDetailPanelProps {
     isOpen: boolean;
     onClose: () => void;
     lead: Lead;
-    handleUpdateLead: (updates: Partial<Lead>) => Promise<void>;
+    handleUpdateLead: (updates: Partial<Lead>, options?: { closureNote?: string }) => Promise<void>;
+    lossReasons?: LossReason[];
+    onLeadMutated?: () => void;
     teamMembers: any[];
     profile: any;
     isAdmin: boolean;
@@ -86,7 +93,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
     isAdmin,
     navigate,
     storageService,
-    industries, onIndustriesChanged, handleFileDownload, handleFileDelete, handleFileUpload, isUploading, isCallLoggerOpen, setIsCallLoggerOpen, callStartedAt, setCallStartedAt, handleUpdateLead, handleDeleteLead, StatusBadge, PriorityBadge, intakeSettings, onOpenIntakeSettings
+    industries, onIndustriesChanged, handleFileDownload, handleFileDelete, handleFileUpload, isUploading, isCallLoggerOpen, setIsCallLoggerOpen, callStartedAt, setCallStartedAt, handleUpdateLead, lossReasons = [], onLeadMutated, handleDeleteLead, StatusBadge, PriorityBadge, intakeSettings, onOpenIntakeSettings
 }) => {
     const [followUps, setFollowUps] = useState<FollowUp[]>([]);
     const [messages, setMessages] = useState<any[]>([]);
@@ -111,7 +118,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
         if (isOpen && lead?.id) {
             loadFollowUps(lead.id);
         }
-    }, [isOpen, lead?.id]);
+    }, [isOpen, lead?.id, lead?.status]);
 
     const [activeTab, setActiveTab] = useState<'info' | 'sales' | 'quotes' | 'activity'>('info');
     const [timelineFilter, setTimelineFilter] = useState<'all' | 'calls' | 'messages' | 'followups'>('all');
@@ -292,6 +299,12 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
     })();
 
     // ── Cálculo del NEXT TRIGGER (Próxima Reunión / Próximo Seguimiento Agendado) ──
+    const leadLifecycleCategory = getLeadStatusCategory(selectedLead.status);
+    const isTerminalLead = isTerminalLeadStatus(selectedLead.status);
+    const lossReasonLabel = selectedLead.lost_reason_id
+        ? (lossReasons.find(r => r.id === selectedLead.lost_reason_id)?.reason || null)
+        : null;
+
     const nextTrigger = (() => {
         const now = new Date();
         const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -304,18 +317,71 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
         };
 
         const sortedFollowUps = [...followUps]
-            .filter(f => f && f.date && !isAutoWhatsAppCampaignFollowUp(f.notes))
+            .filter(f => f && f.date && !isAutoWhatsAppCampaignFollowUp(f.notes) && !isCancelledFollowUp(f))
             .sort((a, b) => {
                 const da = parseFollowUpDate(a.date)?.getTime() || 0;
                 const db = parseFollowUpDate(b.date)?.getTime() || 0;
                 return da - db;
             });
 
-        // 1. Buscar el seguimiento futuro o de hoy más próximo
+        // 1. Buscar el seguimiento futuro o de hoy más próximo (nunca cancelado ni completado)
         const upcomingFu = sortedFollowUps.find(f => {
             const dt = parseFollowUpDate(f.date);
             return dt && dt.getTime() >= startOfToday && !(f as any).completed;
         });
+
+        // En estados terminales (Perdido / Erróneo / Cerrado / Cliente), NUNCA disparar alertas rojas de vencido
+        if (isTerminalLead && !(leadLifecycleCategory === 'won' && upcomingFu)) {
+            if (leadLifecycleCategory === 'won') {
+                const wonDateFormatted = selectedLead.internal_won_date
+                    ? (() => {
+                        try {
+                            return format(new Date(selectedLead.internal_won_date.substring(0, 10) + 'T12:00:00'), "dd MMM yyyy", { locale: es });
+                        } catch {
+                            return null;
+                        }
+                    })()
+                    : null;
+                return {
+                    hasTrigger: false,
+                    statusType: 'closed_won' as const,
+                    statusBadge: 'CICLO GANADO · SIN SEGUIMIENTO COMERCIAL PENDIENTE',
+                    relativeLabel: wonDateFormatted ? `Cerrado ${wonDateFormatted}` : selectedLead.status,
+                    formattedDate: wonDateFormatted || 'Ciclo cerrado',
+                    formattedTime: null as string | null,
+                    actionLabel: '✅ Cliente ganado — agenda comercial cerrada',
+                    notes: selectedLead.next_action_notes || 'Sin seguimiento comercial pendiente. Si deseas agendar entrega u onboarding, usa + Post-venta.',
+                    assigneeName: null as string | null,
+                    meetUrl: null as string | null,
+                };
+            }
+            if (leadLifecycleCategory === 'lost') {
+                return {
+                    hasTrigger: false,
+                    statusType: 'closed_lost' as const,
+                    statusBadge: 'CICLO CERRADO (PERDIDO) · SIN SEGUIMIENTO REQUERIDO',
+                    relativeLabel: lossReasonLabel || 'Perdido',
+                    formattedDate: 'Sin seguimiento requerido',
+                    formattedTime: null as string | null,
+                    actionLabel: lossReasonLabel ? `Motivo: ${lossReasonLabel}` : 'Trato marcado como perdido',
+                    notes: selectedLead.lost_notes || 'Prospecto marcado como perdido. Los seguimientos pendientes fueron cerrados automáticamente.',
+                    assigneeName: null as string | null,
+                    meetUrl: null as string | null,
+                };
+            }
+            return {
+                hasTrigger: false,
+                statusType: 'closed_discarded' as const,
+                statusBadge: 'CONTACTO DESCARTADO (ERRÓNEO) · EXCLUIDO DE AGENDA',
+                relativeLabel: 'Descartado',
+                formattedDate: 'Excluido de seguimiento',
+                formattedTime: null as string | null,
+                actionLabel: '⚠️ Contacto erróneo / inválido',
+                notes: selectedLead.lost_notes || 'Contacto descartado como erróneo. Excluido automáticamente de agenda y campañas.',
+                assigneeName: null as string | null,
+                meetUrl: null as string | null,
+            };
+        }
 
         // 2. Si no hay futuro en followUps, verificar si selectedLead.next_followup_date es un agendamiento manual válido
         const rawLeadNext = String(selectedLead.next_followup_date || '');
@@ -333,7 +399,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
         const rawDateStr = upcomingFu?.date || (targetDate === leadNextDt ? selectedLead.next_followup_date : latestScheduledFu?.date) || '';
         const hasExplicitTime = typeof rawDateStr === 'string' && rawDateStr.includes('T') && !rawDateStr.endsWith('T00:00:00') && !rawDateStr.endsWith('T12:00:00');
 
-        let statusType: 'upcoming' | 'today' | 'overdue' | 'none' = 'none';
+        let statusType: 'upcoming' | 'today' | 'overdue' | 'none' | 'closed_won' | 'closed_lost' | 'closed_discarded' = 'none';
         let statusBadge = 'Sin Próximo Seguimiento Agendado';
         let relativeLabel = '';
 
@@ -342,11 +408,11 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
             const diffDays = Math.round((ts - startOfToday) / (24 * 60 * 60 * 1000));
             if (ts >= startOfToday && ts <= endOfToday) {
                 statusType = 'today';
-                statusBadge = 'PROGRAMADO PARA HOY';
+                statusBadge = leadLifecycleCategory === 'won' ? 'POST-VENTA / ONBOARDING HOY' : 'PROGRAMADO PARA HOY';
                 relativeLabel = 'Hoy';
             } else if (ts > endOfToday) {
                 statusType = 'upcoming';
-                statusBadge = 'PRÓXIMA CITA / SEGUIMIENTO AGENDADO';
+                statusBadge = leadLifecycleCategory === 'won' ? 'POST-VENTA / ONBOARDING AGENDADO' : 'PRÓXIMA CITA / SEGUIMIENTO AGENDADO';
                 relativeLabel = diffDays === 1 ? 'Mañana' : `En ${diffDays} días`;
             } else {
                 statusType = 'overdue';
@@ -510,31 +576,54 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                         </div>
                     </div>
 
-                    {/* Fila 3: Barra de Next Trigger (Próximo Seguimiento / Próxima Reunión) siempre visible */}
+                    {/* Fila 3: Barra de Next Trigger / Estado de Ciclo Cerrado */}
                     <div
                         onClick={() => setActiveTab('activity')}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-all ${nextTrigger.statusType === 'upcoming'
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-all ${nextTrigger.statusType === 'closed_won'
                                 ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900 hover:bg-emerald-100/70'
-                                : nextTrigger.statusType === 'today'
-                                    ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100/70'
-                                    : nextTrigger.statusType === 'overdue'
-                                        ? 'bg-rose-50/80 border-rose-200 text-rose-900 hover:bg-rose-100/70'
-                                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                : nextTrigger.statusType === 'closed_lost'
+                                    ? 'bg-slate-100/90 border-slate-300 text-slate-700 hover:bg-slate-200/70'
+                                    : nextTrigger.statusType === 'closed_discarded'
+                                        ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200/60'
+                                        : nextTrigger.statusType === 'upcoming'
+                                            ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900 hover:bg-emerald-100/70'
+                                            : nextTrigger.statusType === 'today'
+                                                ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100/70'
+                                                : nextTrigger.statusType === 'overdue'
+                                                    ? 'bg-rose-50/80 border-rose-200 text-rose-900 hover:bg-rose-100/70'
+                                                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                             }`}
-                        title="Clic para ver el detalle del Próximo Seguimiento (Next Trigger)"
+                        title="Clic para ver el historial y estado de seguimiento"
                     >
                         <div className="flex items-center gap-2 min-w-0 truncate">
-                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 ${nextTrigger.statusType === 'upcoming'
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 ${nextTrigger.statusType === 'closed_won'
                                     ? 'bg-emerald-600 text-white'
-                                    : nextTrigger.statusType === 'today'
-                                        ? 'bg-amber-500 text-slate-950'
-                                        : nextTrigger.statusType === 'overdue'
-                                            ? 'bg-rose-600 text-white'
-                                            : 'bg-slate-300 text-slate-800'
+                                    : nextTrigger.statusType === 'closed_lost'
+                                        ? 'bg-rose-600 text-white'
+                                        : nextTrigger.statusType === 'closed_discarded'
+                                            ? 'bg-slate-500 text-white'
+                                            : nextTrigger.statusType === 'upcoming'
+                                                ? 'bg-emerald-600 text-white'
+                                                : nextTrigger.statusType === 'today'
+                                                    ? 'bg-amber-500 text-slate-950'
+                                                    : nextTrigger.statusType === 'overdue'
+                                                        ? 'bg-rose-600 text-white'
+                                                        : 'bg-slate-300 text-slate-800'
                                 }`}>
-                                ⚡ Next Trigger
+                                {nextTrigger.statusType === 'closed_won'
+                                    ? '✓ Ciclo Ganado'
+                                    : nextTrigger.statusType === 'closed_lost'
+                                        ? '✕ Perdido'
+                                        : nextTrigger.statusType === 'closed_discarded'
+                                            ? '⚠ Descartado'
+                                            : '⚡ Next Trigger'}
                             </span>
-                            {nextTrigger.hasTrigger ? (
+                            {nextTrigger.statusType === 'closed_won' || nextTrigger.statusType === 'closed_lost' || nextTrigger.statusType === 'closed_discarded' ? (
+                                <span className="font-semibold truncate text-[11px]">
+                                    {nextTrigger.actionLabel}
+                                    {nextTrigger.relativeLabel && nextTrigger.statusType === 'closed_won' ? ` · ${nextTrigger.relativeLabel}` : ''}
+                                </span>
+                            ) : nextTrigger.hasTrigger ? (
                                 <span className="font-bold truncate text-[11px]">
                                     📅 {nextTrigger.formattedDate}{nextTrigger.formattedTime ? ` · ${nextTrigger.formattedTime}` : ''} ({nextTrigger.relativeLabel}) — <span className="font-medium opacity-90">{nextTrigger.actionLabel}</span>
                                 </span>
@@ -544,16 +633,37 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                 </span>
                             )}
                         </div>
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setIsCallLoggerOpen(true);
-                            }}
-                            className="shrink-0 px-2 py-0.5 rounded bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[10px] uppercase tracking-wider shadow-2xs cursor-pointer"
-                        >
-                            {nextTrigger.hasTrigger ? 'Reprogramar' : '+ Agendar'}
-                        </button>
+                        {nextTrigger.statusType === 'closed_lost' ? (
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleUpdateLead({ status: 'En seguimiento' });
+                                }}
+                                className="shrink-0 px-2 py-0.5 rounded bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[10px] uppercase tracking-wider shadow-2xs cursor-pointer"
+                            >
+                                Reactivar
+                            </button>
+                        ) : nextTrigger.statusType === 'closed_discarded' ? (
+                            <span className="shrink-0 px-2 py-0.5 rounded bg-white/80 text-slate-500 border border-slate-200 font-bold text-[10px] uppercase tracking-wider">
+                                Sin seguimiento
+                            </span>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setIsCallLoggerOpen(true);
+                                }}
+                                className="shrink-0 px-2 py-0.5 rounded bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[10px] uppercase tracking-wider shadow-2xs cursor-pointer"
+                            >
+                                {nextTrigger.statusType === 'closed_won'
+                                    ? '+ Nota / Post-venta'
+                                    : nextTrigger.hasTrigger
+                                        ? 'Reprogramar'
+                                        : '+ Agendar'}
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -1417,34 +1527,46 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                             {/* ── Conversación del lead en el WhatsApp de Soporte (si existe) ── */}
                             <LeadWhatsappThread leadId={lead.id} navigate={navigate} />
 
-                            {/* ── TARJETA DESTACADA: NEXT TRIGGER (PRÓXIMA REUNIÓN / PRÓXIMO SEGUIMIENTO) ── */}
-                            <div className={`rounded-xl p-4 border shadow-2xs space-y-2.5 ${nextTrigger.statusType === 'upcoming'
+                            {/* ── TARJETA DESTACADA: NEXT TRIGGER / ESTADO DE CICLO CERRADO ── */}
+                            <div className={`rounded-xl p-4 border shadow-2xs space-y-2.5 ${nextTrigger.statusType === 'closed_won'
                                     ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/60 border-emerald-300'
-                                    : nextTrigger.statusType === 'today'
-                                        ? 'bg-gradient-to-br from-amber-50/90 via-white to-orange-50/60 border-amber-300'
-                                        : nextTrigger.statusType === 'overdue'
-                                            ? 'bg-gradient-to-br from-rose-50/90 via-white to-amber-50/40 border-rose-300'
-                                            : 'bg-white border-slate-200'
+                                    : nextTrigger.statusType === 'closed_lost' || nextTrigger.statusType === 'closed_discarded'
+                                        ? 'bg-slate-50 border-slate-300'
+                                        : nextTrigger.statusType === 'upcoming'
+                                            ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/60 border-emerald-300'
+                                            : nextTrigger.statusType === 'today'
+                                                ? 'bg-gradient-to-br from-amber-50/90 via-white to-orange-50/60 border-amber-300'
+                                                : nextTrigger.statusType === 'overdue'
+                                                    ? 'bg-gradient-to-br from-rose-50/90 via-white to-amber-50/40 border-rose-300'
+                                                    : 'bg-white border-slate-200'
                                 }`}>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-2">
-                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 ${nextTrigger.statusType === 'upcoming'
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 ${nextTrigger.statusType === 'closed_won'
                                                 ? 'bg-emerald-600 text-white'
-                                                : nextTrigger.statusType === 'today'
-                                                    ? 'bg-amber-500 text-slate-950'
-                                                    : nextTrigger.statusType === 'overdue'
-                                                        ? 'bg-rose-600 text-white'
-                                                        : 'bg-slate-200 text-slate-700'
+                                                : nextTrigger.statusType === 'closed_lost'
+                                                    ? 'bg-rose-600 text-white'
+                                                    : nextTrigger.statusType === 'closed_discarded'
+                                                        ? 'bg-slate-600 text-white'
+                                                        : nextTrigger.statusType === 'upcoming'
+                                                            ? 'bg-emerald-600 text-white'
+                                                            : nextTrigger.statusType === 'today'
+                                                                ? 'bg-amber-500 text-slate-950'
+                                                                : nextTrigger.statusType === 'overdue'
+                                                                    ? 'bg-rose-600 text-white'
+                                                                    : 'bg-slate-200 text-slate-700'
                                             }`}>
                                             <Calendar className="w-3 h-3" />
-                                            <span>⚡ NEXT TRIGGER · {nextTrigger.statusBadge}</span>
+                                            <span>{nextTrigger.statusType.startsWith('closed_') ? nextTrigger.statusBadge : `⚡ NEXT TRIGGER · ${nextTrigger.statusBadge}`}</span>
                                         </span>
                                         {nextTrigger.relativeLabel && (
-                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${nextTrigger.statusType === 'upcoming'
+                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${nextTrigger.statusType === 'upcoming' || nextTrigger.statusType === 'closed_won'
                                                     ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                                                     : nextTrigger.statusType === 'today'
                                                         ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                                        : 'bg-rose-100 text-rose-800 border-rose-200'
+                                                        : nextTrigger.statusType === 'closed_lost' || nextTrigger.statusType === 'closed_discarded'
+                                                            ? 'bg-slate-200/80 text-slate-700 border-slate-300'
+                                                            : 'bg-rose-100 text-rose-800 border-rose-200'
                                                 }`}>
                                                 {nextTrigger.relativeLabel}
                                             </span>
@@ -1463,14 +1585,31 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                                 <span>Abrir Reunión Meet</span>
                                             </a>
                                         )}
-                                        <button
-                                            type="button"
-                                            onClick={() => setIsCallLoggerOpen(true)}
-                                            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
-                                        >
-                                            <Calendar className="w-3 h-3" />
-                                            <span>{nextTrigger.hasTrigger ? 'Reprogramar / Agendar' : '+ Agendar Próxima Reunión'}</span>
-                                        </button>
+                                        {nextTrigger.statusType === 'closed_lost' ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleUpdateLead({ status: 'En seguimiento' })}
+                                                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+                                            >
+                                                <RefreshCw className="w-3 h-3" />
+                                                <span>Reactivar Prospecto</span>
+                                            </button>
+                                        ) : nextTrigger.statusType !== 'closed_discarded' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsCallLoggerOpen(true)}
+                                                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+                                            >
+                                                <Calendar className="w-3 h-3" />
+                                                <span>
+                                                    {nextTrigger.statusType === 'closed_won'
+                                                        ? '+ Registrar Nota / Post-venta'
+                                                        : nextTrigger.hasTrigger
+                                                            ? 'Reprogramar / Agendar'
+                                                            : '+ Agendar Próxima Reunión'}
+                                                </span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
@@ -1807,10 +1946,13 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                 lead={selectedLead}
                                 companyId={localStorage.getItem('simulated_company_id') || profile?.company_id || ''}
                                 teamMembers={Array.isArray(teamMembers) ? teamMembers : []}
+                                lossReasons={lossReasons}
                                 callStartedAt={callStartedAt ?? undefined}
-                                onCallLogged={async (statusChanged, newStatus) => {
-                                    if (statusChanged && newStatus) {
-                                        await handleUpdateLead({ status: newStatus });
+                                onCallLogged={async (statusChanged, newStatus, opts) => {
+                                    if (statusChanged && newStatus && !opts?.closureHandled) {
+                                        await handleUpdateLead({ status: newStatus }, { closureNote: opts?.closureNote });
+                                    } else if (statusChanged && newStatus && opts?.closureHandled) {
+                                        onLeadMutated?.();
                                     }
                                     loadDetails();
                                 }}

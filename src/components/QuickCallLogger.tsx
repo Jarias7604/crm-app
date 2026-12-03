@@ -23,12 +23,22 @@ import {
 import { SessionTimer } from './ui/SessionTimer';
 import { callActivityService, type CallOutcome, type ActionType } from '../services/callActivity';
 import { leadsService } from '../services/leads';
+import { lossReasonsService } from '../services/lossReasons';
 import { supabase } from '../services/supabase';
-import type { Lead, LeadStatus, FollowUpActionType } from '../types';
+import type { Lead, LeadStatus, FollowUpActionType, LossReason } from '../types';
 import toast from 'react-hot-toast';
 import { useTimezone } from '../hooks/useTimezone';
 import { localToUtcISO, DEFAULT_TIMEZONE } from '../utils/timezone';
 import { isSameLocalDay, getLocalDayKey } from '../utils/followUpStatus';
+import {
+    ERRONEOUS_DISCARD_REASONS,
+    MIN_LOSS_NOTES_LENGTH,
+    MIN_WON_NOTES_LENGTH,
+    getLeadStatusCategory,
+    isTerminalLeadStatus,
+    validateCycleClosure,
+    type CycleClosureValidationResult,
+} from '../utils/leadLifecycle';
 import { CustomSelect } from './ui/CustomSelect';
 import { CustomDatePicker } from './ui/CustomDatePicker';
 import { CustomTimePicker } from './ui/CustomTimePicker';
@@ -38,7 +48,12 @@ interface QuickActionLoggerProps {
     lead: Lead;
     companyId: string;
     teamMembers?: { id: string; email: string; full_name?: string; avatar_url?: string }[];
-    onCallLogged: (statusChanged?: boolean, newStatus?: LeadStatus) => void;
+    lossReasons?: LossReason[];
+    onCallLogged: (
+        statusChanged?: boolean,
+        newStatus?: LeadStatus,
+        options?: { closureHandled?: boolean; closureNote?: string }
+    ) => void;
     onClose: () => void;
     /** Optional: timestamp (ms) when the call physically started — set from callTracker
      *  for mobile click-to-call flows. Overrides the form-open time. */
@@ -155,7 +170,7 @@ const formatDateES = (dateStr: string) => {
     }
 };
 
-export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLogged, onClose, callStartedAt }: QuickActionLoggerProps) {
+export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReasons: externalLossReasons, onCallLogged, onClose, callStartedAt }: QuickActionLoggerProps) {
     const [actionType, setActionType] = useState<ActionType>('call');
     const [outcome, setOutcome] = useState<CallOutcome>('connected');
     const [specialOutcome, setSpecialOutcome] = useState<SpecialOutcome | null>(null);
@@ -163,6 +178,28 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
     const [durationMinutes, setDurationMinutes] = useState<number | ''>('');
     const [isSaving, setIsSaving] = useState(false);
     const [newStatus, setNewStatus] = useState<string>('');
+    const [localLossReasons, setLocalLossReasons] = useState<LossReason[]>(externalLossReasons || []);
+    const [lostReasonId, setLostReasonId] = useState<string>('');
+    const [discardReason, setDiscardReason] = useState<string>('');
+    const [closureError, setClosureError] = useState<CycleClosureValidationResult | null>(null);
+
+    const effectiveTargetStatus = newStatus || lead.status;
+    const isChangingToTerminal = Boolean(newStatus && newStatus !== lead.status && isTerminalLeadStatus(newStatus));
+    const targetCategory = getLeadStatusCategory(effectiveTargetStatus);
+    const isClosingLost = Boolean(newStatus && newStatus !== lead.status && targetCategory === 'lost');
+    const isClosingDiscarded = Boolean(newStatus && newStatus !== lead.status && targetCategory === 'discarded');
+    const isClosingWon = Boolean(newStatus && newStatus !== lead.status && targetCategory === 'won');
+    const hideFollowUpScheduler = isClosingLost || isClosingDiscarded || isClosingWon || isTerminalLeadStatus(effectiveTargetStatus);
+
+    useEffect(() => {
+        if (externalLossReasons && externalLossReasons.length > 0) {
+            setLocalLossReasons(externalLossReasons);
+            return;
+        }
+        if (isClosingLost && localLossReasons.length === 0) {
+            lossReasonsService.getLossReasons().then(setLocalLossReasons).catch(() => {});
+        }
+    }, [externalLossReasons, isClosingLost, localLossReasons.length]);
 
     const { timezone: rawTimezone } = useTimezone(companyId);
     const companyTimezone = rawTimezone || DEFAULT_TIMEZONE;
@@ -181,7 +218,15 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
             if (effectiveOutcome === 'connected') score += 20;
             if (notes && notes.trim().length > 15) score += 10;
             if (notes && notes.trim().length > 60) score += 5;
-            if (wantsFollowUp && followUpDate) score += 20;
+            if (isClosingLost) {
+                if (lostReasonId && notes.trim().length >= MIN_LOSS_NOTES_LENGTH) score += 20;
+            } else if (isClosingDiscarded) {
+                if (discardReason) score += 20;
+            } else if (isClosingWon) {
+                if (notes.trim().length >= MIN_WON_NOTES_LENGTH) score += 20;
+            } else if (wantsFollowUp && followUpDate) {
+                score += 20;
+            }
             if (sessionSecs > 90) score += 15;
 
             if (lead?.next_followup_date && isSameLocalDay(lead.next_followup_date, new Date(), companyTimezone)) {
@@ -280,10 +325,35 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
         }
     };
 
+    const handleStatusSelectChange = (val: string) => {
+        setNewStatus(val);
+        setClosureError(null);
+        if (val && isTerminalLeadStatus(val)) {
+            setWantsFollowUp(false);
+        }
+    };
+
     const handleSubmit = async () => {
         if (isSaving) return;
 
-        if (wantsFollowUp && !followUpDate) {
+        // Intuitive cycle closure validation before mutating anything
+        if (isClosingLost || isClosingDiscarded || isClosingWon) {
+            const check = validateCycleClosure({
+                targetStatus: newStatus,
+                lostReasonId,
+                discardReason,
+                notes,
+                wonDate: todayISO,
+            });
+            if (!check.valid) {
+                setClosureError(check);
+                toast.error(check.title);
+                return;
+            }
+        }
+        setClosureError(null);
+
+        if (!hideFollowUpScheduler && wantsFollowUp && !followUpDate) {
             toast.error('Selecciona una fecha para el seguimiento');
             return;
         }
@@ -293,20 +363,23 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
         try {
             const effectiveActionType: ActionType = specialOutcome ?? actionType;
             const effectiveOutcome: CallOutcome = specialOutcome ? 'connected' : outcome;
+            const cleanNotes = notes.trim();
+            const composedLogNotes = isClosingDiscarded
+                ? `[Erróneo · ${discardReason}]${cleanNotes ? ` ${cleanNotes}` : ''}`
+                : isClosingLost
+                    ? `[Perdido · ${localLossReasons.find(r => r.id === lostReasonId)?.reason || 'Motivo registrado'}] ${cleanNotes}`
+                    : cleanNotes;
+
             await callActivityService.logCall({
                 companyId,
                 leadId: lead.id,
                 outcome: effectiveOutcome,
                 actionType: effectiveActionType,
-                notes: notes.trim() || undefined,
+                notes: composedLogNotes || undefined,
                 statusBefore: lead.status,
                 statusAfter: newStatus || undefined,
                 durationSeconds: durationMinutes ? Number(durationMinutes) * 60 : undefined,
             });
-
-            if (newStatus && newStatus !== lead.status) {
-                await leadsService.updateLead(lead.id, { status: newStatus as any });
-            }
 
             try {
                 const { data: currentLead } = await supabase.from('leads').select('contact_count').eq('id', lead.id).single();
@@ -315,7 +388,68 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                 console.warn('Non-fatal: could not increment contact_count:', cntErr);
             }
 
-            if (wantsFollowUp && followUpDate) {
+            let closureHandled = false;
+
+            if (newStatus && newStatus !== lead.status) {
+                if (isClosingWon) {
+                    // Never bypass financial agreement modal for Cerrado/Cliente — pass notes so Won Modal pre-fills cleanly
+                    closureHandled = false;
+                } else if (isClosingLost || isClosingDiscarded) {
+                    // Preserve client onboarding deletion safeguard if an active client record exists
+                    const { data: clientData } = await supabase
+                        .from('clients')
+                        .select('id')
+                        .eq('lead_id', lead.id)
+                        .maybeSingle();
+
+                    if (clientData) {
+                        closureHandled = false;
+                    } else if (isClosingLost) {
+                        const reasonText = localLossReasons.find(r => r.id === lostReasonId)?.reason || 'Motivo no especificado';
+                        await leadsService.updateLead(lead.id, {
+                            status: 'Perdido',
+                            lost_reason_id: lostReasonId,
+                            lost_at_stage: lead.status,
+                            lost_notes: cleanNotes,
+                            lost_date: new Date().toISOString(),
+                            next_followup_date: null,
+                        });
+                        await leadsService.createFollowUp({
+                            lead_id: lead.id,
+                            notes: `LEAD PERDIDO. Motivo: ${reasonText}. Notas: ${cleanNotes}`,
+                            action_type: 'other',
+                            date: todayISO,
+                            completed: true,
+                        });
+                        closureHandled = true;
+                        toast.success('Gestión registrada y ciclo cerrado como Perdido (seguimientos pendientes cerrados)');
+                    } else if (isClosingDiscarded) {
+                        const discardFullNote = cleanNotes
+                            ? `${discardReason} — ${cleanNotes}`
+                            : discardReason;
+                        await leadsService.updateLead(lead.id, {
+                            status: 'Erróneo',
+                            lost_at_stage: lead.status,
+                            lost_notes: discardFullNote,
+                            next_followup_date: null,
+                        });
+                        await leadsService.createFollowUp({
+                            lead_id: lead.id,
+                            notes: `LEAD ERRÓNEO / DESCARTADO. Causa: ${discardFullNote}`,
+                            action_type: 'other',
+                            date: todayISO,
+                            completed: true,
+                        });
+                        closureHandled = true;
+                        toast.success('Gestión registrada y contacto descartado como Erróneo');
+                    }
+                } else {
+                    await leadsService.updateLead(lead.id, { status: newStatus as any });
+                    closureHandled = true;
+                }
+            }
+
+            if (!hideFollowUpScheduler && wantsFollowUp && followUpDate) {
                 const followUpDateTime = localToUtcISO(`${followUpDate}T${followUpTime}`, companyTimezone);
                 const nextTypeLabel = NEXT_APPOINTMENT_TYPES.find(t => t.key === followUpType)?.label || 'Llamada';
                 const defaultNote = followUpType === 'meeting' ? 'Demo / Reunión' : `Seguimiento: ${nextTypeLabel}`;
@@ -340,7 +474,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                             integrationId: googleIntegrationId,
                             followUpId: createdFollowUp?.id,
                             title: meetTitle,
-                            description: notes.trim() || `Demo / Reunión con ${lead.name}`,
+                            description: cleanNotes || `Demo / Reunión con ${lead.name}`,
                             start: followUpDateTime,
                             end: endIso,
                             attendees: cleanEmail && cleanEmail.includes('@') ? [cleanEmail] : [],
@@ -361,12 +495,18 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                 toast.success(`${nextTypeLabel} agendada: ${formatDateES(followUpDate)} a las ${displayTime}`);
             }
 
-            const effectiveLabel = specialOutcome
-                ? SPECIAL_OUTCOME_CONFIG[specialOutcome].label
-                : CHANNEL_CONFIG[actionType].label;
-            toast.success(`${effectiveLabel} registrada`);
+            if (!closureHandled || (!isClosingLost && !isClosingDiscarded)) {
+                const effectiveLabel = specialOutcome
+                    ? SPECIAL_OUTCOME_CONFIG[specialOutcome].label
+                    : CHANNEL_CONFIG[actionType].label;
+                toast.success(`${effectiveLabel} registrada`);
+            }
 
-            onCallLogged(!!(newStatus && newStatus !== lead.status), newStatus ? newStatus as any : undefined);
+            onCallLogged(
+                !!(newStatus && newStatus !== lead.status),
+                newStatus ? (newStatus as LeadStatus) : undefined,
+                { closureHandled, closureNote: cleanNotes }
+            );
             onClose();
         } catch (error: any) {
             console.error('Error logging action:', error);
@@ -537,7 +677,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                     </label>
                     <CustomSelect
                         value={newStatus}
-                        onChange={(val) => setNewStatus(val)}
+                        onChange={handleStatusSelectChange}
                         options={statusOptions}
                         placeholder={`Sin cambio — Mantener (${lead.status})`}
                         buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 shadow-2xs rounded-xl px-3.5 text-left text-xs font-semibold text-slate-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 cursor-pointer"
@@ -549,6 +689,87 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                         </p>
                     )}
                 </div>
+
+                {/* ── 3B. CONTEXTO DE CIERRE DE CICLO (Solo cuando cambia a Perdido / Erróneo / Ganado) ── */}
+                {isClosingLost && (
+                    <div className="p-3 rounded-xl bg-rose-50/75 border border-rose-200 space-y-2.5 animate-in fade-in duration-150">
+                        <div className="flex items-start justify-between gap-2">
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-wider text-rose-800">
+                                    Cierre de ciclo · Motivo de pérdida *
+                                </p>
+                                <p className="text-[11px] text-rose-700/90 font-medium">
+                                    Al guardar se cerrarán los seguimientos pendientes automáticamente.
+                                </p>
+                            </div>
+                        </div>
+                        <select
+                            value={lostReasonId}
+                            onChange={(e) => {
+                                setLostReasonId(e.target.value);
+                                setClosureError(null);
+                            }}
+                            className={`w-full h-10 rounded-xl border bg-white px-3 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/20 ${
+                                closureError?.missingFields.includes('lost_reason')
+                                    ? 'border-rose-500 ring-2 ring-rose-200'
+                                    : 'border-rose-200'
+                            }`}
+                        >
+                            <option value="">Selecciona el motivo de pérdida...</option>
+                            {localLossReasons.map((reason) => (
+                                <option key={reason.id} value={reason.id}>
+                                    {reason.reason}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
+
+                {isClosingDiscarded && (
+                    <div className="p-3 rounded-xl bg-slate-100/90 border border-slate-300 space-y-2 animate-in fade-in duration-150">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-700">
+                            Causa de descarte (Erróneo) *
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                            {ERRONEOUS_DISCARD_REASONS.map((reason) => {
+                                const active = discardReason === reason;
+                                return (
+                                    <button
+                                        key={reason}
+                                        type="button"
+                                        onClick={() => {
+                                            setDiscardReason(reason);
+                                            setClosureError(null);
+                                        }}
+                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+                                            active
+                                                ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                                                : closureError?.missingFields.includes('discard_reason')
+                                                    ? 'bg-white text-slate-700 border-rose-300 hover:border-slate-500'
+                                                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                                        }`}
+                                    >
+                                        {reason}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <p className="text-[10.5px] text-slate-600 font-medium">
+                            ✓ Se limpiarán los seguimientos pendientes y quedará excluido de agenda y campañas.
+                        </p>
+                    </div>
+                )}
+
+                {isClosingWon && (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1 animate-in fade-in duration-150">
+                        <p className="text-[11px] font-black text-emerald-900">
+                            🎉 Cierre de venta detectado ({newStatus})
+                        </p>
+                        <p className="text-[11px] text-emerald-700 font-medium">
+                            Al guardar esta gestión se abrirá el resumen financiero de cierre y se cerrarán los seguimientos comerciales pendientes.
+                        </p>
+                    </div>
+                )}
 
                 {/* ── 4. DURACIÓN DE LA LLAMADA ── */}
                 {showDuration && (
@@ -595,21 +816,72 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                     </div>
                 )}
 
-                {/* ── 5. NOTAS DE LA CONVERSACIÓN ── */}
+                {/* ── 5. NOTAS DE LA CONVERSACIÓN / CIERRE ── */}
                 <div>
-                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
-                        Resumen de la Conversación / Notas <span className="text-slate-400 font-normal lowercase">(opcional)</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                            {isClosingLost
+                                ? 'Nota final de pérdida *'
+                                : isClosingWon
+                                    ? 'Nota de cierre / acuerdo *'
+                                    : isClosingDiscarded
+                                        ? 'Detalle del descarte'
+                                        : 'Resumen de la Conversación / Notas'}{' '}
+                            {!isClosingLost && !isClosingWon && (
+                                <span className="text-slate-400 font-normal lowercase">
+                                    {isClosingDiscarded && discardReason.toLowerCase().startsWith('otro')
+                                        ? '(requerido)'
+                                        : '(opcional)'}
+                                </span>
+                            )}
+                        </label>
+                        {(isClosingLost || isClosingWon) && (
+                            <span className={`text-[10px] font-bold ${
+                                notes.trim().length >= (isClosingLost ? MIN_LOSS_NOTES_LENGTH : MIN_WON_NOTES_LENGTH)
+                                    ? 'text-emerald-600'
+                                    : 'text-amber-600'
+                            }`}>
+                                {notes.trim().length}/{isClosingLost ? MIN_LOSS_NOTES_LENGTH : MIN_WON_NOTES_LENGTH} mín.
+                            </span>
+                        )}
+                    </div>
                     <textarea
                         value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        rows={2}
-                        placeholder="¿Qué se habló con el cliente? Requerimientos, acuerdos..."
-                        className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs sm:text-sm font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all resize-none shadow-2xs leading-relaxed"
+                        onChange={(e) => {
+                            setNotes(e.target.value);
+                            if (closureError) setClosureError(null);
+                        }}
+                        rows={isClosingLost || isClosingWon ? 3 : 2}
+                        placeholder={
+                            isClosingLost
+                                ? 'Ej: "Eligió otro proveedor por precio" o "Posponen inversión hasta Q3"... (requerido para cerrar ciclo)'
+                                : isClosingWon
+                                    ? 'Ej: "Aprobó plan anual ERP + capacitación, firma hoy"... (requerido para historial)'
+                                    : isClosingDiscarded
+                                        ? 'Detalle adicional del contacto erróneo (ej. número no existe en WhatsApp ni llamadas)...'
+                                        : '¿Qué se habló con el cliente? Requerimientos, acuerdos...'
+                        }
+                        className={`w-full bg-white border rounded-xl p-2.5 text-xs sm:text-sm font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all resize-none shadow-2xs leading-relaxed ${
+                            closureError?.missingFields.includes('notes')
+                                ? 'border-rose-500 ring-2 ring-rose-200 bg-rose-50/20'
+                                : 'border-slate-300'
+                        }`}
                     />
                 </div>
 
-                {/* ── 6. AGENDAR PRÓXIMO SEGUIMIENTO ── */}
+                {/* ── 6. AGENDAR PRÓXIMO SEGUIMIENTO (oculto automáticamente en estados terminales) ── */}
+                {hideFollowUpScheduler ? (
+                    <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                            {isClosingWon
+                                ? 'No requiere seguimiento comercial aquí (podrás agendar onboarding opcional en el resumen de cierre).'
+                                : isChangingToTerminal
+                                    ? `Sin seguimiento pendiente: al marcar como ${newStatus} se limpia la agenda automáticamente.`
+                                    : `Este contacto está en estado cerrado (${effectiveTargetStatus}) — solo se guardará el registro en historial.`}
+                        </span>
+                    </div>
+                ) : (
                 <div className="border border-slate-200 rounded-xl bg-white">
                     <button
                         type="button"
@@ -789,6 +1061,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                         </div>
                     )}
                 </div>
+                )}
 
                 {/* ── 7. CALIDAD DEL REGISTRO (Minimalista) ── */}
                 {(() => {
@@ -813,6 +1086,19 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                         </div>
                     );
                 })()}
+
+                {/* ── VALIDACIÓN INTUITIVA DE CIERRE DE CICLO ── */}
+                {closureError && !closureError.valid && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5 animate-in fade-in duration-150">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                            <p className="text-xs font-black text-amber-950">{closureError.title}</p>
+                            <p className="text-[11px] text-amber-800 font-medium mt-0.5 leading-snug">
+                                {closureError.guidance}
+                            </p>
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Footer con Botones de Acción (Accesibles al Pulgar) */}
@@ -829,14 +1115,35 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], onCallLog
                     onClick={handleSubmit}
                     disabled={isSaving}
                     className={`flex-1 py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-white shadow-md flex items-center justify-center gap-2 transition-all active:scale-98 cursor-pointer disabled:opacity-50 ${
-                        wantsFollowUp
-                            ? 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-indigo-600/20'
-                            : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-blue-600/20'
+                        isClosingLost
+                            ? 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 shadow-rose-600/20'
+                            : isClosingDiscarded
+                                ? 'bg-gradient-to-r from-slate-700 to-slate-800 hover:from-slate-800 hover:to-slate-900 shadow-slate-600/20'
+                                : isClosingWon
+                                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-emerald-600/20'
+                                    : (!hideFollowUpScheduler && wantsFollowUp)
+                                        ? 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-indigo-600/20'
+                                        : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-blue-600/20'
                     }`}
                 >
                     {isSaving ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : wantsFollowUp ? (
+                    ) : isClosingLost ? (
+                        <>
+                            <Check className="w-4 h-4" />
+                            <span>Registrar y Marcar Perdido</span>
+                        </>
+                    ) : isClosingDiscarded ? (
+                        <>
+                            <Check className="w-4 h-4" />
+                            <span>Registrar y Descartar</span>
+                        </>
+                    ) : isClosingWon ? (
+                        <>
+                            <Check className="w-4 h-4" />
+                            <span>Guardar Gestión y Cerrar Venta</span>
+                        </>
+                    ) : (!hideFollowUpScheduler && wantsFollowUp) ? (
                         <>
                             <CalendarPlus className="w-4 h-4" />
                             <span>Registrar y Agendar</span>

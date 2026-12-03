@@ -28,7 +28,7 @@ import type { Lead, LeadStatus, LeadPriority, FollowUp, LossReason, Industry, Le
 import { PRIORITY_CONFIG, STATUS_CONFIG, ACTION_TYPES, SOURCE_CONFIG, SOURCE_OPTIONS } from '../types';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-import { Plus, User, Phone, Mail, DollarSign, Clock, ChevronRight, X, TrendingUp, LayoutGrid, List, Download, Upload, Loader2, FileText, UploadCloud, Trash2, Layout, MessageSquare, Send, Smartphone, Filter, ChevronDown, CheckCircle, Shield, ArrowUpDown, Search, Target, Calendar, Settings2, SlidersHorizontal, ArrowLeft, PhoneOff, CreditCard, RefreshCw, Zap, Receipt, Sparkles, Check } from 'lucide-react';
+import { Plus, User, Phone, Mail, DollarSign, Clock, ChevronRight, X, TrendingUp, LayoutGrid, List, Download, Upload, Loader2, FileText, UploadCloud, Trash2, Layout, MessageSquare, Send, Smartphone, Filter, ChevronDown, CheckCircle, Shield, ArrowUpDown, Search, Target, Calendar, Settings2, SlidersHorizontal, ArrowLeft, PhoneOff, CreditCard, RefreshCw, Zap, Receipt, Sparkles, Check, AlertCircle } from 'lucide-react';
 import { planPagoService } from '../services/pagos';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -42,7 +42,15 @@ import { LeadKanban } from '../components/LeadKanban';
 import { logger } from '../utils/logger';
 import { callTracker } from '../utils/callTracker';
 import { callActivityService, ACTION_TYPE_CONFIG, CALL_OUTCOME_CONFIG } from '../services/callActivity';
-import type { CallActivity } from '../services/callActivity';
+import type { CallActivity, ActionType } from '../services/callActivity';
+import {
+    ERRONEOUS_DISCARD_REASONS,
+    MIN_LOSS_NOTES_LENGTH,
+    MIN_WON_NOTES_LENGTH,
+    isTerminalLeadStatus,
+    validateCycleClosure,
+    type CycleClosureValidationResult,
+} from '../utils/leadLifecycle';
 import { lossReasonsService } from '../services/lossReasons';
 import { industriesService } from '../services/industries';
 import { leadProductsService } from '../services/leadProducts';
@@ -515,8 +523,19 @@ export default function Leads() {
     const [isLossModalOpen, setIsLossModalOpen] = useState(false);
     const [lossData, setLossData] = useState({
         lost_reason_id: '',
-        lost_notes: ''
+        lost_notes: '',
+        action_type: 'call' as ActionType,
+        duration_minutes: '' as number | '',
     });
+    const [lossValidationError, setLossValidationError] = useState<CycleClosureValidationResult | null>(null);
+    const [isErroneousModalOpen, setIsErroneousModalOpen] = useState(false);
+    const [erroneousData, setErroneousData] = useState({
+        reason: '',
+        notes: '',
+        action_type: 'call' as ActionType,
+        duration_minutes: '' as number | '',
+    });
+    const [erroneousValidationError, setErroneousValidationError] = useState<CycleClosureValidationResult | null>(null);
     const [associatedClient, setAssociatedClient] = useState<{ id: string; nombre: string } | null>(null);
     const [confirmText, setConfirmText] = useState('');
     const [isRevertModalOpen, setIsRevertModalOpen] = useState(false);
@@ -530,7 +549,13 @@ export default function Leads() {
         anticipo: 0,
         plazo_meses: 12,
         notas_pago: '',
+        duration_minutes: '' as number | '',
+        schedule_post_sale: false,
+        post_sale_date: '',
+        post_sale_time: '09:00',
+        post_sale_note: '',
     });
+    const [wonValidationError, setWonValidationError] = useState<CycleClosureValidationResult | null>(null);
     const [pendingWonStatus, setPendingWonStatus] = useState<LeadStatus | null>(null);
     const [isCallLoggerOpen, setIsCallLoggerOpen] = useState(false);
     // callStartedAt: set when user taps tel:// on mobile — carries the real call start time
@@ -1465,7 +1490,7 @@ export default function Leads() {
         }
     };
 
-    const handleUpdateLead = async (updates: Partial<Lead>) => {
+    const handleUpdateLead = async (updates: Partial<Lead>, options?: { closureNote?: string }) => {
         if (!selectedLead) return;
 
         // Protect internal_won_date: warn if changing AWAY from Cerrado/Cliente when already closed
@@ -1499,6 +1524,13 @@ export default function Leads() {
                 setAssociatedClient(clientData);
                 setConfirmText('');
                 if (newStatus === 'Perdido') {
+                    setLossData({
+                        lost_reason_id: '',
+                        lost_notes: options?.closureNote || '',
+                        action_type: 'call',
+                        duration_minutes: '',
+                    });
+                    setLossValidationError(null);
                     setIsLossModalOpen(true);
                 } else {
                     setPendingRevertStatus(newStatus);
@@ -1510,11 +1542,33 @@ export default function Leads() {
 
         // Intercept status change to 'Perdido' (no client case)
         if ('status' in updates && updates.status === 'Perdido') {
+            setAssociatedClient(null);
+            setLossData({
+                lost_reason_id: '',
+                lost_notes: options?.closureNote || '',
+                action_type: 'call',
+                duration_minutes: '',
+            });
+            setLossValidationError(null);
             setIsLossModalOpen(true);
             return;
         }
 
-        // Intercept status change to 'Cerrado' or 'Cliente' — always show date modal
+        // Intercept status change to 'Erróneo' — quick discard modal with validation & agenda cleanup
+        if ('status' in updates && updates.status === 'Erróneo') {
+            setAssociatedClient(null);
+            setErroneousData({
+                reason: '',
+                notes: options?.closureNote || '',
+                action_type: 'call',
+                duration_minutes: '',
+            });
+            setErroneousValidationError(null);
+            setIsErroneousModalOpen(true);
+            return;
+        }
+
+        // Intercept status change to 'Cerrado' or 'Cliente' — always show financial + closure note modal
         if ('status' in updates && (updates.status === 'Cerrado' || updates.status === 'Cliente')) {
             setPendingWonStatus(updates.status);
             // Pre-fill with existing date if already closed, else today
@@ -1528,8 +1582,14 @@ export default function Leads() {
                 tipo_cobro: 'contado',
                 anticipo: initialAmount,
                 plazo_meses: 12,
-                notas_pago: '',
+                notas_pago: options?.closureNote || '',
+                duration_minutes: '',
+                schedule_post_sale: false,
+                post_sale_date: '',
+                post_sale_time: '09:00',
+                post_sale_note: '',
             });
+            setWonValidationError(null);
             setIsWonModalOpen(true);
             return;
         }
@@ -1574,10 +1634,19 @@ export default function Leads() {
     };
 
     const handleConfirmLoss = async () => {
-        if (!selectedLead || !lossData.lost_reason_id) {
-            toast.error('Por favor selecciona un motivo de pérdida');
+        if (!selectedLead) return;
+
+        const check = validateCycleClosure({
+            targetStatus: 'Perdido',
+            lostReasonId: lossData.lost_reason_id,
+            notes: lossData.lost_notes,
+        });
+        if (!check.valid) {
+            setLossValidationError(check);
+            toast.error(check.title);
             return;
         }
+        setLossValidationError(null);
 
         if (associatedClient && confirmText.trim().toLowerCase() !== 'perdido') {
             toast.error('Escribe "Perdido" para confirmar');
@@ -1617,18 +1686,34 @@ export default function Leads() {
             // Capture the stage where the lead was lost
             const lost_at_stage = selectedLead.status;
             const reasonText = lossReasons.find(r => r.id === lossData.lost_reason_id)?.reason || 'Motivo no especificado';
+            const cleanNotes = lossData.lost_notes.trim();
+
+            // Log closing effort & optional duration to call_activities BEFORE updating status
+            // so advisor effort counts in KPIs and same-day scheduled follow-ups complete fairly on time.
+            if (activeCompanyId) {
+                await callActivityService.logCall({
+                    companyId: activeCompanyId,
+                    leadId: selectedLead.id,
+                    outcome: 'connected',
+                    actionType: lossData.action_type || 'call',
+                    notes: `[Perdido · ${reasonText}] ${cleanNotes}`,
+                    statusBefore: lost_at_stage,
+                    statusAfter: 'Perdido',
+                    durationSeconds: lossData.duration_minutes ? Number(lossData.duration_minutes) * 60 : undefined,
+                }).catch(() => {/* non-blocking */});
+            }
 
             await leadsService.updateLead(selectedLead.id, {
                 status: 'Perdido',
                 lost_reason_id: lossData.lost_reason_id,
                 lost_at_stage,
-                lost_notes: lossData.lost_notes || null,
+                lost_notes: cleanNotes,
                 lost_date: new Date().toISOString(),
                 next_followup_date: null
             });
 
             // Create history entry for traceability
-            const traceabilityNote = `LEAD PERDIDO. Motivo: ${reasonText}${lossData.lost_notes ? `. Notas: ${lossData.lost_notes}` : ''}`;
+            const traceabilityNote = `LEAD PERDIDO. Motivo: ${reasonText}. Notas: ${cleanNotes}`;
             await leadsService.createFollowUp({
                 lead_id: selectedLead.id,
                 notes: traceabilityNote,
@@ -1637,17 +1722,97 @@ export default function Leads() {
                 completed: true
             });
 
-            setSelectedLead({ ...selectedLead, status: 'Perdido', lost_at_stage, lost_reason_id: lossData.lost_reason_id, lost_notes: lossData.lost_notes });
+            setSelectedLead({
+                ...selectedLead,
+                status: 'Perdido',
+                lost_at_stage,
+                lost_reason_id: lossData.lost_reason_id,
+                lost_notes: cleanNotes,
+                next_followup_date: null,
+            });
+            queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
             loadLeads();
             loadFollowUps(selectedLead.id); // Refresh history view
 
             setIsLossModalOpen(false);
-            setLossData({ lost_reason_id: '', lost_notes: '' });
+            setLossData({ lost_reason_id: '', lost_notes: '', action_type: 'call', duration_minutes: '' });
+            setLossValidationError(null);
             setConfirmText('');
 
-            toast.success('Lead marcado como perdido');
+            toast.success('Lead marcado como perdido (seguimientos pendientes cerrados)');
         } catch (error: any) {
             logger.error('Failed to mark as lost', error, { action: 'handleConfirmLoss', leadId: selectedLead.id });
+            toast.error(`Error: ${error.message}`);
+        }
+    };
+
+    const handleConfirmErroneous = async () => {
+        if (!selectedLead) return;
+
+        const check = validateCycleClosure({
+            targetStatus: 'Erróneo',
+            discardReason: erroneousData.reason,
+            notes: erroneousData.notes,
+        });
+        if (!check.valid) {
+            setErroneousValidationError(check);
+            toast.error(check.title);
+            return;
+        }
+        setErroneousValidationError(null);
+
+        try {
+            const prevStage = selectedLead.status;
+            const cleanNotes = erroneousData.notes.trim();
+            const fullDiscardNote = cleanNotes
+                ? `${erroneousData.reason} — ${cleanNotes}`
+                : erroneousData.reason;
+
+            if (activeCompanyId) {
+                await callActivityService.logCall({
+                    companyId: activeCompanyId,
+                    leadId: selectedLead.id,
+                    outcome: 'wrong_number',
+                    actionType: erroneousData.action_type || 'call',
+                    notes: `[Erróneo · ${fullDiscardNote}]`,
+                    statusBefore: prevStage,
+                    statusAfter: 'Erróneo',
+                    durationSeconds: erroneousData.duration_minutes ? Number(erroneousData.duration_minutes) * 60 : undefined,
+                }).catch(() => {/* non-blocking */});
+            }
+
+            await leadsService.updateLead(selectedLead.id, {
+                status: 'Erróneo',
+                lost_at_stage: prevStage,
+                lost_notes: fullDiscardNote,
+                next_followup_date: null,
+            });
+
+            await leadsService.createFollowUp({
+                lead_id: selectedLead.id,
+                notes: `LEAD ERRÓNEO / DESCARTADO. Causa: ${fullDiscardNote}`,
+                action_type: 'other',
+                date: format(new Date(), 'yyyy-MM-dd'),
+                completed: true,
+            });
+
+            setSelectedLead({
+                ...selectedLead,
+                status: 'Erróneo',
+                lost_at_stage: prevStage,
+                lost_notes: fullDiscardNote,
+                next_followup_date: null,
+            });
+            queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+            loadLeads();
+            loadFollowUps(selectedLead.id);
+
+            setIsErroneousModalOpen(false);
+            setErroneousData({ reason: '', notes: '', action_type: 'call', duration_minutes: '' });
+            setErroneousValidationError(null);
+            toast.success('Contacto marcado como Erróneo (excluido de agenda y campañas)');
+        } catch (error: any) {
+            logger.error('Failed to mark as erroneous', error, { action: 'handleConfirmErroneous', leadId: selectedLead.id });
             toast.error(`Error: ${error.message}`);
         }
     };
@@ -1719,6 +1884,28 @@ export default function Leads() {
     const handleConfirmWon = async () => {
         if (!selectedLead || !pendingWonStatus) return;
 
+        const check = validateCycleClosure({
+            targetStatus: pendingWonStatus,
+            wonDate: wonData.won_date,
+            notes: wonData.notas_pago,
+        });
+        if (!check.valid) {
+            setWonValidationError(check);
+            toast.error(check.title);
+            return;
+        }
+        if (wonData.schedule_post_sale && !wonData.post_sale_date) {
+            setWonValidationError({
+                valid: false,
+                missingFields: ['won_date'],
+                title: 'Selecciona fecha para el seguimiento post-venta',
+                guidance: 'Activaste el recordatorio post-venta / onboarding — elige una fecha o desactiva el switch si no lo necesitas.',
+            });
+            toast.error('Selecciona fecha para el seguimiento post-venta');
+            return;
+        }
+        setWonValidationError(null);
+
         try {
             const finalClosingAmount = Math.max(0, Number(wonData.closing_amount) || 0);
             const finalAnticipo = wonData.tipo_cobro === 'contado'
@@ -1727,12 +1914,29 @@ export default function Leads() {
             const finalPlazo = wonData.tipo_cobro === 'credito'
                 ? Math.max(1, Number(wonData.plazo_meses) || 12)
                 : (wonData.tipo_cobro === 'mensual' ? 12 : 1);
+            const cleanWonNote = wonData.notas_pago.trim();
+            const wonIso = new Date(`${wonData.won_date}T12:00:00`).toISOString();
 
-            // 1. Actualizar el Lead con el monto real de cierre y fecha oficial
+            // 0. Registrar gestión de cierre en call_activities (suma tiempo/esfuerzo y completa seguimiento de hoy a tiempo)
+            if (activeCompanyId) {
+                await callActivityService.logCall({
+                    companyId: activeCompanyId,
+                    leadId: selectedLead.id,
+                    outcome: 'connected',
+                    actionType: 'call',
+                    notes: `[Cierre Ganado · ${pendingWonStatus}] ${cleanWonNote}`,
+                    statusBefore: selectedLead.status,
+                    statusAfter: pendingWonStatus,
+                    durationSeconds: wonData.duration_minutes ? Number(wonData.duration_minutes) * 60 : undefined,
+                }).catch(() => {/* non-blocking */});
+            }
+
+            // 1. Actualizar el Lead con monto real, fecha oficial y limpiar agenda comercial pendiente
             await leadsService.updateLead(selectedLead.id, {
                 status: pendingWonStatus,
                 closing_amount: finalClosingAmount,
-                internal_won_date: new Date(`${wonData.won_date}T12:00:00`).toISOString()
+                internal_won_date: wonIso,
+                next_followup_date: null,
             });
 
             // 2. Automatización Contable & Financiera (Single Source of Truth para Dashboard y Finanzas)
@@ -1874,7 +2078,7 @@ export default function Leads() {
                 : wonData.tipo_cobro === 'mensual'
                 ? `Suscripción ($${finalClosingAmount.toLocaleString()}/mes)`
                 : `Anticipo $${finalAnticipo.toLocaleString()} + ${finalPlazo} cuotas de ~$${Math.round((finalClosingAmount - finalAnticipo) / finalPlazo).toLocaleString()}/mes`;
-            const traceabilityNote = `¡TRATO GANADO! Marcado como ${statusLabel} el ${wonData.won_date}. Venta: $${finalClosingAmount.toLocaleString()} [${termsSummary}].`;
+            const traceabilityNote = `¡TRATO GANADO! Marcado como ${statusLabel} el ${wonData.won_date}. Venta: $${finalClosingAmount.toLocaleString()} [${termsSummary}]. Nota: ${cleanWonNote}`;
 
             await leadsService.createFollowUp({
                 lead_id: selectedLead.id,
@@ -1884,11 +2088,40 @@ export default function Leads() {
                 completed: true
             });
 
+            // Optional post-sale / onboarding follow-up ONLY if explicitly requested by the advisor
+            let postSaleIso: string | null = null;
+            if (wonData.schedule_post_sale && wonData.post_sale_date) {
+                postSaleIso = localToUtcISO(
+                    `${wonData.post_sale_date}T${wonData.post_sale_time || '09:00'}`,
+                    rawTimezone || DEFAULT_TIMEZONE
+                );
+                await leadsService.createFollowUp({
+                    lead_id: selectedLead.id,
+                    company_id: companyId || undefined,
+                    date: postSaleIso,
+                    notes: wonData.post_sale_note.trim() || 'Seguimiento post-venta / onboarding',
+                    action_type: 'meeting',
+                }, selectedLead.assigned_to || undefined);
+            }
+
+            setSelectedLead({
+                ...selectedLead,
+                status: pendingWonStatus,
+                closing_amount: finalClosingAmount,
+                internal_won_date: wonIso,
+                next_followup_date: postSaleIso,
+            });
+            queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
             setIsWonModalOpen(false);
             setPendingWonStatus(null);
+            setWonValidationError(null);
             loadLeads();
             loadFollowUps(selectedLead.id); // Refresh history view
-            toast.success('¡Felicitaciones! Trato cerrado y registrado en Finanzas.');
+            toast.success(
+                postSaleIso
+                    ? '¡Trato cerrado! Agenda comercial limpiada y cita post-venta agendada.'
+                    : '¡Felicitaciones! Trato cerrado, registrado en Finanzas y sin seguimientos comerciales pendientes.'
+            );
         } catch (error: any) {
             logger.error('Failed to mark as won', error, { action: 'handleConfirmWon', leadId: selectedLead.id });
             toast.error(`Error: ${error.message}`);
@@ -2245,8 +2478,10 @@ export default function Leads() {
                                                     <FileText className="w-3 h-3" /> Cotizado
                                                 </span>
                                             )}
-                                            {/* F3 — Response Velocity */}
-                                            <ResponseVelocityBadge nextFollowupDate={lead.next_followup_date} />
+                                            {/* F3 — Response Velocity (oculto en estados terminales) */}
+                                            {!isTerminalLeadStatus(lead.status) && (
+                                                <ResponseVelocityBadge nextFollowupDate={lead.next_followup_date} />
+                                            )}
                                         </div>
                                         <div className="flex items-center gap-3">
                                             <div
@@ -2272,7 +2507,7 @@ export default function Leads() {
                                                 <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Valor Potencial</p>
                                                 <p className="text-xl font-black text-[#4449AA] tracking-tighter">${(lead.value || 0).toLocaleString()}</p>
                                             </div>
-                                            {lead.next_followup_date && (
+                                            {!isTerminalLeadStatus(lead.status) && lead.next_followup_date && (
                                                 <div className="text-right">
                                                     <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-1">Próximo</p>
                                                     <div className="flex items-center gap-1.5 justify-end">
@@ -2727,7 +2962,20 @@ export default function Leads() {
                             // Intercept status change to 'Perdido' - Open Loss Modal (no client case)
                             if (newStatus === 'Perdido') {
                                 setSelectedLead(lead);
+                                setAssociatedClient(null);
+                                setLossData({ lost_reason_id: '', lost_notes: '', action_type: 'call', duration_minutes: '' });
+                                setLossValidationError(null);
                                 setIsLossModalOpen(true);
+                                return;
+                            }
+
+                            // Intercept status change to 'Erróneo' - Open Discard Modal
+                            if (newStatus === 'Erróneo') {
+                                setSelectedLead(lead);
+                                setAssociatedClient(null);
+                                setErroneousData({ reason: '', notes: '', action_type: 'call', duration_minutes: '' });
+                                setErroneousValidationError(null);
+                                setIsErroneousModalOpen(true);
                                 return;
                             }
 
@@ -2743,7 +2991,13 @@ export default function Leads() {
                                     anticipo: amount,
                                     plazo_meses: 12,
                                     notas_pago: '',
+                                    duration_minutes: '',
+                                    schedule_post_sale: false,
+                                    post_sale_date: '',
+                                    post_sale_time: '09:00',
+                                    post_sale_note: '',
                                 });
+                                setWonValidationError(null);
                                 setIsWonModalOpen(true);
                                 return;
                             }
@@ -2831,6 +3085,19 @@ export default function Leads() {
                 }}
                 lead={selectedLead!}
                 handleUpdateLead={handleUpdateLead}
+                lossReasons={lossReasons}
+                onLeadMutated={async () => {
+                    queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+                    loadLeads();
+                    if (selectedLead?.id) {
+                        const { data: fresh } = await supabase
+                            .from('leads')
+                            .select('*')
+                            .eq('id', selectedLead.id)
+                            .maybeSingle();
+                        if (fresh) setSelectedLead(fresh as Lead);
+                    }
+                }}
                 teamMembers={teamMembers}
                 profile={profile}
                 isAdmin={isAdmin}
@@ -3175,6 +3442,111 @@ export default function Leads() {
                                         </div>
                                     </div>
                                 </div>
+
+                                {/* Nota obligatoria de cierre / acuerdo + tiempo opcional */}
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider">
+                                            Nota de Cierre / Resumen del Acuerdo <span className="text-rose-500">*</span>
+                                        </label>
+                                        <span className={`text-[10px] font-bold ${wonData.notas_pago.trim().length >= MIN_WON_NOTES_LENGTH ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                            {wonData.notas_pago.trim().length}/{MIN_WON_NOTES_LENGTH} mín.
+                                        </span>
+                                    </div>
+                                    <textarea
+                                        value={wonData.notas_pago}
+                                        onChange={(e) => {
+                                            setWonData(prev => ({ ...prev, notas_pago: e.target.value }));
+                                            if (wonValidationError) setWonValidationError(null);
+                                        }}
+                                        rows={2}
+                                        placeholder="Ej: Aprobó plan anual ERP, transferencia confirmada, inicia capacitación el lunes..."
+                                        className={`w-full rounded-xl border p-3 text-xs font-medium text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 resize-none ${
+                                            wonValidationError?.missingFields.includes('notes')
+                                                ? 'border-rose-500 ring-2 ring-rose-200 bg-rose-50/20'
+                                                : 'border-slate-200'
+                                        }`}
+                                    />
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                                            <Clock className="w-3 h-3 text-emerald-600" /> Duración de llamada de cierre (opcional):
+                                        </span>
+                                        <div className="flex items-center gap-1">
+                                            {[5, 10, 15, 30].map(min => (
+                                                <button
+                                                    key={min}
+                                                    type="button"
+                                                    onClick={() => setWonData(prev => ({ ...prev, duration_minutes: prev.duration_minutes === min ? '' : min }))}
+                                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                                        wonData.duration_minutes === min
+                                                            ? 'bg-emerald-600 text-white border-emerald-600'
+                                                            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                                                    }`}
+                                                >
+                                                    {min}m
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Limpieza automática de agenda + seguimiento post-venta OPCIONAL (apagado por defecto) */}
+                                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="text-[11px] font-black text-emerald-900">
+                                                ✓ Agenda comercial cerrada automáticamente
+                                            </p>
+                                            <p className="text-[10.5px] text-emerald-700 font-medium">
+                                                Los seguimientos comerciales pendientes se cerrarán para que no te salgan alertas.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <label className="flex items-center justify-between gap-2 pt-2 border-t border-emerald-200/70 cursor-pointer">
+                                        <span className="text-[11px] font-bold text-slate-700">
+                                            ¿Agendar cita opcional de entrega / onboarding?
+                                        </span>
+                                        <input
+                                            type="checkbox"
+                                            checked={wonData.schedule_post_sale}
+                                            onChange={(e) => setWonData(prev => ({
+                                                ...prev,
+                                                schedule_post_sale: e.target.checked,
+                                                post_sale_date: e.target.checked && !prev.post_sale_date
+                                                    ? format(new Date(Date.now() + 86400000), 'yyyy-MM-dd')
+                                                    : prev.post_sale_date,
+                                            }))}
+                                            className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+                                        />
+                                    </label>
+                                    {wonData.schedule_post_sale && (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                            <input
+                                                type="date"
+                                                value={wonData.post_sale_date}
+                                                onChange={(e) => setWonData(prev => ({ ...prev, post_sale_date: e.target.value }))}
+                                                className="h-9 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-bold text-slate-800"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={wonData.post_sale_note}
+                                                onChange={(e) => setWonData(prev => ({ ...prev, post_sale_note: e.target.value }))}
+                                                placeholder="Ej: Kickoff / entrega de accesos"
+                                                className="h-9 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-medium text-slate-800"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                {wonValidationError && !wonValidationError.valid && (
+                                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5">
+                                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black">{wonValidationError.title}</p>
+                                            <p className="text-[11px] text-amber-800 font-medium mt-0.5">{wonValidationError.guidance}</p>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             {/* Footer Buttons */}
@@ -3184,6 +3556,7 @@ export default function Leads() {
                                     onClick={() => {
                                         setIsWonModalOpen(false);
                                         setPendingWonStatus(null);
+                                        setWonValidationError(null);
                                     }}
                                     className="px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-200/70 transition-all"
                                 >
@@ -3192,7 +3565,7 @@ export default function Leads() {
                                 <button
                                     type="button"
                                     onClick={handleConfirmWon}
-                                    className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:opacity-95 text-white transition-all shadow-md shadow-emerald-500/20 flex items-center gap-2"
+                                    className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:opacity-95 text-white transition-all shadow-md shadow-emerald-500/20 flex items-center gap-2 cursor-pointer"
                                 >
                                     <Check className="w-4 h-4" /> Guardar y Cerrar
                                 </button>
@@ -3262,8 +3635,15 @@ export default function Leads() {
                                     </label>
                                     <select
                                         value={lossData.lost_reason_id}
-                                        onChange={(e) => setLossData({ ...lossData, lost_reason_id: e.target.value })}
-                                        className="w-full rounded-xl border-gray-200 shadow-sm text-sm font-bold text-gray-700 bg-gray-50/50 focus:bg-white focus:ring-2 focus:ring-red-500 transition-all p-3"
+                                        onChange={(e) => {
+                                            setLossData({ ...lossData, lost_reason_id: e.target.value });
+                                            if (lossValidationError) setLossValidationError(null);
+                                        }}
+                                        className={`w-full rounded-xl border shadow-sm text-sm font-bold text-gray-700 bg-gray-50/50 focus:bg-white focus:ring-2 focus:ring-red-500 transition-all p-3 ${
+                                            lossValidationError?.missingFields.includes('lost_reason')
+                                                ? 'border-red-500 ring-2 ring-red-200 bg-red-50/20'
+                                                : 'border-gray-200'
+                                        }`}
                                     >
                                         <option value="">Selecciona un motivo...</option>
                                         {lossReasons.map(reason => (
@@ -3275,23 +3655,96 @@ export default function Leads() {
                                 </div>
 
                                 <div className="space-y-2">
-                                    <label className="text-xs font-black text-gray-700 uppercase tracking-wider block">
-                                        Notas Adicionales (Opcional)
-                                    </label>
+                                    <div className="flex items-center justify-between">
+                                        <label className="text-xs font-black text-gray-700 uppercase tracking-wider block">
+                                            Notas de Cierre / Contexto <span className="text-red-500">*</span>
+                                        </label>
+                                        <span className={`text-[10px] font-bold ${lossData.lost_notes.trim().length >= MIN_LOSS_NOTES_LENGTH ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                            {lossData.lost_notes.trim().length}/{MIN_LOSS_NOTES_LENGTH} mín.
+                                        </span>
+                                    </div>
                                     <textarea
                                         value={lossData.lost_notes}
-                                        onChange={(e) => setLossData({ ...lossData, lost_notes: e.target.value })}
-                                        placeholder="Añade contexto adicional sobre por qué se perdió este lead..."
-                                        rows={4}
-                                        className="w-full rounded-xl border-gray-200 shadow-sm text-sm font-medium text-gray-700 bg-gray-50/50 focus:bg-white focus:ring-2 focus:ring-red-500 transition-all p-3 resize-none"
+                                        onChange={(e) => {
+                                            setLossData({ ...lossData, lost_notes: e.target.value });
+                                            if (lossValidationError) setLossValidationError(null);
+                                        }}
+                                        placeholder="Explica brevemente qué respondió el cliente o por qué no avanzó (requerido para cerrar ciclo)..."
+                                        rows={3}
+                                        className={`w-full rounded-xl border shadow-sm text-sm font-medium text-gray-700 bg-gray-50/50 focus:bg-white focus:ring-2 focus:ring-red-500 transition-all p-3 resize-none ${
+                                            lossValidationError?.missingFields.includes('notes')
+                                                ? 'border-red-500 ring-2 ring-red-200 bg-red-50/20'
+                                                : 'border-gray-200'
+                                        }`}
                                     />
                                 </div>
+
+                                {/* Registro rápido de última gestión (tiempo y canal para KPIs) */}
+                                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                                        <Clock className="w-3 h-3 text-indigo-600" /> Última gestión que definió el cierre (opcional)
+                                    </p>
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-1">
+                                            {([
+                                                { k: 'call', label: 'Llamada' },
+                                                { k: 'whatsapp', label: 'WhatsApp' },
+                                                { k: 'meeting', label: 'Reunión' },
+                                                { k: 'email', label: 'Correo' },
+                                            ] as Array<{ k: ActionType; label: string }>).map(ch => (
+                                                <button
+                                                    key={ch.k}
+                                                    type="button"
+                                                    onClick={() => setLossData(prev => ({ ...prev, action_type: ch.k }))}
+                                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                                        lossData.action_type === ch.k
+                                                            ? 'bg-slate-800 text-white border-slate-800'
+                                                            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                                                    }`}
+                                                >
+                                                    {ch.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            {[1, 5, 10, 15].map(min => (
+                                                <button
+                                                    key={min}
+                                                    type="button"
+                                                    onClick={() => setLossData(prev => ({ ...prev, duration_minutes: prev.duration_minutes === min ? '' : min }))}
+                                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                                        lossData.duration_minutes === min
+                                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                                            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                                                    }`}
+                                                >
+                                                    {min}m
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="px-3 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                                    ✓ Sin seguimiento futuro: los seguimientos pendientes de este prospecto se cerrarán automáticamente.
+                                </div>
+
+                                {lossValidationError && !lossValidationError.valid && (
+                                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5">
+                                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black">{lossValidationError.title}</p>
+                                            <p className="text-[11px] text-amber-800 font-medium mt-0.5 leading-snug">{lossValidationError.guidance}</p>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                             <div className="bg-gray-50 px-6 py-4 flex gap-3 justify-end border-t border-gray-100">
                                 <button
                                     onClick={() => {
                                         setIsLossModalOpen(false);
-                                        setLossData({ lost_reason_id: '', lost_notes: '' });
+                                        setLossData({ lost_reason_id: '', lost_notes: '', action_type: 'call', duration_minutes: '' });
+                                        setLossValidationError(null);
                                         setConfirmText('');
                                     }}
                                     className="px-6 py-3 rounded-xl font-black text-sm uppercase tracking-wider text-gray-600 hover:bg-gray-100 transition-all"
@@ -3300,10 +3753,148 @@ export default function Leads() {
                                 </button>
                                 <button
                                     onClick={handleConfirmLoss}
-                                    disabled={!lossData.lost_reason_id || (!!associatedClient && confirmText.trim().toLowerCase() !== 'perdido')}
-                                    className="px-6 py-3 rounded-xl font-black text-sm uppercase tracking-wider bg-red-600 text-white hover:bg-red-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
+                                    disabled={!!associatedClient && confirmText.trim().toLowerCase() !== 'perdido'}
+                                    className="px-6 py-3 rounded-xl font-black text-sm uppercase tracking-wider bg-red-600 text-white hover:bg-red-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl cursor-pointer"
                                 >
                                     Confirmar Pérdida
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Erroneous / Discard Quick Modal */}
+            {isErroneousModalOpen && selectedLead && (
+                <div className="fixed inset-0 z-[10000] overflow-y-auto">
+                    <div className="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+                        <div className="fixed inset-0 transition-opacity bg-black/50" onClick={() => setIsErroneousModalOpen(false)} />
+                        <div className="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full relative z-10">
+                            <div className="bg-gradient-to-br from-slate-100 to-slate-50 px-6 py-5 border-b border-slate-200">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-12 h-12 bg-slate-700 rounded-2xl flex items-center justify-center shadow-lg">
+                                        <PhoneOff className="w-6 h-6 text-white" />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xl font-black text-slate-900">Descartar como Erróneo</h3>
+                                        <p className="text-sm font-medium text-slate-500 mt-0.5">Selecciona la causa para excluirlo de agenda y campañas</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="bg-white px-6 py-6 space-y-4">
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Contacto</p>
+                                    <p className="text-base font-black text-slate-900">{selectedLead.name}</p>
+                                    <p className="text-xs font-medium text-slate-500">{selectedLead.company_name || selectedLead.phone || 'Sin empresa'}</p>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                                        ¿Por qué es erróneo? <span className="text-red-500">*</span>
+                                    </label>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {ERRONEOUS_DISCARD_REASONS.map(reason => {
+                                            const active = erroneousData.reason === reason;
+                                            return (
+                                                <button
+                                                    key={reason}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setErroneousData(prev => ({ ...prev, reason }));
+                                                        if (erroneousValidationError) setErroneousValidationError(null);
+                                                    }}
+                                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                                                        active
+                                                            ? 'bg-slate-800 text-white border-slate-800 shadow-sm'
+                                                            : erroneousValidationError?.missingFields.includes('discard_reason')
+                                                                ? 'bg-white text-slate-700 border-red-300 hover:border-slate-500'
+                                                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
+                                                    }`}
+                                                >
+                                                    {reason}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                                        Nota breve{' '}
+                                        <span className="text-slate-400 font-normal lowercase">
+                                            {erroneousData.reason.toLowerCase().startsWith('otro') ? '(requerida)' : '(opcional)'}
+                                        </span>
+                                    </label>
+                                    <textarea
+                                        value={erroneousData.notes}
+                                        onChange={(e) => {
+                                            setErroneousData(prev => ({ ...prev, notes: e.target.value }));
+                                            if (erroneousValidationError) setErroneousValidationError(null);
+                                        }}
+                                        placeholder="Ej: Contestó otra persona que no solicitó información / número fuera de servicio..."
+                                        rows={2}
+                                        className={`w-full rounded-xl border text-xs font-medium text-slate-800 bg-slate-50/50 focus:bg-white p-3 resize-none focus:outline-none focus:ring-2 focus:ring-slate-400/30 ${
+                                            erroneousValidationError?.missingFields.includes('notes')
+                                                ? 'border-red-500 ring-2 ring-red-200 bg-red-50/20'
+                                                : 'border-slate-200'
+                                        }`}
+                                    />
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                                        <Clock className="w-3 h-3 text-slate-600" /> Tiempo invertido (opcional):
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                        {[1, 3, 5, 10].map(min => (
+                                            <button
+                                                key={min}
+                                                type="button"
+                                                onClick={() => setErroneousData(prev => ({ ...prev, duration_minutes: prev.duration_minutes === min ? '' : min }))}
+                                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                                    erroneousData.duration_minutes === min
+                                                        ? 'bg-slate-800 text-white border-slate-800'
+                                                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                                                }`}
+                                            >
+                                                {min}m
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="px-3 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                                    ✓ Se cerrarán automáticamente los seguimientos pendientes y no recibirá campañas de WhatsApp.
+                                </div>
+
+                                {erroneousValidationError && !erroneousValidationError.valid && (
+                                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5">
+                                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black">{erroneousValidationError.title}</p>
+                                            <p className="text-[11px] text-amber-800 font-medium mt-0.5 leading-snug">{erroneousValidationError.guidance}</p>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="bg-slate-50 px-6 py-4 flex gap-3 justify-end border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsErroneousModalOpen(false);
+                                        setErroneousData({ reason: '', notes: '', action_type: 'call', duration_minutes: '' });
+                                        setErroneousValidationError(null);
+                                    }}
+                                    className="px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-200/70 transition-all"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleConfirmErroneous}
+                                    className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider bg-slate-800 text-white hover:bg-slate-900 transition-all shadow-md cursor-pointer"
+                                >
+                                    Confirmar Descarte
                                 </button>
                             </div>
                         </div>
