@@ -16,11 +16,24 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet" />
   <title>Arias CRM Professional — B2B CRM, Calendar Sync & Social Planning</title>
+  <style>
+    html.js-enabled #oauth-static-fallback { display: none !important; }
+    html.portal-boot, html.portal-boot body { background: #F1F4F9; margin: 0; }
+  </style>
+  <script>
+    (function () {
+      var d = document.documentElement;
+      d.classList.add('js-enabled');
+      if (location.pathname.indexOf('/portal/solicitudes/') === 0) {
+        d.classList.add('portal-boot');
+      }
+    })();
+  </script>
 </head>
 
 <body>
   <div id="root">
-    <main style="max-width:960px;margin:40px auto;padding:24px;font-family:system-ui,-apple-system,sans-serif;color:#111827;line-height:1.6;">
+    <main id="oauth-static-fallback" style="max-width:960px;margin:40px auto;padding:24px;font-family:system-ui,-apple-system,sans-serif;color:#111827;line-height:1.6;">
       <h1>Arias CRM — B2B Sales, Calendar Sync &amp; Social Planning Platform</h1>
       <p>Operated by Arias Defense Components LLC, Arias CRM unifies lead pipelines, automated quoting, Google Calendar meeting synchronization, and multi-channel Social Media Planning (Facebook, Instagram, and YouTube) in one multi-tenant platform.</p>
       <ul>

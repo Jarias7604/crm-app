@@ -422,7 +422,17 @@ test('resolvePortalViewState prevents OTP login flash on F5 reload while stored 
 
     // Static guard: ClientRequestsPortal uses resolvePortalViewState and renders restoring_session skeleton
     const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+    const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
     assert.match(portalSrc, /resolvePortalViewState/);
     assert.match(portalSrc, /viewState === 'restoring_session'/);
     assert.match(portalSrc, /viewState === 'session_error'/);
+    assert.match(portalSrc, /PortalBoardSkeleton/);
+    // Zero pre-React OAuth text flash in JS-enabled browsers while preserving static crawler HTML
+    assert.match(indexHtml, /js-enabled/);
+    assert.match(indexHtml, /oauth-static-fallback/);
+    assert.match(indexHtml, /Privacy Policy/);
+    // App Suspense uses route-aware portal skeleton instead of flashing CRM sidebar on /portal/solicitudes/*
+    assert.match(appSrc, /RouteSuspenseFallback/);
+    assert.match(appSrc, /PortalBoardSkeleton/);
 });

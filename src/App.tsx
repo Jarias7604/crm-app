@@ -11,6 +11,8 @@ import FeatureProtectedRoute from './components/FeatureProtectedRoute';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { supabase } from './services/supabase';
+import { Loader2 } from 'lucide-react';
+import { PortalBoardSkeleton } from './components/portal/PortalBoardSkeleton';
 
 // Auth pages (not lazy — needed immediately on first visit)
 import Login from './pages/Login';
@@ -155,6 +157,59 @@ const PageSkeleton = () => (
   </div>
 );
 
+// ─── Route-aware Suspense Fallback ───────────────────────────────────────────
+// Prevents flashing the internal CRM sidebar skeleton on standalone external
+// client portals (/portal/solicitudes/:slug) or public links during F5 reload.
+function RouteSuspenseFallback() {
+  const { pathname } = useLocation();
+
+  if (pathname.startsWith('/portal/solicitudes/')) {
+    const slug = pathname.slice('/portal/solicitudes/'.length).split('/')[0]?.trim().toLowerCase() || '';
+    let hasStoredSession = false;
+    if (slug) {
+      try {
+        hasStoredSession = Boolean(localStorage.getItem(`arias_client_req_session_${slug}`));
+      } catch {
+        hasStoredSession = false;
+      }
+    }
+    if (hasStoredSession) {
+      return <PortalBoardSkeleton />;
+    }
+    return (
+      <div className="min-h-screen bg-[#F6F7FC] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+      </div>
+    );
+  }
+
+  const isStandalonePublicRoute =
+    pathname === '/' ||
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname.startsWith('/portal/') ||
+    pathname.startsWith('/propuesta/') ||
+    pathname.startsWith('/contrato/') ||
+    pathname.startsWith('/factura/publica/') ||
+    pathname.startsWith('/public/') ||
+    pathname.startsWith('/book/') ||
+    pathname.startsWith('/diagnostico/') ||
+    pathname === '/privacy' ||
+    pathname === '/terms' ||
+    pathname === '/trial-expired' ||
+    pathname === '/update-password';
+
+  if (isStandalonePublicRoute) {
+    return (
+      <div className="min-h-screen bg-[#F6F7FC] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+      </div>
+    );
+  }
+
+  return <PageSkeleton />;
+}
+
 // ─── New Admin Onboarding Guard ───────────────────────────────────────────────
 // Redirects brand-new company_admins (created < 2h ago) to the onboarding wizard
 // so they don't land on a blank dashboard. Skips super_admins and collaborators.
@@ -208,7 +263,7 @@ function App() {
       <BrowserRouter>
         <AuthProvider>
           <Toaster position="top-right" reverseOrder={false} />
-          <Suspense fallback={<PageSkeleton />}>
+          <Suspense fallback={<RouteSuspenseFallback />}>
             <NewAdminOnboardingGuard />
             <Routes>
               <Route path="/" element={<LandingPage />} />
