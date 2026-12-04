@@ -8,8 +8,9 @@ const SOCIAL_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443
 const V25_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v25_shots';
 const V26_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v26_shots';
 const V27_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v27_shots';
+const V28_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/c88ff3e7-61d0-4f8b-bfe3-c864a6420729/scratch/sop_v28_shots';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Social_Planning_Conector_ChatGPT_CRM.pdf');
-const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/scratch_sop_social_planning.html';
+const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/c88ff3e7-61d0-4f8b-bfe3-c864a6420729/scratch/scratch_sop_social_planning.html';
 
 function resolveChromePath() {
   const candidates = [
@@ -60,6 +61,10 @@ const v27ResumenRecs = loadShot(V27_SHOTS, 'v27_01_resumen_recs_strip.png');
 const v27CentroRecs = loadShot(V27_SHOTS, 'v27_02_recs_centro_full.png');
 const v27Bitacora = loadShot(V27_SHOTS, 'v27_03_recs_bitacora_descartada.png');
 const v27Relevo = loadShot(V27_SHOTS, 'v27_04_crear_relevo_prefill.png');
+const v28Campanas = loadShot(V28_SHOTS, 'v28_01_campanas_meta_capi.png');
+const v28Recs = loadShot(V28_SHOTS, 'v28_02_recomendaciones_score.png');
+const v28CapiConfig = loadShot(V28_SHOTS, 'v28_03_capi_modal_config.png');
+const v28CapiLogs = loadShot(V28_SHOTS, 'v28_04_capi_modal_logs.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -192,9 +197,9 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
     <span class="doc-code">${code}</span>
   </div>`;
 
-const ftr = (page, total = 18) => `
+const ftr = (page, total = 20) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.7 · Motor de Recomendaciones Meta+CRM (Paso 3), Control AdSet/Anuncio y Blindaje</span>
+    <span>Marketing y Redes Sociales / Versión 2.8 · Score Meta Oficial, CAPI para CRM Multi-Tenant SaaS y Recomendaciones</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -212,8 +217,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.7 · Paso 3: Motor Automático de Recomendaciones Meta + CRM en 1 Clic, Relevo \$5/día y Bitácora Auditable</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">30 de noviembre de 2026</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.8 · Score de Oportunidad Meta + Recomendaciones Oficiales y Meta Conversions API (CAPI) Multi-Tenant SaaS</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">3 de diciembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
         <tr><td class="kv-key">Relación operativa</td><td class="kv-val">Extiende Social Media Hub y Reportes BI sin alterar conexiones actuales</td></tr>
@@ -233,7 +238,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <p class="body-p" style="color:#475569;">Distribución prevista: Dirección, Marketing y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 18)}
+  ${ftr(1, 20)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO -->
@@ -296,7 +301,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <p class="body-p"><strong>Resultado esperado:</strong> flujo completo desde la creación en ChatGPT hasta publicación o programación visual en Calendario por Horas, con vista previa real antes de publicar.</p>
     <p class="body-p"><strong>Aislamiento SaaS:</strong> cualquier empresa con <code>ai_content_studio_enabled = false</code> no visualiza el módulo ni puede autorizar ChatGPT (HTTP 403 en servidor).</p>
   </div>
-  ${ftr(2, 18)}
+  ${ftr(2, 20)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -362,7 +367,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h3 class="sub-h">Criterio multi-empresa y costo \$0 API</h3>
     <p class="body-p">La generación visual se ejecuta con el motor nativo de <strong>ChatGPT Plus (\$20/mes)</strong> conectado mediante <em>Plugins → Custom MCP server</em> (<code>https://www.ariascrm.com/mcp</code>), sin gasto adicional de API de imágenes y preservando intacto el módulo clásico <strong>Social Media Hub</strong> (<code>/marketing/social</code>).</p>
   </div>
-  ${ftr(3, 18)}
+  ${ftr(3, 20)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN -->
@@ -394,7 +399,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="step-hdr"><span class="num">01 ·</span> Vincular todos los canales necesarios (Iclesia, Arias Defense o clientes SaaS)</div>
     <p class="body-p">En <strong>Planning → Conexiones</strong>, pulsar <strong>+ Conectar canal de YouTube</strong>, elegir la cuenta Google y seleccionar el canal (ej. <em>Iclesia</em>). Repetir 1 vez para agregar otro canal (ej. <em>Arias Defense Components</em>) sin configurar llaves ni APIs manuales.</p>
   </div>
-  ${ftr(4, 18)}
+  ${ftr(4, 20)}
 </section>
 
 <!-- PAGE 5: 04 / CONTROL OPERATIVO Y SUPERVISIÓN -->
@@ -465,20 +470,21 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <li style="margin-bottom:3px;"><strong>04.</strong> No alterar el módulo clásico <code>Social Media Hub (/marketing/social)</code>; operar toda la planificación en <code>Planning</code>.</li>
     </ul>
 
-    <h3 class="sub-h" style="margin:6px 0 4px 0;">Historial documental</h3>
-    <table class="inst" style="margin-bottom:0;font-size:8.8px;">
+    <h3 class="sub-h" style="margin:5px 0 4px 0;">Historial documental</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.4px;">
       <thead>
-        <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
+        <tr><th style="width:22%;">Versión / fecha</th><th style="width:54%;">Descripción</th><th style="width:24%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>2.7 / 30 Nov. 2026</strong></td><td><strong>Motor de Recomendaciones Paso 3:</strong> pestaña <strong>Recomendaciones</strong> + franja ejecutiva en <em>Resumen y ROI</em>; detecta fugas por anuncio/conjunto sin doble conteo, escala ganadores <code>+20%</code> seguro, alerta leads <strong>sin contactar/erróneos</strong>, abre relevo en <code>\$5/día</code>, exige confirmación con <em>read-back</em> en Meta y guarda <strong>Bitácora auditable</strong> (<code>meta_ads_recommendation_actions</code>) + descarte 7d reversible.</td><td><strong>Vigente en producción</strong></td></tr>
-        <tr><td>2.6 / 30 Nov. 2026</td><td><strong>Control Operativo Paso 2:</strong> rendimiento por <strong>Conjunto</strong> y <strong>Anuncio</strong> con atribución CRM/ROAS, etiquetas <em>Ganador/Revisar</em>, pausa individual y editor <code>\$2–\$500/día</code> con sync 15m.</td><td>Superada por v2.7</td></tr>
-        <tr><td>2.4–2.5 / 30 Nov. 2026</td><td><strong>Blindaje Paso 1:</strong> activación segura, <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido 15m, alertas <strong>WhatsApp</strong>, <code>x-cron-secret</code> + RBAC Admin y borrador v2 <code>\$5/día</code>.</td><td>Superada por v2.6</td></tr>
-        <tr><td>1.8–2.3 / 28 Nov. 2026</td><td>Rediseño <strong>Rendimiento comercial</strong>, <em>Solo Meta Ads</em>, alcance deduplicado, CPL Leads, tarjetas 1-clic a <code>/leads</code> y panel <strong>Erróneos + Sin contactar</strong>.</td><td>Superada por v2.4</td></tr>
+        <tr><td><strong>2.8 / 3 Dic. 2026</strong></td><td><strong>Score Meta Oficial + CAPI Multi-Tenant SaaS:</strong> lectura en vivo de <code>opportunity_score</code> (<code>83/100</code>) y <code>/recommendations</code> (<code>+11 pts</code>), filtro <em>Meta oficial</em>, botón <em>Aplicar en Meta</em>, modal <strong>Meta CAPI para CRM</strong> (crear Dataset 1-clic, trigger no bloqueante + cron 2 min con <code>lead_id</code> + SHA-256 <code>em</code>/<code>ph</code>, prueba + backfill 7d + bitácora) y auto-refresco JWT <code>401</code>.</td><td><strong>Vigente en producción</strong></td></tr>
+        <tr><td>2.7 / 30 Nov. 2026</td><td><strong>Motor de Recomendaciones Paso 3:</strong> pestaña <em>Recomendaciones</em> + franja ejecutiva, fugas sin doble conteo, escalado <code>+20%</code>, relevo <code>\$5/día</code>, <em>read-back</em> en Meta y <strong>Bitácora auditable</strong> + descarte 7d.</td><td>Superada por v2.8</td></tr>
+        <tr><td>2.6 / 30 Nov. 2026</td><td><strong>Control Operativo Paso 2:</strong> rendimiento por Conjunto y Anuncio con atribución CRM/ROAS, etiquetas <em>Ganador/Revisar</em>, pausa individual y editor <code>\$2–\$500/día</code> con sync 15m.</td><td>Superada por v2.7</td></tr>
+        <tr><td>2.4–2.5 / 30 Nov. 2026</td><td><strong>Blindaje Paso 1:</strong> activación segura, <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido 15m, alertas WhatsApp, <code>x-cron-secret</code> + RBAC Admin y borrador v2 <code>\$5/día</code>.</td><td>Superada por v2.6</td></tr>
+        <tr><td>1.8–2.3 / 28 Nov. 2026</td><td>Rediseño <em>Rendimiento comercial</em>, <em>Solo Meta Ads</em>, alcance deduplicado, CPL Leads, tarjetas 1-clic a <code>/leads</code> y panel <em>Erróneos + Sin contactar</em>.</td><td>Superada por v2.4</td></tr>
       </tbody>
     </table>
   </div>
-  ${ftr(5, 18)}
+  ${ftr(5, 20)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Calendario Horario + Lista) -->
@@ -513,7 +519,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 2. Tabla comercial con íconos oficiales por red, origen ChatGPT, indicador de estado y menú contextual.</div>
   </div>
-  ${ftr(6, 18)}
+  ${ftr(6, 20)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Editor 2 Columnas + Conexiones) -->
@@ -548,7 +554,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 4. Panel de Conexiones actualizado con Facebook, Instagram, YouTube Multi-Canal y tarjeta activa Meta Ads.</div>
   </div>
-  ${ftr(7, 18)}
+  ${ftr(7, 20)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Eliminados + Modal ChatGPT MCP) -->
@@ -582,7 +588,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 6. Modal comercial del Conector ChatGPT Plus con enlace MCP único y control de permisos por integrante.</div>
   </div>
-  ${ftr(8, 18)}
+  ${ftr(8, 20)}
 </section>
 
 <!-- PAGE 9: 08 / PROCEDIMIENTO VISUAL (Configurar Plugin MCP y Autorizar OAuth en 1 clic) -->
@@ -617,7 +623,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 8. Pantalla oficial de consentimiento OAuth 2.1 garantizando aislamiento estricto multi-empresa.</div>
   </div>
-  ${ftr(9, 18)}
+  ${ftr(9, 20)}
 </section>
 
 <!-- PAGE 10: 09 / PROCEDIMIENTO VISUAL (Plugin Conectado, Prueba Real & Privacidad) -->
@@ -649,7 +655,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 10. Consulta real ejecutada desde ChatGPT Plus devolviendo las páginas conectadas de Arias Defense.</div>
   </div>
-  ${ftr(10, 18)}
+  ${ftr(10, 20)}
 </section>
 
 <!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Salud Operativa Erróneos + Ventas & Cohorte CRM) -->
@@ -682,7 +688,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de cierres con detección automática de inconsistencias entre fecha de ingreso CRM y fecha de cierre.</div>
   </div>
-  ${ftr(11, 18)}
+  ${ftr(11, 20)}
 </section>
 
 <!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Campañas Meta Desktop + Detalle + Móvil) -->
@@ -721,7 +727,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Detalle de Campaña (izquierda) con trazabilidad de leads erróneos y válidos, y vista móvil nativa (derecha).</div>
   </div>
-  ${ftr(12, 18)}
+  ${ftr(12, 20)}
 </section>
 
 <!-- PAGE 13: 12 / REPORTES BI Y FÓRMULAS ROI -->
@@ -761,7 +767,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="privacy-title" style="margin-top:4px;">Control de privacidad y seguridad</div>
     <p class="body-p" style="color:#475569;margin-bottom:0;">Las capturas fueron tomadas sin exponer credenciales ni tokens publicitarios. Las acciones de escritura en Meta (activar/pausar campañas y editar reglas de protección) exigen rol <strong>Admin</strong> (<code>super_admin</code> / <code>company_admin</code>) y los crons automáticos se autentican mediante secreto interno <code>x-cron-secret</code> en esquema privado. Uso exclusivo de Arias Defense Components LLC.</p>
   </div>
-  ${ftr(13, 18)}
+  ${ftr(13, 20)}
 </section>
 
 <!-- PAGE 14: 13 / LATIDO DEL MONITOR, INVERSIÓN COHERENTE Y SALDO HISTÓRICO REAL -->
@@ -800,7 +806,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 17. Desglose con saldo histórico real (izquierda) y panel Detalle con <code>Quedan \$64.97 · gastado total \$622.48</code> y 4 AdSets (derecha).</div>
   </div>
-  ${ftr(14, 18)}
+  ${ftr(14, 20)}
 </section>
 
 <!-- PAGE 15: 14 / MONITOR WHATSAPP, LANZADOR $5/DÍA Y BLINDAJE DE SEGURIDAD PASO 1 -->
@@ -844,7 +850,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(15, 18)}
+  ${ftr(15, 20)}
 </section>
 
 <!-- PAGE 16: 15 / CONTROL POR CONJUNTO, ANUNCIO Y PRESUPUESTO SIN ABRIR META (PASO 2) -->
@@ -886,7 +892,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(16, 18)}
+  ${ftr(16, 20)}
 </section>
 
 <!-- PAGE 17: 16 / MOTOR DE RECOMENDACIONES META + CRM (PASO 3) -->
@@ -961,7 +967,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 20. Franja ejecutiva en Resumen y ROI (izquierda) y Centro completo de Recomendaciones con 6 hallazgos reales Meta + CRM (derecha).</div>
   </div>
-  ${ftr(17, 18)}
+  ${ftr(17, 20)}
 </section>
 
 <!-- PAGE 18: 17 / ACCIONES EN 1 CLIC, BITÁCORA AUDITABLE Y REGLAS DEL MOTOR (PASO 3) -->
@@ -1004,7 +1010,136 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(18, 18)}
+  ${ftr(18, 20)}
+</section>
+
+<!-- PAGE 19: 18 / SCORE DE OPORTUNIDAD Y RECOMENDACIONES OFICIALES DE META -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">18 / SCORE DE OPORTUNIDAD Y RECOMENDACIONES OFICIALES DE META (v2.8)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Visibilidad en Vivo del Score Meta (0–100) y Recomendaciones sin Salir del CRM</h1>
+    <p class="lead-p" style="margin-bottom:5px;">El CRM consulta directamente <code>GET /act_&#123;id&#125;?fields=opportunity_score</code> y <code>GET /act_&#123;id&#125;/recommendations</code> (con respaldo v22/v23 y recomendaciones por campaña), mostrando el puntaje oficial, los puntos disponibles (<code>+11 pts</code>) y el acceso directo a la acción correcta desde el CRM.</p>
+
+    <div class="diagram-wrap" style="margin:4px 0 8px 0;">
+      <svg viewBox="0 0 680 116" width="100%" height="106" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrV28" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+          </marker>
+        </defs>
+        <rect x="6" y="18" width="144" height="76" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="78" y="40" text-anchor="middle" font-size="9.2" font-weight="800" fill="#0f172a">Meta Graph API v22+</text>
+        <text x="78" y="55" text-anchor="middle" font-size="7.8" fill="#475569">opportunity_score (0–100)</text>
+        <text x="78" y="68" text-anchor="middle" font-size="7.8" fill="#475569">/recommendations + lift</text>
+        <text x="78" y="81" text-anchor="middle" font-size="7.8" fill="#991B2B">object_ids + signature</text>
+
+        <line x1="150" y1="56" x2="180" y2="56" stroke="#475569" stroke-width="1.3" marker-end="url(#arrV28)"/>
+
+        <rect x="184" y="18" width="160" height="76" rx="6" fill="#142136" stroke="#0f172a" stroke-width="1.2"/>
+        <text x="264" y="40" text-anchor="middle" font-size="9.2" font-weight="800" fill="#ffffff">Normalizador Meta + CRM</text>
+        <text x="264" y="55" text-anchor="middle" font-size="7.8" fill="#e2e8f0">Mapea campaña / AdSet / Ad</text>
+        <text x="264" y="68" text-anchor="middle" font-size="7.8" fill="#e2e8f0">Detecta CAPI_CRM_SETUP</text>
+        <text x="264" y="81" text-anchor="middle" font-size="7.8" fill="#fca5a5">Sin silenciar errores API</text>
+
+        <line x1="344" y1="56" x2="374" y2="56" stroke="#475569" stroke-width="1.3" marker-end="url(#arrV28)"/>
+
+        <rect x="378" y="10" width="136" height="42" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.2"/>
+        <text x="446" y="28" text-anchor="middle" font-size="8.6" font-weight="800" fill="#1d4ed8">Chip Header + Fila</text>
+        <text x="446" y="41" text-anchor="middle" font-size="7.5" fill="#1e3a8a">Score 83/100 · +11 pts</text>
+
+        <rect x="378" y="62" width="136" height="42" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+        <text x="446" y="80" text-anchor="middle" font-size="8.6" font-weight="800" fill="#065f46">Modal CAPI / 1 Clic</text>
+        <text x="446" y="93" text-anchor="middle" font-size="7.5" fill="#047857">Configurar CAPI o POST sig</text>
+
+        <path d="M 514 31 L 534 31 L 534 56 L 548 56" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrV28)"/>
+        <path d="M 514 83 L 534 83 L 534 56" fill="none" stroke="#475569" stroke-width="1.3"/>
+
+        <rect x="552" y="18" width="122" height="76" rx="6" fill="#f8fafc" stroke="#991B2B" stroke-width="1.2"/>
+        <text x="613" y="40" text-anchor="middle" font-size="8.8" font-weight="800" fill="#0f172a">Cero Meta Manager</text>
+        <text x="613" y="55" text-anchor="middle" font-size="7.6" fill="#475569">Filtro "Meta oficial"</text>
+        <text x="613" y="68" text-anchor="middle" font-size="7.6" fill="#475569">Bitácora SQL auditable</text>
+        <text x="613" y="81" text-anchor="middle" font-size="7.6" fill="#991B2B">Aislado por empresa</text>
+      </svg>
+    </div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">22 ·</span> Revisar Score Meta en Campañas Meta y el Banner Oficial en Recomendaciones</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Campañas Meta</strong> (izquierda), la cabecera muestra en vivo <strong>Score Meta: 83/100 (+11)</strong> y el estado <strong>CAPI: Activo</strong>, y cada campaña afectada muestra su chip azul <strong>1 recomendación Meta (+11 pts)</strong>. Al abrir <strong>Recomendaciones</strong> (derecha), el banner superior resume el puntaje, el filtro <strong>Meta oficial</strong> aísla los avisos de Meta y la tarjeta enlaza directo a <strong>CAPI CRM</strong>.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v28Campanas}" alt="Campañas Meta en vivo con Score Meta 83/100, CAPI Activo y badge 1 recomendación Meta" />
+        <div class="callout-box" style="left:21.5%;top:25.0%;width:22.0%;height:4.4%;"><span class="callout-tag">1. Score Meta + CAPI Activo</span></div>
+        <div class="callout-box" style="left:26.8%;top:79.4%;width:13.5%;height:3.3%;"><span class="callout-tag bottom">2. 1 rec. Meta (+11 pts)</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v28Recs}" alt="Pestaña Recomendaciones con Banner Puntuación 83/100 y tarjeta Meta oficial de CAPI CRM" />
+        <div class="callout-box" style="left:21.4%;top:32.5%;width:73.8%;height:9.2%;"><span class="callout-tag right">3. Banner Puntuación 83/100</span></div>
+        <div class="callout-box" style="left:21.4%;top:65.2%;width:73.8%;height:26.2%;"><span class="callout-tag bottom right">4. Tarjeta Meta oficial (+11 pts)</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 22. Cabecera con Score Meta 83/100 y badge por campaña (izquierda) y Centro de Recomendaciones con aviso oficial de Meta en vivo (derecha).</div>
+
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Acciones soportadas para Recomendaciones Oficiales de Meta</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.8px;">
+      <thead>
+        <tr><th style="width:24%;">Tipo de recomendación</th><th style="width:38%;">Cómo lo resuelve Arias CRM</th><th style="width:38%;">Control y trazabilidad</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>CAPI para CRM (<code>CAPI_CRM_SETUP</code>)</strong></td><td>Traduce el título a español, muestra <code>+11 pts</code> y abre el modal nativo <strong>Meta CAPI para CRM</strong> en 1 clic.</td><td>Al activarse CAPI, la tarjeta pasa automáticamente a <em>CAPI ya activo en Arias CRM</em> (botón <strong>Ver estado CAPI</strong>).</td></tr>
+        <tr><td><strong>Aplicables por API (<code>signature</code>)</strong></td><td>Para mejoras con <code>recommendation_signature</code> (ej. Advantage+ Audience), muestra botón <strong>Aplicar en Meta</strong>.</td><td>Ejecuta <code>POST /act_&#123;id&#125;/recommendations</code> solo para rol <strong>Admin</strong> y registra resultado en <code>meta_ads_recommendation_actions</code>.</td></tr>
+        <tr><td><strong>Auto-refresco JWT (401)</strong></td><td><code>metaAdsService.invoke</code> renueva silenciosamente sesiones expiradas antes/después de <code>HTTP 401</code>.</td><td>Evita falsos avisos de <em>No autorizado</em> al retomar la pestaña tras reposo o recarga.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(19, 20)}
+</section>
+
+<!-- PAGE 20: 19 / META CONVERSIONS API (CAPI) PARA CRM — MULTI-TENANT SAAS -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">19 / META CONVERSIONS API (CAPI) PARA CRM — GUÍA MULTI-TENANT SAAS (v2.8)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Retroalimentación Automática CRM → Meta para Cualquier Empresa SaaS</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Cualquier empresa administradora del CRM puede conectar su propio Dataset de Meta (sin Zapier ni costos extra) para enviar automáticamente cada avance de etapa con <code>lead_id</code> sin hash + correo/teléfono en SHA-256 (<code>action_source: system_generated</code>).</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">23 ·</span> Configurar Dataset en 1 clic, mapear etapas, probar en vivo y auditar la Bitácora CAPI</div>
+    <p class="body-p" style="margin-bottom:4px;">Abrir <strong>CAPI CRM</strong> desde la cabecera o barra de campañas (izquierda): presionar <strong>Detectar Datasets de Meta</strong> o <strong>+ Crear Dataset CRM</strong>, marcar <strong>Activar envío automático</strong>, revisar el mapeo de etapas (<code>Lead calificado → QualifiedLead</code>, <code>Negociación → Opportunity</code>, <code>Cerrado/Cliente → Converted</code> con monto USD, <code>Erróneo → Disqualified</code>) y guardar. Luego (derecha) validar con <strong>Enviar prueba a Meta</strong> (confirma <code>fbtrace</code>) y pulsar <strong>Enviar leads últimos 7d</strong> para despachar el historial reciente.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v28CapiConfig}" alt="Modal Meta Conversions API CAPI para CRM activo con Dataset ID y mapeo de etapas" />
+        <div class="callout-box" style="left:25.0%;top:32.8%;width:25.0%;height:4.6%;"><span class="callout-tag" style="left:calc(100% + 4px);top:50%;transform:translateY(-50%);">1. Detectar / Crear Dataset</span></div>
+        <div class="callout-box" style="left:25.0%;top:38.5%;width:47.8%;height:16.2%;"><span class="callout-tag bottom right">2. Dataset ID + Activo + Alcance</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v28CapiLogs}" alt="Prueba en vivo, envío últimos 7 días y Bitácora CAPI con 79 eventos enviados a Meta" />
+        <div class="callout-box" style="left:24.1%;top:35.6%;width:49.6%;height:19.2%;"><span class="callout-tag right">3. Prueba en vivo + Envío 7d</span></div>
+        <div class="callout-box" style="left:24.1%;top:56.2%;width:49.6%;height:31.2%;"><span class="callout-tag bottom right">4. Bitácora CAPI (79 enviados)</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 23. Configuración multi-tenant de Dataset y etapas CRM → Meta (izquierda) y Bitácora real verificada en producción con 79 eventos aceptados por Meta (derecha).</div>
+
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Arquitectura Multi-Tenant, Seguridad y Paso Final en Meta Events Manager</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.7px;">
+      <thead>
+        <tr><th style="width:24%;">Componente SaaS</th><th style="width:39%;">Funcionamiento automático y aislamiento</th><th style="width:37%;">Garantía operativa y de seguridad</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Aislamiento por empresa</strong></td><td><code>meta_capi_configs</code> guarda <code>dataset_id</code>, mapa de etapas y token opcional por <code>(company_id, ad_account_id)</code>.</td><td>Acceso PostgREST revocado (<code>service_role</code> exclusivo); los tokens dedicados nunca se exponen al navegador y solo rol <strong>Admin</strong> edita.</td></tr>
+        <tr><td><strong>Trigger cero regresiones</strong></td><td><code>trg_enqueue_meta_capi_lead_event</code> en <code>public.leads</code> encola cambios de etapa en <code>meta_capi_event_logs</code>.</td><td>Envuelto en <code>EXCEPTION WHEN OTHERS</code> (jamás bloquea el CRM/WhatsApp) y deduplica <code>Cerrado → Cliente</code> con clave única <code>event_id</code>.</td></tr>
+        <tr><td><strong>Despacho Cron 2 min</strong></td><td><code>meta-capi-dispatch-2m</code> (<code>x-cron-secret</code>) envía lotes a <code>POST /&#123;dataset_id&#125;/events</code> con <code>lead_id</code> + SHA-256 <code>em</code>/<code>ph</code>.</td><td>Reintentos exponenciales (2m → 6h hasta 5 intentos) sin mezclar tokens entre empresas SaaS.</td></tr>
+        <tr><td><strong>Paso único en Meta (24–72h)</strong></td><td>Cuando Meta procesa los primeros eventos en <strong>Meta Events Manager → Orígenes de datos → tu Dataset → Configuración</strong>.</td><td>Elegir etapa objetivo del embudo (<code>QualifiedLead</code> o <code>Converted</code>) para habilitar <em>Clientes potenciales de conversión</em> y sumar <strong>+11 pts</strong>.</td></tr>
+      </tbody>
+    </table>
+    <div class="privacy-title" style="margin-top:6px;">Cláusula de privacidad y uso interno</div>
+    <p class="body-p" style="margin-bottom:0;font-size:8.6px;color:#475569;">Documento de uso exclusivo de Arias Group y administradores SaaS autorizados. Todos los datos personales enviados a Meta CAPI (<code>em</code>, <code>ph</code>) se transmiten exclusivamente cifrados en SHA-256 y bajo consentimiento de formularios Lead Ads propios de cada empresa cliente.</p>
+  </div>
+  ${ftr(20, 20)}
 </section>
 
 </body>
