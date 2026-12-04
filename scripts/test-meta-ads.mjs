@@ -2011,6 +2011,12 @@ test('41. normalizeMetaNativeRecommendation parses v22+ recommendation_content, 
   assert.equal(recConn.action_type, 'configure_capi');
   assert.equal(recConn.action_label, 'Ver estado CAPI');
   assert.equal(recConn.severity, 'positive');
+
+  // Humanizes exact Meta API v22 type CAPI_CRM_SETUP cleanly to Spanish
+  assert.equal(
+    mod.humanizeMetaRecommendationType('CAPI_CRM_SETUP'),
+    'Conecta tu CRM con la API de conversiones de Meta',
+  );
 });
 
 test('42. normalizeMetaNativeRecommendation enables 1-click apply_meta_native when recommendation_signature is present', () => {

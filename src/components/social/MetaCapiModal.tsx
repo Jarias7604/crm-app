@@ -6,6 +6,7 @@ import {
     Clock,
     KeyRound,
     Loader2,
+    Plus,
     Radio,
     RefreshCw,
     RotateCcw,
@@ -83,6 +84,7 @@ export function MetaCapiModal({
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [detecting, setDetecting] = useState(false);
+    const [creatingDataset, setCreatingDataset] = useState(false);
     const [testing, setTesting] = useState(false);
     const [backfilling, setBackfilling] = useState(false);
     const [dispatching, setDispatching] = useState(false);
@@ -197,6 +199,27 @@ export function MetaCapiModal({
             toast.error(err?.message || 'Error consultando Datasets en Meta');
         } finally {
             setDetecting(false);
+        }
+    };
+
+    const handleCreateDataset = async () => {
+        if (!effectiveCanManage || creatingDataset) return;
+        setCreatingDataset(true);
+        try {
+            const res = await metaAdsService.createCapiDataset(companyId, {
+                ad_account_id: selectedAdAccountId || adAccountId || undefined,
+                name: datasetName.trim() || undefined,
+            });
+            if (res.dataset?.id) {
+                setDatasetId(res.dataset.id);
+                setDatasetName(res.dataset.name);
+                setDatasets((prev) => [res.dataset, ...prev.filter((d) => d.id !== res.dataset.id)]);
+                toast.success(`Dataset "${res.dataset.name}" creado en Meta (ID ${res.dataset.id})`);
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo crear el Dataset en Meta');
+        } finally {
+            setCreatingDataset(false);
         }
     };
 
@@ -403,7 +426,7 @@ export function MetaCapiModal({
                             <div className="rounded-xl bg-[#F4F7FC] border border-slate-200/80 p-3.5 flex items-start gap-2.5 text-xs text-slate-700">
                                 <Sparkles className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
                                 <div className="leading-relaxed">
-                                    <strong>Círculo cerrado CRM → Meta:</strong> cada vez que un lead de Meta avanza en tu embudo (Calificado, Negociación o Cerrado), el CRM envía automáticamente su <code className="px-1 py-0.5 rounded bg-white border border-slate-200 text-[10.5px]">lead_id</code> + correo/teléfono cifrados SHA-256 a tu Dataset de Meta (`action_source: system_generated`). Cada empresa de tu SaaS mantiene su propio Dataset y bitácora aislados.
+                                    <strong>Círculo cerrado CRM → Meta:</strong> cada vez que un lead de Meta avanza en tu embudo (Calificado, Negociación o Cerrado), el CRM envía automáticamente su <code className="px-1 py-0.5 rounded bg-white border border-slate-200 text-[10.5px]">lead_id</code> + correo/teléfono cifrados SHA-256 a tu Dataset de Meta (<code className="px-1 py-0.5 rounded bg-white border border-slate-200 text-[10.5px]">action_source: system_generated</code>). Cada empresa de tu SaaS mantiene su propio Dataset y bitácora aislados.
                                 </div>
                             </div>
 
@@ -425,16 +448,29 @@ export function MetaCapiModal({
                                             Detecta tu Dataset/Pixel automáticamente o pega el ID desde Meta Events Manager → Orígenes de datos.
                                         </p>
                                     </div>
-                                    <button
-                                        type="button"
-                                        disabled={!effectiveCanManage || detecting}
-                                        onClick={handleDetectDatasets}
-                                        data-testid="capi-detect-datasets-btn"
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100/80 text-indigo-800 text-xs font-semibold cursor-pointer transition disabled:opacity-50"
-                                    >
-                                        {detecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                                        Detectar Datasets de Meta
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={!effectiveCanManage || detecting}
+                                            onClick={handleDetectDatasets}
+                                            data-testid="capi-detect-datasets-btn"
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100/80 text-indigo-800 text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                                        >
+                                            {detecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                                            Detectar Datasets de Meta
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={!effectiveCanManage || creatingDataset}
+                                            onClick={handleCreateDataset}
+                                            data-testid="capi-create-dataset-btn"
+                                            title="Crea automáticamente un nuevo Dataset CRM en la cuenta Meta Ads de esta empresa"
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800 text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                                        >
+                                            {creatingDataset ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                                            Crear Dataset CRM
+                                        </button>
+                                    </div>
                                 </div>
 
                                 {datasets.length > 0 && (

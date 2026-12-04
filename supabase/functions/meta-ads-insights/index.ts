@@ -174,6 +174,7 @@ const ADMIN_ONLY_META_ACTIONS = new Set([
   'create_lead_form',
   'sync_crm_campaign_leads',
   'list_capi_datasets',
+  'create_capi_dataset',
   'save_capi_config',
   'send_capi_test_event',
   'backfill_capi_events',
@@ -3770,9 +3771,10 @@ Responde SOLO JSON válido con esta estructura exacta:
       }
 
       const tokenParam = encodeURIComponent(activeAcc.access_token);
+      // Use universally valid AdsPixel fields (avoid version-restricted fields like is_crm that cause #100 errors)
       const [pixelsRes, accInfoRes] = await Promise.all([
         fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/adspixels?fields=id,name,creation_time,last_fired_time,is_crm,data_use_setting&limit=30&access_token=${tokenParam}`,
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/adspixels?fields=id,name,creation_time,last_fired_time,data_use_setting&limit=30&access_token=${tokenParam}`,
           10000,
         ).catch(() => null),
         fetchJsonWithTimeout(
@@ -3781,40 +3783,60 @@ Responde SOLO JSON válido con esta estructura exacta:
         ).catch(() => null),
       ]);
 
+      // Minimal fallback if data_use_setting is unavailable
+      let effectivePixelsRes = pixelsRes;
+      if (!effectivePixelsRes?.ok || effectivePixelsRes?.data?.error) {
+        effectivePixelsRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/adspixels?fields=id,name,creation_time,last_fired_time&limit=30&access_token=${tokenParam}`,
+          9000,
+        ).catch(() => null);
+      }
+
       const found = new Map<string, any>();
       const pushPixel = (p: any, sourceLabel: string) => {
         const pid = normalizeMetaDatasetId(p?.id);
         if (!pid) return;
         const prev = found.get(pid);
+        const nameStr = String(p?.name || prev?.name || `Dataset ${pid}`).trim();
+        const looksCrm = Boolean(p?.is_crm || prev?.is_crm || /\bcrm\b|\blead/i.test(nameStr));
         found.set(pid, {
           id: pid,
-          name: String(p?.name || prev?.name || `Dataset ${pid}`).trim(),
-          is_crm: Boolean(p?.is_crm || prev?.is_crm),
+          name: nameStr,
+          is_crm: looksCrm,
           creation_time: p?.creation_time || prev?.creation_time || null,
           last_fired_time: p?.last_fired_time || prev?.last_fired_time || null,
           source: prev?.source || sourceLabel,
         });
       };
 
-      if (pixelsRes?.ok && !pixelsRes?.data?.error && Array.isArray(pixelsRes?.data?.data)) {
-        for (const p of pixelsRes.data.data) pushPixel(p, 'ad_account');
+      if (effectivePixelsRes?.ok && !effectivePixelsRes?.data?.error && Array.isArray(effectivePixelsRes?.data?.data)) {
+        for (const p of effectivePixelsRes.data.data) pushPixel(p, 'ad_account');
       }
 
       const businessId = String(accInfoRes?.data?.business?.id || '').trim();
       if (businessId) {
-        const bizPixelsRes = await fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${businessId}/owned_pixels?fields=id,name,creation_time,last_fired_time,is_crm&limit=30&access_token=${tokenParam}`,
-          9000,
-        ).catch(() => null);
-        if (bizPixelsRes?.ok && !bizPixelsRes?.data?.error && Array.isArray(bizPixelsRes?.data?.data)) {
-          for (const p of bizPixelsRes.data.data) pushPixel(p, 'business');
+        const [bizOwnedRes, bizClientRes] = await Promise.all([
+          fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${businessId}/owned_pixels?fields=id,name,creation_time,last_fired_time&limit=30&access_token=${tokenParam}`,
+            9000,
+          ).catch(() => null),
+          fetchJsonWithTimeout(
+            `https://graph.facebook.com/${META_API_VERSION}/${businessId}/client_pixels?fields=id,name,creation_time,last_fired_time&limit=30&access_token=${tokenParam}`,
+            9000,
+          ).catch(() => null),
+        ]);
+        if (bizOwnedRes?.ok && !bizOwnedRes?.data?.error && Array.isArray(bizOwnedRes?.data?.data)) {
+          for (const p of bizOwnedRes.data.data) pushPixel(p, 'business');
+        }
+        if (bizClientRes?.ok && !bizClientRes?.data?.error && Array.isArray(bizClientRes?.data?.data)) {
+          for (const p of bizClientRes.data.data) pushPixel(p, 'business_shared');
         }
       }
 
       const datasets = [...found.values()].sort((a, b) => Number(b.is_crm) - Number(a.is_crm));
       const metaErr =
-        datasets.length === 0 && pixelsRes?.data?.error
-          ? formatMetaGraphError(pixelsRes.data.error, 'No se pudieron listar los Datasets en Meta.')
+        datasets.length === 0 && effectivePixelsRes?.data?.error
+          ? formatMetaGraphError(effectivePixelsRes.data.error, 'No se pudieron listar los Datasets en Meta.')
           : null;
 
       return json({
@@ -3823,6 +3845,64 @@ Responde SOLO JSON válido con esta estructura exacta:
         business_name: accInfoRes?.data?.business?.name || null,
         datasets,
         ...(metaErr ? { warning: metaErr } : {}),
+      });
+    }
+
+    // ── ACTION: create_capi_dataset (1-click CRM Dataset creation in tenant's Meta Ad Account) ─
+    if (action === 'create_capi_dataset') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads para crear un Dataset.' }, 404);
+      }
+
+      const rawName = String(payload?.name || '').trim().slice(0, 120);
+      const accLabel = String(activeAcc.display_name || activeAcc.account_name || 'CRM').trim();
+      const pixelName = rawName || `Dataset CRM — ${accLabel}`.slice(0, 120);
+
+      const createRes = await postMetaForm(
+        `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/adspixels`,
+        {
+          name: pixelName,
+          access_token: activeAcc.access_token,
+        },
+      );
+
+      if (!createRes.ok || createRes.data?.error || !createRes.data?.id) {
+        const errObj = createRes.data?.error;
+        if (isMetaPermissionError(errObj)) {
+          return json(
+            {
+              ok: false,
+              needs_write_permission: true,
+              error: 'Tu token Meta Ads necesita permiso ads_management / business_management para crear un Dataset. También puedes crearlo en Meta Events Manager y pegar su ID aquí.',
+            },
+            403,
+          );
+        }
+        return json(
+          {
+            ok: false,
+            error: formatMetaGraphError(
+              errObj,
+              'Meta no permitió crear el Dataset automáticamente. Puedes crearlo en Meta Events Manager y pegar el ID aquí.',
+            ),
+          },
+          400,
+        );
+      }
+
+      const createdId = normalizeMetaDatasetId(createRes.data.id);
+      return json({
+        ok: true,
+        dataset: {
+          id: createdId,
+          name: pixelName,
+          is_crm: true,
+          creation_time: new Date().toISOString(),
+          last_fired_time: null,
+          source: 'created_crm',
+        },
       });
     }
 

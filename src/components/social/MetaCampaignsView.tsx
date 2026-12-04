@@ -448,7 +448,7 @@ export function MetaCampaignsView({
                     })}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <div className="relative flex-1 md:w-52">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
@@ -571,6 +571,22 @@ export function MetaCampaignsView({
                             const costVal = c.cost_per_result ?? c.cpl;
                             const costLabel = c.cost_per_result_label || 'Costo / res.';
                             const budgetSummary = formatCampaignBudgetSummary(c);
+                            const isLeadCamp = /LEAD/i.test(String(c.objective || '')) || c.result_type === 'leads';
+                            const campNativeRecs = recommendations.filter(
+                                (r) =>
+                                    !r.dismissed &&
+                                    r.source === 'meta_api' &&
+                                    (String(r.campaign_id || '') === String(c.campaign_id) ||
+                                        (!r.campaign_id &&
+                                            r.action_type === 'configure_capi' &&
+                                            !capiStatus?.enabled &&
+                                            c.normalized_status === 'active' &&
+                                            isLeadCamp)),
+                            );
+                            const campNativeLift = campNativeRecs.reduce(
+                                (acc, r) => acc + (Number(r.opportunity_score_lift) > 0 ? Number(r.opportunity_score_lift) : 0),
+                                0,
+                            );
 
                             return (
                                 <button
@@ -597,6 +613,27 @@ export function MetaCampaignsView({
                                                 {c.meta_leads > 0 && (
                                                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
                                                         Nuevos leads
+                                                    </span>
+                                                )}
+                                                {campNativeRecs.length > 0 && (
+                                                    <span
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            if (
+                                                                campNativeRecs.every((r) => r.action_type === 'configure_capi') &&
+                                                                onOpenCapi
+                                                            ) {
+                                                                onOpenCapi();
+                                                            } else if (onOpenRecommendations) {
+                                                                onOpenRecommendations();
+                                                            }
+                                                        }}
+                                                        data-testid="campaign-meta-native-rec-badge-mobile"
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-blue-50 border border-blue-200 text-[#1D4ED8]"
+                                                    >
+                                                        <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                                                        {campNativeRecs.length} rec. Meta
+                                                        {campNativeLift > 0 ? ` (+${Math.round(campNativeLift)})` : ''}
                                                     </span>
                                                 )}
                                             </div>

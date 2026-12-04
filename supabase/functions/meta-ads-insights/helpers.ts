@@ -4905,6 +4905,7 @@ export function buildMetaAdsRecommendations(input: {
 // =============================================================================
 
 const META_REC_TYPE_LABELS_ES: Record<string, string> = {
+  CAPI_CRM_SETUP: 'Conecta tu CRM con la API de conversiones de Meta',
   CONVERSIONS_API: 'Conecta tu CRM con la API de conversiones de Meta',
   CONVERSIONS_API_CRM: 'Conecta tu CRM con la API de conversiones de Meta',
   CRM_INTEGRATION: 'Conecta tu CRM con la API de conversiones de Meta',

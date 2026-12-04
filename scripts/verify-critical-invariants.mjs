@@ -107,6 +107,7 @@ test('Invariant 4: Meta Ads Edge Function enforces cron secret, centralized Admi
     "action === 'apply_recommendation'",
     "action === 'restore_recommendation'",
     "action === 'list_capi_datasets'",
+    "action === 'create_capi_dataset'",
     "action === 'save_capi_config'",
     "action === 'send_capi_test_event'",
     "action === 'backfill_capi_events'",

@@ -1380,6 +1380,18 @@ export const metaAdsService = {
         });
     },
 
+    async createCapiDataset(
+        companyId: string,
+        params?: { ad_account_id?: string | null; name?: string | null },
+    ): Promise<{ ok: boolean; dataset: MetaCapiDatasetOption }> {
+        return this.invoke({
+            action: 'create_capi_dataset',
+            company_id: companyId,
+            ...(params?.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params?.name ? { name: params.name } : {}),
+        });
+    },
+
     async saveCapiConfig(
         companyId: string,
         params: {
