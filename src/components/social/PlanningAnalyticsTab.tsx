@@ -15,9 +15,11 @@ import {
     Pause,
     Play,
     Plus,
+    Radio,
     RefreshCw,
     ShieldAlert,
     ShieldCheck,
+    Sparkles,
 } from 'lucide-react';
 import {
     Area,
@@ -43,6 +45,7 @@ import type { SocialAccount } from '../../services/social/socialPublishService';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
 import { MetaCampaignsView } from './MetaCampaignsView';
+import { MetaCapiModal } from './MetaCapiModal';
 import { MetaGuardrailModal } from './MetaGuardrailModal';
 import { MetaRecommendationsPanel } from './MetaRecommendationsPanel';
 import {
@@ -201,6 +204,7 @@ export function PlanningAnalyticsTab({
     const [dateMenuOpen, setDateMenuOpen] = useState(false);
     const dateMenuRef = useRef<HTMLDivElement>(null);
     const [guardrailModalOpen, setGuardrailModalOpen] = useState(false);
+    const [capiModalOpen, setCapiModalOpen] = useState(false);
     const [overviewSelectedCampaignId, setOverviewSelectedCampaignId] = useState<string | null>(null);
     const [overviewTogglingId, setOverviewTogglingId] = useState<string | null>(null);
     const [relayModalOpen, setRelayModalOpen] = useState(false);
@@ -695,6 +699,51 @@ export function PlanningAnalyticsTab({
                     </h2>
 
                     <div className="flex flex-wrap items-center gap-2 relative" ref={dateMenuRef}>
+                        {connected && typeof recsData?.summary?.opportunity_score === 'number' && (
+                            <button
+                                type="button"
+                                onClick={() => setSubTab('recommendations')}
+                                title="Puntuación de oportunidad oficial de Meta Ads — clic para ver recomendaciones"
+                                data-testid="header-meta-opportunity-score"
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs cursor-pointer transition tabular-nums ${
+                                    recsData.summary.opportunity_score >= 85
+                                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100/70'
+                                        : recsData.summary.opportunity_score >= 70
+                                          ? 'border-blue-200 bg-blue-50/80 text-[#1D4ED8] hover:bg-blue-100/70'
+                                          : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70'
+                                }`}
+                            >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>Score Meta: {recsData.summary.opportunity_score}/100</span>
+                                {(recsData.summary.potential_score_lift || 0) > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
+                                        +{Math.round(recsData.summary.potential_score_lift || 0)}
+                                    </span>
+                                )}
+                            </button>
+                        )}
+                        {connected && (
+                            <button
+                                type="button"
+                                onClick={() => setCapiModalOpen(true)}
+                                title="Meta Conversions API (CAPI) para CRM — envía leads calificados y cierres de regreso a Meta"
+                                data-testid="header-capi-status-chip"
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs cursor-pointer transition ${
+                                    data?.capi_status?.enabled
+                                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100/70'
+                                        : 'border-indigo-200 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100/70'
+                                }`}
+                            >
+                                <Radio className="w-3.5 h-3.5" />
+                                <span>
+                                    {data?.capi_status?.enabled
+                                        ? data.capi_status.is_test_mode
+                                            ? 'CAPI: Prueba'
+                                            : 'CAPI: Activo'
+                                        : 'CAPI CRM'}
+                                </span>
+                            </button>
+                        )}
                         {connected && (
                             <button
                                 type="button"
@@ -1588,8 +1637,10 @@ export function PlanningAnalyticsTab({
                         data={recsData}
                         campaigns={campaigns}
                         canManageMetaAds={canManageMetaAds}
+                        capiEnabled={Boolean(data?.capi_status?.enabled)}
                         onRefresh={loadRecommendations}
                         onMutated={refreshAll}
+                        onOpenCapi={() => setCapiModalOpen(true)}
                         onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
                         onLaunchRelay={(src) => {
                             setRelaySourceCampaign(src);
@@ -2388,6 +2439,9 @@ export function PlanningAnalyticsTab({
                     onRefresh={refreshAll}
                     guardrailRule={guardrailRule}
                     onOpenGuardrails={() => setGuardrailModalOpen(true)}
+                    capiStatus={data?.capi_status || null}
+                    onOpenCapi={() => setCapiModalOpen(true)}
+                    onOpenRecommendations={() => setSubTab('recommendations')}
                     canManageMetaAds={canManageMetaAds}
                     recommendations={recsData?.recommendations || []}
                 />
@@ -2404,8 +2458,10 @@ export function PlanningAnalyticsTab({
                     data={recsData}
                     campaigns={campaigns}
                     canManageMetaAds={canManageMetaAds}
+                    capiEnabled={Boolean(data?.capi_status?.enabled)}
                     onRefresh={loadRecommendations}
                     onMutated={refreshAll}
+                    onOpenCapi={() => setCapiModalOpen(true)}
                     onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
                     onLaunchRelay={(src) => {
                         setRelaySourceCampaign(src);
@@ -2707,6 +2763,15 @@ export function PlanningAnalyticsTab({
                 initialHeartbeat={data?.monitor_heartbeat || null}
                 canManage={canManageMetaAds}
                 onClose={() => setGuardrailModalOpen(false)}
+                onUpdated={refreshAll}
+            />
+
+            <MetaCapiModal
+                open={capiModalOpen}
+                companyId={companyId}
+                selectedAdAccountId={selectedAdAccountId}
+                canManage={canManageMetaAds}
+                onClose={() => setCapiModalOpen(false)}
                 onUpdated={refreshAll}
             />
         </div>

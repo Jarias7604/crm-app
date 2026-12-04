@@ -1,11 +1,14 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
+  DEFAULT_META_CAPI_STAGE_MAP,
   aggregateMetaInsights,
   buildAiCampaignContext,
   buildCampaignEntityBreakdown,
   buildCarouselChildAttachments,
+  buildDeterministicCapiEventId,
   buildGuardrailWhatsAppText,
   buildMetaAdsRecommendations,
+  buildMetaCapiEventPayload,
   buildMetaLeadFormQuestions,
   buildStandardizedCampaignName,
   buildZeroSpendCampaignPoints,
@@ -13,6 +16,7 @@ import {
   classifyLeadOrigin,
   classifyLeadPipelineStage,
   classifyWonCohort,
+  computeCapiRetryDelayMinutes,
   computeDateRangePreset,
   computeLeadQualityBreakdown,
   computePctDelta,
@@ -31,13 +35,16 @@ import {
   isMetaObjectSpendCapable,
   isMetaScheduleExpired,
   isSharedBudgetCampaignRisky,
+  maskSecretTokenHint,
   normalizeAdAccountId,
   normalizeCampaignStatus,
+  normalizeMetaDatasetId,
   normalizeMetaFormQuestions,
   normalizeWhatsAppDigits,
   parseDataUrlToBase64,
   resolveEffectiveCampaignBudget,
   resolveWonDealAmount,
+  sanitizeMetaCapiStageMap,
   validateEntityBudgetEdit,
   validateRecommendationActionRequest,
   type AdLevelCrmLeadInput,
@@ -46,6 +53,7 @@ import {
   type CrmAttributionLeadInput,
   type ExtractedLeadFormOption,
   type LeadQualityLeadInput,
+  type MetaNativeRecommendationLike,
 } from './helpers.ts';
 import {
   ingestDirectMetaLead,
@@ -165,6 +173,11 @@ const ADMIN_ONLY_META_ACTIONS = new Set([
   'create_meta_campaign',
   'create_lead_form',
   'sync_crm_campaign_leads',
+  'list_capi_datasets',
+  'save_capi_config',
+  'send_capi_test_event',
+  'backfill_capi_events',
+  'dispatch_capi_queue_now',
 ]);
 
 const ALLOWED_OAUTH_REDIRECT_URIS = new Set([
@@ -214,6 +227,10 @@ const CACHE_INVALIDATING_META_ACTIONS = new Set([
   'acknowledge_guardrail_event',
   'create_meta_campaign',
   'sync_crm_campaign_leads',
+  'save_capi_config',
+  'send_capi_test_event',
+  'backfill_capi_events',
+  'dispatch_capi_queue_now',
 ]);
 
 async function invalidateInsightsCache(supabase: any, companyId: string) {
@@ -1155,6 +1172,428 @@ async function runGuardrailMonitorForCompany(params: {
   };
 }
 
+// ── Meta Native Recommendations & Opportunity Score Resilient Fetcher ────────
+// Fetches live Opportunity Score (0..100) and Meta's own account/campaign
+// recommendations without failing on version-specific field names.
+async function fetchMetaNativeRecommendationsAndScore(
+  accountId: string,
+  accessToken: string,
+): Promise<{
+  opportunity_score: number | null;
+  recommendations: MetaNativeRecommendationLike[];
+  endpoint_ok: boolean;
+  error: string | null;
+}> {
+  const tokenParam = encodeURIComponent(accessToken || '');
+  if (!accountId || !tokenParam) {
+    return { opportunity_score: null, recommendations: [], endpoint_ok: false, error: 'Sin cuenta o token Meta Ads' };
+  }
+
+  const extractScore = (data: any): number | null => {
+    const raw =
+      data?.opportunity_score ??
+      data?.data?.[0]?.opportunity_score ??
+      data?.account_opportunity_score ??
+      null;
+    const n = Number(raw);
+    return raw !== null && raw !== undefined && Number.isFinite(n) && n >= 0 && n <= 100
+      ? Math.round(n)
+      : null;
+  };
+
+  // Run score + default-fields recommendations in parallel on v22.0 first.
+  // Default fields on /recommendations NEVER throw (#100) nonexisting field.
+  const [scoreV22, recsV22Default] = await Promise.all([
+    fetchJsonWithTimeout(
+      `https://graph.facebook.com/${META_API_VERSION}/${accountId}?fields=id,name,opportunity_score&access_token=${tokenParam}`,
+      8000,
+    ).catch(() => null),
+    fetchJsonWithTimeout(
+      `https://graph.facebook.com/${META_API_VERSION}/${accountId}/recommendations?limit=25&access_token=${tokenParam}`,
+      9000,
+    ).catch(() => null),
+  ]);
+
+  let oppScore = scoreV22?.ok && !scoreV22?.data?.error ? extractScore(scoreV22.data) : null;
+  if (oppScore === null) {
+    const scoreV23 = await fetchJsonWithTimeout(
+      `https://graph.facebook.com/v23.0/${accountId}?fields=id,name,opportunity_score&access_token=${tokenParam}`,
+      7000,
+    ).catch(() => null);
+    if (scoreV23?.ok && !scoreV23?.data?.error) {
+      oppScore = extractScore(scoreV23.data);
+    }
+  }
+
+  let endpointOk = false;
+  let lastErr: string | null = null;
+  const collected: MetaNativeRecommendationLike[] = [];
+
+  const appendRows = (rows: any[]) => {
+    for (const r of rows) {
+      if (!r || typeof r !== 'object') continue;
+      // Some Graph API versions wrap recommendations inside { recommendations: [...] }
+      if (Array.isArray(r.recommendations)) {
+        for (const inner of r.recommendations) {
+          if (inner && typeof inner === 'object') collected.push(inner);
+        }
+      } else {
+        collected.push(r);
+      }
+    }
+  };
+
+  if (recsV22Default?.ok && !recsV22Default?.data?.error && Array.isArray(recsV22Default?.data?.data)) {
+    endpointOk = true;
+    appendRows(recsV22Default.data.data);
+  } else if (recsV22Default?.data?.error) {
+    lastErr = formatMetaGraphError(recsV22Default.data.error, 'No se pudieron leer recomendaciones de Meta.');
+  }
+
+  // Try v23.0 default fields if v22.0 failed or returned 0 rows
+  if (!endpointOk || collected.length === 0) {
+    const recsV23 = await fetchJsonWithTimeout(
+      `https://graph.facebook.com/v23.0/${accountId}/recommendations?limit=25&access_token=${tokenParam}`,
+      8000,
+    ).catch(() => null);
+    if (recsV23?.ok && !recsV23?.data?.error && Array.isArray(recsV23?.data?.data)) {
+      endpointOk = true;
+      lastErr = null;
+      appendRows(recsV23.data.data);
+    } else if (!endpointOk && recsV23?.data?.error) {
+      lastErr = formatMetaGraphError(recsV23.data.error, lastErr || 'Error consultando Meta /recommendations');
+    }
+  }
+
+  // Enrich with explicit v22+ opportunity_score_lift / recommendation_signature fields when supported
+  const richFields =
+    'type,title,recommendation_content,importance,object_ids,opportunity_score_lift,recommendation_signature,url';
+  const richRes = await fetchJsonWithTimeout(
+    `https://graph.facebook.com/${META_API_VERSION}/${accountId}/recommendations?fields=${encodeURIComponent(richFields)}&limit=25&access_token=${tokenParam}`,
+    8000,
+  ).catch(() => null);
+  if (richRes?.ok && !richRes?.data?.error && Array.isArray(richRes?.data?.data) && richRes.data.data.length > 0) {
+    endpointOk = true;
+    lastErr = null;
+    // Prefer rich items first so normalize deduplication preserves signature & score_lift
+    const richList: MetaNativeRecommendationLike[] = [];
+    for (const r of richRes.data.data) {
+      if (r && typeof r === 'object') richList.push(r);
+    }
+    collected.unshift(...richList);
+  }
+
+  return {
+    opportunity_score: oppScore,
+    recommendations: collected,
+    endpoint_ok: endpointOk,
+    error: endpointOk ? null : lastErr,
+  };
+}
+
+// ── Multi-Tenant SaaS Meta Conversions API (CAPI) Batch Dispatcher ───────────
+// Drains pending rows in meta_capi_event_logs grouped strictly by
+// (company_id, ad_account_id, dataset_id) using ONLY that tenant's token.
+async function dispatchMetaCapiEvents(
+  supabase: any,
+  opts: { companyId?: string | null; adAccountId?: string | null; limit?: number } = {},
+): Promise<{
+  ok: boolean;
+  processed: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  companies_processed: number;
+  errors: string[];
+}> {
+  const limit = Math.max(1, Math.min(100, opts.limit ?? 60));
+  const nowIso = new Date().toISOString();
+
+  let q = supabase
+    .from('meta_capi_event_logs')
+    .select('*')
+    .eq('status', 'pending')
+    .lte('next_retry_at', nowIso)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+
+  if (opts.companyId) q = q.eq('company_id', opts.companyId);
+  if (opts.adAccountId) q = q.eq('ad_account_id', opts.adAccountId);
+
+  const { data: pendingRows, error: qErr } = await q;
+  if (qErr) {
+    return {
+      ok: false,
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      companies_processed: 0,
+      errors: [qErr.message],
+    };
+  }
+  if (!pendingRows || pendingRows.length === 0) {
+    return {
+      ok: true,
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      companies_processed: 0,
+      errors: [],
+    };
+  }
+
+  // Group strictly by tenant + ad account + dataset + test_event_code
+  const groups = new Map<string, any[]>();
+  const companySet = new Set<string>();
+  for (const row of pendingRows) {
+    const cid = String(row.company_id || '');
+    const accId = String(row.ad_account_id || '');
+    const dsId = String(row.dataset_id || '');
+    const testCode = String(row.test_event_code || '').trim();
+    if (!cid || !accId || !dsId) continue;
+    companySet.add(cid);
+    const gk = `${cid}::${accId}::${dsId}::${testCode}`;
+    const list = groups.get(gk) || [];
+    list.push(row);
+    groups.set(gk, list);
+  }
+
+  let sentCount = 0;
+  let failedCount = 0;
+  let skippedCount = 0;
+  const errors: string[] = [];
+
+  for (const rows of groups.values()) {
+    const sample = rows[0];
+    const cid = String(sample.company_id);
+    const accId = String(sample.ad_account_id);
+    const datasetId = String(sample.dataset_id);
+    const testCode = String(sample.test_event_code || '').trim() || null;
+
+    // Fetch tenant's own CAPI config + active ad account token (NEVER cross-tenant!)
+    const [{ data: cfg }, activeAcc] = await Promise.all([
+      supabase
+        .from('meta_capi_configs')
+        .select('*')
+        .eq('company_id', cid)
+        .eq('ad_account_id', accId)
+        .maybeSingle(),
+      resolveActiveAdAccount(supabase, cid, accId),
+    ]);
+
+    const effectiveToken = String(cfg?.access_token_override || activeAcc?.access_token || '').trim();
+    if (!effectiveToken) {
+      const noTokenMsg = 'Sin token de acceso Meta Ads ni token dedicado de Events Manager para esta empresa.';
+      errors.push(`${cid}/${datasetId}: ${noTokenMsg}`);
+      for (const r of rows) {
+        const nextAttempts = (Number(r.attempts) || 0) + 1;
+        await supabase
+          .from('meta_capi_event_logs')
+          .update({
+            status: 'failed',
+            attempts: nextAttempts,
+            error_message: noTokenMsg,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', r.id);
+        failedCount++;
+      }
+      if (cfg?.id) {
+        await supabase
+          .from('meta_capi_configs')
+          .update({
+            last_error: noTokenMsg,
+            events_failed_count: (Number(cfg.events_failed_count) || 0) + rows.length,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', cfg.id);
+      }
+      continue;
+    }
+
+    // Load referenced leads strictly scoped to this tenant (company_id)
+    const leadIds = [...new Set(rows.map((r: any) => r.lead_id).filter(Boolean))];
+    const leadMap = new Map<string, any>();
+    if (leadIds.length > 0) {
+      const { data: leadRows } = await supabase
+        .from('leads')
+        .select('id, email, phone, status, value, closing_amount, raw_meta_payload')
+        .eq('company_id', cid)
+        .in('id', leadIds);
+      for (const l of leadRows || []) {
+        if (l?.id) leadMap.set(String(l.id), l);
+      }
+    }
+
+    const readyItems: Array<{ row: any; eventPayload: Record<string, any>; matchKeys: any }> = [];
+    for (const r of rows) {
+      const lead = r.lead_id ? leadMap.get(String(r.lead_id)) : null;
+      const built = await buildMetaCapiEventPayload({
+        event_name: r.meta_event_name,
+        event_time: Number(r.event_time) || Math.floor(Date.now() / 1000),
+        event_id: r.event_id,
+        crm_status: r.crm_status,
+        meta_leadgen_id:
+          r.meta_leadgen_id ||
+          lead?.raw_meta_payload?.meta_leadgen_id ||
+          lead?.raw_meta_payload?.leadgen_id ||
+          null,
+        email: lead?.email || null,
+        phone: lead?.phone || null,
+        value: r.event_value !== null && r.event_value !== undefined ? Number(r.event_value) : null,
+        currency: r.currency || cfg?.default_currency || 'USD',
+      });
+
+      if (!built.ok) {
+        await supabase
+          .from('meta_capi_event_logs')
+          .update({
+            status: 'skipped',
+            error_message: built.reason,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', r.id);
+        skippedCount++;
+        continue;
+      }
+      readyItems.push({ row: r, eventPayload: built.event, matchKeys: built.match_keys });
+    }
+
+    if (readyItems.length === 0) continue;
+
+    // Send batched CAPI events to Meta Graph API (up to 50 per HTTP request)
+    for (let i = 0; i < readyItems.length; i += 50) {
+      const chunk = readyItems.slice(i, i + 50);
+      const capiBody: Record<string, any> = {
+        data: chunk.map((c) => c.eventPayload),
+        access_token: effectiveToken,
+      };
+      if (testCode) capiBody.test_event_code = testCode;
+
+      let httpOk = false;
+      let httpStatus = 0;
+      let respData: any = null;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        try {
+          const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${datasetId}/events`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(capiBody),
+            signal: controller.signal,
+          });
+          httpStatus = res.status;
+          httpOk = res.ok;
+          respData = await res.json().catch(() => ({}));
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (netErr: any) {
+        httpOk = false;
+        httpStatus = 0;
+        respData = { error: { message: netErr?.message || 'Error de red contactando Meta CAPI' } };
+      }
+
+      const nowSentIso = new Date().toISOString();
+      if (httpOk && !respData?.error) {
+        const eventsReceived = Number(respData?.events_received) || chunk.length;
+        const fbtraceId = String(respData?.fbtrace_id || '').trim() || null;
+        for (const item of chunk) {
+          await supabase
+            .from('meta_capi_event_logs')
+            .update({
+              status: 'sent',
+              attempts: (Number(item.row.attempts) || 0) + 1,
+              meta_events_received: eventsReceived,
+              meta_fbtrace_id: fbtraceId,
+              error_message: null,
+              payload_summary: {
+                ...(item.row.payload_summary && typeof item.row.payload_summary === 'object'
+                  ? item.row.payload_summary
+                  : {}),
+                ...item.matchKeys,
+              },
+              sent_at: nowSentIso,
+              updated_at: nowSentIso,
+            })
+            .eq('id', item.row.id);
+          sentCount++;
+        }
+        if (cfg?.id) {
+          await supabase
+            .from('meta_capi_configs')
+            .update({
+              last_event_sent_at: nowSentIso,
+              last_error: null,
+              events_sent_count: (Number(cfg.events_sent_count) || 0) + chunk.length,
+              updated_at: nowSentIso,
+            })
+            .eq('id', cfg.id);
+          cfg.events_sent_count = (Number(cfg.events_sent_count) || 0) + chunk.length;
+        }
+      } else {
+        const errMsg = formatMetaGraphError(
+          respData?.error,
+          `Meta CAPI rechazó el lote (HTTP ${httpStatus || 'timeout'}).`,
+        );
+        errors.push(`${cid}/${datasetId}: ${errMsg}`);
+        // Permanent 400/401/403 errors shouldn't loop forever unless rate limit (code 4/17/80004)
+        const errCode = Number(respData?.error?.code || 0);
+        const isTransient = httpStatus === 0 || httpStatus >= 500 || [4, 17, 613, 80004].includes(errCode);
+
+        let chunkPermFailed = 0;
+        for (const item of chunk) {
+          const nextAttempts = (Number(item.row.attempts) || 0) + 1;
+          const maxAtt = Number(item.row.max_attempts) || 5;
+          const permanentFail = !isTransient || nextAttempts >= maxAtt;
+          const nextRetryIso = new Date(
+            Date.now() + computeCapiRetryDelayMinutes(nextAttempts) * 60_000,
+          ).toISOString();
+
+          await supabase
+            .from('meta_capi_event_logs')
+            .update({
+              status: permanentFail ? 'failed' : 'pending',
+              attempts: nextAttempts,
+              next_retry_at: nextRetryIso,
+              error_message: errMsg.slice(0, 600),
+              updated_at: nowSentIso,
+            })
+            .eq('id', item.row.id);
+          if (permanentFail) {
+            failedCount++;
+            chunkPermFailed++;
+          }
+        }
+        if (cfg?.id) {
+          await supabase
+            .from('meta_capi_configs')
+            .update({
+              last_error: errMsg.slice(0, 600),
+              events_failed_count: (Number(cfg.events_failed_count) || 0) + chunkPermFailed,
+              updated_at: nowSentIso,
+            })
+            .eq('id', cfg.id);
+          cfg.events_failed_count = (Number(cfg.events_failed_count) || 0) + chunkPermFailed;
+        }
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    processed: pendingRows.length,
+    sent: sentCount,
+    failed: failedCount,
+    skipped: skippedCount,
+    companies_processed: companySet.size,
+    errors,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ ok: false, error: 'Method not allowed' }, 405);
@@ -1171,10 +1610,20 @@ Deno.serve(async (req: Request) => {
     const action = String(payload?.action || 'get_insights').trim();
 
     // ── CRON endpoints are protected by the x-cron-secret shared secret ─────────
-    if (action === 'cron_sync_crm_direct_leads' || action === 'cron_monitor_meta_guardrails') {
+    if (
+      action === 'cron_sync_crm_direct_leads' ||
+      action === 'cron_monitor_meta_guardrails' ||
+      action === 'cron_dispatch_meta_capi'
+    ) {
       if (!(await isValidCronRequest(req, supabase))) {
         return json({ ok: false, error: 'Cron no autorizado' }, 401);
       }
+    }
+
+    // ── CRON: 2-minute multi-tenant Meta CAPI for CRM outbox dispatcher ───────
+    if (action === 'cron_dispatch_meta_capi') {
+      const dispatchOut = await dispatchMetaCapiEvents(supabase, { limit: 80 });
+      return json(dispatchOut);
     }
 
     // ── CRON: 5-minute safety-net direct leads sync for CRM-created campaigns ──
@@ -2444,8 +2893,12 @@ Responde SOLO JSON válido con esta estructura exacta:
             opportunity_count: 0,
             warning_count: 0,
             crm_quality_count: 0,
+            meta_native_count: 0,
             live_actionable_count: 0,
             estimated_savings_usd: 0,
+            opportunity_score: null,
+            potential_score_lift: 0,
+            potential_opportunity_score: null,
             analyzed_campaigns: 0,
             analyzed_adsets: 0,
             analyzed_ads: 0,
@@ -2462,9 +2915,9 @@ Responde SOLO JSON válido con esta estructura exacta:
       const untilTs = `${until}T23:59:59.999-06:00`;
 
       const campMetaFieldsFull =
-        'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,issues_info,ads.limit(100){id,name,adset_id,status,configured_status,effective_status,issues_info,ad_review_feedback,creative{thumbnail_url,image_url,title,body}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal,issues_info}';
+        'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,issues_info,recommendations,ads.limit(100){id,name,adset_id,status,configured_status,effective_status,issues_info,ad_review_feedback,creative{thumbnail_url,image_url,title,body}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal,issues_info}';
       const campMetaFieldsMid =
-        'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,ads.limit(50){id,name,adset_id,status,effective_status,creative{thumbnail_url,image_url}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time}';
+        'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,issues_info,ads.limit(50){id,name,adset_id,status,effective_status,issues_info,creative{thumbnail_url,image_url}},adsets.limit(50){id,name,status,effective_status,daily_budget,lifetime_budget,end_time}';
 
       const campMetaUrl =
         `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/campaigns` +
@@ -2490,9 +2943,6 @@ Responde SOLO JSON válido con esta estructura exacta:
       const adsTodayUrl =
         `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/insights` +
         `?level=ad&fields=campaign_id,ad_id,spend,actions&date_preset=today&limit=250&access_token=${tokenParam}`;
-      const nativeRecsUrl =
-        `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/recommendations` +
-        `?fields=type,title,message,object_ids,importance,lift_estimate&limit=15&access_token=${tokenParam}`;
 
       const [
         campMetaRes,
@@ -2502,7 +2952,8 @@ Responde SOLO JSON válido con esta estructura exacta:
         adsetsTodayRes,
         adsInsRes,
         adsTodayRes,
-        nativeRecsRes,
+        nativeRecsBundle,
+        capiCfgRes,
         crmLeadsRes,
         wonLeadsRes,
         guardrailRulesRes,
@@ -2515,7 +2966,13 @@ Responde SOLO JSON válido con esta estructura exacta:
         fetchJsonWithTimeout(adsetsTodayUrl, 8000).catch(() => null),
         fetchJsonWithTimeout(adsInsUrl, 12000).catch(() => null),
         fetchJsonWithTimeout(adsTodayUrl, 8000).catch(() => null),
-        fetchJsonWithTimeout(nativeRecsUrl, 5000).catch(() => null),
+        fetchMetaNativeRecommendationsAndScore(activeAcc.account_id, activeAcc.access_token),
+        supabase
+          .from('meta_capi_configs')
+          .select('enabled, dataset_id')
+          .eq('company_id', companyId)
+          .eq('ad_account_id', activeAcc.account_id)
+          .maybeSingle(),
         supabase
           .from('leads')
           .select('id, name, company_name, phone, assigned_to, source, status, value, closing_amount, created_at, lost_notes, meta_campaign_name, raw_meta_payload')
@@ -2747,10 +3204,32 @@ Responde SOLO JSON válido con esta estructura exacta:
         }
       }
 
-      const metaNativeList =
-        nativeRecsRes?.ok && !nativeRecsRes?.data?.error && Array.isArray(nativeRecsRes?.data?.data)
-          ? nativeRecsRes.data.data
-          : [];
+      // Merge account-level Meta recommendations with any campaign-level recommendations returned on campaigns
+      const metaNativeList: MetaNativeRecommendationLike[] = [
+        ...(nativeRecsBundle?.recommendations || []),
+      ];
+      for (const mCamp of metaCampaignRows) {
+        const campRecs = Array.isArray(mCamp?.recommendations)
+          ? mCamp.recommendations
+          : Array.isArray(mCamp?.recommendations?.data)
+            ? mCamp.recommendations.data
+            : [];
+        for (const cr of campRecs) {
+          if (cr && typeof cr === 'object') {
+            metaNativeList.push({
+              ...cr,
+              campaign_id: String(mCamp.id || ''),
+              object_ids: Array.isArray(cr.object_ids) && cr.object_ids.length > 0
+                ? cr.object_ids
+                : mCamp.id
+                  ? [String(mCamp.id)]
+                  : [],
+            });
+          }
+        }
+      }
+
+      const capiEnabledForAcc = Boolean(capiCfgRes?.data?.enabled && capiCfgRes?.data?.dataset_id);
 
       const recResult = buildMetaAdsRecommendations({
         campaigns: enriched.campaigns,
@@ -2758,6 +3237,10 @@ Responde SOLO JSON válido con esta estructura exacta:
         metaQuality,
         guardrailRule: defaultRule,
         metaNativeRecommendations: metaNativeList,
+        opportunityScore: nativeRecsBundle?.opportunity_score ?? null,
+        capiEnabled: capiEnabledForAcc,
+        metaNativeEndpointOk: Boolean(nativeRecsBundle?.endpoint_ok),
+        metaNativeError: nativeRecsBundle?.error || null,
         dismissedKeys,
       });
 
@@ -2837,6 +3320,85 @@ Responde SOLO JSON válido con esta estructura exacta:
           recommendation_key: recommendationKey,
           action_type: 'dismiss',
           dismiss_until: dismissUntilIso,
+        });
+      }
+
+      // Case A2: Programmatically apply a Meta native recommendation via recommendation_signature
+      if (actionType === 'apply_meta_native') {
+        const sig = String(payload?.recommendation_signature || '').trim();
+        if (!sig) {
+          return json({ ok: false, error: 'Esta recomendación de Meta no tiene firma aplicable por API.' }, 400);
+        }
+        const postBody: Record<string, string> = {
+          recommendation_signature: sig,
+          access_token: activeAcc.access_token,
+        };
+        if (payload?.extra_data && typeof payload.extra_data === 'object') {
+          postBody.extra_data = JSON.stringify(payload.extra_data);
+        }
+        const postRes = await postMetaForm(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/recommendations`,
+          postBody,
+        );
+        if (!postRes.ok || postRes.data?.error) {
+          const errObj = postRes.data?.error;
+          const errMsg = formatMetaGraphError(errObj, 'Meta rechazó aplicar esta recomendación por API.');
+          await supabase.from('meta_ads_recommendation_actions').insert({
+            company_id: companyId,
+            ad_account_id: activeAcc.account_id,
+            recommendation_key: recommendationKey,
+            rule_code: ruleCode,
+            entity_type: ['campaign', 'adset', 'ad', 'account'].includes(entityType) ? entityType : 'account',
+            entity_id: entityId,
+            entity_name: entityName,
+            action_type: 'apply_meta_native',
+            status: 'failed',
+            actor_user_id: auth.userId,
+            actor_name: auth.fullName,
+            metrics_snapshot: metricsSnapshot,
+            reason,
+            error_message: errMsg,
+          });
+          if (isMetaPermissionError(errObj)) {
+            return json({
+              ok: false,
+              needs_write_permission: true,
+              error: 'Tu conexión Meta Ads necesita permiso ads_management para aplicar recomendaciones de Meta.',
+            }, 403);
+          }
+          return json({ ok: false, error: errMsg }, 400);
+        }
+
+        const { data: savedRow } = await supabase
+          .from('meta_ads_recommendation_actions')
+          .insert({
+            company_id: companyId,
+            ad_account_id: activeAcc.account_id,
+            recommendation_key: recommendationKey,
+            rule_code: ruleCode,
+            entity_type: ['campaign', 'adset', 'ad', 'account'].includes(entityType) ? entityType : 'account',
+            entity_id: entityId,
+            entity_name: entityName,
+            action_type: 'apply_meta_native',
+            status: 'applied',
+            actor_user_id: auth.userId,
+            actor_name: auth.fullName,
+            verified_meta_value: { success: Boolean(postRes.data?.success ?? true) },
+            metrics_snapshot: metricsSnapshot,
+            reason: reason || 'Recomendación oficial de Meta aplicada por API',
+          })
+          .select('id')
+          .single();
+
+        return json({
+          ok: true,
+          action_id: savedRow?.id || null,
+          recommendation_key: recommendationKey,
+          action_type: 'apply_meta_native',
+          entity_type: entityType,
+          entity_id: entityId,
+          entity_name: entityName,
+          verified_meta_value: { success: Boolean(postRes.data?.success ?? true) },
         });
       }
 
@@ -3109,6 +3671,540 @@ Responde SOLO JSON válido con esta estructura exacta:
         return json({ ok: false, error: delErr.message }, 500);
       }
       return json({ ok: true, recommendation_key: recommendationKey });
+    }
+
+    // ── ACTION: get_capi_config (Multi-Tenant SaaS CAPI for CRM config & audit log) ─
+    if (action === 'get_capi_config') {
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.account_id) {
+        return json({
+          ok: true,
+          connected: false,
+          ad_account_id: null,
+          config: null,
+          logs: [],
+          stats: { pending: 0, sent: 0, failed: 0, eligible_recent_leads: 0 },
+          default_stage_map: DEFAULT_META_CAPI_STAGE_MAP,
+          can_manage: auth.canManageMetaAds,
+        });
+      }
+
+      const sevenDaysAgoIso = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const [{ data: cfg }, { data: logs }, { data: recentLeads }] = await Promise.all([
+        supabase
+          .from('meta_capi_configs')
+          .select('*')
+          .eq('company_id', companyId)
+          .eq('ad_account_id', activeAcc.account_id)
+          .maybeSingle(),
+        supabase
+          .from('meta_capi_event_logs')
+          .select('id, ad_account_id, dataset_id, lead_id, meta_leadgen_id, lead_name, crm_status, meta_event_name, event_id, event_time, event_value, currency, status, attempts, is_test, test_event_code, meta_events_received, meta_fbtrace_id, error_message, payload_summary, sent_at, created_at')
+          .eq('company_id', companyId)
+          .eq('ad_account_id', activeAcc.account_id)
+          .order('created_at', { ascending: false })
+          .limit(40),
+        supabase
+          .from('leads')
+          .select('id, status, source, meta_campaign_name, raw_meta_payload')
+          .eq('company_id', companyId)
+          .gte('created_at', sevenDaysAgoIso)
+          .limit(500),
+      ]);
+
+      const safeLogs = logs || [];
+      let eligibleRecent = 0;
+      for (const l of recentLeads || []) {
+        const origin = classifyLeadOrigin(l);
+        const hasLeadgen = Boolean(l?.raw_meta_payload?.meta_leadgen_id || l?.raw_meta_payload?.leadgen_id);
+        if (hasLeadgen || origin.is_meta_ads) eligibleRecent++;
+      }
+
+      // NEVER return access_token_override plaintext to browser!
+      const safeConfig = cfg
+        ? {
+            id: cfg.id,
+            company_id: cfg.company_id,
+            ad_account_id: cfg.ad_account_id,
+            dataset_id: cfg.dataset_id,
+            dataset_name: cfg.dataset_name || null,
+            has_custom_token: Boolean(cfg.access_token_override),
+            custom_token_hint: maskSecretTokenHint(cfg.access_token_override),
+            enabled: Boolean(cfg.enabled),
+            send_mode: cfg.send_mode || 'meta_leads_only',
+            stage_event_map: sanitizeMetaCapiStageMap(cfg.stage_event_map),
+            default_currency: cfg.default_currency || 'USD',
+            test_event_code: cfg.test_event_code || null,
+            last_event_sent_at: cfg.last_event_sent_at || null,
+            last_error: cfg.last_error || null,
+            events_sent_count: Number(cfg.events_sent_count) || 0,
+            events_failed_count: Number(cfg.events_failed_count) || 0,
+            updated_at: cfg.updated_at,
+          }
+        : null;
+
+      return json({
+        ok: true,
+        connected: true,
+        ad_account_id: activeAcc.account_id,
+        ad_account_name: activeAcc.display_name || activeAcc.account_name || activeAcc.account_id,
+        config: safeConfig,
+        logs: safeLogs,
+        stats: {
+          pending: safeLogs.filter((l: any) => l.status === 'pending').length,
+          sent: safeLogs.filter((l: any) => l.status === 'sent').length,
+          failed: safeLogs.filter((l: any) => l.status === 'failed').length,
+          eligible_recent_leads: eligibleRecent,
+        },
+        default_stage_map: DEFAULT_META_CAPI_STAGE_MAP,
+        can_manage: auth.canManageMetaAds,
+      });
+    }
+
+    // ── ACTION: list_capi_datasets (Auto-discover Pixels/Datasets for tenant Ad Account) ─
+    if (action === 'list_capi_datasets') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.access_token) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads para detectar Datasets.' }, 404);
+      }
+
+      const tokenParam = encodeURIComponent(activeAcc.access_token);
+      const [pixelsRes, accInfoRes] = await Promise.all([
+        fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/adspixels?fields=id,name,creation_time,last_fired_time,is_crm,data_use_setting&limit=30&access_token=${tokenParam}`,
+          10000,
+        ).catch(() => null),
+        fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}?fields=id,name,business{id,name}&access_token=${tokenParam}`,
+          8000,
+        ).catch(() => null),
+      ]);
+
+      const found = new Map<string, any>();
+      const pushPixel = (p: any, sourceLabel: string) => {
+        const pid = normalizeMetaDatasetId(p?.id);
+        if (!pid) return;
+        const prev = found.get(pid);
+        found.set(pid, {
+          id: pid,
+          name: String(p?.name || prev?.name || `Dataset ${pid}`).trim(),
+          is_crm: Boolean(p?.is_crm || prev?.is_crm),
+          creation_time: p?.creation_time || prev?.creation_time || null,
+          last_fired_time: p?.last_fired_time || prev?.last_fired_time || null,
+          source: prev?.source || sourceLabel,
+        });
+      };
+
+      if (pixelsRes?.ok && !pixelsRes?.data?.error && Array.isArray(pixelsRes?.data?.data)) {
+        for (const p of pixelsRes.data.data) pushPixel(p, 'ad_account');
+      }
+
+      const businessId = String(accInfoRes?.data?.business?.id || '').trim();
+      if (businessId) {
+        const bizPixelsRes = await fetchJsonWithTimeout(
+          `https://graph.facebook.com/${META_API_VERSION}/${businessId}/owned_pixels?fields=id,name,creation_time,last_fired_time,is_crm&limit=30&access_token=${tokenParam}`,
+          9000,
+        ).catch(() => null);
+        if (bizPixelsRes?.ok && !bizPixelsRes?.data?.error && Array.isArray(bizPixelsRes?.data?.data)) {
+          for (const p of bizPixelsRes.data.data) pushPixel(p, 'business');
+        }
+      }
+
+      const datasets = [...found.values()].sort((a, b) => Number(b.is_crm) - Number(a.is_crm));
+      const metaErr =
+        datasets.length === 0 && pixelsRes?.data?.error
+          ? formatMetaGraphError(pixelsRes.data.error, 'No se pudieron listar los Datasets en Meta.')
+          : null;
+
+      return json({
+        ok: true,
+        ad_account_id: activeAcc.account_id,
+        business_name: accInfoRes?.data?.business?.name || null,
+        datasets,
+        ...(metaErr ? { warning: metaErr } : {}),
+      });
+    }
+
+    // ── ACTION: save_capi_config (Multi-Tenant SaaS Admin CAPI configuration) ──
+    if (action === 'save_capi_config') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.account_id) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 404);
+      }
+
+      const datasetId = normalizeMetaDatasetId(payload?.dataset_id);
+      if (!datasetId) {
+        return json({ ok: false, error: 'Ingresa un Dataset ID (Pixel ID) numérico válido de Meta Events Manager.' }, 400);
+      }
+
+      const enabled = Boolean(payload?.enabled);
+      const sendMode = payload?.send_mode === 'all_crm_leads' ? 'all_crm_leads' : 'meta_leads_only';
+      const stageEventMap = sanitizeMetaCapiStageMap(payload?.stage_event_map);
+      const defaultCurrency =
+        String(payload?.default_currency || 'USD')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z]/g, '')
+          .slice(0, 3) || 'USD';
+      const datasetName = String(payload?.dataset_name || '').trim().slice(0, 140) || null;
+      const testEventCode =
+        String(payload?.test_event_code || '')
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '')
+          .slice(0, 48) || null;
+
+      // Preserve existing custom token unless user explicitly enters a new one or clears it
+      const { data: existingCfg } = await supabase
+        .from('meta_capi_configs')
+        .select('id, access_token_override')
+        .eq('company_id', companyId)
+        .eq('ad_account_id', activeAcc.account_id)
+        .maybeSingle();
+
+      const clearCustomToken = Boolean(payload?.clear_custom_token);
+      const incomingToken = String(payload?.access_token_override || '').trim();
+      const nextTokenOverride = clearCustomToken
+        ? null
+        : incomingToken.length > 0
+          ? incomingToken
+          : existingCfg?.access_token_override || null;
+
+      const { data: saved, error: saveErr } = await supabase
+        .from('meta_capi_configs')
+        .upsert(
+          {
+            company_id: companyId,
+            ad_account_id: activeAcc.account_id,
+            dataset_id: datasetId,
+            dataset_name: datasetName,
+            access_token_override: nextTokenOverride,
+            enabled,
+            send_mode: sendMode,
+            stage_event_map: stageEventMap,
+            default_currency: defaultCurrency,
+            test_event_code: testEventCode,
+            updated_by: auth.userId,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'company_id,ad_account_id' },
+        )
+        .select('*')
+        .single();
+
+      if (saveErr) {
+        return json({ ok: false, error: `No se pudo guardar la configuración CAPI: ${saveErr.message}` }, 500);
+      }
+
+      return json({
+        ok: true,
+        config: {
+          id: saved.id,
+          company_id: saved.company_id,
+          ad_account_id: saved.ad_account_id,
+          dataset_id: saved.dataset_id,
+          dataset_name: saved.dataset_name || null,
+          has_custom_token: Boolean(saved.access_token_override),
+          custom_token_hint: maskSecretTokenHint(saved.access_token_override),
+          enabled: Boolean(saved.enabled),
+          send_mode: saved.send_mode,
+          stage_event_map: sanitizeMetaCapiStageMap(saved.stage_event_map),
+          default_currency: saved.default_currency,
+          test_event_code: saved.test_event_code || null,
+          last_event_sent_at: saved.last_event_sent_at || null,
+          last_error: saved.last_error || null,
+          events_sent_count: Number(saved.events_sent_count) || 0,
+          events_failed_count: Number(saved.events_failed_count) || 0,
+          updated_at: saved.updated_at,
+        },
+      });
+    }
+
+    // ── ACTION: send_capi_test_event (Live end-to-end verification against Meta CAPI) ─
+    if (action === 'send_capi_test_event') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.account_id) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 404);
+      }
+
+      const { data: cfg } = await supabase
+        .from('meta_capi_configs')
+        .select('*')
+        .eq('company_id', companyId)
+        .eq('ad_account_id', activeAcc.account_id)
+        .maybeSingle();
+
+      const datasetId = normalizeMetaDatasetId(payload?.dataset_id || cfg?.dataset_id);
+      if (!datasetId) {
+        return json({ ok: false, error: 'Guarda o ingresa un Dataset ID antes de enviar una prueba.' }, 400);
+      }
+
+      const explicitToken = String(payload?.access_token_override || '').trim();
+      const effectiveToken = explicitToken || String(cfg?.access_token_override || activeAcc.access_token || '').trim();
+      if (!effectiveToken) {
+        return json({ ok: false, error: 'Sin token válido para enviar a Meta CAPI.' }, 400);
+      }
+
+      const testCode =
+        String(payload?.test_event_code ?? cfg?.test_event_code ?? '')
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '')
+          .slice(0, 48) || null;
+
+      // Prefer a real recent Meta lead of this tenant so Meta validates lead_id format end-to-end
+      const { data: recentMetaLead } = await supabase
+        .from('leads')
+        .select('id, name, email, phone, status, raw_meta_payload')
+        .eq('company_id', companyId)
+        .not('raw_meta_payload->>meta_leadgen_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const testEventId = `arias_capi_test:${companyId.slice(0, 8)}:${nowSec}`;
+      const sampleLeadgenId =
+        recentMetaLead?.raw_meta_payload?.meta_leadgen_id ||
+        recentMetaLead?.raw_meta_payload?.leadgen_id ||
+        null;
+
+      const built = await buildMetaCapiEventPayload({
+        event_name: String(payload?.event_name || 'QualifiedLead').trim() || 'QualifiedLead',
+        event_time: nowSec,
+        event_id: testEventId,
+        crm_status: recentMetaLead?.status || 'Lead calificado',
+        meta_leadgen_id: sampleLeadgenId,
+        email: recentMetaLead?.email || 'capi-test@ariascrm.com',
+        phone: recentMetaLead?.phone || '50370000000',
+        lead_event_source: 'Arias CRM',
+        nowSec,
+      });
+
+      if (!built.ok) {
+        return json({ ok: false, error: built.reason }, 400);
+      }
+
+      const bodyToMeta: Record<string, any> = {
+        data: [built.event],
+        access_token: effectiveToken,
+      };
+      if (testCode) bodyToMeta.test_event_code = testCode;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      let httpOk = false;
+      let httpStatus = 0;
+      let respData: any = null;
+      try {
+        const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${datasetId}/events`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyToMeta),
+          signal: controller.signal,
+        });
+        httpStatus = res.status;
+        httpOk = res.ok;
+        respData = await res.json().catch(() => ({}));
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const nowIso = new Date().toISOString();
+      if (!httpOk || respData?.error) {
+        const errMsg = formatMetaGraphError(
+          respData?.error,
+          `Meta CAPI rechazó el evento de prueba (HTTP ${httpStatus}).`,
+        );
+        await supabase.from('meta_capi_event_logs').insert({
+          company_id: companyId,
+          ad_account_id: activeAcc.account_id,
+          dataset_id: datasetId,
+          lead_id: recentMetaLead?.id || null,
+          meta_leadgen_id: sampleLeadgenId ? String(sampleLeadgenId) : null,
+          lead_name: recentMetaLead?.name ? `[Prueba] ${recentMetaLead.name}` : '[Prueba CAPI]',
+          crm_status: recentMetaLead?.status || 'Lead calificado',
+          meta_event_name: built.event.event_name,
+          event_id: testEventId,
+          event_time: nowSec,
+          status: 'failed',
+          attempts: 1,
+          is_test: true,
+          test_event_code: testCode,
+          error_message: errMsg.slice(0, 600),
+          payload_summary: { ...built.match_keys, manual_test: true },
+        });
+        return json({ ok: false, error: errMsg }, 400);
+      }
+
+      const eventsReceived = Number(respData?.events_received) || 1;
+      const fbtraceId = String(respData?.fbtrace_id || '').trim() || null;
+
+      await supabase.from('meta_capi_event_logs').insert({
+        company_id: companyId,
+        ad_account_id: activeAcc.account_id,
+        dataset_id: datasetId,
+        lead_id: recentMetaLead?.id || null,
+        meta_leadgen_id: sampleLeadgenId ? String(sampleLeadgenId) : null,
+        lead_name: recentMetaLead?.name ? `[Prueba] ${recentMetaLead.name}` : '[Prueba CAPI]',
+        crm_status: recentMetaLead?.status || 'Lead calificado',
+        meta_event_name: built.event.event_name,
+        event_id: testEventId,
+        event_time: nowSec,
+        status: 'sent',
+        attempts: 1,
+        is_test: true,
+        test_event_code: testCode,
+        meta_events_received: eventsReceived,
+        meta_fbtrace_id: fbtraceId,
+        payload_summary: { ...built.match_keys, manual_test: true },
+        sent_at: nowIso,
+      });
+
+      return json({
+        ok: true,
+        dataset_id: datasetId,
+        event_id: testEventId,
+        event_name: built.event.event_name,
+        events_received: eventsReceived,
+        fbtrace_id: fbtraceId,
+        used_real_lead_id: Boolean(sampleLeadgenId),
+        test_event_code: testCode,
+      });
+    }
+
+    // ── ACTION: backfill_capi_events (Send last 7d eligible Meta leads safely) ─
+    if (action === 'backfill_capi_events') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.account_id) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 404);
+      }
+
+      const { data: cfg } = await supabase
+        .from('meta_capi_configs')
+        .select('*')
+        .eq('company_id', companyId)
+        .eq('ad_account_id', activeAcc.account_id)
+        .maybeSingle();
+
+      if (!cfg?.dataset_id || !cfg?.enabled) {
+        return json({ ok: false, error: 'Activa y guarda primero tu configuración CAPI (Dataset ID + Activo).' }, 400);
+      }
+
+      const days = Math.max(1, Math.min(7, Number(payload?.days) || 7));
+      const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
+      const stageMap = sanitizeMetaCapiStageMap(cfg.stage_event_map);
+
+      const { data: recentLeads, error: leadsErr } = await supabase
+        .from('leads')
+        .select('id, name, email, phone, source, status, value, closing_amount, meta_campaign_name, raw_meta_payload, updated_at, created_at')
+        .eq('company_id', companyId)
+        .gte('updated_at', sinceIso)
+        .order('updated_at', { ascending: false })
+        .limit(200);
+
+      if (leadsErr) {
+        return json({ ok: false, error: leadsErr.message }, 500);
+      }
+
+      let queuedCount = 0;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const sevenDaysMinSec = nowSec - 7 * 86_400 + 60;
+
+      for (const l of recentLeads || []) {
+        const stageCfg = stageMap[String(l.status || '')];
+        if (!stageCfg?.enabled || !stageCfg?.event_name) continue;
+
+        const leadgenDigits = String(
+          l?.raw_meta_payload?.meta_leadgen_id || l?.raw_meta_payload?.leadgen_id || '',
+        ).replace(/\D/g, '');
+        const origin = classifyLeadOrigin(l);
+        const isMetaOrigin = Boolean(leadgenDigits) || origin.is_meta_ads || origin.is_meta_or_social;
+        if (cfg.send_mode === 'meta_leads_only' && !isMetaOrigin) continue;
+
+        const eventId = buildDeterministicCapiEventId(String(l.id), stageCfg.event_name);
+        const rawTs = Math.floor(Date.parse(l.updated_at || l.created_at || '') / 1000);
+        const eventTime = Number.isFinite(rawTs)
+          ? Math.max(sevenDaysMinSec, Math.min(nowSec, rawTs))
+          : nowSec;
+        const val = stageCfg.send_value ? resolveWonDealAmount(l) || Number(l.value) || null : null;
+
+        const { error: insErr } = await supabase
+          .from('meta_capi_event_logs')
+          .upsert(
+            {
+              company_id: companyId,
+              ad_account_id: activeAcc.account_id,
+              dataset_id: normalizeMetaDatasetId(cfg.dataset_id),
+              lead_id: l.id,
+              meta_leadgen_id: leadgenDigits || null,
+              lead_name: String(l.name || 'Lead CRM').slice(0, 160),
+              crm_status: String(l.status || ''),
+              meta_event_name: stageCfg.event_name,
+              event_id: eventId,
+              event_time: eventTime,
+              event_value: val && val > 0 ? val : null,
+              currency: cfg.default_currency || 'USD',
+              status: 'pending',
+              is_test: Boolean(cfg.test_event_code),
+              test_event_code: cfg.test_event_code || null,
+              payload_summary: {
+                has_lead_id: Boolean(leadgenDigits),
+                has_email: Boolean(l.email),
+                has_phone: Boolean(l.phone),
+                backfill: true,
+              },
+            },
+            { onConflict: 'company_id,dataset_id,event_id', ignoreDuplicates: true },
+          );
+        if (!insErr) queuedCount++;
+      }
+
+      const dispatchRes = await dispatchMetaCapiEvents(supabase, {
+        companyId,
+        adAccountId: activeAcc.account_id,
+        limit: 80,
+      });
+
+      return json({
+        ok: dispatchRes.ok,
+        scanned: (recentLeads || []).length,
+        queued_candidates: queuedCount,
+        ...dispatchRes,
+      });
+    }
+
+    // ── ACTION: dispatch_capi_queue_now (Manual flush / retry failed for tenant) ─
+    if (action === 'dispatch_capi_queue_now') {
+      if (!auth.canManageMetaAds) return forbiddenNonAdmin();
+      const activeAcc = await resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id);
+      if (!activeAcc?.account_id) {
+        return json({ ok: false, error: 'Conecta primero tu cuenta Meta Ads.' }, 404);
+      }
+
+      if (payload?.retry_failed === true) {
+        await supabase
+          .from('meta_capi_event_logs')
+          .update({
+            status: 'pending',
+            attempts: 0,
+            next_retry_at: new Date().toISOString(),
+            error_message: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('company_id', companyId)
+          .eq('ad_account_id', activeAcc.account_id)
+          .eq('status', 'failed');
+      }
+
+      const dispatchRes = await dispatchMetaCapiEvents(supabase, {
+        companyId,
+        adAccountId: activeAcc.account_id,
+        limit: 80,
+      });
+      return json(dispatchRes);
     }
 
     // ── ACTION: get_guardrail_status / save_guardrail_rule / run_guardrail_check_now / acknowledge_guardrail_event ──
@@ -4706,6 +5802,7 @@ Responde SOLO JSON válido con esta estructura exacta:
       guardrailRulesRes,
       guardrailEventsRes,
       monitorHeartbeatRes,
+      capiConfigSummaryRes,
     ] = await Promise.all([
       fetchJsonWithTimeout(dailyUrl),
       fetchJsonWithTimeout(campUrl),
@@ -4736,6 +5833,12 @@ Responde SOLO JSON válido con esta estructura exacta:
         .from('meta_ads_monitor_heartbeats')
         .select('*')
         .eq('company_id', companyId)
+        .maybeSingle(),
+      supabase
+        .from('meta_capi_configs')
+        .select('dataset_id, dataset_name, enabled, send_mode, test_event_code, last_event_sent_at, last_error, events_sent_count, events_failed_count')
+        .eq('company_id', companyId)
+        .eq('ad_account_id', activeAcc.account_id)
         .maybeSingle(),
     ]);
 
@@ -4965,6 +6068,31 @@ Responde SOLO JSON válido con esta estructura exacta:
       guardrail_campaign_rules: campaignGuardrailRules,
       guardrail_events: guardrailEventsRes?.data || [],
       monitor_heartbeat: monitorHeartbeatRes?.data || null,
+      capi_status: capiConfigSummaryRes?.data
+        ? {
+            configured: Boolean(capiConfigSummaryRes.data.dataset_id),
+            enabled: Boolean(capiConfigSummaryRes.data.enabled),
+            dataset_id: capiConfigSummaryRes.data.dataset_id || null,
+            dataset_name: capiConfigSummaryRes.data.dataset_name || null,
+            send_mode: capiConfigSummaryRes.data.send_mode || 'meta_leads_only',
+            is_test_mode: Boolean(capiConfigSummaryRes.data.test_event_code),
+            events_sent_count: Number(capiConfigSummaryRes.data.events_sent_count) || 0,
+            events_failed_count: Number(capiConfigSummaryRes.data.events_failed_count) || 0,
+            last_event_sent_at: capiConfigSummaryRes.data.last_event_sent_at || null,
+            last_error: capiConfigSummaryRes.data.last_error || null,
+          }
+        : {
+            configured: false,
+            enabled: false,
+            dataset_id: null,
+            dataset_name: null,
+            send_mode: 'meta_leads_only',
+            is_test_mode: false,
+            events_sent_count: 0,
+            events_failed_count: 0,
+            last_event_sent_at: null,
+            last_error: null,
+          },
       can_manage_meta_ads: auth.canManageMetaAds,
       lifetime_spend_available: Boolean(lifetimeSpendByCampaignId),
       crm: crmStats,

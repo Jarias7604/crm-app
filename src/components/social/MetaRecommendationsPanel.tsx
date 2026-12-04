@@ -7,10 +7,12 @@ import {
     ChevronDown,
     ChevronUp,
     Clock,
+    ExternalLink,
     EyeOff,
     History,
     Loader2,
     Pause,
+    Radio,
     RefreshCw,
     RotateCcw,
     ShieldCheck,
@@ -32,7 +34,7 @@ import {
 import { CampaignThumbnail } from './CampaignDetailSheet';
 import { fmtUsd, getStatusMeta } from './campaignDisplayUtils';
 
-type RecFilter = 'all' | MetaRecommendationCategory;
+type RecFilter = 'all' | 'meta_native' | MetaRecommendationCategory;
 
 interface MetaRecommendationsPanelProps {
     variant: 'full' | 'compact';
@@ -43,12 +45,14 @@ interface MetaRecommendationsPanelProps {
     data: MetaRecommendationsResponse | null;
     campaigns: MetaAdsCampaignPoint[];
     canManageMetaAds: boolean;
+    capiEnabled?: boolean;
     onRefresh: () => void;
     onMutated: () => void;
     onOpenCampaignDetail: (campaign: MetaAdsCampaignPoint) => void;
     onLaunchRelay: (sourceCampaign: MetaAdsCampaignPoint | null) => void;
     onOpenErroneousLeads: () => void;
     onOpenUncontactedLeads: () => void;
+    onOpenCapi?: () => void;
     onOpenAllTab?: () => void;
     onOpenConnect: () => void;
 }
@@ -93,7 +97,7 @@ function getCategoryMeta(cat: MetaRecommendationCategory): {
 
 function formatSourceLabel(src: MetaRecommendationItem['source']): string {
     if (src === 'crm') return 'Solo CRM';
-    if (src === 'meta_api') return 'Meta API';
+    if (src === 'meta_api') return 'Meta oficial';
     return 'Meta + CRM';
 }
 
@@ -101,6 +105,7 @@ function formatAuditValue(val: Record<string, any> | null | undefined): string {
     if (!val || typeof val !== 'object') return '—';
     if (typeof val.daily_budget_usd === 'number') return `${fmtUsd(val.daily_budget_usd)}/día`;
     if (val.status) return String(val.status);
+    if (val.success === true) return 'Aplicado OK';
     return '—';
 }
 
@@ -129,12 +134,14 @@ export function MetaRecommendationsPanel({
     data,
     campaigns,
     canManageMetaAds,
+    capiEnabled = false,
     onRefresh,
     onMutated,
     onOpenCampaignDetail,
     onLaunchRelay,
     onOpenErroneousLeads,
     onOpenUncontactedLeads,
+    onOpenCapi,
     onOpenAllTab,
     onOpenConnect,
 }: MetaRecommendationsPanelProps) {
@@ -159,8 +166,12 @@ export function MetaRecommendationsPanel({
         opportunity_count: 0,
         warning_count: 0,
         crm_quality_count: 0,
+        meta_native_count: 0,
         live_actionable_count: 0,
         estimated_savings_usd: 0,
+        opportunity_score: null,
+        potential_score_lift: 0,
+        potential_opportunity_score: null,
         analyzed_campaigns: campaigns.length,
         analyzed_adsets: 0,
         analyzed_ads: 0,
@@ -170,6 +181,7 @@ export function MetaRecommendationsPanel({
     const filteredRecs = useMemo(() => {
         const base = showDismissed ? allRecs : activeRecs;
         if (filter === 'all') return base;
+        if (filter === 'meta_native') return base.filter((r) => r.source === 'meta_api');
         return base.filter((r) => r.category === filter);
     }, [allRecs, activeRecs, showDismissed, filter]);
 
@@ -179,6 +191,11 @@ export function MetaRecommendationsPanel({
     };
 
     const handleTriggerCta = (rec: MetaRecommendationItem) => {
+        if (rec.action_type === 'configure_capi') {
+            if (onOpenCapi) onOpenCapi();
+            else toast('Abre el botón "CAPI CRM" para conectar tu Dataset de Meta.');
+            return;
+        }
         if (rec.is_live_meta_action) {
             if (!effectiveCanManage) {
                 toast.error('Solo un administrador puede aplicar cambios directos en Meta Ads.');
@@ -212,7 +229,8 @@ export function MetaRecommendationsPanel({
         if (
             rec.action_type !== 'pause_entity' &&
             rec.action_type !== 'scale_budget' &&
-            rec.action_type !== 'lower_budget'
+            rec.action_type !== 'lower_budget' &&
+            rec.action_type !== 'apply_meta_native'
         ) {
             setConfirmRec(null);
             return;
@@ -227,14 +245,17 @@ export function MetaRecommendationsPanel({
                 entity_id: rec.entity_id,
                 entity_name: rec.entity_name,
                 target_daily_budget_usd: rec.target_daily_budget_usd,
+                recommendation_signature: rec.meta_recommendation_signature || undefined,
                 reason: rec.summary,
                 metrics_snapshot: { why_numbers: rec.why_numbers, campaign_name: rec.campaign_name },
                 ad_account_id: selectedAdAccountId || undefined,
             });
             const verifiedTxt =
-                rec.action_type === 'pause_entity'
-                    ? `Estado verificado en Meta: ${res.verified_meta_value?.status || 'PAUSADO'}`
-                    : `Presupuesto verificado en Meta: ${fmtUsd(res.verified_meta_value?.daily_budget_usd || rec.target_daily_budget_usd || 0)}/día`;
+                rec.action_type === 'apply_meta_native'
+                    ? 'Recomendación oficial aplicada en Meta Ads'
+                    : rec.action_type === 'pause_entity'
+                      ? `Estado verificado en Meta: ${res.verified_meta_value?.status || 'PAUSADO'}`
+                      : `Presupuesto verificado en Meta: ${fmtUsd(res.verified_meta_value?.daily_budget_usd || rec.target_daily_budget_usd || 0)}/día`;
             toast.success(`Aplicado en "${rec.entity_name}" · ${verifiedTxt}`);
             if (res.learning_reset_warning) {
                 toast(res.learning_reset_warning, { icon: '⚠️', duration: 6000 });
@@ -572,8 +593,19 @@ export function MetaRecommendationsPanel({
     }
 
     // ── FULL MODE (Dedicated "Recomendaciones" Sub-Tab) ──────────────────────
+    const metaNativeCount =
+        typeof summary.meta_native_count === 'number'
+            ? summary.meta_native_count
+            : activeRecs.filter((r) => r.source === 'meta_api').length;
+    const oppScore =
+        typeof summary.opportunity_score === 'number' && Number.isFinite(summary.opportunity_score)
+            ? summary.opportunity_score
+            : null;
+    const oppLift = Number(summary.potential_score_lift) || 0;
+
     const filterPills: Array<{ id: RecFilter; label: string; count: number }> = [
         { id: 'all', label: 'Todas', count: showDismissed ? allRecs.length : activeRecs.length },
+        { id: 'meta_native', label: 'Meta oficial', count: metaNativeCount },
         { id: 'critical', label: 'Urgentes', count: summary.critical_count },
         { id: 'opportunity', label: 'Oportunidades', count: summary.opportunity_count },
         { id: 'crm_quality', label: 'Calidad CRM', count: summary.crm_quality_count },
@@ -582,6 +614,77 @@ export function MetaRecommendationsPanel({
 
     return (
         <div className="space-y-4" data-testid="recommendations-full-view">
+            {/* 0. META OFFICIAL OPPORTUNITY SCORE & CAPI STATUS BANNER */}
+            {connected && (oppScore !== null || metaNativeCount > 0 || summary.meta_native_error || onOpenCapi) && (
+                <div
+                    data-testid="meta-opportunity-score-banner"
+                    className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-[#EFF6FF] via-white to-indigo-50/60 px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
+                >
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                        {oppScore !== null ? (
+                            <div
+                                className={`w-12 h-12 rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 tabular-nums ${
+                                    oppScore >= 85
+                                        ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                                        : oppScore >= 70
+                                          ? 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]'
+                                          : 'border-amber-400 bg-amber-50 text-amber-800'
+                                }`}
+                            >
+                                <span className="text-base font-black leading-none">{oppScore}</span>
+                                <span className="text-[9px] font-bold opacity-75">/100</span>
+                            </div>
+                        ) : (
+                            <div className="w-11 h-11 rounded-2xl bg-indigo-100/80 text-indigo-700 flex items-center justify-center shrink-0">
+                                <Sparkles className="w-5 h-5" />
+                            </div>
+                        )}
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs sm:text-[13px] font-extrabold text-slate-900">
+                                    {oppScore !== null
+                                        ? `Puntuación de oportunidad Meta: ${oppScore}/100`
+                                        : 'Recomendaciones oficiales de Meta Ads'}
+                                </span>
+                                {oppLift > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-extrabold">
+                                        +{oppLift} pts disponibles
+                                    </span>
+                                )}
+                                {metaNativeCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#1D4ED8] text-[10.5px] font-bold">
+                                        {metaNativeCount} recomendación{metaNativeCount === 1 ? '' : 'es'} de Meta
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                                {summary.meta_native_error
+                                    ? `Meta API reportó: ${summary.meta_native_error}`
+                                    : metaNativeCount > 0
+                                      ? 'Sincronizado en vivo desde Meta Graph API para que revises y actúes sin salir del CRM.'
+                                      : 'Consultado en vivo desde Meta Graph API (sin recomendaciones pendientes adicionales de Meta en este momento).'}
+                            </p>
+                        </div>
+                    </div>
+
+                    {onOpenCapi && (
+                        <button
+                            type="button"
+                            onClick={onOpenCapi}
+                            data-testid="banner-open-capi-btn"
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0 transition border ${
+                                capiEnabled
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80'
+                                    : 'border-indigo-200 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-2xs'
+                            }`}
+                        >
+                            <Radio className="w-3.5 h-3.5" />
+                            {capiEnabled ? 'CAPI CRM: Activo' : 'Conectar CAPI para CRM'}
+                        </button>
+                    )}
+                </div>
+            )}
+
             {/* 1. EXECUTIVE SUMMARY STRIP (FOTO-4 STYLE) */}
             <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 sm:p-5">
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
@@ -766,9 +869,20 @@ export function MetaRecommendationsPanel({
                                                 <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${cat.pillClass}`}>
                                                     {cat.label}
                                                 </span>
-                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                                        rec.source === 'meta_api'
+                                                            ? 'bg-blue-100 text-[#1D4ED8] font-bold'
+                                                            : 'bg-slate-100 text-slate-600'
+                                                    }`}
+                                                >
                                                     {formatSourceLabel(rec.source)}
                                                 </span>
+                                                {typeof rec.opportunity_score_lift === 'number' && rec.opportunity_score_lift > 0 && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                                                        +{rec.opportunity_score_lift} pts
+                                                    </span>
+                                                )}
                                                 {campStatusMeta && (
                                                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${campStatusMeta.pillClass}`}>
                                                         Campaña {campStatusMeta.label.toLowerCase()}
@@ -840,7 +954,9 @@ export function MetaRecommendationsPanel({
                                                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
                                                           : rec.action_type === 'lower_budget'
                                                             ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
-                                                            : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-2xs'
+                                                            : rec.action_type === 'configure_capi'
+                                                              ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs'
+                                                              : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-2xs'
                                                 }`}
                                             >
                                                 {isBusy ? (
@@ -851,11 +967,25 @@ export function MetaRecommendationsPanel({
                                                     <TrendingUp className="w-3.5 h-3.5" />
                                                 ) : rec.action_type === 'lower_budget' ? (
                                                     <TrendingDown className="w-3.5 h-3.5" />
+                                                ) : rec.action_type === 'configure_capi' ? (
+                                                    <Radio className="w-3.5 h-3.5" />
                                                 ) : (
                                                     <ArrowUpRight className="w-3.5 h-3.5" />
                                                 )}
                                                 {rec.action_label}
                                             </button>
+                                        )}
+
+                                        {rec.meta_external_url && !rec.dismissed && (
+                                            <a
+                                                href={rec.meta_external_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100"
+                                            >
+                                                Ver en Meta
+                                                <ExternalLink className="w-3 h-3" />
+                                            </a>
                                         )}
 
                                         {effectiveCanManage && (
@@ -951,9 +1081,11 @@ export function MetaRecommendationsPanel({
                                                           ? 'Escalado'
                                                           : row.action_type === 'lower_budget'
                                                             ? 'Reducido'
-                                                            : row.action_type === 'dismiss'
-                                                              ? 'Descartada 7d'
-                                                              : row.action_type}
+                                                            : row.action_type === 'apply_meta_native'
+                                                              ? 'Meta oficial'
+                                                              : row.action_type === 'dismiss'
+                                                                ? 'Descartada 7d'
+                                                                : row.action_type}
                                                 </span>
                                             </td>
                                             <td className="py-2.5 px-3 text-[11px] text-slate-700 whitespace-nowrap tabular-nums">

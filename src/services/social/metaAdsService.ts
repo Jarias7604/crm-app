@@ -481,6 +481,8 @@ export type MetaRecommendationActionType =
     | 'open_detail'
     | 'open_leads_erroneous'
     | 'open_leads_uncontacted'
+    | 'configure_capi'
+    | 'apply_meta_native'
     | 'none';
 
 export interface MetaRecommendationItem {
@@ -507,6 +509,10 @@ export interface MetaRecommendationItem {
     target_value_label: string | null;
     target_daily_budget_usd: number | null;
     estimated_savings_usd: number | null;
+    opportunity_score_lift?: number | null;
+    meta_recommendation_signature?: string | null;
+    meta_recommendation_type?: string | null;
+    meta_external_url?: string | null;
     dismissed: boolean;
 }
 
@@ -518,8 +524,14 @@ export interface MetaRecommendationsSummary {
     opportunity_count: number;
     warning_count: number;
     crm_quality_count: number;
+    meta_native_count?: number;
     live_actionable_count: number;
     estimated_savings_usd: number;
+    opportunity_score?: number | null;
+    potential_score_lift?: number;
+    potential_opportunity_score?: number | null;
+    meta_native_endpoint_ok?: boolean;
+    meta_native_error?: string | null;
     analyzed_campaigns: number;
     analyzed_adsets: number;
     analyzed_ads: number;
@@ -535,7 +547,7 @@ export interface MetaRecommendationAuditEntry {
     entity_type: 'campaign' | 'adset' | 'ad' | 'account';
     entity_id: string;
     entity_name: string;
-    action_type: 'pause_entity' | 'activate_entity' | 'scale_budget' | 'lower_budget' | 'dismiss';
+    action_type: 'pause_entity' | 'activate_entity' | 'scale_budget' | 'lower_budget' | 'dismiss' | 'apply_meta_native';
     status: 'applied' | 'dismissed' | 'failed';
     actor_user_id: string | null;
     actor_name: string | null;
@@ -547,6 +559,104 @@ export interface MetaRecommendationAuditEntry {
     error_message: string | null;
     dismiss_until: string | null;
     created_at: string;
+}
+
+export interface MetaCapiStageMappingEntry {
+    enabled: boolean;
+    event_name: string;
+    send_value?: boolean;
+}
+
+export type MetaCapiStageMap = Record<string, MetaCapiStageMappingEntry>;
+
+export interface MetaCapiStatusSummary {
+    configured: boolean;
+    enabled: boolean;
+    dataset_id: string | null;
+    dataset_name: string | null;
+    send_mode: 'meta_leads_only' | 'all_crm_leads';
+    is_test_mode: boolean;
+    events_sent_count: number;
+    events_failed_count: number;
+    last_event_sent_at: string | null;
+    last_error: string | null;
+}
+
+export interface MetaCapiConfig {
+    id?: string;
+    company_id?: string;
+    ad_account_id: string;
+    dataset_id: string;
+    dataset_name: string | null;
+    has_custom_token: boolean;
+    custom_token_hint: string | null;
+    enabled: boolean;
+    send_mode: 'meta_leads_only' | 'all_crm_leads';
+    stage_event_map: MetaCapiStageMap;
+    default_currency: string;
+    test_event_code: string | null;
+    last_event_sent_at: string | null;
+    last_error: string | null;
+    events_sent_count: number;
+    events_failed_count: number;
+    updated_at?: string;
+}
+
+export interface MetaCapiEventLog {
+    id: string;
+    ad_account_id: string;
+    dataset_id: string;
+    lead_id: string | null;
+    meta_leadgen_id: string | null;
+    lead_name: string | null;
+    crm_status: string;
+    meta_event_name: string;
+    event_id: string;
+    event_time: number;
+    event_value: number | null;
+    currency: string;
+    status: 'pending' | 'sent' | 'failed' | 'skipped';
+    attempts: number;
+    is_test: boolean;
+    test_event_code: string | null;
+    meta_events_received: number | null;
+    meta_fbtrace_id: string | null;
+    error_message: string | null;
+    payload_summary?: {
+        has_lead_id?: boolean;
+        has_email?: boolean;
+        has_phone?: boolean;
+        manual_test?: boolean;
+        backfill?: boolean;
+    };
+    sent_at: string | null;
+    created_at: string;
+}
+
+export interface MetaCapiDatasetOption {
+    id: string;
+    name: string;
+    is_crm: boolean;
+    creation_time: string | null;
+    last_fired_time: string | null;
+    source: string;
+}
+
+export interface MetaCapiConfigResponse {
+    ok: boolean;
+    connected: boolean;
+    ad_account_id: string | null;
+    ad_account_name?: string | null;
+    config: MetaCapiConfig | null;
+    logs: MetaCapiEventLog[];
+    stats: {
+        pending: number;
+        sent: number;
+        failed: number;
+        eligible_recent_leads: number;
+    };
+    default_stage_map: MetaCapiStageMap;
+    can_manage: boolean;
 }
 
 export interface MetaRecommendationsResponse {
@@ -614,6 +724,7 @@ export interface MetaAdsInsightsResponse {
     guardrail_campaign_rules?: MetaAdsGuardrailRule[];
     guardrail_events?: MetaAdsGuardrailEvent[];
     monitor_heartbeat?: MetaAdsMonitorHeartbeat | null;
+    capi_status?: MetaCapiStatusSummary | null;
     can_manage_meta_ads?: boolean;
     lifetime_spend_available?: boolean;
     crm: {
@@ -1200,11 +1311,13 @@ export const metaAdsService = {
         params: {
             recommendation_key: string;
             rule_code: string;
-            action_type: 'pause_entity' | 'activate_entity' | 'scale_budget' | 'lower_budget' | 'dismiss';
+            action_type: 'pause_entity' | 'activate_entity' | 'scale_budget' | 'lower_budget' | 'dismiss' | 'apply_meta_native';
             entity_type: 'campaign' | 'adset' | 'ad' | 'account';
             entity_id: string;
             entity_name: string;
             target_daily_budget_usd?: number | null;
+            recommendation_signature?: string | null;
+            extra_data?: Record<string, any> | null;
             reason?: string | null;
             metrics_snapshot?: Record<string, any> | null;
             ad_account_id?: string | null;
@@ -1239,6 +1352,119 @@ export const metaAdsService = {
             company_id: companyId,
             recommendation_key: params.recommendation_key,
             ...(params.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+        });
+    },
+
+    async getCapiConfig(companyId: string, adAccountId?: string | null): Promise<MetaCapiConfigResponse> {
+        return this.invoke<MetaCapiConfigResponse>({
+            action: 'get_capi_config',
+            company_id: companyId,
+            ...(adAccountId ? { ad_account_id: adAccountId } : {}),
+        });
+    },
+
+    async listCapiDatasets(
+        companyId: string,
+        adAccountId?: string | null,
+    ): Promise<{
+        ok: boolean;
+        ad_account_id: string;
+        business_name?: string | null;
+        datasets: MetaCapiDatasetOption[];
+        warning?: string | null;
+    }> {
+        return this.invoke({
+            action: 'list_capi_datasets',
+            company_id: companyId,
+            ...(adAccountId ? { ad_account_id: adAccountId } : {}),
+        });
+    },
+
+    async saveCapiConfig(
+        companyId: string,
+        params: {
+            ad_account_id?: string | null;
+            dataset_id: string;
+            dataset_name?: string | null;
+            enabled: boolean;
+            send_mode: 'meta_leads_only' | 'all_crm_leads';
+            stage_event_map: MetaCapiStageMap;
+            default_currency?: string;
+            test_event_code?: string | null;
+            access_token_override?: string | null;
+            clear_custom_token?: boolean;
+        },
+    ): Promise<{ ok: boolean; config: MetaCapiConfig }> {
+        return this.invoke({
+            action: 'save_capi_config',
+            company_id: companyId,
+            ...params,
+        });
+    },
+
+    async sendCapiTestEvent(
+        companyId: string,
+        params: {
+            ad_account_id?: string | null;
+            dataset_id?: string | null;
+            test_event_code?: string | null;
+            access_token_override?: string | null;
+            event_name?: string;
+        },
+    ): Promise<{
+        ok: boolean;
+        dataset_id: string;
+        event_id: string;
+        event_name: string;
+        events_received: number;
+        fbtrace_id: string | null;
+        used_real_lead_id: boolean;
+        test_event_code: string | null;
+    }> {
+        return this.invoke({
+            action: 'send_capi_test_event',
+            company_id: companyId,
+            ...params,
+        });
+    },
+
+    async backfillCapiEvents(
+        companyId: string,
+        params?: { ad_account_id?: string | null; days?: number },
+    ): Promise<{
+        ok: boolean;
+        scanned: number;
+        queued_candidates: number;
+        processed: number;
+        sent: number;
+        failed: number;
+        skipped: number;
+        errors: string[];
+    }> {
+        return this.invoke({
+            action: 'backfill_capi_events',
+            company_id: companyId,
+            ...(params?.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params?.days ? { days: params.days } : {}),
+        });
+    },
+
+    async dispatchCapiQueueNow(
+        companyId: string,
+        params?: { ad_account_id?: string | null; retry_failed?: boolean },
+    ): Promise<{
+        ok: boolean;
+        processed: number;
+        sent: number;
+        failed: number;
+        skipped: number;
+        errors: string[];
+    }> {
+        return this.invoke({
+            action: 'dispatch_capi_queue_now',
+            company_id: companyId,
+            ...(params?.ad_account_id ? { ad_account_id: params.ad_account_id } : {}),
+            ...(params?.retry_failed !== undefined ? { retry_failed: params.retry_failed } : {}),
         });
     },
 };

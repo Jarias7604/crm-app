@@ -4020,6 +4020,8 @@ export type MetaRecommendationActionType =
   | 'open_detail'
   | 'open_leads_erroneous'
   | 'open_leads_uncontacted'
+  | 'configure_capi'
+  | 'apply_meta_native'
   | 'none';
 
 export interface MetaRecommendationItem {
@@ -4046,6 +4048,10 @@ export interface MetaRecommendationItem {
   target_value_label: string | null;
   target_daily_budget_usd: number | null;
   estimated_savings_usd: number | null;
+  opportunity_score_lift?: number | null;
+  meta_recommendation_signature?: string | null;
+  meta_recommendation_type?: string | null;
+  meta_external_url?: string | null;
   dismissed: boolean;
 }
 
@@ -4057,8 +4063,14 @@ export interface MetaRecommendationsSummary {
   opportunity_count: number;
   warning_count: number;
   crm_quality_count: number;
+  meta_native_count: number;
   live_actionable_count: number;
   estimated_savings_usd: number;
+  opportunity_score: number | null;
+  potential_score_lift: number;
+  potential_opportunity_score: number | null;
+  meta_native_endpoint_ok?: boolean;
+  meta_native_error?: string | null;
   analyzed_campaigns: number;
   analyzed_adsets: number;
   analyzed_ads: number;
@@ -4077,11 +4089,32 @@ export interface CampaignBreakdownBundle {
 
 export interface MetaNativeRecommendationLike {
   type?: string | null;
+  recommendation_type?: string | null;
   title?: string | null;
   message?: string | null;
+  description?: string | null;
+  recommendation_content?: {
+    title?: string | null;
+    headline?: string | null;
+    body?: string | null;
+    description?: string | null;
+    message?: string | null;
+    lift_estimate?: string | number | Record<string, any> | null;
+    opportunity_score_lift?: number | string | null;
+    url?: string | null;
+  } | null;
   object_ids?: string[] | null;
   importance?: string | null;
-  lift_estimate?: string | number | null;
+  confidence?: string | null;
+  lift_estimate?: string | number | Record<string, any> | null;
+  opportunity_score_lift?: number | string | null;
+  score_lift?: number | string | null;
+  recommendation_signature?: string | null;
+  url?: string | null;
+  recommendation_url?: string | null;
+  blame_field?: string | null;
+  code?: number | string | null;
+  campaign_id?: string | null;
 }
 
 /**
@@ -4200,6 +4233,10 @@ export function buildMetaAdsRecommendations(input: {
     daily_budget_tolerance_pct?: number | null;
   } | null;
   metaNativeRecommendations?: MetaNativeRecommendationLike[] | null;
+  opportunityScore?: number | null;
+  capiEnabled?: boolean;
+  metaNativeEndpointOk?: boolean;
+  metaNativeError?: string | null;
   dismissedKeys?: Set<string> | string[] | null;
   now?: Date;
 }): {
@@ -4763,44 +4800,33 @@ export function buildMetaAdsRecommendations(input: {
     });
   }
 
-  // ── 4. Optional Meta Graph API Native Recommendations (best-effort merge) ────
+  // ── 4. Meta Graph API Native Recommendations (Opportunity Score & Tips) ────
+  // Map every campaign, adset, and ad ID back to its parent campaign so native
+  // Meta recommendations attach cleanly to the exact campaign row in the CRM.
+  const campById = new Map<string, MetaAdsCampaignPoint>();
+  const campByObjectId = new Map<string, MetaAdsCampaignPoint>();
+  for (const c of input.campaigns || []) {
+    const cid = String(c.campaign_id);
+    campById.set(cid, c);
+    campByObjectId.set(cid, c);
+  }
+  for (const b of input.bundles || []) {
+    const c = b.campaign;
+    campByObjectId.set(String(c.campaign_id), c);
+    for (const s of b.adsets || []) {
+      if (s?.id) campByObjectId.set(String(s.id), c);
+    }
+    for (const a of b.ads || []) {
+      if (a?.id) campByObjectId.set(String(a.id), c);
+    }
+  }
+
   for (const nativeRec of input.metaNativeRecommendations || []) {
-    const title = String(nativeRec?.title || nativeRec?.type || '').trim();
-    const msg = String(nativeRec?.message || '').trim();
-    if (!title && !msg) continue;
-    const objId = Array.isArray(nativeRec?.object_ids) && nativeRec.object_ids[0]
-      ? String(nativeRec.object_ids[0])
-      : 'account';
-    const key = `meta_native:${String(nativeRec?.type || 'tip').toLowerCase()}:${objId}`;
-    const imp = String(nativeRec?.importance || '').toUpperCase();
-    pushRec({
-      key,
-      rule_code: 'meta_native_opportunity',
-      category: imp === 'HIGH' ? 'opportunity' : 'warning',
-      severity: imp === 'HIGH' ? 'high' : 'medium',
-      priority_score: imp === 'HIGH' ? 62 : 48,
-      source: 'meta_api',
-      title: `Meta API: ${title || 'Oportunidad sugerida'}`,
-      summary: msg || title,
-      why_numbers: [
-        `Fuente: Meta Graph API`,
-        ...(nativeRec?.lift_estimate ? [`Mejora est.: ${nativeRec.lift_estimate}`] : []),
-      ],
-      entity_type: 'account',
-      entity_id: objId,
-      entity_name: title || 'Cuenta Meta Ads',
-      campaign_id: null,
-      campaign_name: null,
-      campaign_status: null,
-      thumbnail_url: null,
-      action_type: 'none',
-      action_label: 'Revisar',
-      is_live_meta_action: false,
-      current_value_label: null,
-      target_value_label: null,
-      target_daily_budget_usd: null,
-      estimated_savings_usd: null,
+    const normalized = normalizeMetaNativeRecommendation(nativeRec, campByObjectId, {
+      capiEnabled: Boolean(input.capiEnabled),
     });
+    if (!normalized) continue;
+    pushRec(normalized);
   }
 
   // Sort: non-dismissed first, then highest priority_score, then estimated savings
@@ -4835,6 +4861,17 @@ export function buildMetaAdsRecommendations(input: {
   }
   const totalSavings = round2(Math.max(metaNonOverlappingSavings, crmSavings));
 
+  const activeMetaNative = activeItems.filter((r) => r.source === 'meta_api');
+  const rawOppScore =
+    typeof input.opportunityScore === 'number' && Number.isFinite(input.opportunityScore)
+      ? Math.max(0, Math.min(100, Math.round(input.opportunityScore)))
+      : null;
+  const potentialLift = round2(
+    activeMetaNative.reduce((acc, r) => acc + (Number(r.opportunity_score_lift) > 0 ? Number(r.opportunity_score_lift) : 0), 0),
+  );
+  const potentialOppScore =
+    rawOppScore !== null && potentialLift > 0 ? Math.min(100, Math.round(rawOppScore + potentialLift)) : rawOppScore;
+
   return {
     recommendations: items,
     summary: {
@@ -4845,8 +4882,16 @@ export function buildMetaAdsRecommendations(input: {
       opportunity_count: activeItems.filter((r) => r.category === 'opportunity').length,
       warning_count: activeItems.filter((r) => r.category === 'warning').length,
       crm_quality_count: activeItems.filter((r) => r.category === 'crm_quality').length,
+      meta_native_count: activeMetaNative.length,
       live_actionable_count: activeItems.filter((r) => r.is_live_meta_action).length,
       estimated_savings_usd: totalSavings,
+      opportunity_score: rawOppScore,
+      potential_score_lift: potentialLift,
+      potential_opportunity_score: potentialOppScore,
+      ...(typeof input.metaNativeEndpointOk === 'boolean'
+        ? { meta_native_endpoint_ok: input.metaNativeEndpointOk }
+        : {}),
+      ...(input.metaNativeError ? { meta_native_error: input.metaNativeError } : {}),
       analyzed_campaigns: (input.campaigns || []).length,
       analyzed_adsets: analyzedAdSets,
       analyzed_ads: analyzedAds,
@@ -4854,3 +4899,458 @@ export function buildMetaAdsRecommendations(input: {
     },
   };
 }
+
+// =============================================================================
+// META NATIVE RECOMMENDATIONS NORMALIZER (Opportunity Score & Graph API v22+)
+// =============================================================================
+
+const META_REC_TYPE_LABELS_ES: Record<string, string> = {
+  CONVERSIONS_API: 'Conecta tu CRM con la API de conversiones de Meta',
+  CONVERSIONS_API_CRM: 'Conecta tu CRM con la API de conversiones de Meta',
+  CRM_INTEGRATION: 'Conecta tu CRM con la API de conversiones de Meta',
+  CONVERSION_LEADS: 'Optimiza con clientes potenciales de conversión (CAPI CRM)',
+  ADVANTAGE_PLUS_AUDIENCE: 'Activar audiencia Advantage+',
+  ADVANTAGE_PLUS_CREATIVE: 'Activar mejoras creativas Advantage+',
+  ADVANTAGE_PLUS_PLACEMENTS: 'Usar ubicaciones Advantage+',
+  CREATIVE_FATIGUE: 'Renovar creativo con fatiga',
+  CREATIVE_LIMITED: 'Anuncio limitado por creativo',
+  BUDGET_LIMITED: 'Presupuesto limitado en entrega',
+  BUDGET_AND_BIDDING: 'Ajustar presupuesto o puja sugerida por Meta',
+  AUCTION_OVERLAP: 'Reducir superposición de subastas',
+  FRAGMENTATION: 'Consolidar conjuntos de anuncios fragmentados',
+  LEARNING_LIMITED: 'Salir de fase de aprendizaje limitado',
+  ZERO_IMPRESSION: 'Anuncio sin impresiones',
+};
+
+export function humanizeMetaRecommendationType(rawType?: string | null): string {
+  const clean = String(rawType || '').trim();
+  if (!clean) return 'Recomendación oficial de Meta Ads';
+  const upper = clean.toUpperCase().replace(/[\s-]+/g, '_');
+  if (META_REC_TYPE_LABELS_ES[upper]) return META_REC_TYPE_LABELS_ES[upper];
+  for (const [k, label] of Object.entries(META_REC_TYPE_LABELS_ES)) {
+    if (upper.includes(k)) return label;
+  }
+  const readable = clean.replace(/[_-]+/g, ' ').trim();
+  return readable.charAt(0).toUpperCase() + readable.slice(1).toLowerCase();
+}
+
+export function formatMetaLiftEstimate(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw === 0) return null;
+    return `${raw > 0 ? '+' : ''}${round2(raw)}%`;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed ? trimmed.slice(0, 120) : null;
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, any>;
+    if (typeof obj.formatted_lift === 'string' && obj.formatted_lift.trim()) {
+      return obj.formatted_lift.trim().slice(0, 120);
+    }
+    if (typeof obj.text === 'string' && obj.text.trim()) {
+      return obj.text.trim().slice(0, 120);
+    }
+    if (typeof obj.estimated_additional_conversions === 'number' && obj.estimated_additional_conversions > 0) {
+      return `+${round2(obj.estimated_additional_conversions)} conversiones est.`;
+    }
+    if (typeof obj.cost_per_result_reduction_pct === 'number' && obj.cost_per_result_reduction_pct > 0) {
+      return `-${round2(obj.cost_per_result_reduction_pct)}% costo por resultado`;
+    }
+    const entries = Object.entries(obj)
+      .filter(([, v]) => (typeof v === 'string' && v.trim()) || (typeof v === 'number' && Number.isFinite(v)))
+      .slice(0, 2);
+    if (entries.length > 0) {
+      return entries.map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join(' · ').slice(0, 120);
+    }
+  }
+  return null;
+}
+
+export function isMetaCapiRecommendation(raw: {
+  type?: string | null;
+  title?: string | null;
+  message?: string | null;
+}): boolean {
+  const hay = `${raw.type || ''} ${raw.title || ''} ${raw.message || ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return (
+    hay.includes('conversions_api') ||
+    hay.includes('conversions api') ||
+    hay.includes('api de conversiones') ||
+    hay.includes('conversion_leads') ||
+    hay.includes('conversion leads') ||
+    hay.includes('crm_integration') ||
+    hay.includes('capi') ||
+    (hay.includes('crm') && (hay.includes('conversion') || hay.includes('dataset') || hay.includes('pixel')))
+  );
+}
+
+export function parseNumericOpportunityLift(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return round2(raw);
+  }
+  if (typeof raw === 'string') {
+    const m = raw.match(/(\d+(?:\.\d+)?)/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0) return round2(n);
+    }
+  }
+  return null;
+}
+
+export function normalizeMetaNativeRecommendation(
+  nativeRec: MetaNativeRecommendationLike | null | undefined,
+  campByObjectId: Map<string, MetaAdsCampaignPoint>,
+  opts: { capiEnabled?: boolean } = {},
+): Omit<MetaRecommendationItem, 'dismissed'> | null {
+  if (!nativeRec || typeof nativeRec !== 'object') return null;
+
+  const content =
+    nativeRec.recommendation_content && typeof nativeRec.recommendation_content === 'object'
+      ? nativeRec.recommendation_content
+      : null;
+
+  const rawType = String(nativeRec.type || nativeRec.recommendation_type || '').trim();
+  const title = String(
+    nativeRec.title ||
+      content?.title ||
+      content?.headline ||
+      (rawType ? humanizeMetaRecommendationType(rawType) : ''),
+  ).trim();
+  const message = String(
+    nativeRec.message ||
+      content?.body ||
+      content?.description ||
+      content?.message ||
+      nativeRec.description ||
+      '',
+  ).trim();
+
+  if (!title && !message) return null;
+
+  const objectIds: string[] = [];
+  if (Array.isArray(nativeRec.object_ids)) {
+    for (const oid of nativeRec.object_ids) {
+      const s = String(oid || '').trim();
+      if (s) objectIds.push(s);
+    }
+  }
+  if (nativeRec.campaign_id) {
+    const cid = String(nativeRec.campaign_id).trim();
+    if (cid && !objectIds.includes(cid)) objectIds.unshift(cid);
+  }
+
+  let matchedCampaign: MetaAdsCampaignPoint | null = null;
+  for (const oid of objectIds) {
+    const hit = campByObjectId.get(oid);
+    if (hit) {
+      matchedCampaign = hit;
+      break;
+    }
+  }
+
+  const primaryObjId = objectIds[0] || (matchedCampaign ? String(matchedCampaign.campaign_id) : 'account');
+  const signature = String(nativeRec.recommendation_signature || '').trim() || null;
+  const externalUrl = String(nativeRec.url || nativeRec.recommendation_url || content?.url || '').trim() || null;
+  const scoreLift =
+    parseNumericOpportunityLift(nativeRec.opportunity_score_lift) ??
+    parseNumericOpportunityLift(content?.opportunity_score_lift) ??
+    parseNumericOpportunityLift(nativeRec.score_lift) ??
+    null;
+  const liftText =
+    formatMetaLiftEstimate(nativeRec.lift_estimate) ?? formatMetaLiftEstimate(content?.lift_estimate) ?? null;
+
+  const isCapi = isMetaCapiRecommendation({ type: rawType, title, message });
+  const imp = String(nativeRec.importance || nativeRec.confidence || '').toUpperCase();
+  const isHigh = imp === 'HIGH' || (scoreLift !== null && scoreLift >= 5) || isCapi;
+
+  const keySlug = (rawType || nativeRec.code || title || 'tip')
+    .toString()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 48);
+  const key = `meta_native:${keySlug || 'tip'}:${primaryObjId}`;
+
+  const whyNumbers: string[] = ['Fuente: Meta Ads oficial'];
+  if (scoreLift !== null) {
+    whyNumbers.push(`+${scoreLift} pts Puntuación de oportunidad`);
+  }
+  if (liftText) {
+    whyNumbers.push(`Impacto est.: ${liftText}`);
+  }
+  if (nativeRec.blame_field) {
+    whyNumbers.push(`Área: ${String(nativeRec.blame_field)}`);
+  }
+  if (isCapi && opts.capiEnabled) {
+    whyNumbers.push('CAPI ya activo en Arias CRM');
+  }
+
+  let actionType: MetaRecommendationActionType = 'none';
+  let actionLabel = 'Ver en Meta';
+  let isLiveMetaAction = false;
+
+  if (isCapi) {
+    actionType = 'configure_capi';
+    actionLabel = opts.capiEnabled ? 'Ver estado CAPI' : 'Configurar CAPI en CRM';
+    isLiveMetaAction = false;
+  } else if (signature) {
+    actionType = 'apply_meta_native';
+    actionLabel = 'Aplicar en Meta';
+    isLiveMetaAction = true;
+  } else if (matchedCampaign) {
+    actionType = 'open_detail';
+    actionLabel = 'Revisar campaña';
+  }
+
+  return {
+    key,
+    rule_code: 'meta_native_opportunity',
+    category: isHigh ? 'opportunity' : 'warning',
+    severity: isCapi && opts.capiEnabled ? 'positive' : isHigh ? 'high' : 'medium',
+    priority_score: isCapi
+      ? opts.capiEnabled
+        ? 36
+        : 78
+      : scoreLift !== null && scoreLift >= 8
+        ? 74
+        : isHigh
+          ? 64
+          : 50,
+    source: 'meta_api',
+    title: title || 'Recomendación oficial de Meta Ads',
+    summary: message || title,
+    why_numbers: whyNumbers,
+    entity_type: matchedCampaign ? 'campaign' : 'account',
+    entity_id: matchedCampaign ? String(matchedCampaign.campaign_id) : primaryObjId,
+    entity_name: matchedCampaign ? matchedCampaign.campaign_name : title || 'Cuenta Meta Ads',
+    campaign_id: matchedCampaign ? String(matchedCampaign.campaign_id) : null,
+    campaign_name: matchedCampaign ? matchedCampaign.campaign_name : null,
+    campaign_status: matchedCampaign?.normalized_status || null,
+    thumbnail_url: matchedCampaign?.thumbnail_url || null,
+    action_type: actionType,
+    action_label: actionLabel,
+    is_live_meta_action: isLiveMetaAction,
+    current_value_label: isCapi ? (opts.capiEnabled ? 'CAPI CRM activo' : 'CAPI CRM sin conectar') : null,
+    target_value_label: isCapi
+      ? opts.capiEnabled
+        ? 'Enviando etapas automáticamente'
+        : scoreLift
+          ? `+${scoreLift} pts · Optimizar por calidad`
+          : 'Optimizar por leads calificados y cierres'
+      : scoreLift
+        ? `+${scoreLift} pts oportunidad`
+        : null,
+    target_daily_budget_usd: null,
+    estimated_savings_usd: null,
+    opportunity_score_lift: scoreLift,
+    meta_recommendation_signature: signature,
+    meta_recommendation_type: rawType || null,
+    meta_external_url: externalUrl,
+  };
+}
+
+// =============================================================================
+// META CONVERSIONS API (CAPI) FOR CRM — MULTI-TENANT SAAS HELPERS
+// =============================================================================
+
+export interface MetaCapiStageMappingEntry {
+  enabled: boolean;
+  event_name: string;
+  send_value?: boolean;
+}
+
+export type MetaCapiStageMap = Record<string, MetaCapiStageMappingEntry>;
+
+export const DEFAULT_META_CAPI_STAGE_MAP: MetaCapiStageMap = {
+  Prospecto: { enabled: false, event_name: 'Lead', send_value: false },
+  'Lead calificado': { enabled: true, event_name: 'QualifiedLead', send_value: false },
+  'En seguimiento': { enabled: false, event_name: 'Contacted', send_value: false },
+  Negociación: { enabled: true, event_name: 'Opportunity', send_value: false },
+  Cerrado: { enabled: true, event_name: 'Converted', send_value: true },
+  Cliente: { enabled: true, event_name: 'Converted', send_value: true },
+  Perdido: { enabled: false, event_name: 'Disqualified', send_value: false },
+  Erróneo: { enabled: true, event_name: 'Disqualified', send_value: false },
+};
+
+export function normalizeMetaDatasetId(raw?: string | null): string {
+  const digits = String(raw || '').replace(/\D/g, '').trim();
+  if (digits.length < 5 || digits.length > 30) return '';
+  return digits;
+}
+
+export function sanitizeMetaCapiStageMap(raw: unknown): MetaCapiStageMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_META_CAPI_STAGE_MAP };
+  }
+  const out: MetaCapiStageMap = {};
+  const entries = Object.entries(raw as Record<string, any>).slice(0, 30);
+  for (const [stageName, cfg] of entries) {
+    const cleanStage = String(stageName || '').trim().slice(0, 64);
+    if (!cleanStage || !cfg || typeof cfg !== 'object') continue;
+    const rawEvent = String(cfg.event_name || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9 _-]/g, '')
+      .slice(0, 64);
+    if (!rawEvent) continue;
+    out[cleanStage] = {
+      enabled: Boolean(cfg.enabled),
+      event_name: rawEvent,
+      send_value: Boolean(cfg.send_value),
+    };
+  }
+  return Object.keys(out).length > 0 ? out : { ...DEFAULT_META_CAPI_STAGE_MAP };
+}
+
+export function normalizeEmailForMetaCapi(raw?: string | null): string | null {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return null;
+  return clean;
+}
+
+export function normalizePhoneForMetaCapi(raw?: string | null, defaultCountryCode = ''): string | null {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.startsWith('00') && digits.length > 10) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 8 && defaultCountryCode) {
+    digits = `${defaultCountryCode.replace(/\D/g, '')}${digits}`;
+  }
+  if (digits.length < 8 || digits.length > 15) return null;
+  return digits;
+}
+
+export function maskSecretTokenHint(raw?: string | null): string | null {
+  const clean = String(raw || '').trim();
+  if (!clean) return null;
+  if (clean.length <= 6) return '••••••';
+  return `••••${clean.slice(-4)}`;
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const encoded = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+export function computeCapiRetryDelayMinutes(attempts: number): number {
+  const table = [2, 10, 30, 120, 360];
+  const idx = Math.max(0, Math.min(table.length - 1, (Number(attempts) || 1) - 1));
+  return table[idx];
+}
+
+export function buildDeterministicCapiEventId(leadId: string, metaEventName: string): string {
+  const slug = String(metaEventName || 'event')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+  return `arias_capi:${String(leadId).trim()}:${slug || 'event'}`;
+}
+
+export interface MetaCapiEventBuildInput {
+  event_name: string;
+  event_time: number;
+  event_id: string;
+  crm_status?: string | null;
+  meta_leadgen_id?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  default_country_code?: string;
+  value?: number | null;
+  currency?: string | null;
+  lead_event_source?: string;
+  nowSec?: number;
+}
+
+/**
+ * Builds a Meta Conversions API for CRM event compliant with Meta Graph API specs:
+ * - action_source = "system_generated"
+ * - custom_data.event_source = "crm"
+ * - user_data.lead_id UNHASHED (15-17 digit Facebook leadgen_id)
+ * - user_data.em / user_data.ph SHA-256 hashed fallback/match keys
+ */
+export async function buildMetaCapiEventPayload(input: MetaCapiEventBuildInput): Promise<
+  | {
+      ok: true;
+      event: Record<string, any>;
+      match_keys: { has_lead_id: boolean; has_email: boolean; has_phone: boolean };
+    }
+  | { ok: false; reason: string }
+> {
+  const eventName = String(input.event_name || '').trim();
+  const eventId = String(input.event_id || '').trim();
+  if (!eventName || !eventId) {
+    return { ok: false, reason: 'Falta event_name o event_id' };
+  }
+
+  const nowSec = Math.floor(input.nowSec ?? Date.now() / 1000);
+  // Meta rejects future event_time; clamp to nowSec and ensure positive Unix timestamp.
+  const rawTime = Math.floor(Number(input.event_time) || nowSec);
+  const eventTime = Math.min(nowSec, Math.max(1_600_000_000, rawTime));
+
+  const userData: Record<string, any> = {};
+  const leadgenDigits = String(input.meta_leadgen_id || '').replace(/\D/g, '');
+  const hasLeadId = leadgenDigits.length >= 10 && leadgenDigits.length <= 25;
+  if (hasLeadId) {
+    // Per Meta CAPI for CRM spec, lead_id MUST NOT be hashed.
+    userData.lead_id = leadgenDigits;
+  }
+
+  const normEmail = normalizeEmailForMetaCapi(input.email);
+  const hasEmail = Boolean(normEmail);
+  if (normEmail) {
+    userData.em = [await sha256Hex(normEmail)];
+  }
+
+  const normPhone = normalizePhoneForMetaCapi(input.phone, input.default_country_code || '');
+  const hasPhone = Boolean(normPhone);
+  if (normPhone) {
+    userData.ph = [await sha256Hex(normPhone)];
+  }
+
+  if (!hasLeadId && !hasEmail && !hasPhone) {
+    return { ok: false, reason: 'Lead sin lead_id de Meta, correo ni teléfono válido para emparejar' };
+  }
+
+  const customData: Record<string, any> = {
+    event_source: 'crm',
+    lead_event_source: String(input.lead_event_source || 'Arias CRM').trim() || 'Arias CRM',
+  };
+  if (input.crm_status) {
+    customData.crm_stage = String(input.crm_status).trim();
+  }
+  const numericVal = Number(input.value);
+  if (Number.isFinite(numericVal) && numericVal > 0) {
+    customData.value = round2(numericVal);
+    customData.currency = String(input.currency || 'USD').trim().toUpperCase().slice(0, 3) || 'USD';
+  }
+
+  return {
+    ok: true,
+    event: {
+      event_name: eventName,
+      event_time: eventTime,
+      event_id: eventId,
+      action_source: 'system_generated',
+      user_data: userData,
+      custom_data: customData,
+    },
+    match_keys: {
+      has_lead_id: hasLeadId,
+      has_email: hasEmail,
+      has_phone: hasPhone,
+    },
+  };
+}
+

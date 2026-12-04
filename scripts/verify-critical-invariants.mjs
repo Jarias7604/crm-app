@@ -106,6 +106,11 @@ test('Invariant 4: Meta Ads Edge Function enforces cron secret, centralized Admi
     "action === 'save_guardrail_rule'",
     "action === 'apply_recommendation'",
     "action === 'restore_recommendation'",
+    "action === 'list_capi_datasets'",
+    "action === 'save_capi_config'",
+    "action === 'send_capi_test_event'",
+    "action === 'backfill_capi_events'",
+    "action === 'dispatch_capi_queue_now'",
   ]) {
     const pos = metaIdx.indexOf(writeAction);
     assert.ok(pos > 0, `Missing handler for ${writeAction}`);
@@ -115,6 +120,21 @@ test('Invariant 4: Meta Ads Edge Function enforces cron secret, centralized Admi
       `${writeAction} must enforce Admin RBAC`,
     );
   }
+
+  // Multi-tenant Meta CAPI cron secret & token isolation invariants
+  assert.ok(
+    metaIdx.includes("action === 'cron_dispatch_meta_capi'"),
+    'meta-ads-insights must expose cron_dispatch_meta_capi gated by x-cron-secret',
+  );
+  const capiMigration = read('supabase/migrations/20261204010000_meta_capi_crm_saas.sql');
+  assert.ok(
+    capiMigration.includes('REVOKE ALL ON public.meta_capi_configs FROM PUBLIC, anon, authenticated'),
+    'meta_capi_configs must revoke all browser/PostgREST access so optional CAPI tokens never leak',
+  );
+  assert.ok(
+    capiMigration.includes('EXCEPTION WHEN OTHERS THEN'),
+    'enqueue_meta_capi_lead_event trigger must catch exceptions so CAPI can NEVER block lead saves',
+  );
 
   // PostgrestBuilder is a PromiseLike with .then() only — calling .catch() directly throws TypeError at runtime
   assert.equal(

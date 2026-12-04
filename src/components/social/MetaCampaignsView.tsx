@@ -9,9 +9,11 @@ import {
     Pause,
     Play,
     Plus,
+    Radio,
     RefreshCw,
     Search,
     ShieldCheck,
+    Sparkles,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -23,6 +25,7 @@ import {
     type MetaAdsGuardrailRule,
     type MetaAdsInsightsResponse,
     type MetaAdsWonDealItem,
+    type MetaCapiStatusSummary,
     type MetaRecommendationItem,
 } from '../../services/social/metaAdsService';
 import { InfoHint } from '../InfoHint';
@@ -64,6 +67,9 @@ interface MetaCampaignsViewProps {
     onRefresh?: () => void;
     guardrailRule?: MetaAdsGuardrailRule | null;
     onOpenGuardrails?: () => void;
+    capiStatus?: MetaCapiStatusSummary | null;
+    onOpenCapi?: () => void;
+    onOpenRecommendations?: () => void;
     canManageMetaAds?: boolean;
     recommendations?: MetaRecommendationItem[];
 }
@@ -90,6 +96,9 @@ export function MetaCampaignsView({
     onRefresh,
     guardrailRule,
     onOpenGuardrails,
+    capiStatus,
+    onOpenCapi,
+    onOpenRecommendations,
     canManageMetaAds = true,
     recommendations = [],
 }: MetaCampaignsViewProps) {
@@ -482,6 +491,22 @@ export function MetaCampaignsView({
                                     Protección
                                 </button>
                             )}
+                            {onOpenCapi && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenCapi}
+                                    data-testid="campaigns-capi-btn"
+                                    title="Configurar Meta Conversions API (CAPI) para enviar leads calificados y cierres del CRM a Meta"
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer shrink-0 transition ${
+                                        capiStatus?.enabled
+                                            ? 'border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800'
+                                            : 'border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-800'
+                                    }`}
+                                >
+                                    <Radio className="w-3.5 h-3.5" />
+                                    {capiStatus?.enabled ? 'CAPI Activo' : 'CAPI CRM'}
+                                </button>
+                            )}
                             {crmDirectIds.size > 0 && (
                                 <button
                                     type="button"
@@ -747,6 +772,22 @@ export function MetaCampaignsView({
                                         const costVal = c.cost_per_result ?? c.cpl;
                                         const costLabel = c.cost_per_result_label || 'Costo / res.';
                                         const budgetSummary = formatCampaignBudgetSummary(c);
+                                        const isLeadCamp = /LEAD/i.test(String(c.objective || '')) || c.result_type === 'leads';
+                                        const campNativeRecs = recommendations.filter(
+                                            (r) =>
+                                                !r.dismissed &&
+                                                r.source === 'meta_api' &&
+                                                (String(r.campaign_id || '') === String(c.campaign_id) ||
+                                                    (!r.campaign_id &&
+                                                        r.action_type === 'configure_capi' &&
+                                                        !capiStatus?.enabled &&
+                                                        c.normalized_status === 'active' &&
+                                                        isLeadCamp)),
+                                        );
+                                        const campNativeLift = campNativeRecs.reduce(
+                                            (acc, r) => acc + (Number(r.opportunity_score_lift) > 0 ? Number(r.opportunity_score_lift) : 0),
+                                            0,
+                                        );
 
                                         return (
                                             <tr
@@ -800,6 +841,31 @@ export function MetaCampaignsView({
                                                                         Activa · $0 en el período
                                                                     </div>
                                                                 )}
+                                                            {campNativeRecs.length > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        if (
+                                                                            campNativeRecs.every((r) => r.action_type === 'configure_capi') &&
+                                                                            onOpenCapi
+                                                                        ) {
+                                                                            onOpenCapi();
+                                                                        } else if (onOpenRecommendations) {
+                                                                            onOpenRecommendations();
+                                                                        }
+                                                                    }}
+                                                                    title={campNativeRecs.map((r) => r.title).join(' · ')}
+                                                                    data-testid="campaign-meta-native-rec-badge"
+                                                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 border border-blue-200/90 text-[#1D4ED8] text-[10px] font-bold cursor-pointer transition"
+                                                                >
+                                                                    <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                                                                    <span>
+                                                                        {campNativeRecs.length} recomendación{campNativeRecs.length === 1 ? '' : 'es'} Meta
+                                                                        {campNativeLift > 0 ? ` (+${Math.round(campNativeLift)} pts)` : ''}
+                                                                    </span>
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </td>

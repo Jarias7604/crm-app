@@ -1940,3 +1940,203 @@ test('40. buildMetaAdsRecommendations recommends +20% scaling on winning ACTIVE 
   assert.equal(scaleCbo.target_daily_budget_usd, 12);
   assert.equal(scaleCbo.is_live_meta_action, true);
 });
+
+test('41. normalizeMetaNativeRecommendation parses v22+ recommendation_content, opportunity_score_lift, object_ids, and detects CAPI for CRM', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const activeCamp = {
+    campaign_id: '120234567890',
+    campaign_name: 'CLIENTES_POTENCIAL_LEADS_ALWAYS_ON',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 13.42,
+    meta_leads: 4,
+    cpl: 3.35,
+    frequency: 1.39,
+    thumbnail_url: 'https://cdn.example.com/thumb.jpg',
+  };
+
+  const outNotConnected = buildMetaAdsRecommendations({
+    campaigns: [activeCamp],
+    bundles: [{ campaign: activeCamp, budget_level: 'adset', campaign_daily_budget: null, campaign_lifetime_budget: null, can_edit_campaign_budget: false, adsets: [], ads: [] }],
+    opportunityScore: 83,
+    capiEnabled: false,
+    metaNativeEndpointOk: true,
+    metaNativeRecommendations: [
+      {
+        type: 'CONVERSIONS_API_CRM',
+        title: 'Conecta tu CRM con la API de conversiones de Meta',
+        recommendation_content: {
+          body: 'Obtén un costo por cliente potencial de calidad un 24% más bajo.',
+          lift_estimate: { cost_per_result_reduction_pct: 24 },
+          opportunity_score_lift: 11,
+        },
+        object_ids: ['120234567890'],
+        importance: 'HIGH',
+        url: 'https://adsmanager.facebook.com/events_manager',
+      },
+    ],
+  });
+
+  assert.equal(outNotConnected.summary.opportunity_score, 83);
+  assert.equal(outNotConnected.summary.potential_score_lift, 11);
+  assert.equal(outNotConnected.summary.potential_opportunity_score, 94);
+  assert.equal(outNotConnected.summary.meta_native_count, 1);
+
+  const rec = outNotConnected.recommendations.find((r) => r.source === 'meta_api');
+  assert.ok(rec);
+  assert.equal(rec.action_type, 'configure_capi');
+  assert.equal(rec.action_label, 'Configurar CAPI en CRM');
+  assert.equal(rec.campaign_id, '120234567890');
+  assert.equal(rec.campaign_name, 'CLIENTES_POTENCIAL_LEADS_ALWAYS_ON');
+  assert.equal(rec.opportunity_score_lift, 11);
+  assert.equal(rec.meta_external_url, 'https://adsmanager.facebook.com/events_manager');
+  assert.ok(rec.why_numbers.some((w) => w.includes('+11 pts')));
+  assert.ok(rec.why_numbers.some((w) => w.includes('-24%')));
+
+  // When tenant ALREADY enabled CAPI, label switches to status view with lower priority
+  const outConnected = buildMetaAdsRecommendations({
+    campaigns: [activeCamp],
+    bundles: [],
+    opportunityScore: 94,
+    capiEnabled: true,
+    metaNativeRecommendations: [
+      {
+        type: 'CONVERSIONS_API_CRM',
+        title: 'Conecta tu CRM con la API de conversiones de Meta',
+        importance: 'HIGH',
+      },
+    ],
+  });
+  const recConn = outConnected.recommendations.find((r) => r.source === 'meta_api');
+  assert.equal(recConn.action_type, 'configure_capi');
+  assert.equal(recConn.action_label, 'Ver estado CAPI');
+  assert.equal(recConn.severity, 'positive');
+});
+
+test('42. normalizeMetaNativeRecommendation enables 1-click apply_meta_native when recommendation_signature is present', () => {
+  const { buildMetaAdsRecommendations } = mod;
+  const camp = {
+    campaign_id: '555001',
+    campaign_name: 'CAMP_VENTAS',
+    normalized_status: 'active',
+    objective: 'OUTCOME_LEADS',
+    spend: 50,
+    meta_leads: 10,
+    cpl: 5,
+    frequency: 1.5,
+  };
+  const out = buildMetaAdsRecommendations({
+    campaigns: [camp],
+    bundles: [
+      {
+        campaign: camp,
+        budget_level: 'adset',
+        campaign_daily_budget: null,
+        campaign_lifetime_budget: null,
+        can_edit_campaign_budget: false,
+        adsets: [{ id: 'adset_777', name: 'Conjunto SV', normalized_status: 'active' }],
+        ads: [],
+      },
+    ],
+    opportunityScore: 80,
+    metaNativeRecommendations: [
+      {
+        recommendation_type: 'ADVANTAGE_PLUS_AUDIENCE',
+        recommendation_content: {
+          body: 'Amplía la audiencia automáticamente para capturar más leads.',
+        },
+        object_ids: ['adset_777'],
+        opportunity_score_lift: 6,
+        recommendation_signature: 'sig_abc_123456',
+      },
+    ],
+  });
+
+  const rec = out.recommendations.find((r) => r.source === 'meta_api');
+  assert.ok(rec);
+  assert.equal(rec.action_type, 'apply_meta_native');
+  assert.equal(rec.is_live_meta_action, true);
+  assert.equal(rec.meta_recommendation_signature, 'sig_abc_123456');
+  assert.equal(rec.campaign_id, '555001'); // Resolved from adset_777 via bundle!
+  assert.equal(out.summary.potential_opportunity_score, 86);
+});
+
+test('43. buildMetaCapiEventPayload complies with Meta Conversions API for CRM spec (unhashed lead_id, SHA-256 em/ph, system_generated, crm)', async () => {
+  const { buildMetaCapiEventPayload, buildDeterministicCapiEventId, sha256Hex } = mod;
+  const eventId = buildDeterministicCapiEventId('lead-uuid-123', 'Converted');
+  assert.equal(eventId, 'arias_capi:lead-uuid-123:converted');
+
+  // Cerrado and Cliente mapped to "Converted" produce identical deterministic event_id (zero double-count)
+  assert.equal(
+    buildDeterministicCapiEventId('lead-uuid-123', 'Converted'),
+    buildDeterministicCapiEventId('lead-uuid-123', 'Converted'),
+  );
+
+  const nowSec = 1796350000;
+  const res = await buildMetaCapiEventPayload({
+    event_name: 'Converted',
+    event_time: nowSec + 9999, // Future timestamp must be clamped to nowSec
+    event_id: eventId,
+    crm_status: 'Cerrado',
+    meta_leadgen_id: '1234567890123456',
+    email: '  Cliente@Empresa.COM ',
+    phone: '+503 7971-8911',
+    value: 1450.5,
+    currency: 'usd',
+    nowSec,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.event.action_source, 'system_generated');
+  assert.equal(res.event.event_name, 'Converted');
+  assert.equal(res.event.event_time, nowSec);
+  assert.equal(res.event.event_id, eventId);
+  assert.equal(res.event.user_data.lead_id, '1234567890123456'); // UNHASHED per Meta CAPI CRM spec
+  assert.deepEqual(res.event.user_data.em, [await sha256Hex('cliente@empresa.com')]);
+  assert.deepEqual(res.event.user_data.ph, [await sha256Hex('50379718911')]);
+  assert.equal(res.event.custom_data.event_source, 'crm');
+  assert.equal(res.event.custom_data.lead_event_source, 'Arias CRM');
+  assert.equal(res.event.custom_data.crm_stage, 'Cerrado');
+  assert.equal(res.event.custom_data.value, 1450.5);
+  assert.equal(res.event.custom_data.currency, 'USD');
+  assert.deepEqual(res.match_keys, { has_lead_id: true, has_email: true, has_phone: true });
+
+  // Rejects lead with zero usable match keys
+  const missing = await buildMetaCapiEventPayload({
+    event_name: 'QualifiedLead',
+    event_time: nowSec,
+    event_id: 'arias_capi:empty:qualified',
+    meta_leadgen_id: null,
+    email: 'not-an-email',
+    phone: '123',
+    nowSec,
+  });
+  assert.equal(missing.ok, false);
+});
+
+test('44. Multi-tenant CAPI helpers sanitize dataset IDs, stage maps, secret hints, and retry backoff cleanly', () => {
+  const {
+    normalizeMetaDatasetId,
+    sanitizeMetaCapiStageMap,
+    maskSecretTokenHint,
+    computeCapiRetryDelayMinutes,
+  } = mod;
+
+  assert.equal(normalizeMetaDatasetId(' 123456789012345 '), '123456789012345');
+  assert.equal(normalizeMetaDatasetId('abc-123'), '');
+  assert.equal(normalizeMetaDatasetId(''), '');
+
+  const sanitized = sanitizeMetaCapiStageMap({
+    'Lead calificado': { enabled: true, event_name: 'QualifiedLead!!', send_value: false },
+    Cerrado: { enabled: true, event_name: 'Converted', send_value: true },
+  });
+  assert.equal(sanitized['Lead calificado'].event_name, 'QualifiedLead');
+  assert.equal(sanitized.Cerrado.send_value, true);
+
+  assert.equal(maskSecretTokenHint('EAAGSuperSecretToken123456WXYZ'), '••••WXYZ');
+  assert.equal(maskSecretTokenHint(''), null);
+
+  assert.equal(computeCapiRetryDelayMinutes(1), 2);
+  assert.equal(computeCapiRetryDelayMinutes(2), 10);
+  assert.equal(computeCapiRetryDelayMinutes(5), 360);
+});
