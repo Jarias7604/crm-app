@@ -4,12 +4,49 @@ import { supabase } from '../services/supabase';
 import { queryClient } from '../lib/queryClient';
 import type { Profile, Role } from '../types';
 import { isPermissionAllowedByCompanyLicense } from '../utils/permissionNormalizer';
+import { mfaService } from '../services/mfaService';
+import {
+    evaluateMfaGate,
+    sanitizeMfaPolicy,
+    type AalLevel,
+    type MfaPolicy,
+} from '../utils/mfaPolicy';
+
+export interface AuthMfaState {
+    checked: boolean;
+    currentLevel: AalLevel;
+    nextLevel: AalLevel;
+    hasVerifiedFactor: boolean;
+    verifiedFactorId: string | null;
+    verifiedFactorName: string | null;
+    mfaAddonEnabled: boolean;
+    companyPolicy: MfaPolicy;
+    sessionTimeoutMinutes: number;
+    mustVerifyMfa: boolean;
+    mustEnrollMfa: boolean;
+}
+
+const DEFAULT_MFA_STATE: AuthMfaState = {
+    checked: false,
+    currentLevel: null,
+    nextLevel: null,
+    hasVerifiedFactor: false,
+    verifiedFactorId: null,
+    verifiedFactorName: null,
+    mfaAddonEnabled: false,
+    companyPolicy: 'off',
+    sessionTimeoutMinutes: 30,
+    mustVerifyMfa: false,
+    mustEnrollMfa: false,
+};
 
 interface AuthContextType {
     session: Session | null;
     user: User | null;
     profile: Profile | null;
     loading: boolean;
+    mfaState: AuthMfaState;
+    refreshMfaState: () => Promise<void>;
     signOut: () => Promise<void>;
     simulatedCompanyId: string | null;
     setSimulatedCompanyId: (id: string | null) => void;
@@ -23,6 +60,8 @@ const AuthContext = createContext<AuthContextType>({
     user: null,
     profile: null,
     loading: true,
+    mfaState: DEFAULT_MFA_STATE,
+    refreshMfaState: async () => { },
     signOut: async () => { },
     simulatedCompanyId: null,
     setSimulatedCompanyId: () => { },
@@ -52,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [profile, setProfile] = useState<Profile | null>(null);
     const [loading, setLoading] = useState(true);
+    const [mfaState, setMfaState] = useState<AuthMfaState>(DEFAULT_MFA_STATE);
     // SECURITY: Only read simulation state if user is super_admin.
     // localStorage persists between sessions — if a company_admin logs in after a super_admin
     // used the simulation debugger, they must NOT inherit the simulated company/role.
@@ -698,6 +738,106 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return run;
     };
 
+    const evaluateAndSetMfaState = async (
+        activeProfile: Profile | null,
+        hasSession: boolean,
+    ): Promise<AuthMfaState> => {
+        if (!hasSession) {
+            const cleared: AuthMfaState = { ...DEFAULT_MFA_STATE, checked: true };
+            setMfaState(cleared);
+            return cleared;
+        }
+
+        try {
+            const snap = await mfaService.getAssuranceAndFactors();
+            let mfaAddonEnabled = false;
+            let companyPolicy: MfaPolicy = 'off';
+            let sessionTimeoutMinutes = 30;
+
+            if (activeProfile?.company_id) {
+                try {
+                    const { data: compSec, error: compErr } = await supabase
+                        .from('companies')
+                        .select('mfa_addon_enabled, mfa_policy, session_timeout_minutes')
+                        .eq('id', activeProfile.company_id)
+                        .maybeSingle();
+
+                    if (!compErr && compSec) {
+                        mfaAddonEnabled = Boolean((compSec as any).mfa_addon_enabled);
+                        companyPolicy = sanitizeMfaPolicy((compSec as any).mfa_policy);
+                        const t = Number((compSec as any).session_timeout_minutes);
+                        if (Number.isFinite(t) && t >= 5 && t <= 480) {
+                            sessionTimeoutMinutes = Math.round(t);
+                        }
+                    }
+                } catch {
+                    // Fail-safe fallback if migration columns are not deployed yet
+                }
+            }
+
+            const isSimulating = Boolean(
+                localStorage.getItem('simulated_company_id') ||
+                localStorage.getItem('simulated_role'),
+            );
+
+            const decision = evaluateMfaGate({
+                currentLevel: snap.currentLevel,
+                nextLevel: snap.nextLevel,
+                hasVerifiedFactor: snap.hasVerifiedFactor,
+                mfaAddonEnabled,
+                companyPolicy,
+                userRole: activeProfile?.role,
+                isPlatformOwner: Boolean(activeProfile?.is_platform_owner),
+                isSimulating,
+            });
+
+            const primaryFactor = snap.verifiedTotpFactors[0] || null;
+            const nextState: AuthMfaState = {
+                checked: true,
+                currentLevel: snap.currentLevel,
+                nextLevel: snap.nextLevel,
+                hasVerifiedFactor: snap.hasVerifiedFactor,
+                verifiedFactorId: primaryFactor?.id || null,
+                verifiedFactorName: primaryFactor?.friendly_name || null,
+                mfaAddonEnabled,
+                companyPolicy,
+                sessionTimeoutMinutes,
+                mustVerifyMfa: decision.mustVerifyMfa,
+                mustEnrollMfa: decision.mustEnrollMfa,
+            };
+
+            if (decision.mustVerifyMfa) {
+                sessionStorage.removeItem('crm_cached_profile_v1');
+            }
+
+            setMfaState(nextState);
+            return nextState;
+        } catch {
+            const fallback: AuthMfaState = { ...DEFAULT_MFA_STATE, checked: true };
+            setMfaState(fallback);
+            return fallback;
+        }
+    };
+
+    const refreshMfaState = async () => {
+        const { data: { session: liveSession } } = await supabase.auth.getSession();
+        if (liveSession) {
+            setSession(liveSession);
+            setUser(liveSession.user ?? null);
+        }
+        await evaluateAndSetMfaState(profileRef.current, Boolean(liveSession));
+    };
+
+    useEffect(() => {
+        if (!session) {
+            setMfaState({ ...DEFAULT_MFA_STATE, checked: true });
+            return;
+        }
+        if (profile) {
+            evaluateAndSetMfaState(profile, true);
+        }
+    }, [session?.access_token, profile?.id, profile?.company_id, profile?.role]);
+
     const signOut = async () => {
         // Clear all cached queries, storage, and simulation state before signing out
         // This ensures the next user who logs in starts with a clean slate
@@ -713,12 +853,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile(null);
         setSession(null);
         setUser(null);
+        setMfaState({ ...DEFAULT_MFA_STATE, checked: true });
         await supabase.auth.signOut();
     };
 
     return (
         <AuthContext.Provider value={{
-            session, user, profile, loading, signOut,
+            session, user, profile, loading, mfaState, refreshMfaState, signOut,
             simulatedCompanyId, setSimulatedCompanyId: handleSetSimulatedCompanyId,
             simulatedRole, setSimulatedRole: handleSetSimulatedRole,
             revertSimulation: handleRevertSimulation

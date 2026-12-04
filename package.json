@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "audit:rls": "node scripts/audit-rls.cjs",
-    "test": "node --test scripts/verify-critical-invariants.mjs scripts/test-financials.mjs scripts/test-whatsapp-sync.mjs scripts/test-support-pulse.mjs scripts/test-timesheet-validation.mjs scripts/test-sheets-lead-intake.mjs scripts/test-lead-intake-profile.mjs scripts/test-lead-qualifier.mjs scripts/test-social-planning.mjs scripts/test-meta-ads.mjs scripts/test-meta-direct-intake.mjs scripts/test-ticket-workflow.mjs scripts/test-lead-status-sync.mjs scripts/test-followup-status.mjs scripts/test-client-requests.mjs scripts/test-lead-lifecycle.mjs",
+    "test": "node --test scripts/verify-critical-invariants.mjs scripts/test-financials.mjs scripts/test-whatsapp-sync.mjs scripts/test-support-pulse.mjs scripts/test-timesheet-validation.mjs scripts/test-sheets-lead-intake.mjs scripts/test-lead-intake-profile.mjs scripts/test-lead-qualifier.mjs scripts/test-social-planning.mjs scripts/test-meta-ads.mjs scripts/test-meta-direct-intake.mjs scripts/test-ticket-workflow.mjs scripts/test-lead-status-sync.mjs scripts/test-followup-status.mjs scripts/test-client-requests.mjs scripts/test-lead-lifecycle.mjs scripts/test-mfa-2fa.mjs",
     "verify:all": "npm test && npm run build"
   },
   "dependencies": {

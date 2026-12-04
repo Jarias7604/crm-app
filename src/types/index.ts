@@ -78,6 +78,9 @@ export interface Company {
     timezone?: string;
     allowed_permissions?: string[];
     parent_company_id?: string | null;
+    mfa_addon_enabled?: boolean;
+    mfa_policy?: 'off' | 'optional' | 'required_admins' | 'required_all';
+    session_timeout_minutes?: number;
 }
 
 export interface PermissionDefinition {

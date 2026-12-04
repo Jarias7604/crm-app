@@ -8,6 +8,9 @@ import { Input } from '../components/ui/Input';
 import { Eye, EyeOff, KeyRound, Mail } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { sanitizePostLoginNextPath } from '../lib/ticketWorkflow';
+import { useAuth } from '../auth/AuthProvider';
+import { mfaService } from '../services/mfaService';
+import { MfaChallengePanel } from '../components/auth/MfaChallengePanel';
 
 type LoginMode = 'password' | 'otp';
 
@@ -58,11 +61,13 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 1, delayMs = 1500): 
 
 export default function Login() {
     const { t } = useTranslation();
+    const { refreshMfaState, signOut } = useAuth();
     const [loginMode, setLoginMode] = useState<LoginMode>('password');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [otp, setOtp] = useState('');
     const [otpSent, setOtpSent] = useState(false);
+    const [mfaPending, setMfaPending] = useState<{ email: string; nextPath: string } | null>(null);
     
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -132,6 +137,12 @@ export default function Login() {
                     setLoading(false);
                     return;
                 }
+                const snap = await mfaService.getAssuranceAndFactors();
+                if ((snap.hasVerifiedFactor || snap.nextLevel === 'aal2') && snap.currentLevel !== 'aal2') {
+                    setMfaPending({ email: data.session.user.email || email.trim(), nextPath: postLoginPath });
+                    setLoading(false);
+                    return;
+                }
                 navigate(postLoginPath, { replace: true });
             } else {
                 navigate(postLoginPath, { replace: true });
@@ -197,6 +208,12 @@ export default function Login() {
                     setLoading(false);
                     return;
                 }
+                const snap = await mfaService.getAssuranceAndFactors();
+                if ((snap.hasVerifiedFactor || snap.nextLevel === 'aal2') && snap.currentLevel !== 'aal2') {
+                    setMfaPending({ email: data.session.user.email || email.trim(), nextPath: postLoginPath });
+                    setLoading(false);
+                    return;
+                }
                 navigate(postLoginPath, { replace: true });
             } else {
                 navigate(postLoginPath, { replace: true });
@@ -206,6 +223,30 @@ export default function Login() {
             setLoading(false);
         }
     };
+
+    if (mfaPending) {
+        return (
+            <MfaChallengePanel
+                variant="embedded-dark"
+                email={mfaPending.email}
+                onVerified={async () => {
+                    await refreshMfaState();
+                    navigate(mfaPending.nextPath, { replace: true });
+                }}
+                onRecovered={async () => {
+                    await refreshMfaState();
+                    navigate(mfaPending.nextPath, { replace: true });
+                }}
+                onCancel={async () => {
+                    await signOut();
+                    setMfaPending(null);
+                    setPassword('');
+                    setOtp('');
+                    setOtpSent(false);
+                }}
+            />
+        );
+    }
 
     return (
         <div className="space-y-6">

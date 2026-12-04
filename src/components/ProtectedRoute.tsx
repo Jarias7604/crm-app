@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../services/supabase';
 import { queryKeys } from '../lib/queryClient';
+import { MfaChallengePanel } from './auth/MfaChallengePanel';
+import { MfaSetupModal } from './auth/MfaSetupModal';
 
 export default function ProtectedRoute() {
-    const { session, loading, profile } = useAuth();
+    const { session, loading, profile, mfaState, refreshMfaState, signOut } = useAuth();
     const location = useLocation();
 
     const isSuperUser = profile?.role === 'super_admin' || Boolean((profile as any)?.is_platform_owner);
@@ -66,6 +68,53 @@ export default function ProtectedRoute() {
     // 🛑 SEGURIDAD CRÍTICA: Bloquear colaboradores pausados o inactivos
     if (profile && !isSuperUser && (profile.is_active === false || profile.status === 'inactive')) {
         return <Navigate to="/login?paused=true" replace />;
+    }
+
+    // 🛡️ DEFENSA EN PROFUNDIDAD 2FA (Anti-Bypass):
+    // Impide acceder por URL directa a cualquier vista del CRM si falta código AAL2
+    // o si la empresa exige 2FA obligatorio y el usuario aún no lo ha vinculado.
+    if (session && profile && !mfaState.checked) {
+        return (
+            <div className="flex items-center justify-center min-h-screen bg-[#07070c]">
+                <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+            </div>
+        );
+    }
+
+    if (session && mfaState.mustVerifyMfa) {
+        return (
+            <MfaChallengePanel
+                variant="fullscreen"
+                email={profile?.email || session.user?.email}
+                onVerified={async () => {
+                    await refreshMfaState();
+                }}
+                onRecovered={async () => {
+                    await refreshMfaState();
+                }}
+                onCancel={async () => {
+                    await signOut();
+                }}
+            />
+        );
+    }
+
+    if (session && mfaState.mustEnrollMfa) {
+        return (
+            <div className="min-h-screen bg-[#070914]">
+                <MfaSetupModal
+                    isOpen={true}
+                    forced={true}
+                    userEmail={profile?.email || session.user?.email}
+                    onCompleted={async () => {
+                        await refreshMfaState();
+                    }}
+                    onSignOut={async () => {
+                        await signOut();
+                    }}
+                />
+            </div>
+        );
     }
 
     const isBillingExemptRoute =

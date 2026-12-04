@@ -62,4 +62,10 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/meta-webhook/index.ts"
 
+[functions.mfa-management]
+enabled = true
+# Validates Supabase Auth JWT in code via callerClient.auth.getUser() (ES256-safe) + strict RBAC.
+verify_jwt = false
+entrypoint = "./functions/mfa-management/index.ts"
+
 

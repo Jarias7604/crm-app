@@ -4,10 +4,12 @@ import {
     Clock, User, FileText, Users, Megaphone, Building,
     ArrowUpDown, Eye, RefreshCw, Activity, Loader2,
     AlertTriangle, CheckCircle2, Edit3, Trash2,
-    LogIn, Upload, Download, Lock, Zap, ChevronDown, KeyRound, AlertCircle
+    LogIn, Upload, Download, Lock, Zap, ChevronDown, KeyRound, AlertCircle, ShieldCheck
 } from 'lucide-react';
 import { auditLogService, type AuditLogEntry, type AuditLogFilters } from '../../services/auditLog';
 import { supabase } from '../../services/supabase';
+import { MFA_AUDIT_EVENT_META, type MfaAuditLogRow } from '../../utils/mfaPolicy';
+import { SecurityHelpTip } from '../../components/ui/SecurityHelpTip';
 
 // === ACTION METADATA ===
 const ACTION_META: Record<string, { label: string; color: string; icon: any; bg: string }> = {
@@ -78,6 +80,10 @@ export default function AuditLog() {
     const [resetLogs, setResetLogs] = useState<any[]>([]);
     const [resetLoading, setResetLoading] = useState(true);
 
+    // 2FA Security Audit Log
+    const [mfaLogs, setMfaLogs] = useState<MfaAuditLogRow[]>([]);
+    const [mfaLoading, setMfaLoading] = useState(true);
+
     useEffect(() => {
         const loadResetLogs = async () => {
             setResetLoading(true);
@@ -89,7 +95,25 @@ export default function AuditLog() {
             setResetLogs(data || []);
             setResetLoading(false);
         };
+        const loadMfaLogs = async () => {
+            setMfaLoading(true);
+            try {
+                const { data, error } = await supabase
+                    .from('mfa_audit_logs')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(25);
+                if (!error && Array.isArray(data)) {
+                    setMfaLogs(data as MfaAuditLogRow[]);
+                }
+            } catch {
+                setMfaLogs([]);
+            } finally {
+                setMfaLoading(false);
+            }
+        };
         loadResetLogs();
+        loadMfaLogs();
     }, []);
 
     const pageSize = 50;
@@ -240,6 +264,95 @@ export default function AuditLog() {
                                 </div>
                             </div>
                         ))}
+                    </div>
+                )}
+            </div>
+
+            {/* === 2FA AUTHENTICATOR SECURITY AUDIT LOG === */}
+            <div className="bg-white rounded-[2rem] shadow-[0_8px_40px_rgb(0,0,0,0.03)] border border-emerald-100/80 overflow-hidden">
+                <div className="px-8 py-5 bg-emerald-50/40 border-b border-emerald-100 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center">
+                            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-1.5">
+                                <h2 className="text-[11px] font-black text-emerald-700 uppercase tracking-[0.2em]">
+                                    Auditoría de Seguridad 2FA (Autenticador)
+                                </h2>
+                                <SecurityHelpTip
+                                    title="Registro de eventos 2FA"
+                                    text="Registra automáticamente activaciones, usos de códigos de respaldo, cambios de política 2FA, activación del Add-on SaaS y reseteos hechos por Administradores."
+                                />
+                            </div>
+                            <p className="text-[10px] text-gray-400 font-medium">
+                                Trazabilidad completa de Microsoft Authenticator / Sophos Intercept X y políticas 2FA
+                            </p>
+                        </div>
+                    </div>
+                    {mfaLogs.length > 0 && (
+                        <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-widest">
+                            {mfaLogs.length} eventos
+                        </span>
+                    )}
+                </div>
+
+                {mfaLoading ? (
+                    <div className="py-10 flex justify-center">
+                        <Loader2 className="w-6 h-6 text-emerald-300 animate-spin" />
+                    </div>
+                ) : mfaLogs.length === 0 ? (
+                    <div className="py-10 flex flex-col items-center gap-2 text-gray-300">
+                        <ShieldCheck className="w-8 h-8" />
+                        <p className="text-[10px] font-black uppercase tracking-widest">Sin eventos 2FA registrados aún</p>
+                        <p className="text-[10px] text-gray-400">Activaciones, respaldos y reseteos 2FA aparecerán aquí automáticamente</p>
+                    </div>
+                ) : (
+                    <div className="divide-y divide-gray-50/80 max-h-[300px] overflow-y-auto scrollbar-thin scrollbar-thumb-emerald-100 scrollbar-track-transparent">
+                        {mfaLogs.map((log) => {
+                            const meta = MFA_AUDIT_EVENT_META[log.event_type] || {
+                                label: log.event_type,
+                                description: 'Evento 2FA',
+                                badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
+                            };
+                            return (
+                                <div key={log.id} className="px-8 py-3.5 flex items-center justify-between gap-6 hover:bg-emerald-50/20 transition-colors">
+                                    <div className="flex items-center gap-3.5 min-w-0">
+                                        <span className={`px-2.5 py-1 rounded-full text-[9.5px] font-black uppercase border shrink-0 ${meta.badgeClass}`}>
+                                            {meta.label}
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="text-[12px] font-bold text-gray-800 truncate">
+                                                <span className="text-[#4449AA]">{log.actor_email || 'Sistema'}</span>
+                                                {log.target_email && log.target_email !== log.actor_email && (
+                                                    <>
+                                                        <span className="text-gray-400 font-medium mx-1">→</span>
+                                                        <span className="text-gray-900">{log.target_email}</span>
+                                                    </>
+                                                )}
+                                                <span className="text-gray-400 font-medium ml-1.5">· {meta.description}</span>
+                                            </p>
+                                            <div className="flex items-center gap-3 mt-0.5 text-[10px] text-gray-400">
+                                                {log.actor_role && (
+                                                    <span className="uppercase font-black tracking-wider text-[9px]">
+                                                        {log.actor_role}
+                                                    </span>
+                                                )}
+                                                {log.ip_address && log.ip_address !== 'unknown' && (
+                                                    <span className="font-mono">IP: {log.ip_address}</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                                        <span className="text-[11px] font-bold text-gray-500">{timeAgo(log.created_at)}</span>
+                                        <span className="text-[9px] text-gray-400 font-mono">
+                                            {formatTime(log.created_at)}
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
             </div>

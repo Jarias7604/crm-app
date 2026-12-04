@@ -15,6 +15,7 @@ test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all webhook
     'meta-ads-insights',
     'client-requests-portal',
     'meta-webhook',
+    'mfa-management',
   ];
   for (const fn of requiredNoJwt) {
     // Strictly single-section regex ([^[]*) so it can NEVER cross into the next [functions.*] block
@@ -228,4 +229,54 @@ test('Invariant 7: External Client Portal NEVER flashes OAuth HTML text, CRM sid
   assert.ok(restoringPos > 0 && sessionErrPos > 0 && loginPos > 0, 'ClientRequestsPortal missing explicit viewState branches');
   assert.ok(restoringPos < loginPos, 'restoring_session branch MUST precede OTP login screen to prevent F5 login flash');
   assert.ok(sessionErrPos < loginPos, 'session_error branch MUST precede OTP login screen so transient errors do not flash login');
+});
+
+test('Invariant 8: Enterprise 2FA/MFA SaaS module enforces zero-exposure recovery hashes, tenant-isolated Admin RBAC, anti-bypass ProtectedRoute, and zero-regression defaults', () => {
+  const migration = read('supabase/migrations/20261204120000_enterprise_mfa_2fa_system.sql');
+  const fnIdx = read('supabase/functions/mfa-management/index.ts');
+  const protectedRoute = read('src/components/ProtectedRoute.tsx');
+  const loginSrc = read('src/pages/Login.tsx');
+
+  // 1. Zero-regression defaults & zero-exposure locks in SQL
+  assert.ok(
+    migration.includes("mfa_addon_enabled boolean NOT NULL DEFAULT false"),
+    'companies.mfa_addon_enabled must default to false (zero regression for existing tenants)',
+  );
+  assert.ok(
+    migration.includes("mfa_policy text NOT NULL DEFAULT 'off'"),
+    "companies.mfa_policy must default to 'off' (zero lockout for existing tenants)",
+  );
+  assert.ok(
+    migration.includes('REVOKE ALL ON public.user_mfa_recovery_codes FROM PUBLIC, anon, authenticated'),
+    'user_mfa_recovery_codes must revoke all browser/PostgREST access so salted hashes never leak',
+  );
+  assert.ok(
+    migration.includes('REVOKE ALL ON public.user_mfa_recovery_attempts FROM PUBLIC, anon, authenticated'),
+    'user_mfa_recovery_attempts must revoke all browser/PostgREST access',
+  );
+  assert.ok(
+    migration.includes('EXCEPTION WHEN OTHERS THEN'),
+    'is_mfa_satisfied_for_company() must fail safely without breaking unrelated queries',
+  );
+
+  // 2. Edge Function JWT validation, rate-limit, constant-time compare, and strict RBAC
+  assert.ok(fnIdx.includes('callerClient.auth.getUser()'), 'mfa-management must validate Supabase JWT via getUser()');
+  assert.ok(fnIdx.includes('canAdminResetTargetMfa('), 'admin_reset_user_mfa must enforce tenant-isolated RBAC');
+  assert.ok(fnIdx.includes('validateCompanyPolicyUpdate('), 'update_company_mfa_policy must validate RBAC & add-on');
+  assert.ok(fnIdx.includes('evaluateRecoveryRateLimit('), 'consume_recovery_code must enforce anti-bruteforce rate limit');
+  assert.ok(fnIdx.includes('constantTimeEqual('), 'consume_recovery_code must compare hashes in constant time');
+  const togglePos = fnIdx.indexOf('action === "toggle_company_mfa_addon"');
+  assert.ok(togglePos > 0, 'mfa-management must implement toggle_company_mfa_addon');
+  assert.ok(
+    fnIdx.slice(togglePos, togglePos + 300).includes('if (!callerIsSuper)'),
+    'toggle_company_mfa_addon must be restricted strictly to Super Admin',
+  );
+
+  // 3. Anti-bypass guard in ProtectedRoute & 2-step flow in Login
+  const verifyPos = protectedRoute.indexOf('mfaState.mustVerifyMfa');
+  const enrollPos = protectedRoute.indexOf('mfaState.mustEnrollMfa');
+  const outletPos = protectedRoute.indexOf('<Outlet />');
+  assert.ok(verifyPos > 0 && enrollPos > 0 && outletPos > 0, 'ProtectedRoute must guard both mustVerifyMfa and mustEnrollMfa');
+  assert.ok(verifyPos < outletPos && enrollPos < outletPos, 'MFA gates MUST execute before rendering <Outlet />');
+  assert.ok(loginSrc.includes('<MfaChallengePanel'), 'Login.tsx must render MfaChallengePanel for step-2 AAL2 verification');
 });

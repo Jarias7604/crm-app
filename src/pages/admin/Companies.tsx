@@ -10,6 +10,8 @@ import {
     Plus,
     Building,
     Shield,
+    ShieldCheck,
+    RotateCcw,
     User,
     FileText,
     Calendar,
@@ -38,6 +40,9 @@ import {
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { useAriasTables } from '../../hooks/useAriasTables';
+import { SecurityHelpTip } from '../../components/ui/SecurityHelpTip';
+import { mfaService } from '../../services/mfaService';
+import { MFA_POLICY_META, type MfaPolicy } from '../../utils/mfaPolicy';
 
 const MODULES_CONFIG = [
     { key: 'leads', label: 'Leads (CRM)', icon: User, color: 'text-blue-600', bg: 'bg-blue-50' },
@@ -79,6 +84,9 @@ export default function Companies() {
         address: '',
         max_users: 5,
         allowed_permissions: PLAN_DEFAULT_MODULES['active'] as string[],
+        mfa_addon_enabled: false,
+        mfa_policy: 'off' as MfaPolicy,
+        session_timeout_minutes: 30,
         admin_email: '',
         admin_password: '',
         admin_full_name: ''
@@ -94,6 +102,7 @@ export default function Companies() {
     const [showPasswordPanel, setShowPasswordPanel] = useState(false);
     const [newPassword, setNewPassword] = useState('');
     const [isResettingPassword, setIsResettingPassword] = useState(false);
+    const [isResettingMember2fa, setIsResettingMember2fa] = useState(false);
     const [isSendingEmailLink, setIsSendingEmailLink] = useState(false);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [deleteConfirm, setDeleteConfirm] = useState<{ company: Company; typedName: string; loading: boolean } | null>(null);
@@ -137,6 +146,9 @@ export default function Companies() {
                     address: companyToEdit.address || '',
                     max_users: companyToEdit.max_users || 5,
                     allowed_permissions: companyToEdit.allowed_permissions || [],
+                    mfa_addon_enabled: Boolean(companyToEdit.mfa_addon_enabled),
+                    mfa_policy: (companyToEdit.mfa_policy as MfaPolicy) || 'off',
+                    session_timeout_minutes: companyToEdit.session_timeout_minutes || 30,
                     admin_email: '',
                     admin_password: '',
                     admin_full_name: ''
@@ -162,8 +174,26 @@ export default function Companies() {
         e.preventDefault();
         try {
             if (editingCompanyId) {
-                const { admin_email, admin_password, admin_full_name, ...companyData } = formData;
-                await adminService.updateCompany(editingCompanyId, companyData);
+                const {
+                    admin_email,
+                    admin_password,
+                    admin_full_name,
+                    mfa_addon_enabled,
+                    mfa_policy,
+                    session_timeout_minutes,
+                    ...baseCompanyData
+                } = formData;
+                const existingCompany = companies.find(c => c.id === editingCompanyId);
+                const hasMfaColumns = existingCompany && 'mfa_addon_enabled' in existingCompany;
+                const companyPayload: Partial<Company> = hasMfaColumns
+                    ? {
+                        ...baseCompanyData,
+                        mfa_addon_enabled,
+                        mfa_policy: mfa_addon_enabled ? mfa_policy : 'off',
+                        session_timeout_minutes: Math.max(5, Math.min(480, Number(session_timeout_minutes) || 30)),
+                    }
+                    : baseCompanyData;
+                await adminService.updateCompany(editingCompanyId, companyPayload);
 
                 if (editingMemberId) {
                     const profileUpdates: any = {};
@@ -210,7 +240,7 @@ export default function Companies() {
                     setActiveTab('admin');
                     return;
                 }
-                await adminService.provisionNewTenant({
+                const provisioned = await adminService.provisionNewTenant({
                     company_name: formData.name,
                     company_license_status: formData.license_status,
                     company_tax_id: formData.tax_id || null,
@@ -222,6 +252,18 @@ export default function Companies() {
                     admin_password: formData.admin_password,
                     admin_full_name: formData.admin_full_name || null
                 });
+                const createdCompanyId = (provisioned as any)?.company_id;
+                if (createdCompanyId && formData.mfa_addon_enabled) {
+                    try {
+                        await adminService.updateCompany(createdCompanyId, {
+                            mfa_addon_enabled: true,
+                            mfa_policy: formData.mfa_policy === 'off' ? 'optional' : formData.mfa_policy,
+                            session_timeout_minutes: Math.max(5, Math.min(480, Number(formData.session_timeout_minutes) || 30)),
+                        });
+                    } catch {
+                        // Non-blocking if migration columns not yet pushed
+                    }
+                }
                 toast.success('🎉 Empresa y administrador creados correctamente');
             }
             setIsModalOpen(false);
@@ -253,6 +295,9 @@ export default function Companies() {
             address: '',
             max_users: 5,
             allowed_permissions: PLAN_DEFAULT_MODULES['active'],
+            mfa_addon_enabled: false,
+            mfa_policy: 'off',
+            session_timeout_minutes: 30,
             admin_email: '',
             admin_password: '',
             admin_full_name: ''
@@ -330,6 +375,27 @@ export default function Companies() {
             toast.error(`❌ ${error.message}`, { duration: 10000 });
         } finally {
             setIsResettingPassword(false);
+        }
+    };
+
+    const handleResetAdmin2fa = async () => {
+        if (!editingMemberId) return;
+        const member = companyMembers.find(m => m.id === editingMemberId);
+        const confirmed = window.confirm(
+            `¿Restablecer el 2FA de ${member?.full_name || member?.email || 'este administrador'}? Deberá vincular su autenticador nuevamente.`,
+        );
+        if (!confirmed) return;
+        setIsResettingMember2fa(true);
+        try {
+            const res = await mfaService.adminResetUserMfa(
+                editingMemberId,
+                'Restablecimiento por Super Admin desde panel Empresas',
+            );
+            toast.success(`✅ ${res.message}`, { duration: 6000 });
+        } catch (err: any) {
+            toast.error(`❌ ${err?.message || 'Error al restablecer 2FA'}`, { duration: 8000 });
+        } finally {
+            setIsResettingMember2fa(false);
         }
     };
 
@@ -470,7 +536,18 @@ export default function Companies() {
                                                     <Building className="w-4 h-4" />
                                                 </div>
                                                 <div className="min-w-0">
-                                                    <div className="text-sm font-bold text-slate-900 truncate" title={company.name}>{company.name}</div>
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                        <div className="text-sm font-bold text-slate-900 truncate" title={company.name}>{company.name}</div>
+                                                        {company.mfa_addon_enabled && (
+                                                            <span
+                                                                title={`Add-on Seguridad 2FA activo (${MFA_POLICY_META[(company.mfa_policy as MfaPolicy) || 'off']?.shortLabel || 'Activo'})`}
+                                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase shrink-0"
+                                                            >
+                                                                <ShieldCheck className="w-2.5 h-2.5" />
+                                                                2FA
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     <div className="text-[11px] text-slate-400 truncate">Desde {format(new Date(company.created_at), 'MM/yyyy')}</div>
                                                 </div>
                                             </div>
@@ -527,6 +604,9 @@ export default function Companies() {
                                                             address: company.address || '',
                                                             max_users: company.max_users || 5,
                                                             allowed_permissions: Array.isArray(company.allowed_permissions) ? company.allowed_permissions : [],
+                                                            mfa_addon_enabled: Boolean(company.mfa_addon_enabled),
+                                                            mfa_policy: (company.mfa_policy as MfaPolicy) || 'off',
+                                                            session_timeout_minutes: company.session_timeout_minutes || 30,
                                                             admin_email: '',
                                                             admin_password: '',
                                                             admin_full_name: ''
@@ -701,7 +781,95 @@ export default function Companies() {
 
                                 {/* ── Tab: Licencias ── */}
                                 {activeTab === 'license' && (
-                                    <div className="space-y-3">
+                                    <div className="space-y-4">
+                                        {/* Commercial SaaS Add-on: Corporate 2FA Security */}
+                                        <div className={`rounded-2xl border p-4 transition-all ${formData.mfa_addon_enabled ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="flex items-start gap-2.5">
+                                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${formData.mfa_addon_enabled ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-400'}`}>
+                                                        <ShieldCheck className="w-4.5 h-4.5" />
+                                                    </div>
+                                                    <div>
+                                                        <div className="flex items-center gap-1.5">
+                                                            <p className="text-xs font-black text-slate-900">Add-on Comercial: Seguridad 2FA (TOTP)</p>
+                                                            <SecurityHelpTip
+                                                                title="Control comercial del Add-on 2FA"
+                                                                text="Al activar este complemento para una empresa cliente, su Administrador podrá habilitar Microsoft Authenticator y Sophos Intercept X Mobile en Equipo → Seguridad 2FA."
+                                                                bullets={[
+                                                                    'Si lo desactivas, la política vuelve a "Desactivado" para evitar bloqueos.',
+                                                                    'Incluye 8 códigos de respaldo y cierre configurable por inactividad.',
+                                                                ]}
+                                                            />
+                                                        </div>
+                                                        <p className="text-[11px] text-slate-500 mt-0.5">
+                                                            Microsoft Authenticator &amp; Sophos Intercept X Mobile · Estándar RFC 6238
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setFormData(prev => {
+                                                            const nextEnabled = !prev.mfa_addon_enabled;
+                                                            return {
+                                                                ...prev,
+                                                                mfa_addon_enabled: nextEnabled,
+                                                                mfa_policy: nextEnabled
+                                                                    ? (prev.mfa_policy === 'off' ? 'optional' : prev.mfa_policy)
+                                                                    : 'off',
+                                                            };
+                                                        })
+                                                    }
+                                                    className={`h-8 px-3 rounded-xl text-[11px] font-black uppercase tracking-wider shrink-0 transition-all cursor-pointer ${
+                                                        formData.mfa_addon_enabled
+                                                            ? 'bg-emerald-600 text-white shadow-sm'
+                                                            : 'bg-white border border-slate-300 text-slate-600 hover:border-[#4449AA]'
+                                                    }`}
+                                                >
+                                                    {formData.mfa_addon_enabled ? '● Activo' : 'Activar'}
+                                                </button>
+                                            </div>
+
+                                            {formData.mfa_addon_enabled && (
+                                                <div className="mt-3 pt-3 border-t border-emerald-200/70 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                    <div>
+                                                        <label className="block text-[10px] font-black uppercase tracking-wider text-emerald-900 mb-1">
+                                                            Política 2FA inicial
+                                                        </label>
+                                                        <select
+                                                            value={formData.mfa_policy}
+                                                            onChange={(e) => setFormData(prev => ({ ...prev, mfa_policy: e.target.value as MfaPolicy }))}
+                                                            className="w-full h-9 px-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                                                        >
+                                                            <option value="off">Desactivado</option>
+                                                            <option value="optional">Opcional por usuario</option>
+                                                            <option value="required_admins">Obligatorio Administradores</option>
+                                                            <option value="required_all">Obligatorio Todo el equipo</option>
+                                                        </select>
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-[10px] font-black uppercase tracking-wider text-emerald-900 mb-1">
+                                                            Cierre por inactividad (min)
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min={5}
+                                                            max={480}
+                                                            value={formData.session_timeout_minutes}
+                                                            onChange={(e) =>
+                                                                setFormData(prev => ({
+                                                                    ...prev,
+                                                                    session_timeout_minutes: Math.max(5, Math.min(480, parseInt(e.target.value || '30', 10) || 30)),
+                                                                }))
+                                                            }
+                                                            className="w-full h-9 px-3 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
                                         <div className="flex items-center justify-between">
                                             <p className="text-[11px] text-slate-400">Activa o desactiva los módulos de esta empresa</p>
                                             <span className="text-[11px] font-bold text-[#4449AA] bg-indigo-50 px-2 py-0.5 rounded-full">{formData.allowed_permissions?.length || 0}/{MODULES_CONFIG.length}</span>
@@ -779,9 +947,14 @@ export default function Companies() {
                                                     </div>
                                                 </div>
                                                 {!showPasswordPanel ? (
-                                                    <button type="button" onClick={handleOpenPasswordPanel} className="flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-[#4449AA] transition-colors px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 hover:border-indigo-200">
-                                                        <Lock className="w-3.5 h-3.5" /> Restablecer contraseña
-                                                    </button>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <button type="button" onClick={handleOpenPasswordPanel} className="flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-[#4449AA] transition-colors px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 hover:border-indigo-200">
+                                                            <Lock className="w-3.5 h-3.5" /> Restablecer contraseña
+                                                        </button>
+                                                        <button type="button" disabled={isResettingMember2fa} onClick={handleResetAdmin2fa} className="flex items-center gap-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors px-3 py-2 bg-emerald-50/50 rounded-xl border border-emerald-200 disabled:opacity-50">
+                                                            {isResettingMember2fa ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />} Restablecer 2FA
+                                                        </button>
+                                                    </div>
                                                 ) : (
                                                     <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
                                                         <div className="flex items-center justify-between">

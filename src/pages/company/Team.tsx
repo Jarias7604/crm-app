@@ -5,7 +5,7 @@ import type { Profile, CustomRole, Role, Company } from '../../types';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { CustomSelect } from '../../components/ui/CustomSelect';
-import { Plus, Search, Trash2, Edit2, Shield, ShieldAlert, Loader2, Camera, Calendar, X, MessageSquare, Megaphone, User, Users, Lock, FileText, Tag, Package, Layers, Building, CreditCard, XCircle, KeyRound, Copy, History, AlertCircle, Send, BarChart3, Check, PauseCircle, PlayCircle, ArrowRight, UserCheck, AlertTriangle } from 'lucide-react';
+import { Plus, Search, Trash2, Edit2, Shield, ShieldAlert, ShieldCheck, RotateCcw, Loader2, Camera, Calendar, X, MessageSquare, Megaphone, User, Users, Lock, FileText, Tag, Package, Layers, Building, CreditCard, XCircle, KeyRound, Copy, History, AlertCircle, Send, BarChart3, Check, PauseCircle, PlayCircle, ArrowRight, UserCheck, AlertTriangle } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { storageService } from '../../services/storage';
@@ -15,10 +15,12 @@ import Switch from '../../components/ui/Switch';
 import { CustomDatePicker } from '../../components/ui/CustomDatePicker';
 import RoleManager from './RoleManager'; // kept for legacy — tab now redirects to /company/permissions
 import { Link } from 'react-router-dom';
+import { CompanyMfaSecurityPanel } from '../../components/company/CompanyMfaSecurityPanel';
+import { mfaService } from '../../services/mfaService';
 
 
 type TabType = 'general' | 'security';
-type MainTabType = 'team' | 'roles';
+type MainTabType = 'team' | 'roles' | 'security2fa';
 
 export default function Team() {
     const [mainTab, setMainTab] = useState<MainTabType>('team');
@@ -53,6 +55,8 @@ export default function Team() {
     const [isSaving, setIsSaving] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
     const [isResettingPassword, setIsResettingPassword] = useState(false);
+    const [isResetting2fa, setIsResetting2fa] = useState(false);
+    const [mfaEnabledByUser, setMfaEnabledByUser] = useState<Record<string, boolean>>({});
     const [isSendingEmailLink, setIsSendingEmailLink] = useState(false);
     const [showPasswordPanel, setShowPasswordPanel] = useState(false);
     const [newPassword, setNewPassword] = useState('');
@@ -81,8 +85,26 @@ export default function Team() {
     useEffect(() => {
         if (myProfile?.company_id) {
             loadData();
+            const isAdminUser =
+                myProfile.role === 'super_admin' ||
+                myProfile.role === 'company_admin' ||
+                Boolean(myProfile.is_platform_owner);
+            if (isAdminUser) {
+                mfaService
+                    .getCompanyMfaStatus(myProfile.company_id)
+                    .then((res) => {
+                        const map: Record<string, boolean> = {};
+                        (res.users || []).forEach((u) => {
+                            map[u.user_id] = u.has_totp;
+                        });
+                        setMfaEnabledByUser(map);
+                    })
+                    .catch(() => {
+                        // Non-blocking: degrades cleanly if mfa-management is not yet deployed
+                    });
+            }
         }
-    }, [myProfile?.company_id]);
+    }, [myProfile?.company_id, myProfile?.role]);
 
     const loadData = async () => {
         if (!myProfile?.company_id) return;
@@ -480,6 +502,27 @@ export default function Team() {
         }
     };
 
+    const handleResetMember2fa = async () => {
+        if (!editingMember || !isAdmin) return;
+        const confirmed = window.confirm(
+            `¿Restablecer el doble factor (2FA) de ${editingMember.full_name || editingMember.email}?\n\nSe eliminará su app autenticadora actual y sus códigos de respaldo. Deberá vincular su nuevo celular al ingresar.`,
+        );
+        if (!confirmed) return;
+        setIsResetting2fa(true);
+        try {
+            const res = await mfaService.adminResetUserMfa(
+                editingMember.id,
+                'Restablecimiento desde modal de colaborador',
+            );
+            toast.success(`✅ ${res.message}`, { duration: 6000 });
+            setMfaEnabledByUser(prev => ({ ...prev, [editingMember.id]: false }));
+        } catch (err: any) {
+            toast.error(`❌ ${err?.message || 'No se pudo restablecer el 2FA'}`, { duration: 8000 });
+        } finally {
+            setIsResetting2fa(false);
+        }
+    };
+
     const RoleBadge = ({ member }: { member: Profile }) => {
         const customRole = customRoles.find(r => r.id === member.custom_role_id);
         const name = customRole ? customRole.name : (member.role === 'super_admin' ? 'SUPER ADMIN' : (member.role === 'company_admin' ? 'ADMINISTRADOR' : 'AGENTE DE VENTAS'));
@@ -535,8 +578,27 @@ export default function Team() {
                         <Shield className="w-3.5 h-3.5" />
                         Perfiles de Acceso
                     </button>
+                    {isAdmin && (
+                        <button
+                            onClick={() => setMainTab('security2fa')}
+                            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                mainTab === 'security2fa' ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-400 hover:text-gray-600'
+                            }`}
+                        >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Seguridad 2FA
+                        </button>
+                    )}
                 </div>
             </header>
+
+            {mainTab === 'security2fa' && isAdmin && myProfile?.company_id && (
+                <CompanyMfaSecurityPanel
+                    companyId={myProfile.company_id}
+                    isSuperAdmin={myProfile.role === 'super_admin' || Boolean(myProfile.is_platform_owner)}
+                    onStatusLoaded={setMfaEnabledByUser}
+                />
+            )}
 
             {/* Perfiles de Acceso Tab — redirects to the unified Permissions page */}
             {mainTab === 'roles' && (
@@ -896,6 +958,12 @@ export default function Team() {
                                                         <span className="flex flex-shrink-0 items-center gap-1 px-1.5 py-0.5 rounded pl-1 bg-sky-50 text-sky-600 border border-sky-100/50" title="Bot de Telegram conectado">
                                                             <Send className="w-2.5 h-2.5" />
                                                             <span className="text-[8px] font-black uppercase tracking-widest">Activo</span>
+                                                        </span>
+                                                    )}
+                                                    {mfaEnabledByUser[member.id] && (
+                                                        <span className="flex flex-shrink-0 items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70" title="Autenticación de doble factor (2FA) activa">
+                                                            <ShieldCheck className="w-2.5 h-2.5" />
+                                                            <span className="text-[8px] font-black uppercase tracking-widest">2FA</span>
                                                         </span>
                                                     )}
                                                 </div>
@@ -1387,6 +1455,18 @@ export default function Team() {
                                 <KeyRound className="w-4 h-4" />
                                 Cambiar Contraseña
                             </button>
+                            {isAdmin && editingMember && (editingMember.role !== 'super_admin' || myProfile?.role === 'super_admin' || myProfile?.is_platform_owner) && (
+                                <button
+                                    type="button"
+                                    disabled={isResetting2fa}
+                                    onClick={handleResetMember2fa}
+                                    title="Restablecer app autenticadora (2FA) si el usuario cambió o perdió su celular"
+                                    className="h-14 px-5 rounded-2xl font-black text-[11px] uppercase tracking-widest border border-emerald-200 text-emerald-700 hover:bg-emerald-50 transition-all flex items-center gap-2 disabled:opacity-50"
+                                >
+                                    {isResetting2fa ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />}
+                                    Reset 2FA
+                                </button>
+                            )}
                             <Button
                                 form="edit-form-master"
                                 type="submit"
