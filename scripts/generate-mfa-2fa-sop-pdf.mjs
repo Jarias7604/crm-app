@@ -229,7 +229,7 @@ const hdr = (code = 'SOP-COM-2026-10 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Seguridad SaaS · Autenticación de Doble Factor (2FA / TOTP) / Versión 1.0</span>
+    <span>Seguridad SaaS · Autenticación de Doble Factor (2FA / TOTP) / Versión 1.1</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -249,7 +249,7 @@ const html = `${commonHead('SOP-COM-2026-10 — Módulo SaaS de Seguridad 2FA (T
       <div class="kicker" style="margin-top:14px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-10</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.0 · Módulo Add-on Comercial 2FA (TOTP) + 8 Códigos de Respaldo + Auditoría + Timeout Configurable</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.1 · Add-on Comercial 2FA (TOTP) + 8 Códigos de Respaldo + Perfil SaaS Limpio + Auditoría</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Validado en entorno aislado con 239 pruebas automatizadas y QA E2E en navegador)</td></tr>
         <tr><td class="kv-key">Estándar técnico</td><td class="kv-val">TOTP RFC 6238 (códigos temporales de 6 dígitos cada 30 s) sobre Supabase Auth (<code>AAL1 → AAL2</code>)</td></tr>
         <tr><td class="kv-key">Apps compatibles</td><td class="kv-val"><strong>Microsoft Authenticator</strong>, <strong>Sophos Intercept X for Mobile</strong> (función Authenticator), Google Authenticator, Authy y 1Password — 100% web (PC y móvil responsive)</td></tr>
@@ -274,7 +274,8 @@ const html = `${commonHead('SOP-COM-2026-10 — Módulo SaaS de Seguridad 2FA (T
           <tr><th style="width:14%;">Versión</th><th style="width:18%;">Fecha</th><th style="width:68%;">Descripción de implementación</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>1.0</strong></td><td>04 dic 2026</td><td>Lanzamiento integral: Add-on SaaS multi-tenant (<code>mfa_addon_enabled</code>), políticas granulares, asistente guiado QR + clave manual con iconos de ayuda <code>?</code>, 8 códigos de respaldo (hash SHA-256), barrera anti-bypass <code>ProtectedRoute</code>, reseteo admin auditado e <strong>Invariant 8</strong> de cero regresiones.</td></tr>
+          <tr><td><strong>1.0</strong></td><td>04 dic 2026</td><td>Lanzamiento integral en producción: Add-on SaaS multi-tenant (<code>mfa_addon_enabled</code>), políticas granulares, asistente QR + clave manual con iconos <code>?</code>, 8 códigos de respaldo (SHA-256), <code>ProtectedRoute</code> anti-bypass, reseteo admin auditado e <strong>Invariant 8</strong>.</td></tr>
+          <tr><td><strong>1.1</strong></td><td>04 dic 2026</td><td>Limpieza ejecutiva del menú Perfil (<code>UserProfileModal</code>): se removió el bloque legacy de Notificaciones Telegram para dejar foco limpio en <strong>Seguridad 2FA</strong> y <strong>Cerrar sesión</strong> (sin alterar base de datos ni backend).</td></tr>
         </tbody>
       </table>
 

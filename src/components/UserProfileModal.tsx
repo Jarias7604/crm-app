@@ -1,11 +1,8 @@
 import { useState, useEffect } from 'react';
 import {
   X,
-  Send,
-  CheckCircle2,
   Loader2,
   LogOut,
-  ExternalLink,
   ShieldCheck,
   ShieldOff,
   KeyRound,
@@ -15,7 +12,6 @@ import {
   Lock,
   RefreshCw,
 } from 'lucide-react';
-import { supabase } from '../services/supabase';
 import { useAuth } from '../auth/AuthProvider';
 import toast from 'react-hot-toast';
 import { mfaService } from '../services/mfaService';
@@ -33,9 +29,6 @@ interface UserProfileModalProps {
 
 export default function UserProfileModal({ isOpen, onClose }: UserProfileModalProps) {
   const { profile, mfaState, refreshMfaState, signOut } = useAuth();
-  const [telegramId, setTelegramId] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   // 2FA UI states
   const [setupOpen, setSetupOpen] = useState(false);
@@ -51,16 +44,6 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
     setFreshBackupCodes(null);
     setConfirmDisable2fa(false);
 
-    // Load current telegram_chat_id
-    supabase
-      .from('profiles')
-      .select('telegram_chat_id')
-      .eq('id', profile.id)
-      .single()
-      .then(({ data }) => {
-        if (data?.telegram_chat_id) setTelegramId(data.telegram_chat_id);
-      });
-
     // Load remaining recovery codes if user has 2FA active
     if (mfaState.hasVerifiedFactor) {
       mfaService.getMyRecoverySummary().then((cnt) => setRemainingBackupCodes(cnt));
@@ -68,25 +51,6 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
       setRemainingBackupCodes(null);
     }
   }, [isOpen, profile, mfaState.hasVerifiedFactor]);
-
-  const handleSave = async () => {
-    if (!profile) return;
-    setSaving(true);
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ telegram_chat_id: telegramId.trim() || null })
-        .eq('id', profile.id);
-      if (error) throw error;
-      setSaved(true);
-      toast.success('✅ Preferencias guardadas');
-      setTimeout(() => setSaved(false), 2500);
-    } catch {
-      toast.error('Error al guardar');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const handleLogout = async () => {
     await signOut();
@@ -187,7 +151,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
         </div>
 
         {/* Content */}
-        <div className="p-4 sm:p-5 space-y-4 sm:space-y-5 overflow-y-auto">
+        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
 
           {/* ─── Security 2FA Section ────────────────────────────────────── */}
           <div className="space-y-2.5">
@@ -346,74 +310,6 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
                 )}
               </div>
             )}
-          </div>
-
-          {/* Divider */}
-          <div className="border-t border-gray-100" />
-
-          {/* Telegram Section */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Send className="w-4 h-4 text-[#229ED9]" />
-              <p className="text-xs font-black text-gray-800 uppercase tracking-wide">Notificaciones Telegram</p>
-            </div>
-
-            {/* Instructions */}
-            <div className="bg-sky-50/70 border border-sky-100 rounded-2xl p-3 space-y-1.5 text-slate-700">
-              <p className="text-[11px] text-[#229ED9] font-black">¿Cómo vincular tu Telegram?</p>
-              <ol className="text-[11px] text-slate-600 space-y-1 list-decimal list-inside font-medium">
-                <li>Abre Telegram en tu celular</li>
-                <li>Busca el bot oficial <strong>@userinfobot</strong></li>
-                <li>Presiona <strong>Start</strong> o envíale un mensaje</li>
-                <li>Copia el número que aparece en <strong>Id:</strong></li>
-              </ol>
-              <a
-                href="https://t.me/userinfobot"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] text-[#229ED9] font-bold hover:underline mt-1"
-              >
-                Abrir @userinfobot en Telegram <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wide">
-                Tu Telegram Chat ID
-              </label>
-              <input
-                type="text"
-                value={telegramId}
-                onChange={e => setTelegramId(e.target.value.replace(/\D/g, ''))}
-                placeholder="Ej: 847291034"
-                className="w-full text-sm border border-gray-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#4449AA]/20 focus:border-[#4449AA] bg-white font-mono shadow-2xs"
-              />
-              {telegramId ? (
-                <p className="text-[10px] text-emerald-600 font-bold flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                  Las alertas de leads y cierres calientes llegarán a este Telegram
-                </p>
-              ) : (
-                <p className="text-[10px] text-slate-400">
-                  Ingresa tu Chat ID para recibir alertas instantáneas cuando un lead esté listo para cerrar.
-                </p>
-              )}
-            </div>
-
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#4449AA] hover:bg-[#383d8f] text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-100 cursor-pointer disabled:opacity-60"
-            >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : saved ? (
-                <CheckCircle2 className="w-4 h-4" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-              {saved ? '¡Guardado con éxito!' : 'Guardar Telegram ID'}
-            </button>
           </div>
 
           {/* Divider */}
