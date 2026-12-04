@@ -908,9 +908,52 @@ export interface AiCampaignProposal {
 
 export const metaAdsService = {
     async invoke<T = any>(body: Record<string, any>): Promise<T> {
-        const { data, error } = await supabase.functions.invoke('meta-ads-insights', { body });
+        const getFreshToken = async (forceRefresh = false): Promise<string | null> => {
+            try {
+                if (forceRefresh) {
+                    const { data: refreshed } = await supabase.auth.refreshSession();
+                    return refreshed.session?.access_token || null;
+                }
+                const { data: current } = await supabase.auth.getSession();
+                const sess = current.session;
+                if (!sess?.access_token) {
+                    const { data: refreshed } = await supabase.auth.refreshSession();
+                    return refreshed.session?.access_token || null;
+                }
+                const nowSec = Math.floor(Date.now() / 1000);
+                if (sess.expires_at && sess.expires_at - nowSec < 60) {
+                    const { data: refreshed } = await supabase.auth.refreshSession();
+                    return refreshed.session?.access_token || sess.access_token;
+                }
+                return sess.access_token;
+            } catch {
+                return null;
+            }
+        };
+
+        const runOnce = async (token: string | null) =>
+            supabase.functions.invoke('meta-ads-insights', {
+                body,
+                ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+            });
+
+        const initialToken = await getFreshToken(false);
+        let { data, error } = await runOnce(initialToken);
+
+        // If 401 (stale/rotated JWT after tab idle or reload), refresh session once and retry cleanly
+        const errStatus = Number((error as any)?.context?.status || 0);
+        if (error && errStatus === 401) {
+            const refreshedToken = await getFreshToken(true);
+            if (refreshedToken && refreshedToken !== initialToken) {
+                const retry = await runOnce(refreshedToken);
+                data = retry.data;
+                error = retry.error;
+            }
+        }
+
         if (error) {
             let detailedMessage = '';
+            let authReason = '';
             let needsWrite = false;
             let needsLeads = false;
             let needsTos = false;
@@ -919,6 +962,7 @@ export const metaAdsService = {
             try {
                 const errJson = await (error as any).context?.json?.();
                 detailedMessage = String(errJson?.error || errJson?.message || '').trim();
+                authReason = String(errJson?.auth_reason || '').trim();
                 needsWrite = Boolean(errJson?.needs_write_permission);
                 needsLeads = Boolean(errJson?.needs_leads_permission);
                 needsTos = Boolean(errJson?.needs_leadgen_tos);
@@ -927,18 +971,23 @@ export const metaAdsService = {
             } catch {
                 // Ignore response body parse failure
             }
+            if (authReason) {
+                console.warn('[metaAdsService] 401 auth_reason:', authReason);
+            }
             const err = new Error(detailedMessage || error.message || 'Error al consultar Meta Ads') as Error & {
                 needs_write_permission?: boolean;
                 needs_leads_permission?: boolean;
                 needs_leadgen_tos?: boolean;
                 expired_adset?: boolean;
                 leadgen_tos_url?: string;
+                auth_reason?: string;
             };
             if (needsWrite) err.needs_write_permission = true;
             if (needsLeads) err.needs_leads_permission = true;
             if (needsTos) err.needs_leadgen_tos = true;
             if (expiredAdSet) err.expired_adset = true;
             if (tosUrl) err.leadgen_tos_url = tosUrl;
+            if (authReason) err.auth_reason = authReason;
             throw err;
         }
         if (data && data.ok === false) {

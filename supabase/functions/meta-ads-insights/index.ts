@@ -85,28 +85,46 @@ interface AuthContext {
   fullName: string | null;
 }
 
-async function resolveAuth(req: Request, supabase: any): Promise<AuthContext | null> {
-  const authHeader = req.headers.get('Authorization') || '';
+async function resolveAuth(
+  req: Request,
+  supabase: any,
+): Promise<{ auth: AuthContext | null; reason: string | null }> {
+  const authHeader = req.headers.get('Authorization') || req.headers.get('authorization') || '';
   const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
-  if (!bearer) return null;
+  if (!bearer) return { auth: null, reason: 'missing_bearer' };
+  if (bearer.startsWith('sb_publishable_')) {
+    return { auth: null, reason: 'anon_publishable_key_sent' };
+  }
 
   const { data: userData, error } = await supabase.auth.getUser(bearer);
-  if (error || !userData?.user) return null;
+  if (error || !userData?.user) {
+    console.warn('[meta-ads-insights] resolveAuth getUser failed:', error?.message || 'no_user');
+    return { auth: null, reason: `jwt_invalid:${String(error?.message || 'no_user').slice(0, 80)}` };
+  }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profErr } = await supabase
     .from('profiles')
     .select('id, company_id, role, is_active, is_platform_owner, full_name, email')
     .eq('id', userData.user.id)
     .maybeSingle();
 
-  if (!profile || profile.is_active === false) return null;
+  if (profErr || !profile) {
+    console.warn('[meta-ads-insights] resolveAuth profile lookup failed:', profErr?.message || 'not_found');
+    return { auth: null, reason: `profile_missing:${String(profErr?.message || 'not_found').slice(0, 80)}` };
+  }
+  if (profile.is_active === false) {
+    return { auth: null, reason: 'profile_inactive' };
+  }
   return {
-    userId: profile.id,
-    companyId: profile.company_id || null,
-    isPlatformAdmin: profile.role === 'super_admin' || profile.is_platform_owner === true,
-    role: String(profile.role || ''),
-    canManageMetaAds: canManageMetaAdsRole(profile.role, profile.is_platform_owner),
-    fullName: String(profile.full_name || profile.email || '').trim() || null,
+    auth: {
+      userId: profile.id,
+      companyId: profile.company_id || null,
+      isPlatformAdmin: profile.role === 'super_admin' || profile.is_platform_owner === true,
+      role: String(profile.role || ''),
+      canManageMetaAds: canManageMetaAdsRole(profile.role, profile.is_platform_owner),
+      fullName: String(profile.full_name || profile.email || '').trim() || null,
+    },
+    reason: null,
   };
 }
 
@@ -1606,7 +1624,9 @@ Deno.serve(async (req: Request) => {
       return json({ ok: false, error: 'Missing Supabase env vars' }, 500);
     }
 
-    const supabase = createClient(supabaseUrl, serviceKey);
+    const supabase = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const payload = await req.json().catch(() => ({}));
     const action = String(payload?.action || 'get_insights').trim();
 
@@ -1711,8 +1731,10 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const auth = await resolveAuth(req, supabase);
-    if (!auth) return json({ ok: false, error: 'No autorizado' }, 401);
+    const { auth, reason: authReason } = await resolveAuth(req, supabase);
+    if (!auth) {
+      return json({ ok: false, error: 'No autorizado', auth_reason: authReason || 'unauthorized' }, 401);
+    }
 
     const companyId = String(payload?.company_id || auth.companyId || '').trim();
     if (!companyId || !canAccessCompany(auth, companyId)) {
