@@ -1,7 +1,8 @@
 
 [functions.google-calendar-sync]
 enabled = true
-verify_jwt = true
+# Validates Supabase Auth JWT in code via supabase.auth.getUser() (ES256-safe) + service_role internal calls.
+verify_jwt = false
 import_map = "./functions/google-calendar-sync/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.
 # Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx

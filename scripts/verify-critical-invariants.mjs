@@ -8,6 +8,7 @@ const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all webhook/cron/portal Edge Functions', () => {
   const cfg = read('supabase/config.toml');
   const requiredNoJwt = [
+    'google-calendar-sync',
     'evolution-whatsapp-webhook',
     'google-sheets-lead-intake',
     'lead-qualifier-engine',
@@ -279,4 +280,23 @@ test('Invariant 8: Enterprise 2FA/MFA SaaS module enforces zero-exposure recover
   assert.ok(verifyPos > 0 && enrollPos > 0 && outletPos > 0, 'ProtectedRoute must guard both mustVerifyMfa and mustEnrollMfa');
   assert.ok(verifyPos < outletPos && enrollPos < outletPos, 'MFA gates MUST execute before rendering <Outlet />');
   assert.ok(loginSrc.includes('<MfaChallengePanel'), 'Login.tsx must render MfaChallengePanel for step-2 AAL2 verification');
+});
+
+test('Invariant 9: Google Calendar team editing targets owner integration, enforces tenant RBAC, uses PATCH (never PUT), and avoids local-timezone hour drift', () => {
+  const edgeSrc = read('supabase/functions/google-calendar-sync/index.ts');
+  const modalSrc = read('src/components/GoogleMeetScheduler.tsx');
+  const calSrc = read('src/pages/Calendar.tsx');
+
+  assert.ok(edgeSrc.includes('_integrationId: integration.id'), 'google-calendar-sync must tag _integrationId on fetched events');
+  assert.ok(edgeSrc.includes('canCallerManageCalendarIntegration('), 'update_event must enforce multi-tenant RBAC');
+  assert.ok(edgeSrc.includes("method: 'PATCH'"), 'update_event must use PATCH so Google Meet conferenceData is preserved');
+  assert.equal(edgeSrc.includes("method: 'PUT'"), false, 'update_event must NEVER use PUT');
+  assert.ok(calSrc.includes('pickPreferredGoogleEventCopy('), 'Calendar.tsx must prefer organizer copy when deduplicating team events');
+  assert.ok(modalSrc.includes('resolveEventEditTarget('), 'GoogleMeetScheduler must resolve owner integration on edit');
+  assert.ok(modalSrc.includes('getDateAndTimeInZone('), 'GoogleMeetScheduler must project edit time in selected timezone');
+  assert.equal(
+    modalSrc.includes("format(new Date(initialEvent.date), 'HH:mm')"),
+    false,
+    'GoogleMeetScheduler must NEVER initialize edit startTime using browser local timezone',
+  );
 });

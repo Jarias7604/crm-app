@@ -12,6 +12,13 @@ import { supabase } from '../services/supabase';
 import { leadsService } from '../services/leads';
 import { useAuth } from '../auth/AuthProvider';
 import { localToUtcISO, formatTimeInZone } from '../utils/timezone';
+import {
+    convertFormTimeBetweenZones,
+    extractGoogleEventId,
+    getDateAndTimeInZone,
+    normalizeAttendeeEmails,
+    resolveEventEditTarget,
+} from '../utils/googleCalendarEvent';
 import { useTimezone } from '../hooks/useTimezone';
 import toast from 'react-hot-toast';
 
@@ -76,19 +83,22 @@ export default function GoogleMeetScheduler({
 
     // Fetch company/user timezone and initialize selectedTimezone
     const { timezone: companyTimezone } = useTimezone(profile?.company_id);
-    const [selectedTimezone, setSelectedTimezone] = useState(() => {
-        if (initialEvent?._rawEvent?.start?.timeZone) {
-            return initialEvent._rawEvent.start.timeZone;
-        }
-        return 'America/El_Salvador';
-    });
+    const initialEventTimezone =
+        initialEvent?._rawEvent?.start?.timeZone || companyTimezone || 'America/El_Salvador';
+    const [selectedTimezone, setSelectedTimezone] = useState(initialEventTimezone);
+    const [hasEditedDateTime, setHasEditedDateTime] = useState(false);
 
-    // Sync timezone once companyTimezone resolves
+    // Sync timezone once companyTimezone resolves (and re-project initial event time cleanly in that zone)
     useEffect(() => {
         if (companyTimezone && !initialEvent?._rawEvent?.start?.timeZone) {
             setSelectedTimezone(companyTimezone);
+            if (initialEvent?.date && !hasEditedDateTime) {
+                const projected = getDateAndTimeInZone(initialEvent.date, companyTimezone);
+                if (projected.date) setDate(projected.date);
+                if (projected.time) setStartTime(projected.time);
+            }
         }
-    }, [companyTimezone, initialEvent]);
+    }, [companyTimezone, initialEvent, hasEditedDateTime]);
 
     // Form state
     const [selectedLead, setSelectedLead] = useState<{
@@ -141,14 +151,14 @@ export default function GoogleMeetScheduler({
 
     const [date, setDate] = useState(() => {
         if (initialEvent?.date) {
-            return format(new Date(initialEvent.date), 'yyyy-MM-dd');
+            return getDateAndTimeInZone(initialEvent.date, initialEventTimezone).date;
         }
         return format(initialDate || new Date(), 'yyyy-MM-dd');
     });
 
     const [startTime, setStartTime] = useState(() => {
         if (initialEvent?.date) {
-            return format(new Date(initialEvent.date), 'HH:mm');
+            return getDateAndTimeInZone(initialEvent.date, initialEventTimezone).time;
         }
         const d = initialDate || new Date();
         const mins = d.getMinutes() < 30 ? 30 : 0;
@@ -180,9 +190,9 @@ export default function GoogleMeetScheduler({
     const [attendeeInput, setAttendeeInput] = useState('');
     const [attendees, setAttendees] = useState<string[]>(() => {
         if (initialEvent?._rawEvent?.attendees) {
-            return initialEvent._rawEvent.attendees.map((a: any) => a.email).filter(Boolean);
+            return normalizeAttendeeEmails(initialEvent._rawEvent.attendees.map((a: any) => a?.email));
         }
-        return initialLeadEmail ? [initialLeadEmail] : [];
+        return normalizeAttendeeEmails([initialLeadEmail]);
     });
 
     const [addMeetLink, setAddMeetLink] = useState(() => {
@@ -209,7 +219,13 @@ export default function GoogleMeetScheduler({
 
     // Custom modern Spanish Date Picker States
     const [showDatePicker, setShowDatePicker] = useState(false);
-    const [currentMonth, setCurrentMonth] = useState(() => parseISO(format(initialDate || new Date(), 'yyyy-MM-dd')));
+    const [currentMonth, setCurrentMonth] = useState(() => {
+        try {
+            return parseISO(date);
+        } catch {
+            return parseISO(format(initialDate || new Date(), 'yyyy-MM-dd'));
+        }
+    });
 
     const MONTH_NAMES = [
         'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -290,6 +306,21 @@ export default function GoogleMeetScheduler({
         enabled: !!profile?.id,
     });
 
+    // Resolve authoritative Google Calendar integration for edit mode (owner calendar vs current user calendar)
+    const editTarget = useMemo(
+        () => resolveEventEditTarget(initialEvent, googleIntegration || null),
+        [initialEvent, googleIntegration]
+    );
+    const existingMeetLink = useMemo(() => {
+        const raw = initialEvent?._rawEvent;
+        if (!raw) return null;
+        return (
+            raw.hangoutLink ||
+            raw.conferenceData?.entryPoints?.find((ep: any) => ep?.entryPointType === 'video')?.uri ||
+            null
+        );
+    }, [initialEvent]);
+
     // Compute end time (HH:mm) from start + duration
     const endTime = useMemo(() => {
         const [h, m] = startTime.split(':').map(Number);
@@ -323,6 +354,24 @@ export default function GoogleMeetScheduler({
         }
     }, [startISO, duration, endTime]);
 
+    // Local browser timezone equivalence hint (prevents NY UTC-5 vs El Salvador UTC-6 confusion)
+    const localTimezoneHint = useMemo(() => {
+        try {
+            const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            if (!browserTz || browserTz === selectedTimezone) return null;
+            const selectedStart = formatTimeInZone(startISO, selectedTimezone);
+            const localStart = formatTimeInZone(startISO, browserTz);
+            const localEnd = formatTimeInZone(endISO, browserTz);
+            if (!localStart || localStart === selectedStart) return null;
+            return {
+                browserTz,
+                localRange: `${localStart} – ${localEnd}`,
+            };
+        } catch {
+            return null;
+        }
+    }, [startISO, endISO, selectedTimezone]);
+
     // Add attendee
     const addAttendee = (email: string) => {
         const trimmed = email.trim().toLowerCase();
@@ -340,54 +389,38 @@ export default function GoogleMeetScheduler({
             const finalSendInvites = sendInvitesOverride !== undefined ? sendInvitesOverride : sendInvites;
 
             if (isEditMode) {
-                if (!googleIntegration) throw new Error('No Google Calendar integration connected');
-
-                const normalizedHostEmail = (profile?.email || '').toLowerCase();
-                const fallbackHostName =
-                    normalizedHostEmail === 'jarias7604@gmail.com' || normalizedHostEmail === 'jarias@ariasdefense.com'
-                        ? 'Jimmy Arias'
-                        : (profile?.email?.split('@')[0] || 'Asesor Comercial');
-                const hostName =
-                    profile?.full_name && !/simulaci[oó]n|platform\s*owner|company_admin|super_admin|collaborator/i.test(profile.full_name)
-                        ? profile.full_name
-                        : fallbackHostName;
-                const hostEmail = profile?.email || '';
-                const enrichedDescription = `${description ? description + '\n\n' : ''}---
-Organizador: ${hostName}
-Email: ${hostEmail}
-Reunión modificada desde el CRM.`;
-
-                // extract actual google event ID (from format `google-{real_id}-{group}`)
-                let rawId = initialEvent._rawEvent?.id;
-                if (!rawId) {
-                    const idStr = initialEvent.id;
-                    if (idStr.startsWith('google-')) {
-                        const firstHyphen = idStr.indexOf('-');
-                        const lastHyphen = idStr.lastIndexOf('-');
-                        if (firstHyphen !== -1 && lastHyphen !== -1 && lastHyphen > firstHyphen) {
-                            rawId = idStr.substring(firstHyphen + 1, lastHyphen);
-                        } else {
-                            const parts = idStr.split('-');
-                            rawId = parts[1];
-                        }
-                    } else {
-                        rawId = idStr;
-                    }
+                if (!editTarget.integrationId) {
+                    throw new Error('No hay una conexión activa de Google Calendar para editar esta reunión');
                 }
+
+                const rawId = extractGoogleEventId(initialEvent);
+                if (!rawId) {
+                    throw new Error('No se pudo identificar el ID del evento en Google Calendar');
+                }
+
+                // Preserve existing description cleanly; do not overwrite organizer metadata when an Admin edits a colleague's meeting
+                const originalDesc = String(initialEvent?._rawEvent?.description || '');
+                const markerIdx = originalDesc.indexOf('\n\n---');
+                const originalFooter = markerIdx !== -1 ? originalDesc.substring(markerIdx) : '';
+                const finalDescription = `${description.trim()}${originalFooter}`;
 
                 const { data, error } = await supabase.functions.invoke('google-calendar-sync', {
                     body: {
                         action: 'update_event',
-                        integration_id: googleIntegration.id,
+                        integration_id: editTarget.integrationId,
+                        calendar_id: editTarget.calendarId,
+                        organizer_email: editTarget.organizerEmail,
+                        company_id: localStorage.getItem('simulated_company_id') || profile?.company_id || null,
                         event_id: rawId,
                         event: {
                             title,
-                            description: enrichedDescription,
+                            description: finalDescription,
                             start: startISO,
                             end: endISO,
                             attendees,
                             send_invites: finalSendInvites,
                             timezone: selectedTimezone,
+                            add_meet_link: addMeetLink,
                         }
                     }
                 });
@@ -396,7 +429,13 @@ Reunión modificada desde el CRM.`;
                     throw new Error(data?.error || error?.message || 'Error al actualizar reunión en Google Calendar');
                 }
 
-                return { isEdit: true, meetResult: null, isRecurrent: false, recurrenceCount: 1 };
+                return {
+                    isEdit: true,
+                    meetResult: null,
+                    isRecurrent: false,
+                    recurrenceCount: 1,
+                    updatedCalendarEmail: data.updated_calendar_email || editTarget.ownerEmail || null,
+                };
             }
 
             // Normal or recurrent creation logic
@@ -486,14 +525,24 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                 }
             }
 
-            return { isEdit: false, meetResult: firstMeetResult, isRecurrent: recurrenceType !== 'none', recurrenceCount: count };
+            return {
+                isEdit: false,
+                meetResult: firstMeetResult,
+                isRecurrent: recurrenceType !== 'none',
+                recurrenceCount: count,
+                updatedCalendarEmail: null as string | null,
+            };
         },
         onSuccess: (res) => {
             queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
             queryClient.invalidateQueries({ queryKey: ['google-calendar-events'] });
 
             if (isEditMode) {
-                toast.success('✅ Cambios guardados en Google Calendar');
+                toast.success(
+                    res.updatedCalendarEmail
+                        ? `✅ Cambios guardados en ${res.updatedCalendarEmail}`
+                        : '✅ Cambios guardados en Google Calendar'
+                );
                 onClose();
             } else {
                 if (res.meetResult?.meet_link) {
@@ -689,9 +738,15 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                             </h2>
                         </div>
                         <p className="text-blue-100 text-sm font-medium">
-                            {googleIntegration
-                                ? `Conectado como ${googleIntegration.google_email}`
-                                : 'Sin Google Calendar conectado'}
+                            {isEditMode
+                                ? editTarget.isOtherUserCalendar && editTarget.ownerEmail
+                                    ? `Editando en calendario de ${editTarget.ownerEmail}`
+                                    : editTarget.ownerEmail
+                                        ? `Conectado como ${editTarget.ownerEmail}`
+                                        : 'Sin Google Calendar conectado'
+                                : googleIntegration
+                                    ? `Conectado como ${googleIntegration.google_email}`
+                                    : 'Sin Google Calendar conectado'}
                         </p>
                     </div>
                     <button
@@ -703,7 +758,7 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                 </div>
 
                 {/* No Google Integration warning */}
-                {!checkingIntegration && !googleIntegration && (
+                {!checkingIntegration && !googleIntegration && !(isEditMode && editTarget.integrationId) && (
                     <div className="mx-6 mt-4 flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-3 shrink-0">
                         <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                         <div className="flex-1">
@@ -723,29 +778,56 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
 
                     {/* Premium Organizer Profile Card */}
                     <div className="bg-gradient-to-r from-indigo-50 to-blue-50/50 rounded-2xl border border-indigo-100/60 p-4 flex items-center gap-3 shadow-sm">
-                        {profile?.avatar_url ? (
-                            <img
-                                src={profile.avatar_url}
-                                alt={profile.full_name || 'Organizador'}
-                                className="w-11 h-11 rounded-full object-cover shadow-md border-2 border-white ring-2 ring-indigo-100 shrink-0"
-                            />
+                        {isEditMode && editTarget.isOtherUserCalendar ? (
+                            <>
+                                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-black text-base shadow-md shrink-0">
+                                    {(editTarget.ownerEmail || 'C').charAt(0).toUpperCase()}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">
+                                            Calendario Dueño del Evento
+                                        </p>
+                                        <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[9px] font-black uppercase">
+                                            Edición de Equipo
+                                        </span>
+                                    </div>
+                                    <p className="text-sm font-bold text-gray-800 truncate">
+                                        {initialEvent?.assigned_profile?.full_name || editTarget.ownerEmail || 'Asesor del equipo'}
+                                    </p>
+                                    <p className="text-xs text-gray-500 truncate flex items-center gap-1.5 mt-0.5">
+                                        <Mail className="w-3.5 h-3.5 text-indigo-400" />
+                                        {editTarget.ownerEmail || editTarget.organizerEmail}
+                                    </p>
+                                </div>
+                            </>
                         ) : (
-                            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-base shadow-md shrink-0">
-                                {(profile?.full_name || 'U').charAt(0).toUpperCase()}
-                            </div>
+                            <>
+                                {profile?.avatar_url ? (
+                                    <img
+                                        src={profile.avatar_url}
+                                        alt={profile.full_name || 'Organizador'}
+                                        className="w-11 h-11 rounded-full object-cover shadow-md border-2 border-white ring-2 ring-indigo-100 shrink-0"
+                                    />
+                                ) : (
+                                    <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-base shadow-md shrink-0">
+                                        {(profile?.full_name || 'U').charAt(0).toUpperCase()}
+                                    </div>
+                                )}
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">
+                                        Organizador del Evento
+                                    </p>
+                                    <p className="text-sm font-bold text-gray-800 truncate">
+                                        {profile?.full_name || 'Administrador del CRM'}
+                                    </p>
+                                    <p className="text-xs text-gray-500 truncate flex items-center gap-1.5 mt-0.5">
+                                        <Mail className="w-3.5 h-3.5 text-indigo-400" />
+                                        {profile?.email || 'soporte@crm.com'}
+                                    </p>
+                                </div>
+                            </>
                         )}
-                        <div className="flex-1 min-w-0">
-                            <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">
-                                Organizador del Evento
-                            </p>
-                            <p className="text-sm font-bold text-gray-800 truncate">
-                                {profile?.full_name || 'Administrador del CRM'}
-                            </p>
-                            <p className="text-xs text-gray-500 truncate flex items-center gap-1.5 mt-0.5">
-                                <Mail className="w-3.5 h-3.5 text-indigo-400" />
-                                {profile?.email || 'soporte@crm.com'}
-                            </p>
-                        </div>
                     </div>
 
                     {/* Link to Lead or Existing Client (Optional) */}
@@ -928,6 +1010,7 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                                                             type="button"
                                                             onClick={() => {
                                                                 setDate(d.dateStr);
+                                                                setHasEditedDateTime(true);
                                                                 setShowDatePicker(false);
                                                             }}
                                                             className={`py-1.5 rounded-xl text-[11px] font-bold transition-all relative ${
@@ -960,7 +1043,10 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                                 <input
                                     type="time"
                                     value={startTime}
-                                    onChange={e => setStartTime(e.target.value)}
+                                    onChange={e => {
+                                        setStartTime(e.target.value);
+                                        setHasEditedDateTime(true);
+                                    }}
                                     className="w-full pl-9 pr-3 py-3 rounded-xl border border-gray-200 focus:border-[#4285F4] focus:ring-2 focus:ring-[#4285F4]/20 outline-none text-sm font-semibold text-gray-800 transition-all"
                                 />
                             </div>
@@ -1089,6 +1175,11 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                                                 key={tz.value}
                                                 type="button"
                                                 onClick={() => {
+                                                    if (isEditMode && tz.value !== selectedTimezone) {
+                                                        const converted = convertFormTimeBetweenZones(date, startTime, selectedTimezone, tz.value);
+                                                        if (converted.date) setDate(converted.date);
+                                                        if (converted.time) setStartTime(converted.time);
+                                                    }
                                                     setSelectedTimezone(tz.value);
                                                     setIsOpenTimezone(false);
                                                 }}
@@ -1105,6 +1196,15 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                                     })}
                                 </div>
                             </>
+                        )}
+                        {localTimezoneHint && (
+                            <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-800">
+                                <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                <span>
+                                    Tu hora local (<strong>{localTimezoneHint.browserTz}</strong>):{' '}
+                                    <strong>{localTimezoneHint.localRange}</strong>
+                                </span>
+                            </div>
                         )}
                     </div>
 
@@ -1186,7 +1286,7 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                         {teamMembers && teamMembers.length > 0 && (
                             <div className="flex flex-wrap gap-1.5 mt-2">
                                 {teamMembers
-                                    .filter(m => m.email && !attendees.includes(m.email))
+                                    .filter(m => m.email && !attendees.includes(m.email.trim().toLowerCase()))
                                     .slice(0, 5)
                                     .map(m => (
                                         <button
@@ -1216,31 +1316,54 @@ Reunión programada automáticamente desde el CRM${suffix}.`;
                         />
                     </div>
 
-                    {/* Toggles — only show if Google connected */}
-                    {googleIntegration && (
+                    {/* Toggles — show Meet status cleanly in edit mode or toggle in create mode */}
+                    {(googleIntegration || (isEditMode && editTarget.integrationId)) && (
                         <div className="space-y-3 bg-gray-50 rounded-2xl p-4">
-                            {/* Meet link toggle */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2.5">
-                                    <div className="w-8 h-8 rounded-xl bg-[#4285F4]/10 flex items-center justify-center">
-                                        <Video className="w-4 h-4 text-[#4285F4]" />
+                            {isEditMode && existingMeetLink ? (
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-8 h-8 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
+                                            <Video className="w-4 h-4 text-emerald-600" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-bold text-gray-800">Google Meet activo</p>
+                                            <p className="text-xs text-emerald-700 truncate">
+                                                El enlace actual se conservará intacto al guardar cambios.
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-gray-800">Generar Google Meet</p>
-                                        <p className="text-xs text-gray-500">Link de video conferencia automático</p>
-                                    </div>
+                                    <a
+                                        href={existingMeetLink}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="px-3 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-emerald-300 text-xs font-bold text-gray-700 hover:text-emerald-700 transition-all shrink-0"
+                                    >
+                                        Abrir Meet
+                                    </a>
                                 </div>
-                                <button
-                                    onClick={() => setAddMeetLink(!addMeetLink)}
-                                    className={`relative w-12 h-6 rounded-full transition-all duration-300 ${
-                                        addMeetLink ? 'bg-[#4285F4]' : 'bg-gray-300'
-                                    }`}
-                                >
-                                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${
-                                        addMeetLink ? 'translate-x-6' : 'translate-x-0'
-                                    }`} />
-                                </button>
-                            </div>
+                            ) : (
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-xl bg-[#4285F4]/10 flex items-center justify-center">
+                                            <Video className="w-4 h-4 text-[#4285F4]" />
+                                        </div>
+                                        <div>
+                                            <p className="text-sm font-bold text-gray-800">Generar Google Meet</p>
+                                            <p className="text-xs text-gray-500">Link de video conferencia automático</p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={() => setAddMeetLink(!addMeetLink)}
+                                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${
+                                            addMeetLink ? 'bg-[#4285F4]' : 'bg-gray-300'
+                                        }`}
+                                    >
+                                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${
+                                            addMeetLink ? 'translate-x-6' : 'translate-x-0'
+                                        }`} />
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

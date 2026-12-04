@@ -19,6 +19,7 @@ import { companyCalendarsService } from '../services/companyCalendars';
 import { useAuth } from '../auth/AuthProvider';
 import { useTimezone } from '../hooks/useTimezone';
 import { formatTimeInZone, utcToLocalDate, getHourAndMinuteInZone, DEFAULT_TIMEZONE, localToUtcISO } from '../utils/timezone';
+import { pickPreferredGoogleEventCopy } from '../utils/googleCalendarEvent';
 import {
     buildSameDayCreditIndex,
     evaluateFollowUpStatus,
@@ -395,13 +396,13 @@ export default function Calendar() {
             });
             if (error || !fn?.events) return [];
 
-            // Deduplicate events across multiple team calendars by Google event ID
+            // Deduplicate events across multiple team calendars by Google event ID,
+            // ALWAYS preferring the true organizer copy (organizer.self === true) over guest copies.
             const uniqueEventsMap = new Map<string, any>();
             (fn.events as any[]).forEach((ev: any) => {
                 if (!ev?.id) return;
-                if (!uniqueEventsMap.has(ev.id)) {
-                    uniqueEventsMap.set(ev.id, ev);
-                }
+                const existing = uniqueEventsMap.get(ev.id);
+                uniqueEventsMap.set(ev.id, pickPreferredGoogleEventCopy(existing, ev));
             });
 
             return Array.from(uniqueEventsMap.values()).map((ev: any) => {
@@ -2217,10 +2218,15 @@ export default function Calendar() {
                             <div className="absolute right-4 top-4 opacity-[0.03]">
                                 <CalendarIcon className="w-24 h-24 text-white" />
                             </div>
-                            <div className="flex items-center gap-2 mb-2">
+                            <div className="flex items-center flex-wrap gap-2 mb-2">
                                 <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white" style={{ backgroundColor: selectedGoogleEvent._groupColor || '#4285F4' }}>
                                     Google Calendar Event
                                 </span>
+                                {(selectedGoogleEvent._rawEvent?._integrationEmail || selectedGoogleEvent._rawEvent?.organizer?.email) && (
+                                    <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold bg-white/10 text-slate-200 truncate max-w-[260px]">
+                                        Agenda: {selectedGoogleEvent._rawEvent?._integrationEmail || selectedGoogleEvent._rawEvent?.organizer?.email}
+                                    </span>
+                                )}
                             </div>
                             <h2 className="text-lg font-black text-white leading-snug tracking-tight pr-8">
                                 {selectedGoogleEvent._rawEvent?.summary || selectedGoogleEvent.lead?.name || 'Evento sin título'}
@@ -2243,10 +2249,34 @@ export default function Calendar() {
                                 </div>
                                 <div>
                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fecha & Hora</p>
-                                    <p className="text-sm font-bold text-slate-800 leading-snug mt-0.5">
-                                        {selectedGoogleEvent.date ? format(new Date(selectedGoogleEvent.date), "EEEE, d 'de' MMMM · h:mm a", { locale: es }) : ''}
-                                        {selectedGoogleEvent._rawEvent?.end?.dateTime ? ` - ${format(new Date(selectedGoogleEvent._rawEvent.end.dateTime), "h:mm a", { locale: es })}` : ''}
-                                    </p>
+                                    {(() => {
+                                        const eventTz = selectedGoogleEvent._rawEvent?.start?.timeZone || companyTimezone;
+                                        const startIso = selectedGoogleEvent.date;
+                                        const endIso = selectedGoogleEvent._rawEvent?.end?.dateTime;
+                                        const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                                        const primaryStart = startIso ? formatTimeInZone(startIso, eventTz) : '';
+                                        const primaryEnd = endIso ? formatTimeInZone(endIso, eventTz) : '';
+                                        const localStart = startIso && browserTz ? formatTimeInZone(startIso, browserTz) : '';
+                                        const localEnd = endIso && browserTz ? formatTimeInZone(endIso, browserTz) : '';
+                                        const showLocalDiff = Boolean(browserTz && browserTz !== eventTz && localStart && localStart !== primaryStart);
+
+                                        return (
+                                            <>
+                                                <p className="text-sm font-bold text-slate-800 leading-snug mt-0.5 capitalize">
+                                                    {startIso ? `${format(utcToLocalDate(startIso, eventTz), "EEEE, d 'de' MMMM", { locale: es })} · ${primaryStart}` : ''}
+                                                    {primaryEnd ? ` - ${primaryEnd}` : ''}
+                                                </p>
+                                                <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                                                    Zona: {eventTz}
+                                                    {showLocalDiff && (
+                                                        <span className="text-indigo-600 font-semibold">
+                                                            {` · Tu hora (${browserTz}): ${localStart}${localEnd ? ` - ${localEnd}` : ''}`}
+                                                        </span>
+                                                    )}
+                                                </p>
+                                            </>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 

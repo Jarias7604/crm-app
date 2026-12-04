@@ -1,6 +1,11 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
 import { corsHeaders } from "../_shared/cors.ts";
+import {
+    buildCandidateIntegrationsForEdit,
+    buildGooglePatchPayload,
+    canCallerManageCalendarIntegration,
+} from "./helpers.ts";
 
 const GOOGLE_CLIENT_ID = Deno.env.get('GOOGLE_CLIENT_ID');
 const GOOGLE_CLIENT_SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET');
@@ -93,6 +98,10 @@ async function fetchGoogleEvents(integration: any) {
                     _calendarId: cal.id,
                     _calendarName: cal.summary,
                     _isPrimary: cal.primary === true,
+                    _integrationId: integration.id,
+                    _integrationEmail: integration.google_email || null,
+                    _integrationUserId: integration.user_id || null,
+                    _integrationCompanyId: integration.company_id || null,
                 }));
                 allEvents.push(...tagged);
             }
@@ -413,67 +422,182 @@ serve(async (req) => {
 
         // ─── ACTION: update_event ───────────────────────────────────────────────
         if (action === 'update_event') {
-            const { integration_id, event_id, event } = body;
+            const {
+                integration_id,
+                event_id,
+                event,
+                calendar_id,
+                organizer_email,
+                company_id: requestedCompanyId,
+            } = body;
 
             if (!integration_id || !event_id || !event) throw new Error('integration_id, event_id and event are required');
 
-            // Fetch integration
-            const { data: integration, error: intError } = await supabase
+            // 1. Authenticate caller (service_role internal call OR Supabase Auth user JWT)
+            const authHeader = req.headers.get('Authorization') || '';
+            const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+            const isServiceRole = Boolean(bearerToken && supabaseKey && bearerToken === supabaseKey);
+            let callerProfile: any = null;
+
+            if (!isServiceRole) {
+                if (!bearerToken) {
+                    return new Response(JSON.stringify({ success: false, error: 'No autorizado. Inicia sesión nuevamente.' }), {
+                        status: 200,
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                    });
+                }
+                const { data: authData, error: authErr } = await supabase.auth.getUser(bearerToken);
+                if (authErr || !authData?.user) {
+                    return new Response(JSON.stringify({ success: false, error: 'Sesión inválida o expirada. Vuelve a iniciar sesión.' }), {
+                        status: 200,
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                    });
+                }
+                const { data: prof } = await supabase
+                    .from('profiles')
+                    .select('id, role, company_id, email, full_name, is_platform_owner, custom_role_id')
+                    .eq('id', authData.user.id)
+                    .maybeSingle();
+
+                callerProfile = prof || null;
+                if (callerProfile?.custom_role_id) {
+                    const { data: perms } = await supabase.rpc('get_user_permissions', {
+                        user_id: callerProfile.id,
+                    });
+                    if (perms && typeof perms === 'object') {
+                        callerProfile = { ...callerProfile, permissions: perms };
+                    }
+                }
+            }
+
+            // 2. Fetch requested integration & enforce multi-tenant RBAC
+            const { data: requestedIntegration, error: intError } = await supabase
                 .from('calendar_integrations')
                 .select('*')
                 .eq('id', integration_id)
                 .eq('is_active', true)
                 .single();
 
-            if (intError || !integration) throw new Error('Google Calendar integration not found or inactive');
-
-            // Refresh token if expired
-            let accessToken = integration.access_token;
-            const expiresAt = new Date(integration.token_expires_at);
-            const isExpired = expiresAt.getTime() - Date.now() < 60_000;
-
-            if (isExpired) {
-                const refreshResponse = await fetch('https://oauth2.googleapis.com/token', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: new URLSearchParams({
-                        client_id: GOOGLE_CLIENT_ID!,
-                        client_secret: GOOGLE_CLIENT_SECRET!,
-                        refresh_token: integration.refresh_token,
-                        grant_type: 'refresh_token',
-                    })
+            if (intError || !requestedIntegration) {
+                return new Response(JSON.stringify({ success: false, error: 'Integración de Google Calendar no encontrada o inactiva.' }), {
+                    status: 200,
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
                 });
-                const tokens = await refreshResponse.json();
-                if (tokens.error) throw new Error(`Token refresh failed: ${tokens.error}`);
-                accessToken = tokens.access_token;
-                await supabase.from('calendar_integrations').update({
-                    access_token: tokens.access_token,
-                    token_expires_at: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
-                }).eq('id', integration.id);
             }
 
-            // Build Google Calendar event update body
-            const timezone = event.timezone || 'America/El_Salvador';
-            const eventBody: any = {
-                summary: event.title,
-                description: event.description || '',
-                start: { dateTime: event.start, timeZone: timezone },
-                end:   { dateTime: event.end,   timeZone: timezone },
-                attendees: (event.attendees || []).map((email: string) => ({ email })),
-            };
+            const authCheck = canCallerManageCalendarIntegration({
+                isServiceRole,
+                callerProfile,
+                targetIntegration: requestedIntegration,
+            });
 
-            // sendUpdates: 'all' sends email updates automatically
+            if (!authCheck.allowed) {
+                return new Response(JSON.stringify({ success: false, error: authCheck.reason || 'Sin permisos para editar esta reunión.' }), {
+                    status: 200,
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                });
+            }
+
+            // 3. Build same-company candidate integrations so team admins automatically hit the true organizer calendar
+            const isSuperAdmin = Boolean(
+                isServiceRole ||
+                callerProfile?.is_platform_owner === true ||
+                String(callerProfile?.role || '').toLowerCase() === 'super_admin'
+            );
+            const effectiveCompanyId =
+                (isSuperAdmin && requestedCompanyId) ? requestedCompanyId : requestedIntegration.company_id;
+
+            let companyIntegrations: any[] = [];
+            if (authCheck.isTeamAdmin && effectiveCompanyId) {
+                const { data: compInts } = await supabase
+                    .from('calendar_integrations')
+                    .select('*')
+                    .eq('company_id', effectiveCompanyId)
+                    .eq('provider', 'google')
+                    .eq('is_active', true);
+                companyIntegrations = compInts || [];
+            }
+
+            const candidates = buildCandidateIntegrationsForEdit({
+                requestedIntegration,
+                companyIntegrations,
+                allowCompanyFallback: authCheck.isTeamAdmin,
+                organizerEmail: organizer_email || event.organizer_email || null,
+                allowedCompanyId: effectiveCompanyId,
+            });
+
+            // 4. Locate the authoritative event copy via GET before PATCHing (prefer organizer.self === true)
+            let organizerMatch: { integration: any; accessToken: string; calId: string; existingEvent: any } | null = null;
+            let fallbackMatch: { integration: any; accessToken: string; calId: string; existingEvent: any } | null = null;
+            let lastTokenError: string | null = null;
+
+            for (const candidate of candidates) {
+                let candidateToken: string;
+                try {
+                    candidateToken = await ensureValidGoogleAccessToken(candidate);
+                } catch (tokErr: any) {
+                    lastTokenError = tokErr?.message || 'Token expirado';
+                    continue;
+                }
+
+                const calIdsToTry: string[] = [];
+                if (candidate.id === requestedIntegration.id && calendar_id && calendar_id !== 'primary') {
+                    calIdsToTry.push(String(calendar_id));
+                }
+                calIdsToTry.push('primary');
+
+                for (const calId of calIdsToTry) {
+                    try {
+                        const getRes = await fetch(
+                            `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(event_id)}`,
+                            { headers: { Authorization: `Bearer ${candidateToken}` } }
+                        );
+                        if (!getRes.ok) continue;
+                        const existingEvent = await getRes.json();
+                        if (!existingEvent || existingEvent.error || existingEvent.status === 'cancelled') continue;
+
+                        if (existingEvent.organizer?.self === true) {
+                            organizerMatch = { integration: candidate, accessToken: candidateToken, calId, existingEvent };
+                            break;
+                        }
+                        if (!fallbackMatch) {
+                            fallbackMatch = { integration: candidate, accessToken: candidateToken, calId, existingEvent };
+                        }
+                    } catch {
+                        // Try next calendar/candidate
+                    }
+                }
+
+                if (organizerMatch) break;
+            }
+
+            const chosen = organizerMatch || fallbackMatch;
+            if (!chosen) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    error: lastTokenError && candidates.length === 1
+                        ? `Google Calendar Update: ${lastTokenError}`
+                        : 'No se encontró esta reunión en Google Calendar. Verifica que el calendario del organizador esté conectado en el CRM.',
+                }), {
+                    status: 200,
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                });
+            }
+
+            // 5. Build safe PATCH payload (preserves Google Meet conferenceData, reminders, RSVPs)
+            const { payload: patchBody, conferenceDataVersion } = buildGooglePatchPayload(event, chosen.existingEvent);
             const sendUpdates = event.send_invites ? 'all' : 'none';
+            const patchQs = `sendUpdates=${sendUpdates}${conferenceDataVersion ? '&conferenceDataVersion=1' : ''}`;
 
             const updateResponse = await fetch(
-                `https://www.googleapis.com/calendar/v3/calendars/primary/events/${event_id}?sendUpdates=${sendUpdates}`,
+                `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(chosen.calId)}/events/${encodeURIComponent(event_id)}?${patchQs}`,
                 {
-                    method: 'PUT',
+                    method: 'PATCH',
                     headers: {
-                        Authorization: `Bearer ${accessToken}`,
+                        Authorization: `Bearer ${chosen.accessToken}`,
                         'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify(eventBody),
+                    body: JSON.stringify(patchBody),
                 }
             );
 
@@ -483,7 +607,7 @@ serve(async (req) => {
                 const errDetail = updatedEvent.error
                     ? `[${updatedEvent.error.code}] ${updatedEvent.error.message}`
                     : `HTTP ${updateResponse.status}`;
-                console.error('Google Calendar API update_event failed:', errDetail);
+                console.error('Google Calendar API update_event failed:', errDetail, 'calendar:', chosen.integration.google_email, chosen.calId);
                 return new Response(JSON.stringify({
                     success: false,
                     error: `Google Calendar Update: ${errDetail}`,
@@ -493,26 +617,38 @@ serve(async (req) => {
                 });
             }
 
-            // If we have a CRM follow_up linked to this google_event_id, update its notes/dates
+            // 6. Sync linked CRM follow_up record (preserving meet_link if present/generated)
             const { data: followUps } = await supabase
                 .from('follow_ups')
                 .select('id')
                 .eq('google_event_id', event_id);
-                
+
             if (followUps && followUps.length > 0) {
-                const followUpIds = followUps.map(f => f.id);
+                const followUpIds = followUps.map((f: any) => f.id);
+                const newMeetLink =
+                    updatedEvent.conferenceData?.entryPoints?.find((ep: any) => ep.entryPointType === 'video')?.uri ||
+                    updatedEvent.hangoutLink ||
+                    undefined;
+
+                const followUpPatch: Record<string, any> = {
+                    date: event.start,
+                    notes: event.description || '',
+                };
+                if (newMeetLink) {
+                    followUpPatch.meet_link = newMeetLink;
+                }
+
                 await supabase
                     .from('follow_ups')
-                    .update({
-                        date: event.start,
-                        notes: event.description || '',
-                    })
-                    .in( 'id', followUpIds);
+                    .update(followUpPatch)
+                    .in('id', followUpIds);
             }
 
             return new Response(JSON.stringify({
                 success: true,
                 event: updatedEvent,
+                updated_calendar_email: chosen.integration.google_email || null,
+                used_calendar_id: chosen.calId,
             }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' }
             });
