@@ -362,3 +362,14 @@ test('Invariant 11: Blind Anti-Duplicates Radar, Global Portfolio Search, and At
   assert.ok(sql2.includes('reassign_pending_followups'), 'merge_duplicate_leads v2 must support reassigning pending follow-ups to final owner');
   assert.ok(sql2.includes('ORDER BY f.date::timestamptz ASC'), 'merge_duplicate_leads v2 must recalculate next_followup_date to soonest upcoming follow-up');
 });
+
+test('Invariant 12: Lead Discovery toolbar preserves Lean single-line hierarchy (Tools popover + Más filtros popover + zero feature loss)', () => {
+  const toolbarSrc = read('src/components/leads/LeadToolbar.tsx');
+  assert.ok(toolbarSrc.includes('data-testid="leads-lean-header"'), 'LeadToolbar must render Lean header container');
+  assert.ok(toolbarSrc.includes('data-testid="leads-tools-menu-btn"'), 'LeadToolbar must consolidate infrequent tools inside Herramientas popover');
+  assert.ok(toolbarSrc.includes('data-testid="leads-more-filters-btn"'), 'LeadToolbar must consolidate occasional filters inside Más filtros popover');
+  assert.ok(toolbarSrc.includes('exportLeadsExcel('), 'Lean Tools menu must keep Excel export intact');
+  assert.ok(toolbarSrc.includes('handleImportCSV'), 'Lean Tools menu must keep CSV/Excel import intact');
+  assert.ok(toolbarSrc.includes('/leads/calificador-ia'), 'Lean Tools menu must keep Calificador IA link intact');
+  assert.ok(toolbarSrc.includes('onOpenIntakeSettings'), 'Lean Tools menu must keep Campos Excel settings intact');
+});
