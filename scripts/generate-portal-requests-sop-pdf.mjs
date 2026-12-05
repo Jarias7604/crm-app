@@ -518,7 +518,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
           <tr><td><strong>1.5</strong></td><td>04 dic 2026</td><td><strong>Rediseño Lean:</strong> Hub consolidado en 2 filas (popover <strong>Filtros</strong> <code>z-[90]</code>) y Portal ancho <code>1440px</code> (~10–13 filas).</td></tr>
           <tr><td><strong>1.6</strong></td><td>04 dic 2026</td><td><strong>Pulido UX 10/10:</strong> contadores excluyentes exactos, secciones separadas colapsables, rieles <code>0 px</code> y triaje 1-clic inline en Hub.</td></tr>
           <tr><td><strong>1.7</strong></td><td>04 dic 2026</td><td><strong>Contadores dinámicos en filtros:</strong> badge de cantidad a la par de cada <em>Módulo</em> (ordenado por volumen) y en <em>Todas / Errores / Mejoras</em>.</td></tr>
-          <tr><td><strong>1.8</strong></td><td>04 dic 2026</td><td><strong>Estética Minimalista Clara (Arias Clean Light):</strong> eliminación total de gradientes morados/neón; cabeceras y drawers blancos, acentos claros <em>Sky/Teal/Blue</em> y baja saturación en Portal y Hub.</td></tr>
+          <tr><td><strong>1.8</strong></td><td>04 dic 2026</td><td><strong>Estética Minimalista Clara (Arias Clean Light):</strong> cero gradientes morados/neón; barra superior navy ejecutiva sólida en Portal, drawers blancos y acentos claros <em>Sky/Teal/Blue</em> en Portal y Hub.</td></tr>
         </tbody>
       </table>
 
@@ -1031,7 +1031,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
         <span class="callout-tag bottom right">3. Rieles alineados 0 px · fechas sobre "—"</span>
       </div>
     </div>
-    <div class="fig-cap">Figura 11. Portal v1.8 (1440×900, minimalista claro): cabecera blanca, <em>Requieren tu aprobación</em> (Teal colapsable), <em>En progreso</em> y <em>En cola</em> alineados a <code>0 px</code>.</div>
+    <div class="fig-cap">Figura 11. Portal v1.8 (1440×900): barra ejecutiva navy sólida (<code>#0F172A</code>), <em>Requieren tu aprobación</em> (Teal colapsable), <em>En progreso</em> y <em>En cola</em> alineados a <code>0 px</code>.</div>
 
     <div class="shot-frame compact-72">
       <img src="${sExcelDrawerImg}" alt="Panel de detalle blanco minimalista con captura real del Excel ampliable" />

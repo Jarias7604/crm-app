@@ -1403,24 +1403,24 @@ export default function ClientRequestsPortal() {
 
     return (
         <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-            {/* Clean Minimalist Light Top Header */}
-            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200/80">
+            {/* Executive Solid Deep Navy Top Header (crisp framing, zero AI purple gradients) */}
+            <header className="sticky top-0 z-30 bg-[#0F172A] text-white border-b border-slate-800/90 shadow-[0_2px_12px_rgba(15,23,42,0.12)]">
                 <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-sm sm:text-[15px] font-bold text-slate-900 truncate tracking-tight">
+                                <h1 className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
                                     {portalInfo.name}
                                 </h1>
-                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/70 text-slate-600 text-[10px] font-semibold tracking-wide">
+                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700/80 text-slate-300 text-[10px] font-semibold tracking-wide">
                                     {portalInfo.software_name}
                                 </span>
                             </div>
-                            <p className="text-[11px] text-slate-500 truncate">
-                                Portal de Solicitudes · <span className="font-medium text-slate-800">{user.full_name}</span>
+                            <p className="text-[11px] text-slate-400 truncate">
+                                Portal de Solicitudes · <span className="font-medium text-slate-100">{user.full_name}</span>
                             </p>
                         </div>
                     </div>
@@ -1431,7 +1431,7 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setShowTeammates(v => !v)}
-                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700/80 bg-slate-800/60 hover:bg-slate-800 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
                                     title="Personas de tu empresa con acceso a este tablero"
                                 >
                                     <Users className="w-3.5 h-3.5 text-slate-400" />
@@ -1462,14 +1462,14 @@ export default function ClientRequestsPortal() {
                             title="Evaluar experiencia de servicio (5 preguntas rápidas)"
                             className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                                 portalInfo.survey_requested_at
-                                    ? 'border-amber-200 bg-amber-50/80 hover:bg-amber-50 text-amber-800'
-                                    : 'border-transparent bg-transparent hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
+                                    ? 'border-amber-400/35 bg-amber-400/15 hover:bg-amber-400/20 text-amber-100'
+                                    : 'border-transparent bg-transparent hover:bg-slate-800/80 text-slate-300 hover:text-white'
                             }`}
                         >
-                            <Star className={`w-3.5 h-3.5 ${portalInfo.survey_requested_at ? 'text-amber-500 fill-amber-400' : 'text-amber-500/80'}`} />
+                            <Star className={`w-3.5 h-3.5 ${portalInfo.survey_requested_at ? 'text-amber-300 fill-amber-300' : 'text-amber-300/85'}`} />
                             <span className="hidden lg:inline">Evaluar servicio</span>
                             {portalInfo.survey_requested_at && (
-                                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" />
+                                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0F172A]" />
                             )}
                         </button>
 
@@ -1478,16 +1478,16 @@ export default function ClientRequestsPortal() {
                             onClick={() => syncPortalNow(true)}
                             disabled={refreshingBoard}
                             title="Actualizar estado de solicitudes"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-700/80 bg-slate-800/60 hover:bg-slate-800 text-slate-200 hover:text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
                         >
-                            <RotateCcw className={`w-3.5 h-3.5 text-slate-400 ${refreshingBoard ? 'animate-spin text-sky-600' : ''}`} />
+                            <RotateCcw className={`w-3.5 h-3.5 text-slate-400 ${refreshingBoard ? 'animate-spin text-sky-400' : ''}`} />
                             <span className="hidden md:inline">Actualizar</span>
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setShowNewModal(true)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs sm:text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
                         >
                             <Plus className="w-4 h-4" />
                             <span>Nueva solicitud</span>
@@ -1496,7 +1496,7 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={handleLogout}
-                            className="p-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                            className="p-2 rounded-xl border border-slate-700/80 bg-slate-800/40 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
                             title="Cerrar sesión"
                         >
                             <LogOut className="w-4 h-4" />

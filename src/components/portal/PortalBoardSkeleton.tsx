@@ -14,10 +14,10 @@ interface PortalBoardSkeletonProps {
 export function PortalBoardSkeleton({ portalName, softwareName }: PortalBoardSkeletonProps) {
     return (
         <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200/80">
+            <header className="sticky top-0 z-30 bg-[#0F172A] text-white border-b border-slate-800/90 shadow-[0_2px_12px_rgba(15,23,42,0.12)]">
                 <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
                             {portalName ? (
                                 portalName.slice(0, 2).toUpperCase()
                             ) : (
@@ -28,28 +28,28 @@ export function PortalBoardSkeleton({ portalName, softwareName }: PortalBoardSke
                             {portalName ? (
                                 <>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-sm sm:text-[15px] font-bold text-slate-900 truncate tracking-tight">
+                                        <span className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
                                             {portalName}
                                         </span>
                                         {softwareName && (
-                                            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/70 text-slate-600 text-[10px] font-semibold tracking-wide">
+                                            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700/80 text-slate-300 text-[10px] font-semibold tracking-wide">
                                                 {softwareName}
                                             </span>
                                         )}
                                     </div>
-                                    <div className="h-2.5 w-32 rounded-full bg-slate-200/80 animate-pulse mt-1" />
+                                    <div className="h-2.5 w-32 rounded-full bg-white/15 animate-pulse mt-1" />
                                 </>
                             ) : (
                                 <div className="space-y-1.5">
-                                    <div className="h-3.5 w-28 rounded-full bg-slate-200/80 animate-pulse" />
-                                    <div className="h-2.5 w-36 rounded-full bg-slate-100 animate-pulse" />
+                                    <div className="h-3.5 w-28 rounded-full bg-white/15 animate-pulse" />
+                                    <div className="h-2.5 w-36 rounded-full bg-white/10 animate-pulse" />
                                 </div>
                             )}
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
-                        <div className="h-8 w-24 rounded-xl bg-slate-100 animate-pulse hidden sm:block" />
-                        <div className="h-8 w-32 rounded-xl bg-slate-900/15 animate-pulse" />
+                        <div className="h-8 w-24 rounded-xl bg-slate-800 animate-pulse hidden sm:block" />
+                        <div className="h-8 w-32 rounded-xl bg-white/20 animate-pulse" />
                     </div>
                 </div>
             </header>
