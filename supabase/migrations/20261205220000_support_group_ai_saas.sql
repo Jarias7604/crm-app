@@ -100,17 +100,17 @@ ALTER TABLE public.support_ai_events ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "support_ai_configs_select_company" ON public.support_ai_configs;
 CREATE POLICY "support_ai_configs_select_company"
     ON public.support_ai_configs FOR SELECT TO authenticated
-    USING (company_id = public.get_my_company_id() OR public.get_my_role() = 'super_admin');
+    USING (company_id = public.get_auth_company_id() OR public.get_my_role() = 'super_admin');
 
 DROP POLICY IF EXISTS "support_ai_configs_write_admin" ON public.support_ai_configs;
 CREATE POLICY "support_ai_configs_write_admin"
     ON public.support_ai_configs FOR ALL TO authenticated
     USING (
-        (company_id = public.get_my_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
+        (company_id = public.get_auth_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
         OR public.get_my_role() = 'super_admin'
     )
     WITH CHECK (
-        (company_id = public.get_my_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
+        (company_id = public.get_auth_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
         OR public.get_my_role() = 'super_admin'
     );
 
@@ -118,17 +118,17 @@ CREATE POLICY "support_ai_configs_write_admin"
 DROP POLICY IF EXISTS "support_ai_solutions_select_company" ON public.support_ai_solutions;
 CREATE POLICY "support_ai_solutions_select_company"
     ON public.support_ai_solutions FOR SELECT TO authenticated
-    USING (company_id = public.get_my_company_id() OR public.get_my_role() = 'super_admin');
+    USING (company_id = public.get_auth_company_id() OR public.get_my_role() = 'super_admin');
 
 DROP POLICY IF EXISTS "support_ai_solutions_write_admin" ON public.support_ai_solutions;
 CREATE POLICY "support_ai_solutions_write_admin"
     ON public.support_ai_solutions FOR ALL TO authenticated
     USING (
-        (company_id = public.get_my_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
+        (company_id = public.get_auth_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
         OR public.get_my_role() = 'super_admin'
     )
     WITH CHECK (
-        (company_id = public.get_my_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
+        (company_id = public.get_auth_company_id() AND public.get_my_role() IN ('company_admin', 'super_admin'))
         OR public.get_my_role() = 'super_admin'
     );
 
@@ -136,13 +136,13 @@ CREATE POLICY "support_ai_solutions_write_admin"
 DROP POLICY IF EXISTS "support_ai_events_select_company" ON public.support_ai_events;
 CREATE POLICY "support_ai_events_select_company"
     ON public.support_ai_events FOR SELECT TO authenticated
-    USING (company_id = public.get_my_company_id() OR public.get_my_role() = 'super_admin');
+    USING (company_id = public.get_auth_company_id() OR public.get_my_role() = 'super_admin');
 
 DROP POLICY IF EXISTS "support_ai_events_update_company" ON public.support_ai_events;
 CREATE POLICY "support_ai_events_update_company"
     ON public.support_ai_events FOR UPDATE TO authenticated
-    USING (company_id = public.get_my_company_id() OR public.get_my_role() = 'super_admin')
-    WITH CHECK (company_id = public.get_my_company_id() OR public.get_my_role() = 'super_admin');
+    USING (company_id = public.get_auth_company_id() OR public.get_my_role() = 'super_admin')
+    WITH CHECK (company_id = public.get_auth_company_id() OR public.get_my_role() = 'super_admin');
 
 -- ─── 5. Realtime Publication for Instant Escalation Alarms & Copilot Drafts ──
 DO $$
