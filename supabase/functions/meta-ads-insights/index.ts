@@ -2531,24 +2531,30 @@ Deno.serve(async (req: Request) => {
           .select('pain_playbooks')
           .eq('company_id', companyId)
           .maybeSingle(),
-        supabase
-          .from('leads')
-          .select('status, value, closing_amount, next_action_notes, notes, lost_notes, meta_campaign_name, interested_product_id, raw_meta_payload, source')
-          .eq('company_id', companyId)
-          .gte('created_at', ninetyDaysAgo)
-          .order('created_at', { ascending: false })
-          .limit(400),
+        agencyScope
+          ? Promise.resolve({ data: [] as any[] })
+          : supabase
+              .from('leads')
+              .select('status, value, closing_amount, next_action_notes, notes, lost_notes, meta_campaign_name, interested_product_id, raw_meta_payload, source')
+              .eq('company_id', companyId)
+              .gte('created_at', ninetyDaysAgo)
+              .order('created_at', { ascending: false })
+              .limit(400),
         resolveActiveAdAccount(supabase, companyId, payload?.ad_account_id),
       ]);
 
       let metaAdsRaw: any[] = [];
       if (activeAcc?.access_token && activeAcc?.account_id) {
         const adsRes = await fetchJsonWithTimeout(
-          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/ads?fields=id,name,status,campaign{name,objective},creative{id,name,title,body,object_story_spec},insights.date_preset(last_90d){spend,impressions,reach,frequency,clicks,ctr,actions}&limit=35&access_token=${encodeURIComponent(activeAcc.access_token)}`,
+          `https://graph.facebook.com/${META_API_VERSION}/${activeAcc.account_id}/ads?fields=id,name,status,campaign{id,name,objective},creative{id,name,title,body,object_story_spec},insights.date_preset(last_90d){spend,impressions,reach,frequency,clicks,ctr,actions}&limit=35&access_token=${encodeURIComponent(activeAcc.access_token)}`,
           12000,
         );
         if (adsRes.ok && Array.isArray(adsRes.data?.data)) {
-          metaAdsRaw = adsRes.data.data;
+          metaAdsRaw = agencyScope
+            ? adsRes.data.data.filter((ad: any) =>
+                isCampaignVisibleToAgency(String(ad?.campaign?.id || ''), agencyScope),
+              )
+            : adsRes.data.data;
         }
       }
 

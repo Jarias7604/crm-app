@@ -24,6 +24,7 @@ import {
     type MetaCapiStageMap,
 } from '../../services/social/metaAdsService';
 import { fmtUsd } from './campaignDisplayUtils';
+import { ModernSelect } from '../ui/ModernSelect';
 
 interface MetaCapiModalProps {
     open: boolean;
@@ -559,18 +560,27 @@ export function MetaCapiModal({
                                         />
                                     </label>
 
-                                    <label className="block space-y-1">
+                                    <div className="space-y-1">
                                         <span className="text-[11px] font-bold text-slate-700">Alcance de leads a enviar</span>
-                                        <select
+                                        <ModernSelect
                                             value={sendMode}
                                             disabled={!effectiveCanManage}
-                                            onChange={(e) => setSendMode(e.target.value as 'meta_leads_only' | 'all_crm_leads')}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1D4ED8]"
-                                        >
-                                            <option value="meta_leads_only">Solo leads de Meta Ads (recomendado)</option>
-                                            <option value="all_crm_leads">Todos los leads del CRM (por email/tel SHA-256)</option>
-                                        </select>
-                                    </label>
+                                            onChange={(val) => setSendMode(val as 'meta_leads_only' | 'all_crm_leads')}
+                                            size="sm"
+                                            options={[
+                                                {
+                                                    value: 'meta_leads_only',
+                                                    label: 'Solo leads de Meta Ads',
+                                                    badge: 'Recomendado',
+                                                    badgeTone: 'emerald',
+                                                },
+                                                {
+                                                    value: 'all_crm_leads',
+                                                    label: 'Todos los leads del CRM (email/tel SHA-256)',
+                                                },
+                                            ]}
+                                        />
+                                    </div>
                                 </div>
 
                                 {/* Optional dedicated Events Manager token */}

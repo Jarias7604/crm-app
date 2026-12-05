@@ -33,6 +33,7 @@ import {
 } from '../../services/social/metaAdsService';
 import { socialPlanningService } from '../../services/social/socialPlanningService';
 import { InfoHint } from '../InfoHint';
+import { ModernSelect } from '../ui/ModernSelect';
 import { MetaLeadFormBuilderModal } from './MetaLeadFormBuilderModal';
 import { MetaTargetingPicker, type MetaTargetingSelection } from './MetaTargetingPicker';
 import { initiateMetaAdsOAuth } from './SocialBrandKit';
@@ -1126,7 +1127,7 @@ export function MetaCampaignLauncherModal({
                                 </span>{' '}
                                 {proposal.recommended_angle}
                             </div>
-                            {proposal.analysis_summary && (
+                            {!agencyScoped && proposal.analysis_summary && (
                                 <div className="text-[10.5px] text-slate-500">
                                     Analizó {proposal.analysis_summary.leads_analyzed} leads CRM ·{' '}
                                     {proposal.analysis_summary.won_deals} ventas ($
@@ -1215,6 +1216,34 @@ export function MetaCampaignLauncherModal({
                                     )}
                                 </div>
 
+                                {/* Clear visual hierarchy indicator (Campaña → Conjunto → Anuncio) */}
+                                <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50/90 border border-slate-200/70 text-[10.5px]">
+                                    <span className="font-semibold text-slate-400 mr-1">Qué se crea en Meta:</span>
+                                    <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
+                                            launchMode === 'new_campaign'
+                                                ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/80'
+                                                : 'bg-white text-slate-500 border border-slate-200'
+                                        }`}
+                                    >
+                                        {launchMode === 'new_campaign' ? '+ Campaña nueva' : 'Campaña existente'}
+                                    </span>
+                                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                                    <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
+                                            launchMode === 'new_campaign' || launchMode === 'new_adset_in_campaign'
+                                                ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/80'
+                                                : 'bg-white text-slate-500 border border-slate-200'
+                                        }`}
+                                    >
+                                        {launchMode === 'existing_budget' ? 'Conjunto existente' : '+ Conjunto (audiencia)'}
+                                    </span>
+                                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/80">
+                                        + Anuncio nuevo
+                                    </span>
+                                </div>
+
                                 {launchMode === 'existing_budget' && existingCampaigns.length > 0 ? (
                                     <div className="space-y-2.5">
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1226,10 +1255,9 @@ export function MetaCampaignLauncherModal({
                                                         text="Tu anuncio entrará aquí compartiendo el mismo presupuesto que ya corre en Meta, sin gastar ni un dólar adicional."
                                                     />
                                                 </div>
-                                                <select
+                                                <ModernSelect
                                                     value={existingCampaignId}
-                                                    onChange={(e) => {
-                                                        const nextId = e.target.value;
+                                                    onChange={(nextId) => {
                                                         setExistingCampaignId(nextId);
                                                         const camp = existingCampaigns.find((c) => c.id === nextId);
                                                         if (camp) {
@@ -1247,9 +1275,8 @@ export function MetaCampaignLauncherModal({
                                                             setExistingAdSetId('');
                                                         }
                                                     }}
-                                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-800"
-                                                >
-                                                    {existingCampaigns.map((c) => {
+                                                    placeholder="Elegir campaña…"
+                                                    options={existingCampaigns.map((c) => {
                                                         const stLabel = c.is_risky_shared
                                                             ? 'Bloqueada'
                                                             : c.effective_status === 'ACTIVE'
@@ -1257,18 +1284,25 @@ export function MetaCampaignLauncherModal({
                                                               : 'Pausada';
                                                         const budgetStr =
                                                             c.daily_budget_usd > 0
-                                                                ? ` · $${c.daily_budget_usd}/día`
+                                                                ? `$${c.daily_budget_usd}/día`
                                                                 : c.lifetime_budget_usd > 0
-                                                                ? ` · $${c.lifetime_budget_usd} total`
-                                                                : '';
-                                                        return (
-                                                            <option key={c.id} value={c.id} disabled={Boolean(c.is_risky_shared)}>
-                                                                [{stLabel}] {c.name}
-                                                                {budgetStr}
-                                                            </option>
-                                                        );
+                                                                ? `$${c.lifetime_budget_usd} total`
+                                                                : undefined;
+                                                        return {
+                                                            value: c.id,
+                                                            label: c.name,
+                                                            subtitle: [budgetStr, `${c.adsets.length} conj.`].filter(Boolean).join(' · '),
+                                                            badge: stLabel,
+                                                            badgeTone: c.is_risky_shared
+                                                                ? 'rose'
+                                                                : c.effective_status === 'ACTIVE'
+                                                                  ? 'emerald'
+                                                                  : 'slate',
+                                                            dotClass: c.effective_status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-slate-400',
+                                                            disabled: Boolean(c.is_risky_shared),
+                                                        };
                                                     })}
-                                                </select>
+                                                />
                                             </div>
 
                                             <div>
@@ -1279,27 +1313,28 @@ export function MetaCampaignLauncherModal({
                                                         text="Es el segmento donde competirá tu anuncio (ej. audiencia intereses B2B). Meta le da más entrega al anuncio ganador."
                                                     />
                                                 </div>
-                                                <select
+                                                <ModernSelect
                                                     value={existingAdSetId}
-                                                    onChange={(e) => setExistingAdSetId(e.target.value)}
-                                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-800"
-                                                >
-                                                    {(selectedExistingCampaign?.adsets || []).map((as) => {
-                                                        const asSt = as.status === 'ACTIVE' ? 'Activo' : 'Pausado';
+                                                    onChange={setExistingAdSetId}
+                                                    placeholder="Elegir conjunto…"
+                                                    options={(selectedExistingCampaign?.adsets || []).map((as) => {
+                                                        const isAct = as.status === 'ACTIVE';
                                                         const asBudget =
                                                             as.daily_budget_usd > 0
-                                                                ? ` · $${as.daily_budget_usd}/día`
+                                                                ? `$${as.daily_budget_usd}/día`
                                                                 : as.lifetime_budget_usd > 0
-                                                                ? ` · $${as.lifetime_budget_usd} total`
-                                                                : '';
-                                                        return (
-                                                            <option key={as.id} value={as.id}>
-                                                                [{asSt}] {as.name}
-                                                                {asBudget}
-                                                            </option>
-                                                        );
+                                                                ? `$${as.lifetime_budget_usd} total`
+                                                                : undefined;
+                                                        return {
+                                                            value: as.id,
+                                                            label: as.name,
+                                                            subtitle: asBudget,
+                                                            badge: isAct ? 'Activo' : 'Pausado',
+                                                            badgeTone: isAct ? 'emerald' : 'slate',
+                                                            dotClass: isAct ? 'bg-emerald-500' : 'bg-slate-400',
+                                                        };
                                                     })}
-                                                </select>
+                                                />
                                             </div>
                                         </div>
                                         <p className="text-[11px] text-slate-500">
@@ -1329,11 +1364,11 @@ export function MetaCampaignLauncherModal({
                                                 <label className="block text-[11px] font-bold text-[#1D4ED8]">
                                                     Campaña padre donde se creará este nuevo conjunto (hijo)
                                                 </label>
-                                                <select
+                                                <ModernSelect
                                                     value={existingCampaignId}
-                                                    onChange={(e) => {
-                                                        setExistingCampaignId(e.target.value);
-                                                        const hit = existingCampaigns.find((c) => c.id === e.target.value);
+                                                    onChange={(nextId) => {
+                                                        setExistingCampaignId(nextId);
+                                                        const hit = existingCampaigns.find((c) => c.id === nextId);
                                                         if (hit) {
                                                             setCampaignName(hit.name);
                                                             if (hit.objective === 'OUTCOME_ENGAGEMENT' || hit.objective === 'OUTCOME_LEADS') {
@@ -1341,14 +1376,15 @@ export function MetaCampaignLauncherModal({
                                                             }
                                                         }
                                                     }}
-                                                    className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800"
-                                                >
-                                                    {existingCampaigns.map((c) => (
-                                                        <option key={c.id} value={c.id}>
-                                                            {c.name} ({c.adsets.length} conj.)
-                                                        </option>
-                                                    ))}
-                                                </select>
+                                                    placeholder="Elegir campaña padre…"
+                                                    options={existingCampaigns.map((c) => ({
+                                                        value: c.id,
+                                                        label: c.name,
+                                                        badge: `${c.adsets.length} conj.`,
+                                                        badgeTone: 'blue',
+                                                        dotClass: c.effective_status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-slate-400',
+                                                    }))}
+                                                />
                                             </div>
                                         )}
                                         {agencyScoped && maxDailyBudgetUsd && (
@@ -1497,17 +1533,17 @@ export function MetaCampaignLauncherModal({
                                                         text="País donde se mostrará la campaña."
                                                     />
                                                 </div>
-                                                <select
+                                                <ModernSelect
                                                     value={countryCode}
-                                                    onChange={(e) => setCountryCode(e.target.value)}
-                                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
-                                                >
-                                                    <option value="SV">El Salvador (SV)</option>
-                                                    <option value="GT">Guatemala (GT)</option>
-                                                    <option value="HN">Honduras (HN)</option>
-                                                    <option value="CR">Costa Rica (CR)</option>
-                                                    <option value="US">Estados Unidos (US)</option>
-                                                </select>
+                                                    onChange={setCountryCode}
+                                                    options={[
+                                                        { value: 'SV', label: 'El Salvador (SV)' },
+                                                        { value: 'GT', label: 'Guatemala (GT)' },
+                                                        { value: 'HN', label: 'Honduras (HN)' },
+                                                        { value: 'CR', label: 'Costa Rica (CR)' },
+                                                        { value: 'US', label: 'Estados Unidos (US)' },
+                                                    ]}
+                                                />
                                             </div>
 
                                             <div>
@@ -1623,19 +1659,18 @@ export function MetaCampaignLauncherModal({
                                                 text="Página de Facebook (e Instagram vinculado) que verán tus clientes y desde donde entran los leads."
                                             />
                                         </div>
-                                        <select
+                                        <ModernSelect
                                             value={pageId}
-                                            onChange={(e) => handlePageChange(e.target.value)}
+                                            onChange={handlePageChange}
                                             disabled={loadingRes}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
-                                        >
-                                            {pages.length === 0 && <option value="">Sin páginas conectadas</option>}
-                                            {pages.map((p) => (
-                                                <option key={p.id} value={p.id}>
-                                                    {p.name}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            loading={loadingRes}
+                                            placeholder="Sin páginas conectadas"
+                                            options={pages.map((p) => ({
+                                                value: p.id,
+                                                label: p.name,
+                                                dotClass: 'bg-blue-500',
+                                            }))}
+                                        />
                                     </div>
                                 </div>
                             </div>
@@ -1661,21 +1696,27 @@ export function MetaCampaignLauncherModal({
                                         </button>
                                     </div>
 
-                                    <select
+                                    <ModernSelect
                                         value={leadFormId}
-                                        onChange={(e) => setLeadFormId(e.target.value)}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-800"
-                                    >
-                                        {leadForms.length === 0 && (
-                                            <option value="">No se encontraron formularios en esta página</option>
-                                        )}
-                                        {leadForms.map((f) => (
-                                            <option key={f.id} value={f.id}>
-                                                {f.name}
-                                                {typeof f.leads_count === 'number' ? ` (${f.leads_count} leads)` : ''}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        onChange={setLeadFormId}
+                                        placeholder="No se encontraron formularios en esta página"
+                                        options={leadForms.map((f) => ({
+                                            value: f.id,
+                                            label: f.name,
+                                            subtitle:
+                                                typeof f.leads_count === 'number'
+                                                    ? `${f.leads_count} lead(s) registrados`
+                                                    : undefined,
+                                            badge:
+                                                /directo\s*crm|crm[\s_-]*direct/i.test(f.name) || f.origin === 'crm_created'
+                                                    ? 'Directo CRM'
+                                                    : 'Meta',
+                                            badgeTone:
+                                                /directo\s*crm|crm[\s_-]*direct/i.test(f.name) || f.origin === 'crm_created'
+                                                    ? 'emerald'
+                                                    : 'slate',
+                                        }))}
+                                    />
 
                                     {leadForms.length === 0 && (
                                         <input
@@ -1866,15 +1907,15 @@ export function MetaCampaignLauncherModal({
                                                 text="Texto del botón que toca el cliente para abrir el formulario y dejar sus datos."
                                             />
                                         </div>
-                                        <select
+                                        <ModernSelect
                                             value={cta}
-                                            onChange={(e) => setCta(e.target.value)}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
-                                        >
-                                            <option value="LEARN_MORE">Más información</option>
-                                            <option value="SIGN_UP">Registrarse</option>
-                                            <option value="GET_QUOTE">Cotizar</option>
-                                        </select>
+                                            onChange={setCta}
+                                            options={[
+                                                { value: 'LEARN_MORE', label: 'Más información' },
+                                                { value: 'SIGN_UP', label: 'Registrarse' },
+                                                { value: 'GET_QUOTE', label: 'Cotizar' },
+                                            ]}
+                                        />
                                     </div>
                                 </div>
 

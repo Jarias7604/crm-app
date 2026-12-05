@@ -43,6 +43,7 @@ import {
     getStatusMeta,
 } from './campaignDisplayUtils';
 import { MetaTargetingPicker, type MetaTargetingSelection } from './MetaTargetingPicker';
+import { ModernSelect } from '../ui/ModernSelect';
 
 interface CampaignDetailSheetProps {
     campaign: MetaAdsCampaignPoint | null;
@@ -237,6 +238,7 @@ export function CampaignDetailSheet({
     const [newAdSetStatus, setNewAdSetStatus] = useState<'PAUSED' | 'ACTIVE'>('PAUSED');
     const [newAdSetPageId, setNewAdSetPageId] = useState('');
     const [availablePages, setAvailablePages] = useState<Array<{ id: string; name: string }>>([]);
+    const [loadingPages, setLoadingPages] = useState(false);
     const [newAdSetTargeting, setNewAdSetTargeting] = useState<MetaTargetingSelection>({
         mode: 'open',
         advantageAudience: true,
@@ -254,8 +256,9 @@ export function CampaignDetailSheet({
     }, [campaign?.campaign_id]);
 
     useEffect(() => {
-        if (!adSetCreatorOpen || !companyId) return;
+        if (!campaign?.campaign_id || !companyId) return;
         let cancelled = false;
+        setLoadingPages(true);
         metaAdsService
             .getLaunchResources(companyId, {
                 ad_account_id: selectedAdAccountId,
@@ -265,18 +268,22 @@ export function CampaignDetailSheet({
                 if (cancelled) return;
                 const list = (res.pages || []).map((p) => ({ id: p.id, name: p.name }));
                 setAvailablePages(list);
-                if (!newAdSetPageId) {
+                setNewAdSetPageId((prev) => {
+                    if (prev && list.some((p) => p.id === prev)) return prev;
                     const preferred = preferredPageId ? list.find((p) => p.id === preferredPageId) : undefined;
-                    setNewAdSetPageId(preferred?.id || list[0]?.id || '');
-                }
+                    return preferred?.id || list[0]?.id || '';
+                });
             })
             .catch(() => {
                 if (!cancelled) setAvailablePages([]);
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingPages(false);
             });
         return () => {
             cancelled = true;
         };
-    }, [adSetCreatorOpen, companyId, selectedAdAccountId, preferredPageId, newAdSetPageId]);
+    }, [campaign?.campaign_id, companyId, selectedAdAccountId, preferredPageId]);
 
     const fetchDetail = useCallback(async () => {
         if (!campaign) return;
@@ -532,17 +539,21 @@ export function CampaignDetailSheet({
                   },
               ]
             : []),
-        {
-            label: 'Ventas ganadas',
-            value:
-                crmWonDeals > 0
-                    ? `${crmWonDeals} (${fmtUsd(crmWonAmount)})${
-                          campaign.crm_close_rate_valid_pct ? ` · ${campaign.crm_close_rate_valid_pct}%` : ''
-                      }`
-                    : '0',
-            active: crmWonDeals > 0,
-            tone: 'default' as const,
-        },
+        ...(!agencyScoped
+            ? [
+                  {
+                      label: 'Ventas ganadas',
+                      value:
+                          crmWonDeals > 0
+                              ? `${crmWonDeals} (${fmtUsd(crmWonAmount)})${
+                                    campaign.crm_close_rate_valid_pct ? ` · ${campaign.crm_close_rate_valid_pct}%` : ''
+                                }`
+                              : '0',
+                      active: crmWonDeals > 0,
+                      tone: 'default' as const,
+                  },
+              ]
+            : []),
     ];
 
     return (
@@ -690,14 +701,28 @@ export function CampaignDetailSheet({
                                 </div>
                             </div>
                             <div>
-                                <div className="text-[11px] font-medium text-slate-500">Ventas CRM</div>
-                                <div className="text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
-                                    {crmWonAmount > 0 ? fmtUsd(crmWonAmount) : `${crmWonDeals}`}
-                                </div>
-                                {campaign.roas !== null && campaign.roas !== undefined && (
-                                    <div className="text-[10.5px] font-bold text-emerald-700">
-                                        ROAS {campaign.roas}x
-                                    </div>
+                                {agencyScoped ? (
+                                    <>
+                                        <div className="text-[11px] font-medium text-slate-500">Leads CRM</div>
+                                        <div className="text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
+                                            {crmLeadsCount}
+                                        </div>
+                                        <div className="text-[10.5px] font-semibold text-slate-500">
+                                            {crmValidLeads} válidos{crmErroneousLeads > 0 ? ` · ${crmErroneousLeads} err.` : ''}
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <div className="text-[11px] font-medium text-slate-500">Ventas CRM</div>
+                                        <div className="text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
+                                            {crmWonAmount > 0 ? fmtUsd(crmWonAmount) : `${crmWonDeals}`}
+                                        </div>
+                                        {campaign.roas !== null && campaign.roas !== undefined && (
+                                            <div className="text-[10.5px] font-bold text-emerald-700">
+                                                ROAS {campaign.roas}x
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
@@ -895,32 +920,34 @@ export function CampaignDetailSheet({
 
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                         <div>
-                                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">Página</label>
-                                            <select
+                                            <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">Página</label>
+                                            <ModernSelect
                                                 value={newAdSetPageId}
-                                                onChange={(e) => setNewAdSetPageId(e.target.value)}
-                                                className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
-                                            >
-                                                {availablePages.map((p) => (
-                                                    <option key={p.id} value={p.id}>
-                                                        {p.name}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                                onChange={setNewAdSetPageId}
+                                                size="sm"
+                                                loading={loadingPages}
+                                                placeholder="Seleccionar página"
+                                                options={availablePages.map((p) => ({
+                                                    value: p.id,
+                                                    label: p.name,
+                                                    dotClass: 'bg-blue-500',
+                                                }))}
+                                            />
                                         </div>
                                         <div>
-                                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">País</label>
-                                            <select
+                                            <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">País</label>
+                                            <ModernSelect
                                                 value={newAdSetCountry}
-                                                onChange={(e) => setNewAdSetCountry(e.target.value)}
-                                                className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
-                                            >
-                                                <option value="SV">El Salvador (SV)</option>
-                                                <option value="GT">Guatemala (GT)</option>
-                                                <option value="HN">Honduras (HN)</option>
-                                                <option value="CR">Costa Rica (CR)</option>
-                                                <option value="US">Estados Unidos (US)</option>
-                                            </select>
+                                                onChange={setNewAdSetCountry}
+                                                size="sm"
+                                                options={[
+                                                    { value: 'SV', label: 'El Salvador (SV)' },
+                                                    { value: 'GT', label: 'Guatemala (GT)' },
+                                                    { value: 'HN', label: 'Honduras (HN)' },
+                                                    { value: 'CR', label: 'Costa Rica (CR)' },
+                                                    { value: 'US', label: 'Estados Unidos (US)' },
+                                                ]}
+                                            />
                                         </div>
                                         <div>
                                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Edad</label>

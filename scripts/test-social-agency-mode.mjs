@@ -454,3 +454,46 @@ test('6. All modified Edge Functions bundle cleanly and SQL migration enforces R
   assert.match(sql, /max_daily_budget_usd/i);
   assert.doesNotMatch(sql, /can_flyer/i, 'Agency Mode must NOT grant Flyer Studio access');
 });
+
+test('7. Executive UX & Security Polish invariants: zero native selects in Social Hub, AI proposal PII guard, and organic account isolation', () => {
+  assert.ok(
+    fs.existsSync(path.resolve('src/components/ui/ModernSelect.tsx')),
+    'ModernSelect custom dropdown component must exist',
+  );
+
+  // Zero native <select> tags across the entire Social Media Hub & Meta Ads UI
+  const socialUiFiles = [
+    'src/components/social/MetaCampaignsView.tsx',
+    'src/components/social/CampaignDetailSheet.tsx',
+    'src/components/social/MetaCampaignLauncherModal.tsx',
+    'src/components/social/PlanningAnalyticsTab.tsx',
+    'src/components/social/MetaCapiModal.tsx',
+    'src/components/social/SocialAgencyAccessModal.tsx',
+    'src/pages/marketing/SocialPlanning.tsx',
+    'src/pages/marketing/SocialHub.tsx',
+  ];
+  for (const rel of socialUiFiles) {
+    const content = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.doesNotMatch(
+      content,
+      /<select[\s>]/,
+      `${rel} must use ModernSelect instead of native browser <select>`,
+    );
+  }
+
+  // SocialHub must exclude meta_ads from publishable organic accounts
+  const socialHubSrc = fs.readFileSync(path.resolve('src/pages/marketing/SocialHub.tsx'), 'utf8');
+  assert.match(socialHubSrc, /a\.platform\s*!==\s*'meta_ads'/, 'SocialHub must filter out meta_ads from organic destinations');
+
+  // meta-ads-insights AI proposal must NEVER query company leads when agencyScope is active
+  const metaAdsSrc = fs.readFileSync(path.resolve('supabase/functions/meta-ads-insights/index.ts'), 'utf8');
+  assert.match(
+    metaAdsSrc,
+    /agencyScope[\s\S]{0,40}Promise\.resolve\(\{\s*data:\s*\[\]/,
+    'generate_ai_campaign_proposal must skip leads query for agencyScope callers',
+  );
+
+  // SocialPlanning must preserve ?tab=analytics URL sync (switchTab) for accurate Sidebar highlighting
+  const planningSrc = fs.readFileSync(path.resolve('src/pages/marketing/SocialPlanning.tsx'), 'utf8');
+  assert.match(planningSrc, /const switchTab = useCallback/, 'SocialPlanning must use switchTab to sync URL ?tab= state');
+});

@@ -1,23 +1,42 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Upload, Send, Loader2, Image, Video, Sparkles, Clock, Star, ChevronDown, Check, Globe, HelpCircle, Zap, Hash, TrendingUp, AlertTriangle, CheckCircle2, Info, Eye } from 'lucide-react';
+import {
+  ArrowLeft,
+  Upload,
+  Send,
+  Loader2,
+  Video,
+  Sparkles,
+  Clock,
+  Star,
+  ChevronDown,
+  Check,
+  Globe,
+  Hash,
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  Copy,
+  ShieldCheck,
+  X,
+  Calendar,
+} from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { socialPublishService, type SocialAccount, type SocialPost } from '../../services/social/socialPublishService';
-import { flyerService, type FlyerAsset } from '../../services/flyerService';
 import { supabase } from '../../services/supabase';
 import { useSocialAgencyAccess } from '../../hooks/useSocialAgencyAccess';
 import { filterAccountsForAgency } from '../../services/social/socialAgencyService';
 
-// ── BRAND SVG ICONS ─────────────────────────────────────────────────────────
+// ── BRAND SVG ICONS (preserved exports) ─────────────────────────────────────
 
-export const FacebookIcon = ({ size = 20, color = "#1877F2", className = "" }) => (
+export const FacebookIcon = ({ size = 18, color = '#1877F2', className = '' }) => (
   <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={color}>
     <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
   </svg>
 );
 
-export const InstagramIcon = ({ size = 20, className = "" }) => (
+export const InstagramIcon = ({ size = 18, className = '' }) => (
   <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="url(#ig-gradient-sh2)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <defs>
       <linearGradient id="ig-gradient-sh2" x1="0%" y1="100%" x2="100%" y2="0%">
@@ -34,33 +53,31 @@ export const InstagramIcon = ({ size = 20, className = "" }) => (
   </svg>
 );
 
-export const TikTokIcon = ({ size = 20, className = "" }) => (
-  <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="#010101">
+export const TikTokIcon = ({ size = 18, className = '' }) => (
+  <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="#0f172a">
     <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.02 1.59 4.23.85.99 2.0 1.69 3.25 2.02v3.8c-1.57-.16-3.07-.84-4.22-1.91-.12-.11-.22-.24-.33-.36v7.89c.04 2.44-1.2 4.77-3.26 6.07-2.07 1.3-4.75 1.44-6.95.36-2.2-1.08-3.69-3.28-3.92-5.73-.3-3.2 1.87-6.27 4.96-7.05 1.27-.32 2.6-.2 3.79.34v4.06c-.79-.5-1.74-.69-2.67-.51-1.39.26-2.42 1.48-2.52 2.9-.1 1.76 1.24 3.29 3.0 3.4 1.76.11 3.32-1.15 3.51-2.91.03-.27.04-.54.04-.81V.02z" />
   </svg>
 );
 
-export const YouTubeIcon = ({ size = 20, className = "" }) => (
-  <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="#FF0000">
+export const YouTubeIcon = ({ size = 18, className = '' }) => (
+  <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="#DC2626">
     <path d="M23.498 6.163a3.003 3.003 0 0 0-2.11-2.108C19.518 3.535 12 3.535 12 3.535s-7.518 0-9.388.52a3.005 3.005 0 0 0-2.11 2.108C0 8.033 0 12 0 12s0 3.967.502 5.837a3.003 3.003 0 0 0 2.11 2.108c1.87.52 9.388.52 9.388.52s7.518 0 9.388-.52a3.003 3.003 0 0 0 2.11-2.108C24 15.967 24 12 24 12s0-3.967-.502-5.837zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
   </svg>
 );
 
-const PLATFORM_META: Record<string, { icon: React.ComponentType<any>; color: string; bgLight: string; label: string }> = {
-  facebook: { icon: FacebookIcon, color: '#1877F2', bgLight: '#e8f0fe', label: 'Facebook' },
-  instagram: { icon: InstagramIcon, color: '#E1306C', bgLight: '#fdf0f5', label: 'Instagram' },
-  tiktok: { icon: TikTokIcon, color: '#010101', bgLight: '#f1f1f1', label: 'TikTok' },
-  youtube: { icon: YouTubeIcon, color: '#FF0000', bgLight: '#ffebee', label: 'YouTube' },
+const PLATFORM_META: Record<string, { icon: React.ComponentType<any>; color: string; label: string }> = {
+  facebook: { icon: FacebookIcon, color: '#1877F2', label: 'Facebook' },
+  instagram: { icon: InstagramIcon, color: '#E1306C', label: 'Instagram' },
+  tiktok: { icon: TikTokIcon, color: '#0f172a', label: 'TikTok' },
+  youtube: { icon: YouTubeIcon, color: '#DC2626', label: 'YouTube' },
 };
 
 const TONES = ['Profesional', 'Urgente', 'Premium', 'Amigable', 'Informal'];
 
-// ── VIRALITY SCORE ENGINE ───────────────────────────────────────────────────
-
 interface ViralityResult {
   score: number;
   label: string;
-  color: string;
+  tone: 'idle' | 'low' | 'mid' | 'high';
   tips: Array<{ ok: boolean; text: string; detail: string }>;
 }
 
@@ -68,153 +85,173 @@ function getViralityScore(caption: string, platform: string, hasMedia: boolean):
   let score = 0;
   const tips: Array<{ ok: boolean; text: string; detail: string }> = [];
 
-  // 1. Media uploaded (most important — +25 pts)
   const mediaOk = hasMedia;
   tips.push({ ok: mediaOk, text: 'Imagen o video adjunto', detail: 'Posts con visual obtienen 2.3x más alcance orgánico.' });
   if (mediaOk) score += 25;
 
-  // 2. Caption not empty
   const hasCaption = caption.trim().length > 10;
-  tips.push({ ok: hasCaption, text: 'Caption escrito', detail: 'Un caption bien escrito aumenta el tiempo de visualización.' });
+  tips.push({ ok: hasCaption, text: 'Texto redactado', detail: 'Un texto claro aumenta el tiempo de lectura.' });
   if (hasCaption) score += 10;
 
-  // 3. Optimal caption length
   const len = caption.trim().length;
-  const optimalLen = platform === 'facebook' ? (len >= 40 && len <= 300) : (len >= 100 && len <= 220);
+  const optimalLen = platform === 'facebook' ? len >= 40 && len <= 300 : len >= 100 && len <= 220;
   const lenLabel = platform === 'facebook' ? '40–300 caracteres (FB)' : '100–220 caracteres (IG)';
-  tips.push({ ok: optimalLen, text: `Longitud óptima: ${lenLabel}`, detail: 'Meta recomienda esta longitud para máximo engagement.' });
+  tips.push({ ok: optimalLen, text: `Longitud ideal: ${lenLabel}`, detail: 'Rango recomendado por Meta para mayor retención.' });
   if (optimalLen) score += 15;
 
-  // 4. Has emoji
   const hasEmoji = /\p{Emoji}/u.test(caption);
-  tips.push({ ok: hasEmoji, text: 'Incluye emojis', detail: 'Los emojis aumentan el CTR hasta un 25% según estudios de Meta.' });
+  tips.push({ ok: hasEmoji, text: 'Acentos visuales claros', detail: 'Resaltan el gancho inicial en el feed móvil.' });
   if (hasEmoji) score += 10;
 
-  // 5. Has CTA
   const ctaWords = ['escríbenos', 'llama', 'contáctanos', 'visita', 'descubre', 'agenda', 'reserva', 'compra', 'obtén', 'haz clic', 'click', 'link', 'bio', 'dm', 'mensaje', 'conoce', 'descarga', 'regístrate'];
-  const hasCTA = ctaWords.some(w => caption.toLowerCase().includes(w));
-  tips.push({ ok: hasCTA, text: 'Tiene CTA (llamada a acción)', detail: 'Posts con CTA generan 89% más interacciones.' });
+  const hasCTA = ctaWords.some((w) => caption.toLowerCase().includes(w));
+  tips.push({ ok: hasCTA, text: 'Incluye llamado a la acción (CTA)', detail: 'Invita explícitamente a escribir, agendar o comentar.' });
   if (hasCTA) score += 15;
 
-  // 6. Hashtag count
   const hashtagCount = (caption.match(/#\w+/g) || []).length;
-  const optimalHashtags = platform === 'instagram' ? (hashtagCount >= 3 && hashtagCount <= 5) : (hashtagCount >= 1 && hashtagCount <= 2);
-  const hashtagLabel = platform === 'instagram' ? '3–5 hashtags (IG óptimo)' : '1–2 hashtags (FB óptimo)';
-  tips.push({ ok: optimalHashtags, text: hashtagLabel, detail: 'Meta penaliza el exceso de hashtags. 3-5 en IG es el punto dulce.' });
+  const optimalHashtags = platform === 'instagram' ? hashtagCount >= 3 && hashtagCount <= 5 : hashtagCount >= 1 && hashtagCount <= 2;
+  const hashtagLabel = platform === 'instagram' ? '3–5 hashtags (IG)' : '1–2 hashtags (FB)';
+  tips.push({ ok: optimalHashtags, text: `Hashtags: ${hashtagLabel}`, detail: 'Evita saturar el texto para no perder alcance.' });
   if (optimalHashtags) score += 10;
 
-  // 7. No link in IG caption
   if (platform === 'instagram') {
-    const hasLink = /https?:\/\//i.test(caption);
-    const noLink = !hasLink;
-    tips.push({ ok: noLink, text: 'Sin links en caption (IG)', detail: 'Instagram suprime el alcance de posts con URLs en el caption.' });
+    const noLink = !/https?:\/\//i.test(caption);
+    tips.push({ ok: noLink, text: 'Sin enlaces en texto (IG)', detail: 'Instagram reduce alcance si detecta URLs crudas.' });
     if (noLink) score += 10;
   }
 
-  // 8. Hook in first line (starts with power word or question)
   const firstLine = caption.trim().split('\n')[0].toLowerCase();
-  const hookWords = ['¿', 'cómo', 'por qué', 'el secreto', 'la verdad', 'descubre', 'alerta', 'nuevo', 'gratis', 'exclusivo', 'ya', 'ahora', '🚨', '🔥', '⚡', '💡'];
-  const hasHook = hookWords.some(w => firstLine.includes(w));
-  tips.push({ ok: hasHook, text: 'Gancho fuerte en la primera línea', detail: 'La primera frase decide si el usuario sigue leyendo o hace scroll.' });
+  const hookWords = ['¿', 'cómo', 'por qué', 'el secreto', 'la verdad', 'descubre', 'alerta', 'nuevo', 'gratis', 'exclusivo', 'ya', 'ahora'];
+  const hasHook = hookWords.some((w) => firstLine.includes(w));
+  tips.push({ ok: hasHook, text: 'Gancho en primera línea', detail: 'La primera frase define si el lector se detiene.' });
   if (hasHook) score += 5;
 
-  // Clamp score 0-100
   score = Math.min(100, Math.max(0, score));
 
-  let label = '🔴 Bajo alcance';
-  let color = '#ef4444';
-  if (score >= 75) { label = '🔥 Viral potencial'; color = '#10b981'; }
-  else if (score >= 50) { label = '✅ Buen alcance'; color = '#f59e0b'; }
-  else if (score >= 25) { label = '⚠️ Alcance limitado'; color = '#f59e0b'; }
-
-  return { score, label, color, tips };
+  if (!hasMedia && !caption.trim()) {
+    return { score: 0, label: 'Listo para redactar', tone: 'idle', tips };
+  }
+  if (score >= 75) return { score, label: 'Óptimo para publicar', tone: 'high', tips };
+  if (score >= 45) return { score, label: 'Buen alcance estimado', tone: 'mid', tips };
+  return { score, label: 'Mejorable antes de salir', tone: 'low', tips };
 }
-
 
 function groupByPlatform(accounts: SocialAccount[]) {
   const map: Record<string, SocialAccount[]> = {};
   for (const a of accounts) {
+    if (!PLATFORM_META[a.platform]) continue;
     if (!map[a.platform]) map[a.platform] = [];
     map[a.platform].push(a);
   }
   return map;
 }
 
-// Per-platform account picker
-function AccountPicker({ platform, accounts, selected, onChange }: {
-  platform: string; accounts: SocialAccount[];
-  selected: SocialAccount | null; onChange: (a: SocialAccount | null) => void;
+function ModernAccountDropdown({
+  platform,
+  accounts,
+  selected,
+  onChange,
+}: {
+  platform: string;
+  accounts: SocialAccount[];
+  selected: SocialAccount | null;
+  onChange: (a: SocialAccount | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const meta = PLATFORM_META[platform];
+  const meta = PLATFORM_META[platform] || PLATFORM_META.facebook;
   const BrandIcon = meta.icon;
 
   useEffect(() => {
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
+    const onOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div ref={ref} className="relative">
       <button
-        onClick={() => setOpen(o => !o)}
-        style={{
-          width: '100%', display: 'flex', alignItems: 'center', gap: 12,
-          background: selected ? `${meta.color}08` : '#fff',
-          border: `1.5px solid ${selected ? meta.color : '#cbd5e1'}`,
-          borderRadius: 12, padding: '12px 16px', cursor: 'pointer', transition: 'all 0.15s ease',
-        }}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border bg-white text-left transition-all cursor-pointer ${
+          open
+            ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/15 shadow-xs'
+            : selected
+              ? 'border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+              : 'border-dashed border-slate-300 hover:border-slate-400 bg-slate-50/40'
+        }`}
       >
-        <BrandIcon size={18} />
-        <div style={{ flex: 1, textAlign: 'left' }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{meta.label}</div>
-          <div style={{ fontSize: 11, fontWeight: 600, color: selected ? '#10b981' : '#ca8a04', marginTop: 1 }}>
-            {selected ? `✓ ${selected.account_name}` : 'Seleccionar cuenta...'}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
+            <BrandIcon size={16} />
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-900 truncate">
+              {selected ? selected.display_name || selected.account_name : `No publicar en ${meta.label}`}
+            </div>
+            <div className="text-[10.5px] text-slate-500 flex items-center gap-1.5">
+              <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+              <span>{selected ? `${meta.label} conectado` : 'Omitido en esta publicación'}</span>
+            </div>
           </div>
         </div>
-        {selected?.is_default && <Star size={11} color="#D4AF37" fill="#D4AF37" />}
-        <ChevronDown size={14} color="#64748b" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+        <div className="flex items-center gap-1.5 shrink-0">
+          {selected?.is_default && <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />}
+          <ChevronDown
+            className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${open ? 'rotate-180 text-[#1D4ED8]' : ''}`}
+          />
+        </div>
       </button>
 
       {open && (
-        <div style={{
-          position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 50,
-          background: '#fff', border: '1px solid #cbd5e1', borderRadius: 12,
-          boxShadow: '0 8px 30px rgba(0,0,0,0.06)', overflow: 'hidden',
-        }}>
-          {/* None option */}
+        <div className="absolute top-full left-0 right-0 mt-1.5 z-50 bg-white border border-slate-200/90 rounded-xl shadow-[0_16px_40px_rgba(15,23,42,0.14)] overflow-hidden p-1">
           <button
-            onClick={() => { onChange(null); setOpen(false); }}
-            style={{
-              width: '100%', padding: '10px 14px', textAlign: 'left', border: 'none',
-              background: !selected ? '#f1f5f9' : 'transparent',
-              color: '#64748b', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+            type="button"
+            onClick={() => {
+              onChange(null);
+              setOpen(false);
             }}
+            className={`w-full px-3 py-2 rounded-lg text-left text-xs font-medium transition cursor-pointer flex items-center justify-between ${
+              !selected ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-500 hover:bg-slate-50'
+            }`}
           >
-            — No publicar en {meta.label}
+            <span>No publicar en {meta.label}</span>
+            {!selected && <Check className="w-3.5 h-3.5 text-slate-700" />}
           </button>
-          {accounts.map(a => (
-            <button
-              key={a.id}
-              onClick={() => { onChange(a); setOpen(false); }}
-              style={{
-                width: '100%', padding: '10px 14px', textAlign: 'left', border: 'none',
-                background: selected?.id === a.id ? `${meta.color}10` : 'transparent',
-                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10,
-                borderTop: '1px solid #f1f5f9',
-              }}
-            >
-              <BrandIcon size={14} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{a.account_name}</div>
-                <div style={{ fontSize: 10, color: '#64748b' }}>ID: {a.account_id}</div>
-              </div>
-              {a.is_default && <Star size={11} color="#D4AF37" fill="#D4AF37" />}
-              {selected?.id === a.id && <Check size={14} color={meta.color} />}
-            </button>
-          ))}
+          {accounts.map((a) => {
+            const active = selected?.id === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => {
+                  onChange(a);
+                  setOpen(false);
+                }}
+                className={`w-full px-3 py-2 rounded-lg text-left transition cursor-pointer flex items-center justify-between gap-2.5 ${
+                  active ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'hover:bg-slate-50 text-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BrandIcon size={15} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate">{a.display_name || a.account_name}</div>
+                    <div className="text-[10px] text-slate-400 font-mono truncate">ID {a.account_id}</div>
+                  </div>
+                </div>
+                {active && <Check className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -245,15 +282,16 @@ export default function SocialHub() {
   const [rawRecentPosts, setRawRecentPosts] = useState<SocialPost[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const accounts = useMemo(
-    () => (isAgencyScoped ? filterAccountsForAgency(rawAccounts, agencyAccess) : rawAccounts),
-    [rawAccounts, isAgencyScoped, agencyAccess],
-  );
+  // Strictly organic publishable platforms only (NEVER meta_ads!)
+  const accounts = useMemo(() => {
+    const scoped = isAgencyScoped ? filterAccountsForAgency(rawAccounts, agencyAccess) : rawAccounts;
+    return scoped.filter((a) => a.platform !== 'meta_ads' && Boolean(PLATFORM_META[a.platform]));
+  }, [rawAccounts, isAgencyScoped, agencyAccess]);
+
   const recentPosts = useMemo(() => {
     if (!isAgencyScoped) return rawRecentPosts;
     const allowedIds = new Set<string>();
     for (const a of accounts) {
-      if (a.platform === 'meta_ads') continue;
       if (a.id) allowedIds.add(String(a.id));
       if (a.account_id) allowedIds.add(String(a.account_id));
       const pId = (a.metadata as any)?.page_id;
@@ -270,7 +308,6 @@ export default function SocialHub() {
   const [contentUrl, setContentUrl] = useState(flyerUrl);
   const [contentType, setContentType] = useState<'image' | 'video'>('image');
   const [uploading, setUploading] = useState(false);
-  const [imgError, setImgError] = useState(false);
 
   const [captions, setCaptions] = useState<Record<string, string>>({ facebook: '', instagram: '' });
   const [generatingCaption, setGeneratingCaption] = useState<string | null>(null);
@@ -280,38 +317,35 @@ export default function SocialHub() {
   const [showMetaTips, setShowMetaTips] = useState(false);
   const [generatingHashtags, setGeneratingHashtags] = useState(false);
   const [suggestedHashtags, setSuggestedHashtags] = useState<string[]>([]);
-  const [showIntelligence, setShowIntelligence] = useState(false);
-  const [openIntelSection, setOpenIntelSection] = useState<string | null>('score');
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [associatedFlyerId, setAssociatedFlyerId] = useState<string | null>(null);
 
-  // Per-platform selected account
   const [selectedAccounts, setSelectedAccounts] = useState<Record<string, SocialAccount | null>>({
-    facebook: null, instagram: null,
+    facebook: null,
+    instagram: null,
   });
 
-  useEffect(() => { loadData(); }, [profile?.company_id]);
-
-  // Read flyer from Flyer Studio via sessionStorage
   useEffect(() => {
-    if (!profile?.company_id) return;
+    loadData();
+  }, [profile?.company_id]);
+
+  // Read flyer from Flyer Studio via sessionStorage (non-agency only)
+  useEffect(() => {
+    if (!profile?.company_id || isAgencyScoped) return;
 
     const prefill = sessionStorage.getItem('socialhub_prefill_image');
     if (prefill) {
       if (prefill.startsWith('data:')) {
         setUploading(true);
-        setImgError(false);
         sessionStorage.removeItem('socialhub_prefill_image');
-
         const uploadPrefill = async () => {
           try {
             const file = dataURLtoFile(prefill, 'flyer.jpg');
             const url = await socialPublishService.uploadContent(file, profile.company_id!);
             setContentUrl(url);
             setContentType('image');
-            toast.success('✅ Flyer cargado desde Flyer Studio');
-          } catch (err) {
-            console.error('Error uploading prefilled image:', err);
+            toast.success('Flyer cargado desde Flyer Studio');
+          } catch {
             toast.error('Error al procesar el flyer. Intenta subirlo manualmente.');
           } finally {
             setUploading(false);
@@ -321,59 +355,48 @@ export default function SocialHub() {
       } else {
         setContentUrl(prefill);
         setContentType('image');
-        setImgError(false);
         sessionStorage.removeItem('socialhub_prefill_image');
-        toast.success('✅ Flyer cargado desde Flyer Studio');
+        toast.success('Flyer cargado desde Flyer Studio');
       }
 
-      // Auto-generate caption instantly based on the prefilled metadata if available
       const prefillMeta = sessionStorage.getItem('socialhub_prefill_meta');
       if (prefillMeta) {
         try {
           const meta = JSON.parse(prefillMeta);
           sessionStorage.removeItem('socialhub_prefill_meta');
-          if (meta.flyerId) {
-            setAssociatedFlyerId(meta.flyerId);
-          }
-          const context = meta.title 
+          if (meta.flyerId) setAssociatedFlyerId(meta.flyerId);
+          const context = meta.title
             ? `Flyer titulado "${meta.title}" con diseño: ${meta.prompt || ''}`
-            : (meta.prompt || 'Facturación instantánea y declaraciones para PYMEs');
-          
+            : meta.prompt || 'Facturación instantánea y declaraciones para PYMEs';
           setGeneratingCaption('facebook');
           Promise.all([
             socialPublishService.generateCaption('facebook', context, selectedTone, profile.company_id),
-            socialPublishService.generateCaption('instagram', context, selectedTone, profile.company_id)
-          ]).then(([fbText, igText]) => {
-            const link = meta.flyerId ? `\n\n${window.location.origin}/public/flyer/${meta.flyerId}` : '';
-            setCaptions({ 
-              facebook: fbText + link, 
-              instagram: igText + link 
-            });
-            toast.success('¡Copy publicitario creado con IA!');
-          }).catch(err => {
-            console.error('Error generating captions from prefill meta:', err);
-          }).finally(() => {
-            setGeneratingCaption(null);
-          });
-        } catch (e) {
-          console.error('Error parsing prefilled metadata:', e);
+            socialPublishService.generateCaption('instagram', context, selectedTone, profile.company_id),
+          ])
+            .then(([fbText, igText]) => {
+              const link = meta.flyerId ? `\n\n${window.location.origin}/public/flyer/${meta.flyerId}` : '';
+              setCaptions({ facebook: fbText + link, instagram: igText + link });
+              toast.success('Copy sugerido con IA');
+            })
+            .catch(() => {})
+            .finally(() => setGeneratingCaption(null));
+        } catch {
+          // ignore
         }
       }
     }
-  }, [profile?.company_id]);
+  }, [profile?.company_id, isAgencyScoped]);
 
-  // Load flyer data and auto-generate captions
   useEffect(() => {
-    if (profile?.company_id && flyerUrl) {
+    if (profile?.company_id && flyerUrl && !isAgencyScoped) {
       autoGenerateCaptions();
     }
-  }, [profile?.company_id, flyerUrl]);
+  }, [profile?.company_id, flyerUrl, isAgencyScoped]);
 
   async function autoGenerateCaptions() {
     if (!profile?.company_id) return;
     setGeneratingCaption('facebook');
     try {
-      // 1. Get flyer details from db
       const { data: flyerData } = await supabase
         .from('flyer_assets')
         .select('titulo, prompt_used')
@@ -384,19 +407,13 @@ export default function SocialHub() {
         ? `Flyer titulado "${flyerData.titulo || ''}" con diseño: ${flyerData.prompt_used || ''}`
         : 'Facturación instantánea y declaraciones para PYMEs';
 
-      // 2. Generate for facebook and instagram
       const [fbText, igText] = await Promise.all([
         socialPublishService.generateCaption('facebook', context, selectedTone, profile.company_id),
-        socialPublishService.generateCaption('instagram', context, selectedTone, profile.company_id)
+        socialPublishService.generateCaption('instagram', context, selectedTone, profile.company_id),
       ]);
-
-      setCaptions({
-        facebook: fbText,
-        instagram: igText
-      });
-      toast.success('¡Copy publicitario creado con IA!');
-    } catch (err) {
-      console.error('Error generating initial captions:', err);
+      setCaptions({ facebook: fbText, instagram: igText });
+    } catch {
+      // non-blocking
     } finally {
       setGeneratingCaption(null);
     }
@@ -411,48 +428,67 @@ export default function SocialHub() {
       ]);
       setRawAccounts(accs);
       setRawRecentPosts(posts);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
   }
 
   const grouped = useMemo(() => groupByPlatform(accounts), [accounts]);
+  const activePlatforms = useMemo(() => {
+    const keys = Object.keys(grouped).filter((p) => PLATFORM_META[p]);
+    return keys.length > 0 ? keys : ['facebook', 'instagram'];
+  }, [grouped]);
 
   useEffect(() => {
     const autoSelect: Record<string, SocialAccount | null> = {};
     for (const [plat, list] of Object.entries(grouped)) {
-      autoSelect[plat] = list.find(a => a.is_default) || list[0] || null;
+      if (!PLATFORM_META[plat]) continue;
+      autoSelect[plat] = list.find((a) => a.is_default) || list[0] || null;
     }
     setSelectedAccounts(autoSelect);
+    if (Object.keys(grouped).length > 0 && !grouped[previewPlatform]) {
+      setPreviewPlatform(Object.keys(grouped)[0]);
+    }
   }, [grouped]);
 
-  // ── Virality Score (reactive, no API call) ──────────────────────────────────
-  const viralityResult = useMemo(() =>
-    getViralityScore(captions[previewPlatform] || '', previewPlatform, !!contentUrl),
-    [captions, previewPlatform, contentUrl]
+  const viralityResult = useMemo(
+    () => getViralityScore(captions[previewPlatform] || '', previewPlatform, Boolean(contentUrl)),
+    [captions, previewPlatform, contentUrl],
   );
 
-  // ── Hashtag Generator ────────────────────────────────────────────────────────
   async function handleGenerateHashtags() {
     const caption = captions[previewPlatform];
-    if (!caption?.trim()) { toast.error('Escribe un caption primero'); return; }
+    if (!caption?.trim()) {
+      toast.error('Escribe primero el texto del post');
+      return;
+    }
     setGeneratingHashtags(true);
     setSuggestedHashtags([]);
     try {
       const { data, error } = await supabase.functions.invoke('ai-chat', {
         body: {
           messages: [
-            { role: 'system', content: 'Eres un experto en marketing digital de El Salvador. Responde SOLO con una lista de hashtags separados por espacios, sin explicaciones. Incluye hashtags en español, inglés y algunos locales de El Salvador.' },
-            { role: 'user', content: `Genera exactamente ${previewPlatform === 'instagram' ? 5 : 2} hashtags de alto impacto para este caption de ${previewPlatform === 'instagram' ? 'Instagram' : 'Facebook'}: "${caption.substring(0, 200)}"` }
+            {
+              role: 'system',
+              content:
+                'Eres un experto en marketing digital de El Salvador. Responde SOLO con una lista de hashtags separados por espacios, sin explicaciones.',
+            },
+            {
+              role: 'user',
+              content: `Genera exactamente ${previewPlatform === 'instagram' ? 5 : 2} hashtags de alto impacto para este caption de ${previewPlatform === 'instagram' ? 'Instagram' : 'Facebook'}: "${caption.substring(0, 200)}"`,
+            },
           ],
           companyId: profile?.company_id,
-        }
+        },
       });
       if (error) throw error;
       const raw: string = data?.content || data?.response || '';
       const tags = raw.match(/#\w+/g) || raw.split(/\s+/).filter((w: string) => w.startsWith('#'));
       if (tags.length === 0) throw new Error('No hashtags returned');
       setSuggestedHashtags(tags.slice(0, previewPlatform === 'instagram' ? 5 : 2));
-    } catch (e) {
+    } catch {
       toast.error('Error generando hashtags');
     } finally {
       setGeneratingHashtags(false);
@@ -462,45 +498,47 @@ export default function SocialHub() {
   function applyHashtags() {
     if (!suggestedHashtags.length) return;
     const current = captions[previewPlatform] || '';
-    const withTags = current.trim() + '\n\n' + suggestedHashtags.join(' ');
-    setCaptions(prev => ({ ...prev, [previewPlatform]: withTags }));
+    setCaptions((prev) => ({ ...prev, [previewPlatform]: `${current.trim()}\n\n${suggestedHashtags.join(' ')}` }));
     setSuggestedHashtags([]);
-    toast.success('Hashtags agregados al caption');
+    toast.success('Hashtags agregados al texto');
   }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !profile?.company_id) return;
     setUploading(true);
-    setImgError(false);
     try {
       const url = await socialPublishService.uploadContent(file, profile.company_id);
       setContentUrl(url);
       setContentType(file.type.startsWith('video') ? 'video' : 'image');
-      toast.success('Contenido listo');
-      // Auto-generate captions for newly uploaded content
-      if (profile.company_id) {
+      toast.success('Archivo multimedia listo');
+      if (profile.company_id && !captions.facebook && !captions.instagram) {
         setGeneratingCaption('facebook');
         try {
           const context = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
           const [fbText, igText] = await Promise.all([
             socialPublishService.generateCaption('facebook', context, selectedTone, profile.company_id),
-            socialPublishService.generateCaption('instagram', context, selectedTone, profile.company_id)
+            socialPublishService.generateCaption('instagram', context, selectedTone, profile.company_id),
           ]);
           setCaptions({ facebook: fbText, instagram: igText });
-          toast.success('¡Copy generado con IA!');
-        } catch { /* caption errors are non-blocking */ }
-        finally { setGeneratingCaption(null); }
+        } catch {
+          // non-blocking
+        } finally {
+          setGeneratingCaption(null);
+        }
       }
-    } catch { toast.error('Error al subir'); }
-    finally { setUploading(false); if (e.target) e.target.value = ''; }
+    } catch {
+      toast.error('Error al subir archivo');
+    } finally {
+      setUploading(false);
+      if (e.target) e.target.value = '';
+    }
   }
 
   async function handleAICaption(platform: string) {
     const originalText = captions[platform] || '';
-    // Need either a flyer loaded OR some text to work with
     if (!contentUrl && !originalText.trim()) {
-      toast.error('Escribe una idea o sube contenido primero');
+      toast.error('Escribe una idea o sube tu imagen/video primero');
       return;
     }
     setGeneratingCaption(platform);
@@ -510,28 +548,49 @@ export default function SocialHub() {
         platform,
         seedContent,
         selectedTone,
-        profile?.company_id || ''
+        profile?.company_id || '',
       );
       const link = associatedFlyerId ? `\n\n${window.location.origin}/public/flyer/${associatedFlyerId}` : '';
-      setCaptions(prev => ({ ...prev, [platform]: text + link }));
-      toast.success(`✨ Copy de ${platform} optimizado con IA`);
+      setCaptions((prev) => ({ ...prev, [platform]: text + link }));
+      toast.success(`Texto optimizado para ${PLATFORM_META[platform]?.label || platform}`);
     } catch (err: any) {
-      // Restore the original text — NEVER leave the user with an empty field
-      setCaptions(prev => ({ ...prev, [platform]: originalText }));
-      toast.error(err.message || 'Error generando caption. Tu texto original fue restaurado.');
+      setCaptions((prev) => ({ ...prev, [platform]: originalText }));
+      toast.error(err.message || 'Error optimizando texto');
     } finally {
       setGeneratingCaption(null);
     }
   }
 
+  function handleCopyCaptionToAll() {
+    const src = (captions[previewPlatform] || '').trim();
+    if (!src) {
+      toast.error('Escribe un texto primero');
+      return;
+    }
+    const next = { ...captions };
+    for (const p of activePlatforms) {
+      next[p] = src;
+    }
+    setCaptions(next);
+    toast.success('Texto replicado en todas las redes activas');
+  }
+
   async function handlePublish() {
-    if (!contentUrl) { toast.error('Sube contenido primero'); return; }
-    const toPublish = Object.entries(selectedAccounts).filter(([, a]) => a !== null);
-    if (!toPublish.length) { toast.error('Selecciona al menos una cuenta'); return; }
+    if (!contentUrl) {
+      toast.error('Sube una imagen o video primero');
+      return;
+    }
+    const toPublish = Object.entries(selectedAccounts).filter(
+      ([plat, a]) => a !== null && Boolean(PLATFORM_META[plat]),
+    ) as Array<[string, SocialAccount]>;
+    if (!toPublish.length) {
+      toast.error('Selecciona al menos una red de destino');
+      return;
+    }
 
     setPublishing(true);
     const requiresApproval = isAgencyScoped && agencyPolicy.publishRequiresApproval;
-    const tid = toast.loading(requiresApproval ? 'Guardando borrador...' : 'Publicando...');
+    const tid = toast.loading(requiresApproval ? 'Guardando borrador…' : 'Publicando…');
     try {
       const post = await socialPublishService.createPost({
         company_id: profile!.company_id!,
@@ -542,245 +601,240 @@ export default function SocialHub() {
         status: 'draft',
         target_account_ids: toPublish.map(([p, a]) => ({
           platform: p,
-          account_id: a!.account_id!,
-          account_name: a!.display_name || a!.account_name,
+          account_id: a.account_id!,
+          account_name: a.display_name || a.account_name,
         })),
       } as any);
       if (requiresApproval) {
         toast.dismiss(tid);
-        toast.success('✅ Guardado como borrador para aprobación del Administrador');
+        toast.success('Guardado en Borradores para revisión del Administrador');
         loadData();
         return;
       }
       const results = await socialPublishService.publish(
         post.id,
-        toPublish.map(([p, a]) => ({ platform: p, account_id: a!.account_id! }))
+        toPublish.map(([p, a]) => ({ platform: p, account_id: a.account_id! })),
       );
       toast.dismiss(tid);
-      const ok = Object.entries(results).filter(([, r]: any) => r?.success).map(([p]) => p.split('_')[0]);
-      const fail = Object.entries(results).filter(([, r]: any) => r?.error).map(([p]) => p.split('_')[0]);
-      if (ok.length) toast.success(`✅ Publicado: ${ok.join(', ')}`);
-      if (fail.length) toast.error(`❌ Falló: ${fail.join(', ')}`);
+      const ok = Object.entries(results)
+        .filter(([, r]: any) => r?.success)
+        .map(([p]) => p.split('_')[0]);
+      const fail = Object.entries(results)
+        .filter(([, r]: any) => r?.error)
+        .map(([p]) => p.split('_')[0]);
+      if (ok.length) toast.success(`Publicado en: ${ok.join(', ')}`);
+      if (fail.length) toast.error(`Falló en: ${fail.join(', ')}`);
       loadData();
-    } catch (err: any) { toast.dismiss(tid); toast.error(err.message); }
-    finally { setPublishing(false); }
+    } catch (err: any) {
+      toast.dismiss(tid);
+      toast.error(err.message || 'No se pudo completar la publicación');
+    } finally {
+      setPublishing(false);
+    }
   }
 
-  const activePlatforms = Object.keys(grouped).filter(p => PLATFORM_META[p]);
-  const selectedCount = Object.values(selectedAccounts).filter(Boolean).length;
-
-  const getStatusDot = (status: string) => ({ published: '#10b981', failed: '#ef4444', publishing: '#f59e0b', draft: '#64748b' }[status] || '#64748b');
+  const selectedDestinations = useMemo(
+    () =>
+      Object.entries(selectedAccounts).filter(
+        ([plat, a]) => a !== null && Boolean(PLATFORM_META[plat]),
+      ) as Array<[string, SocialAccount]>,
+    [selectedAccounts],
+  );
+  const selectedCount = selectedDestinations.length;
+  const requiresApproval = isAgencyScoped && agencyPolicy.publishRequiresApproval;
+  const currentCaption = captions[previewPlatform] || '';
+  const activeAccountForPreview = selectedAccounts[previewPlatform] || grouped[previewPlatform]?.[0] || null;
+  const activeAccountLabel =
+    activeAccountForPreview?.display_name || activeAccountForPreview?.account_name || 'Tu página';
 
   return (
-    <div style={{ height: 'calc(100vh - 64px)', display: 'flex', flexDirection: 'column', background: '#f4f6f9', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-
-      {/* Header - Salesforce Lightning Design Aesthetic */}
-      <header style={{
-        padding: '12px 24px',
-        borderBottom: '1px solid #d8dde6',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexShrink: 0,
-        background: '#ffffff',
-        boxShadow: '0 2px 4px rgba(0,0,0,0.03)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {(!isAgencyScoped || agencyPolicy.canPlanning || agencyPolicy.canMetaAds) && (
+    <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC] flex flex-col">
+      {/* Clean Executive Header */}
+      <header className="bg-white border-b border-slate-200/80 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          {!isAgencyScoped && (
             <button
-              onClick={() => navigate(isAgencyScoped ? agencyPolicy.defaultPath : '/marketing')}
-              style={{
-                background: '#fff',
-                border: '1px solid #d8dde6',
-                borderRadius: 8,
-                padding: 8,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              }}
+              type="button"
+              onClick={() => navigate('/marketing/planning')}
+              className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-500 hover:text-slate-800 transition cursor-pointer shrink-0"
+              title="Volver a Planning"
             >
-              <ArrowLeft size={15} color="#54698d" strokeWidth={2.5} />
+              <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <div>
-            <div style={{ fontSize: 9, fontWeight: 900, color: '#D4AF37', letterSpacing: '0.12em' }}>
-              {isAgencyScoped ? 'ARIAS CRM · MODO AGENCIA' : 'ARIAS CRM · MARKETING'}
-            </div>
-            <div style={{ fontSize: 17, fontWeight: 800, color: '#081c3b', display: 'flex', alignItems: 'center', gap: 6 }}>
-              🌐 Panel de Publicación
-            </div>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-tight">
+              Panel de Publicación
+            </h1>
+            <p className="text-[11.5px] text-slate-500">
+              {requiresApproval
+                ? 'Prepara tus artes y copys — se guardan como borrador para aprobación del Administrador.'
+                : 'Sube tu arte o video, redacta el texto y publica en tus redes conectadas.'}
+            </p>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {isAgencyScoped && agencyPolicy.publishRequiresApproval && (
-            <span style={{
-              background: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: 8,
-              padding: '6px 12px',
-              fontSize: 11,
-              fontWeight: 700,
-              color: '#92400e',
-            }}>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {requiresApproval && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-800 text-[11px] font-bold">
+              <ShieldCheck className="w-3.5 h-3.5" />
               Requiere aprobación del Admin (solo borradores)
             </span>
           )}
+          {(!isAgencyScoped || agencyPolicy.canPlanning) && (
+            <button
+              type="button"
+              onClick={() => navigate('/marketing/planning')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5 text-slate-500" />
+              Calendario Planning
+            </button>
+          )}
           {!isAgencyScoped && (
             <button
+              type="button"
               onClick={() => navigate('/company/social-accounts')}
-              style={{
-                background: '#ffffff',
-                border: '1px solid #d8dde6',
-                borderRadius: 8,
-                padding: '8px 16px',
-                fontSize: 12,
-                fontWeight: 700,
-                color: '#0070d2',
-                cursor: 'pointer',
-                transition: 'background 0.15s',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = '#f4f6f9'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#1D4ED8] transition cursor-pointer"
             >
-              Gestionar Cuentas
+              Gestionar cuentas
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Grid View: Balanced Salesforce Grid */}
-      <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '320px 1fr 400px', overflow: 'hidden' }}>
-
-        {/* ── COL 1: Media & Tone (320px) ── */}
-        <div style={{
-          borderRight: '1px solid #d8dde6',
-          padding: '20px',
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 20,
-          background: '#f4f6f9'
-        }}>
-          {/* Uploader Card */}
-          <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #d8dde6', padding: 16 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#54698d', letterSpacing: '0.08em', marginBottom: 12 }}>MULTIMEDIA</div>
+      {/* Main 12-Column Responsive Workspace */}
+      <div className="flex-1 max-w-[1540px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* ── LEFT (3 cols): Media + Tone + History ── */}
+        <div className="lg:col-span-3 space-y-4">
+          {/* Multimedia Uploader */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Multimedia</span>
+              {contentUrl && (
+                <button
+                  type="button"
+                  onClick={() => setContentUrl('')}
+                  className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 cursor-pointer"
+                >
+                  Quitar
+                </button>
+              )}
+            </div>
 
             <div
               onClick={() => fileInputRef.current?.click()}
-              style={{
-                border: `2px dashed ${contentUrl ? '#10b981' : '#d8dde6'}`,
-                borderRadius: 8, padding: '24px 12px', textAlign: 'center', cursor: 'pointer',
-                background: contentUrl ? '#f0fdf4' : '#fafbfc',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10,
-                transition: 'all 0.15s ease',
-              }}
+              className={`rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 ${
+                contentUrl
+                  ? 'border-emerald-300 bg-emerald-50/40'
+                  : 'border-slate-200 hover:border-[#1D4ED8]/50 bg-slate-50/60 hover:bg-blue-50/20'
+              }`}
             >
               {uploading ? (
                 <>
-                  <Loader2 size={24} color="#0070d2" className="animate-spin" />
-                  <span style={{ color: '#54698d', fontSize: 11, fontWeight: 700 }}>Subiendo...</span>
+                  <Loader2 className="w-6 h-6 text-[#1D4ED8] animate-spin" />
+                  <span className="text-xs font-semibold text-slate-600">Subiendo archivo…</span>
                 </>
               ) : contentUrl ? (
                 <>
-                  {contentType === 'image'
-                    ? <img src={contentUrl} alt="" style={{ maxWidth: '100%', maxHeight: 110, borderRadius: 6, objectFit: 'cover' }} />
-                    : <><Video size={24} color="#10b981" /><span style={{ fontSize: 11, color: '#10b981', fontWeight: 800 }}>Video listo</span></>
-                  }
-                  <span style={{ fontSize: 10, color: '#0070d2', fontWeight: 700, marginTop: 4 }}>Cambiar archivo</span>
+                  {contentType === 'image' ? (
+                    <img
+                      src={contentUrl}
+                      alt="Vista previa"
+                      className="max-h-36 w-full object-cover rounded-lg border border-slate-200/80"
+                    />
+                  ) : (
+                    <div className="py-3 flex flex-col items-center gap-1.5 text-emerald-700">
+                      <Video className="w-7 h-7" />
+                      <span className="text-xs font-bold">Video listo para publicar</span>
+                    </div>
+                  )}
+                  <span className="text-[11px] font-semibold text-[#1D4ED8] mt-1">Cambiar archivo</span>
                 </>
               ) : (
                 <>
-                  <Upload size={20} color="#54698d" />
+                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-center text-slate-500">
+                    <Upload className="w-4 h-4" />
+                  </div>
                   <div>
-                    <span style={{ color: '#081c3b', fontSize: 12, fontWeight: 700, display: 'block' }}>Subir imagen o video</span>
-                    <span style={{ color: '#54698d', fontSize: 10, display: 'block', marginTop: 2 }}>Formatos: PNG, JPG, MP4</span>
+                    <div className="text-xs font-bold text-slate-800">Subir imagen o video</div>
+                    <div className="text-[10.5px] text-slate-400 mt-0.5">PNG, JPG o MP4</div>
                   </div>
                 </>
               )}
             </div>
-            <input ref={fileInputRef} type="file" accept="image/*,video/*" onChange={handleUpload} style={{ display: 'none' }} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*"
+              onChange={handleUpload}
+              className="hidden"
+            />
 
             {!isAgencyScoped && (
               <button
+                type="button"
                 onClick={() => navigate('/marketing/flyers')}
-                style={{
-                  width: '100%',
-                  background: '#ffffff',
-                  border: '1px solid #d8dde6',
-                  borderRadius: 8,
-                  padding: '9px 12px',
-                  color: '#0070d2',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  justifyContent: 'center',
-                  marginTop: 12
-                }}
+                className="w-full py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
-                <Sparkles size={12} color="#D4AF37" fill="#D4AF37" /> Desde Flyer Studio
+                <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                Importar desde Flyer Studio
               </button>
             )}
           </div>
 
-          {/* Brand Tone Card */}
-          <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #d8dde6', padding: 16 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#54698d', letterSpacing: '0.08em', marginBottom: 12 }}>TONO DE MARCA</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {TONES.map(t => (
-                <button
-                  key={t}
-                  onClick={() => setSelectedTone(t)}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 20,
-                    border: `1px solid ${selectedTone === t ? '#0070d2' : '#d8dde6'}`,
-                    background: selectedTone === t ? '#0070d2' : '#ffffff',
-                    color: selectedTone === t ? '#ffffff' : '#54698d',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    transition: 'all 0.1s'
-                  }}
-                >
-                  {t}
-                </button>
-              ))}
+          {/* Brand Tone */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tono del copy IA</div>
+            <div className="flex flex-wrap gap-1.5">
+              {TONES.map((t) => {
+                const active = selectedTone === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setSelectedTone(t)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* History */}
+          {/* Recent Activity */}
           {recentPosts.length > 0 && (
-            <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #d8dde6', padding: 16 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#54698d', letterSpacing: '0.08em', marginBottom: 12 }}>HISTORIAL RECIENTE</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {recentPosts.slice(0, 5).map(p => {
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Actividad reciente</div>
+              <div className="divide-y divide-slate-100">
+                {recentPosts.slice(0, 5).map((p) => {
                   const postDate = new Date(p.created_at);
-                  const now = new Date();
-                  const diffDays = Math.floor((now.getTime() - postDate.getTime()) / (1000 * 60 * 60 * 24));
-                  const dateLabel = diffDays === 0
-                    ? `Hoy ${postDate.toLocaleTimeString('es-SV', { hour: '2-digit', minute: '2-digit' })}`
-                    : diffDays === 1
-                      ? 'Ayer'
-                      : postDate.toLocaleDateString('es-SV', { day: '2-digit', month: '2-digit', year: '2-digit' });
-
+                  const dateLabel = postDate.toLocaleDateString('es-SV', { day: '2-digit', month: 'short' });
+                  const statusCfg =
+                    p.status === 'published'
+                      ? { dot: 'bg-emerald-500', text: 'Publicado', cls: 'text-emerald-700' }
+                      : p.status === 'scheduled'
+                        ? { dot: 'bg-indigo-500', text: 'Programado', cls: 'text-indigo-700' }
+                        : p.status === 'failed'
+                          ? { dot: 'bg-rose-500', text: 'Error', cls: 'text-rose-700' }
+                          : { dot: 'bg-amber-500', text: 'Borrador', cls: 'text-amber-700' };
                   return (
-                    <div key={p.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, paddingBottom: 10, borderBottom: '1px solid #f4f6f9' }}>
-                      <span style={{ width: 6, height: 6, borderRadius: '50%', background: getStatusDot(p.status), display: 'inline-block', marginTop: 4, flexShrink: 0 }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11, color: '#081c3b', fontWeight: 700 }}>{p.platforms.join(' · ')}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                          <span style={{ fontSize: 9, color: p.status === 'published' ? '#10b981' : p.status === 'failed' ? '#ef4444' : '#64748b', fontWeight: 700, textTransform: 'capitalize' }}>
-                            {p.status === 'published' ? '✓ Publicado' : p.status === 'failed' ? '✗ Falló' : p.status}
-                          </span>
-                          <span style={{ fontSize: 9, color: '#94a3b8' }}>·</span>
-                          <span style={{ fontSize: 9, color: '#94a3b8' }}>{dateLabel}</span>
+                    <div key={p.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusCfg.dot}`} />
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold text-slate-800 capitalize truncate">
+                            {(p.platforms || []).join(' · ')}
+                          </div>
+                          <div className={`text-[10px] font-semibold ${statusCfg.cls}`}>{statusCfg.text}</div>
                         </div>
                       </div>
+                      <span className="text-[10.5px] text-slate-400 shrink-0">{dateLabel}</span>
                     </div>
                   );
                 })}
@@ -789,327 +843,342 @@ export default function SocialHub() {
           )}
         </div>
 
-        {/* ── COL 2: Message Composer (Center - 1fr) ── */}
-        <div style={{
-          background: '#ffffff',
-          padding: '24px',
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 20
-        }}>
-          <div>
-            <h2 style={{ fontSize: 16, fontWeight: 800, color: '#081c3b', margin: 0 }}>Redactar Publicación</h2>
-            <p style={{ fontSize: 12, color: '#54698d', margin: '4px 0 0 0' }}>Elige una pestaña para escribir y optimizar los textos específicos de cada red social.</p>
+        {/* ── CENTER (5 cols): Destination + Copy Composer ── */}
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">2. Redactar publicación</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Ajusta destino y texto por red social antes de publicar.
+              </p>
+            </div>
+            {activePlatforms.length > 1 && (
+              <button
+                type="button"
+                onClick={handleCopyCaptionToAll}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-600 transition cursor-pointer"
+                title="Copiar este texto a todas las redes"
+              >
+                <Copy className="w-3 h-3" />
+                Aplicar a todas
+              </button>
+            )}
           </div>
 
-          {/* Salesforce Tab Bar - Solid Border Bottom */}
-          <div style={{ display: 'flex', borderBottom: '1px solid #d8dde6' }}>
-            {activePlatforms.map(p => {
+          {/* Segmented Platform Switcher */}
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70">
+            {activePlatforms.map((p) => {
               const m = PLATFORM_META[p];
+              if (!m) return null;
               const BrandIcon = m.icon;
               const isActive = previewPlatform === p;
+              const isSelectedForPost = Boolean(selectedAccounts[p]);
               return (
                 <button
                   key={p}
+                  type="button"
                   onClick={() => setPreviewPlatform(p)}
-                  style={{
-                    padding: '10px 20px',
-                    border: 'none',
-                    borderBottom: isActive ? '3px solid #0070d2' : '3px solid transparent',
-                    background: 'transparent',
-                    cursor: 'pointer',
-                    fontSize: 13,
-                    fontWeight: isActive ? 800 : 600,
-                    color: isActive ? '#081c3b' : '#54698d',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: -1,
-                    transition: 'all 0.15s'
-                  }}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/80'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 >
-                  <BrandIcon size={14} color={isActive ? m.color : '#54698d'} />
-                  {m.label}
+                  <BrandIcon size={14} />
+                  <span>{m.label}</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${isSelectedForPost ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                    title={isSelectedForPost ? 'Incluida en esta publicación' : 'Desactivada'}
+                  />
                 </button>
               );
             })}
           </div>
 
-          {/* Editor Area for the Active Tab */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Account Selector specifically for this tab */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label style={{ fontSize: 11, fontWeight: 800, color: '#54698d' }}>CUENTA DE DESTINO ({previewPlatform.toUpperCase()})</label>
-              <AccountPicker
-                platform={previewPlatform}
-                accounts={grouped[previewPlatform] || []}
-                selected={selectedAccounts[previewPlatform] || null}
-                onChange={a => setSelectedAccounts(prev => ({ ...prev, [previewPlatform]: a }))}
-              />
-              {(grouped[previewPlatform] || []).length === 0 && (
-                <div style={{ fontSize: 11, color: '#c23934', padding: '6px 8px', marginTop: 4, background: '#fdf6f6', border: '1px solid #fcd2d2', borderRadius: 4 }}>
-                  {isAgencyScoped
-                    ? `No tienes páginas asignadas de ${PLATFORM_META[previewPlatform]?.label}. Pide al administrador que te asigne la marca.`
-                    : (
-                      <>
-                        No hay cuentas conectadas de {PLATFORM_META[previewPlatform]?.label}.{' '}
-                        <button onClick={() => navigate('/company/social-accounts')} style={{ color: '#0070d2', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, padding: 0, fontWeight: 'bold' }}>Conectar</button>
-                      </>
-                    )}
-                </div>
-              )}
-            </div>
+          {/* Destination Account Selector */}
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Cuenta destino ({PLATFORM_META[previewPlatform]?.label || previewPlatform})
+            </label>
+            <ModernAccountDropdown
+              platform={previewPlatform}
+              accounts={grouped[previewPlatform] || []}
+              selected={selectedAccounts[previewPlatform] || null}
+              onChange={(a) => setSelectedAccounts((prev) => ({ ...prev, [previewPlatform]: a }))}
+            />
+            {!loading && (grouped[previewPlatform] || []).length === 0 && (
+              <div className="rounded-xl bg-rose-50/80 border border-rose-200 px-3 py-2 text-[11px] text-rose-800">
+                {isAgencyScoped ? (
+                  <span>
+                    No tienes páginas asignadas de {PLATFORM_META[previewPlatform]?.label}. Solicita al Administrador
+                    habilitar la marca.
+                  </span>
+                ) : (
+                  <span>
+                    Sin cuenta conectada de {PLATFORM_META[previewPlatform]?.label}.{' '}
+                    <button
+                      type="button"
+                      onClick={() => navigate('/company/social-accounts')}
+                      className="font-bold underline text-[#1D4ED8] cursor-pointer"
+                    >
+                      Conectar ahora
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
 
-            {/* Large Text Area */}
-            <div style={{ border: '1px solid #d8dde6', borderRadius: 8, overflow: 'hidden' }}>
-              <div style={{ padding: '8px 14px', background: '#fafbfc', borderBottom: '1px solid #d8dde6', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: '#54698d' }}>CAPTION DE PUBLICACIÓN</span>
-
-                {/* AI Assistant Button */}
+          {/* Caption Composer Card */}
+          <div className="rounded-xl border border-slate-200/90 focus-within:border-[#1D4ED8] focus-within:ring-2 focus-within:ring-[#1D4ED8]/10 transition overflow-hidden bg-white">
+            <div className="px-3.5 py-2 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Texto del post</span>
+              <div className="flex items-center gap-1.5">
                 <button
+                  type="button"
+                  onClick={handleGenerateHashtags}
+                  disabled={generatingHashtags}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 transition cursor-pointer disabled:opacity-60"
+                >
+                  {generatingHashtags ? <Loader2 className="w-3 h-3 animate-spin" /> : <Hash className="w-3 h-3 text-slate-500" />}
+                  Hashtags
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleAICaption(previewPlatform)}
                   disabled={generatingCaption === previewPlatform}
-                  style={{
-                    background: '#ffffff',
-                    border: '1px solid #d8dde6',
-                    borderRadius: 6,
-                    padding: '4px 10px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#0070d2',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 border border-blue-200/80 text-[11px] font-bold text-[#1D4ED8] transition cursor-pointer disabled:opacity-60"
                 >
                   {generatingCaption === previewPlatform ? (
-                    <Loader2 size={11} className="animate-spin" />
+                    <Loader2 className="w-3 h-3 animate-spin" />
                   ) : (
-                    <Sparkles size={11} color="#D4AF37" fill="#D4AF37" />
+                    <Sparkles className="w-3 h-3" />
                   )}
-                  Optimizar con IA
+                  Mejorar con IA
                 </button>
               </div>
-              <textarea
-                value={captions[previewPlatform] || ''}
-                onChange={e => setCaptions(prev => ({ ...prev, [previewPlatform]: e.target.value }))}
-                placeholder={`Escribe la publicación para ${PLATFORM_META[previewPlatform]?.label} aquí...`}
-                rows={8}
-                style={{
-                  width: '100%',
-                  background: 'transparent',
-                  border: 'none',
-                  outline: 'none',
-                  padding: '14px',
-                  fontSize: 14,
-                  color: '#081c3b',
-                  resize: 'vertical',
-                  fontFamily: 'inherit',
-                  boxSizing: 'border-box',
-                  lineHeight: 1.6
-                }}
-              />
-              {associatedFlyerId && (
-                <div style={{
-                  padding: '10px 14px',
-                  background: 'rgba(99, 102, 241, 0.05)',
-                  borderTop: '1px solid rgba(99, 102, 241, 0.1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 13 }}>🔗</span>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: '#4f46e5' }}>
-                      Flyer interactivo vinculado
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const link = `${window.location.origin}/public/flyer/${associatedFlyerId}`;
-                      const currentVal = captions[previewPlatform] || '';
-                      if (!currentVal.includes(link)) {
-                        setCaptions(prev => ({
-                          ...prev,
-                          [previewPlatform]: (currentVal.trim() + '\n\n' + link).trim()
-                        }));
-                        toast.success('¡Enlace del Flyer agregado al caption!');
-                      } else {
-                        toast.error('El enlace ya está incluido en el caption');
-                      }
-                    }}
-                    style={{
-                      background: '#4f46e5',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: 6,
-                      padding: '4px 10px',
-                      fontSize: 10,
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(79, 70, 229, 0.2)',
-                      transition: 'background 0.2s'
-                    }}
-                  >
-                    Insertar Enlace
-                  </button>
-                </div>
-              )}
             </div>
-          </div>
-        </div>
 
-        {/* ── COL 3: Live Preview & Publish Pane (Right - 400px) ── */}
-        <div style={{
-          borderLeft: '1px solid #d8dde6',
-          padding: '24px 20px',
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 20,
-          background: '#f4f6f9'
-        }}>
-          {/* Vista Previa Button Card */}
-          <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #d8dde6', padding: 16, display: 'flex', flexDirection: 'column', gap: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, fontWeight: 800, color: '#54698d', letterSpacing: '0.08em' }}>VISTA PREVIA EN VIVO</span>
-              <span style={{ fontSize: 10, background: '#eff6ff', color: '#1d4ed8', padding: '2px 8px', borderRadius: 20, fontWeight: 700, textTransform: 'uppercase' }}>
-                {previewPlatform}
+            <textarea
+              value={currentCaption}
+              onChange={(e) => setCaptions((prev) => ({ ...prev, [previewPlatform]: e.target.value }))}
+              placeholder={`Escribe el mensaje para ${PLATFORM_META[previewPlatform]?.label || previewPlatform}…`}
+              rows={9}
+              className="w-full px-3.5 py-3 text-[13px] text-slate-800 placeholder:text-slate-400 leading-relaxed focus:outline-none resize-y bg-white"
+            />
+
+            {suggestedHashtags.length > 0 && (
+              <div className="px-3.5 py-2.5 bg-blue-50/60 border-t border-blue-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestedHashtags.map((tag, i) => (
+                    <span
+                      key={i}
+                      className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-[#1D4ED8] text-[11px] font-semibold"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={applyHashtags}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <Check className="w-3 h-3" /> Insertar
+                </button>
+              </div>
+            )}
+
+            <div className="px-3.5 py-2 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between text-[11px] text-slate-400">
+              <span>{currentCaption.length} / 2,200 caracteres</span>
+              <span className="font-medium text-slate-500">
+                {previewPlatform === 'instagram' ? 'Ideal IG: 100–220 car.' : 'Ideal FB: 40–300 car.'}
               </span>
             </div>
-            <button
-              onClick={() => setIsPreviewModalOpen(true)}
-              style={{
-                width: '100%',
-                background: 'linear-gradient(135deg, #0070d2, #005fb2)',
-                border: 'none',
-                borderRadius: 8,
-                padding: '12px',
-                fontSize: 12,
-                fontWeight: 700,
-                color: '#ffffff',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: '0 2px 4px rgba(0,112,210,0.2)',
-                transition: 'all 0.15s'
-              }}
-            >
-              <Eye size={14} /> Ver Publicación Completa (Modal)
-            </button>
-            <p style={{ fontSize: 10.5, color: '#64748b', margin: 0, textAlign: 'center', lineHeight: 1.4 }}>
-              Visualiza el flyer, caption y cuenta destino tal como se verá en el feed de {previewPlatform === 'facebook' ? 'Facebook' : 'Instagram'}.
-            </p>
           </div>
 
-          {/* ── AI VIRALITY SCORE ─────────────────────────────────────────────── */}
-          <div style={{ background: '#ffffff', borderRadius: 8, border: `1.5px solid ${viralityResult.color}30`, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Zap size={13} color={viralityResult.color} fill={viralityResult.color} />
-                <span style={{ fontSize: 11, fontWeight: 800, color: '#54698d', letterSpacing: '0.06em' }}>SCORE DE VIRALIDAD</span>
+          {/* Quality Checklist (Calm & Collapsible) */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    viralityResult.tone === 'high'
+                      ? 'bg-emerald-500'
+                      : viralityResult.tone === 'mid'
+                        ? 'bg-amber-500'
+                        : viralityResult.tone === 'low'
+                          ? 'bg-rose-500'
+                          : 'bg-slate-300'
+                  }`}
+                />
+                <span className="text-xs font-bold text-slate-800">{viralityResult.label}</span>
+                {viralityResult.tone !== 'idle' && (
+                  <span className="text-[11px] font-bold tabular-nums text-slate-500">
+                    {viralityResult.score}/100
+                  </span>
+                )}
               </div>
               <button
-                onClick={() => setShowMetaTips(p => !p)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: '#0070d2', fontWeight: 700, padding: 0 }}
+                type="button"
+                onClick={() => setShowMetaTips((v) => !v)}
+                className="text-[11px] font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <ChevronDown size={11} style={{ transform: showMetaTips ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-                {showMetaTips ? 'Ocultar tips' : 'Ver tips Meta'}
+                {showMetaTips ? 'Ocultar guía' : 'Ver guía Meta'}
+                <ChevronDown className={`w-3 h-3 transition-transform ${showMetaTips ? 'rotate-180' : ''}`} />
               </button>
             </div>
-
-            {/* Score bar */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <div style={{ flex: 1, height: 8, background: '#f1f5f9', borderRadius: 99, overflow: 'hidden' }}>
-                <div style={{
-                  height: '100%',
-                  width: `${viralityResult.score}%`,
-                  background: viralityResult.score >= 75
-                    ? 'linear-gradient(90deg, #10b981, #059669)'
-                    : viralityResult.score >= 50
-                      ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-                      : 'linear-gradient(90deg, #ef4444, #dc2626)',
-                  borderRadius: 99,
-                  transition: 'width 0.5s ease',
-                }} />
+            {viralityResult.tone !== 'idle' && (
+              <div className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    viralityResult.tone === 'high'
+                      ? 'bg-emerald-500'
+                      : viralityResult.tone === 'mid'
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                  }`}
+                  style={{ width: `${viralityResult.score}%` }}
+                />
               </div>
-              <span style={{ fontSize: 18, fontWeight: 900, color: viralityResult.color, minWidth: 36, textAlign: 'right', lineHeight: 1 }}>{viralityResult.score}</span>
-            </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: viralityResult.color }}>{viralityResult.label}</div>
-
-            {/* Meta Tips Checklist */}
+            )}
             {showMetaTips && (
-              <div style={{ marginTop: 12, borderTop: '1px solid #f1f5f9', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <div style={{ fontSize: 10, fontWeight: 800, color: '#54698d', letterSpacing: '0.06em', marginBottom: 2 }}>RECOMENDACIONES META</div>
+              <div className="pt-2 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {viralityResult.tips.map((tip, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                    {tip.ok
-                      ? <CheckCircle2 size={13} color="#10b981" style={{ flexShrink: 0, marginTop: 1 }} />
-                      : <AlertTriangle size={13} color="#f59e0b" style={{ flexShrink: 0, marginTop: 1 }} />}
-                    <div>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: tip.ok ? '#0f172a' : '#92400e' }}>{tip.text}</div>
-                      {!tip.ok && <div style={{ fontSize: 9.5, color: '#78716c', marginTop: 1, lineHeight: 1.4 }}>{tip.detail}</div>}
-                    </div>
+                  <div key={i} className="flex items-start gap-1.5 text-[11px]">
+                    {tip.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                    )}
+                    <span className={tip.ok ? 'text-slate-600' : 'text-slate-800 font-medium'}>{tip.text}</span>
                   </div>
                 ))}
               </div>
             )}
           </div>
+        </div>
 
-          {/* ── HASHTAG ENGINE ─────────────────────────────────────────────────── */}
-          <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #d8dde6', padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Hash size={13} color="#0070d2" />
-                <span style={{ fontSize: 11, fontWeight: 800, color: '#54698d', letterSpacing: '0.06em' }}>HASHTAG ENGINE IA</span>
+        {/* ── RIGHT (4 cols): Live Inline Feed Preview + Primary Action ── */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">3. Vista previa</span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold capitalize">
+                  {previewPlatform}
+                </span>
               </div>
               <button
-                onClick={handleGenerateHashtags}
-                disabled={generatingHashtags}
-                style={{
-                  background: 'linear-gradient(135deg, #0070d2, #005fb2)',
-                  border: 'none', borderRadius: 6, padding: '5px 12px',
-                  fontSize: 11, fontWeight: 700, color: '#ffffff',
-                  cursor: generatingHashtags ? 'not-allowed' : 'pointer',
-                  display: 'flex', alignItems: 'center', gap: 5,
-                  opacity: generatingHashtags ? 0.7 : 1, transition: 'all 0.15s',
-                }}
+                type="button"
+                onClick={() => setIsPreviewModalOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
               >
-                {generatingHashtags ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} color="#D4AF37" fill="#D4AF37" />}
-                Generar
+                <Eye className="w-3.5 h-3.5" /> Ampliar
               </button>
             </div>
 
-            {suggestedHashtags.length > 0 ? (
-              <div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                  {suggestedHashtags.map((tag, i) => (
-                    <span key={i} style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 20, padding: '3px 10px', fontSize: 11, fontWeight: 700, color: '#1d4ed8' }}>{tag}</span>
-                  ))}
+            {/* Clean Live Feed Card */}
+            <div className="rounded-xl border border-slate-200/90 bg-white overflow-hidden">
+              <div className="px-3 py-2.5 flex items-center gap-2.5 border-b border-slate-100">
+                <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                  {activeAccountLabel.slice(0, 1).toUpperCase()}
                 </div>
-                <button
-                  onClick={applyHashtags}
-                  style={{ width: '100%', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '7px', fontSize: 11, fontWeight: 700, color: '#166534', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
-                >
-                  <Check size={12} /> Agregar al caption
-                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-slate-900 truncate">{activeAccountLabel}</div>
+                  <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                    <span>Ahora</span>
+                    <span>·</span>
+                    <Globe className="w-2.5 h-2.5" />
+                  </div>
+                </div>
               </div>
-            ) : (
-              <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.5 }}>
-                Genera {previewPlatform === 'instagram' ? '5 hashtags optimizados' : '2 hashtags de alto impacto'} para tu publicación con un solo clic.
+
+              {previewPlatform === 'facebook' && (
+                <div className="px-3 py-2.5 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed line-clamp-4">
+                  {currentCaption || (
+                    <span className="text-slate-400 italic">Tu copy aparecerá aquí en tiempo real…</span>
+                  )}
+                </div>
+              )}
+
+              <div className="bg-slate-50 border-y border-slate-100 aspect-[4/3] flex items-center justify-center overflow-hidden">
+                {contentUrl ? (
+                  contentType === 'image' ? (
+                    <img src={contentUrl} alt="Preview" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="flex flex-col items-center gap-1.5 text-slate-600">
+                      <Video className="w-8 h-8 text-[#1D4ED8]" />
+                      <span className="text-xs font-semibold">Video listo</span>
+                    </div>
+                  )
+                ) : (
+                  <div className="text-center px-4">
+                    <Upload className="w-5 h-5 text-slate-300 mx-auto mb-1" />
+                    <span className="text-[11px] text-slate-400">Sube tu arte para previsualizar el feed</span>
+                  </div>
+                )}
               </div>
-            )}
+
+              {previewPlatform !== 'facebook' && (
+                <div className="px-3 py-2.5 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed line-clamp-4">
+                  <strong className="text-slate-900 mr-1.5">{activeAccountLabel}</strong>
+                  {currentCaption || (
+                    <span className="text-slate-400 italic">Tu copy de Instagram aparecerá aquí…</span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Publish / Save Draft CTA */}
+            <div className="pt-1 space-y-2.5">
+              {selectedDestinations.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedDestinations.map(([plat, acc]) => {
+                    const Icon = PLATFORM_META[plat].icon;
+                    return (
+                      <span
+                        key={plat}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-700"
+                      >
+                        <Icon size={12} />
+                        <span className="truncate max-w-[140px]">{acc.display_name || acc.account_name}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handlePublish}
+                disabled={publishing || !contentUrl || selectedCount === 0}
+                className="w-full py-3 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed shadow-xs"
+              >
+                {publishing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {requiresApproval ? 'Guardando borrador…' : 'Publicando…'}
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    {requiresApproval ? 'Guardar Borrador (Aprobación)' : 'Publicar ahora'}
+                  </>
+                )}
+              </button>
+
+              <p className="text-[11px] text-slate-500 text-center font-medium">
+                {selectedCount > 0
+                  ? requiresApproval
+                    ? `Guardará borrador para ${selectedCount} ${selectedCount === 1 ? 'red' : 'redes'} autorizadas`
+                    : `Publicará inmediatamente en ${selectedCount} ${selectedCount === 1 ? 'red' : 'redes'}`
+                  : 'Activa al menos una red de destino'}
+              </p>
+            </div>
           </div>
 
-
-          {/* Planning Hub Shortcut */}
+          {/* Shortcut to Planning */}
           {(!isAgencyScoped || agencyPolicy.canPlanning || agencyPolicy.canMetaAds) && (
             <button
               type="button"
@@ -1120,259 +1189,84 @@ export default function SocialHub() {
                     : '/marketing/planning',
                 )
               }
-              style={{
-                width: '100%',
-                textAlign: 'left',
-                background: '#f8fafc',
-                borderRadius: 8,
-                border: '1px solid #cbd5e1',
-                padding: '12px 14px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
+              className="w-full text-left bg-white hover:bg-slate-50/80 rounded-2xl border border-slate-200/80 px-4 py-3 flex items-center justify-between gap-3 transition cursor-pointer shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
             >
               <div>
-                <div style={{ fontSize: 10, fontWeight: 800, color: '#0f172a', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Clock size={12} color="#18181B" /> {isAgencyScoped ? 'PLANNING & META ADS' : 'PLANNING & YOUTUBE'}
+                <div className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  {isAgencyScoped ? 'Calendario Planning y Meta Ads' : 'Programar en Planning'}
                 </div>
-                <div style={{ fontSize: 11, color: '#475569', marginTop: 3 }}>
+                <div className="text-[11px] text-slate-500 mt-0.5">
                   {isAgencyScoped
-                    ? 'Ir al Calendario de Planning y Campañas Meta →'
-                    : 'Programar por horas, conectar YouTube y enviar desde ChatGPT →'}
+                    ? 'Ver calendario semanal, borradores y campañas Meta →'
+                    : 'Programar por fecha y hora, YouTube y analíticas →'}
                 </div>
               </div>
-              {!isAgencyScoped && <YouTubeIcon size={18} />}
             </button>
           )}
-
-          {/* Action Publish Button */}
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <button
-              onClick={handlePublish}
-              disabled={publishing || !contentUrl || selectedCount === 0}
-              style={{
-                width: '100%',
-                background: !contentUrl || selectedCount === 0
-                  ? '#cbd5e1'
-                  : 'linear-gradient(180deg, #0070d2 0%, #005fb2 100%)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: 8,
-                padding: '14px 20px',
-                fontSize: 13.5,
-                fontWeight: 800,
-                cursor: publishing || !contentUrl || selectedCount === 0 ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: contentUrl && selectedCount > 0 ? '0 2px 6px rgba(0,112,210,0.3)' : 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {publishing ? (
-                <><Loader2 size={15} className="animate-spin" /> {isAgencyScoped && agencyPolicy.publishRequiresApproval ? 'Guardando borrador...' : 'Publicando...'}</>
-              ) : (
-                <><Send size={15} /> {isAgencyScoped && agencyPolicy.publishRequiresApproval ? 'Guardar Borrador (Aprobación)' : 'Publicar Ahora'}</>
-              )}
-            </button>
-            <p style={{ fontSize: 11, color: '#54698d', textAlign: 'center', margin: 0, fontWeight: 600 }}>
-              {selectedCount > 0
-                ? isAgencyScoped && agencyPolicy.publishRequiresApproval
-                  ? `Guardará borrador para ${selectedCount} cuenta(s)`
-                  : `Publicará en ${selectedCount} cuenta(s)`
-                : 'Selecciona al menos una cuenta'}
-            </p>
-          </div>
         </div>
-
       </div>
 
-      {/* ─── LIVE PREVIEW MODAL ─── */}
+      {/* Full Preview Modal */}
       {isPreviewModalOpen && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(8px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999,
-          padding: 20, boxSizing: 'border-box'
-        }}>
-          <div style={{
-            background: '#ffffff', borderRadius: 12, width: '100%', maxWidth: 580,
-            maxHeight: '90vh', display: 'flex', flexDirection: 'column',
-            boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15), 0 10px 10px -5px rgba(0,0,0,0.04)',
-            overflow: 'hidden', border: '1px solid #e2e8f0'
-          }}>
-            {/* Modal Header */}
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Vista Previa en Vivo</span>
-                <span style={{ fontSize: 10, background: '#eff6ff', color: '#1d4ed8', padding: '2px 8px', borderRadius: 20, fontWeight: 700, textTransform: 'uppercase' }}>
-                  {previewPlatform} Feed Simulator
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setIsPreviewModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-900">Vista previa completa</span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#1D4ED8] text-[10.5px] font-bold capitalize">
+                  {previewPlatform}
                 </span>
               </div>
               <button
+                type="button"
                 onClick={() => setIsPreviewModalOpen(false)}
-                style={{
-                  background: 'none', border: 'none', color: '#64748b', cursor: 'pointer',
-                  fontSize: 18, fontWeight: 700, padding: 4, display: 'flex', alignItems: 'center', justifyContent: 'center'
-                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
-
-            {/* Modal Scrollable Body */}
-            <div style={{ padding: '20px', overflowY: 'auto', flex: 1, background: '#f0f2f5', display: 'flex', justifyContent: 'center' }}>
-
-              {/* Facebook Card Mockup */}
-              {previewPlatform === 'facebook' ? (
-                <div style={{ background: '#ffffff', borderRadius: 8, width: '100%', maxWidth: 500, boxShadow: '0 1px 2px rgba(0,0,0,0.2)', overflow: 'hidden', border: '1px solid #ced0d4' }}>
-                  {/* FB Author Header */}
-                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#1877F2', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 800, color: '#fff', flexShrink: 0 }}>
-                      {(selectedAccounts['facebook']?.account_name || 'A')[0].toUpperCase()}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 14, fontWeight: 700, color: '#050505', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        {selectedAccounts['facebook']?.account_name || 'Tu Página de Facebook'}
-                        <span style={{ color: '#1877F2', fontSize: 12 }}>✓</span>
-                      </div>
-                      <div style={{ fontSize: 12, color: '#65676b', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                        <span>Ahora</span>
-                        <span>·</span>
-                        <Globe size={12} color="#65676b" />
-                      </div>
-                    </div>
+            <div className="p-5 bg-slate-50 max-h-[75vh] overflow-y-auto">
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                <div className="px-4 py-3 flex items-center gap-2.5 border-b border-slate-100">
+                  <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center">
+                    {activeAccountLabel.slice(0, 1).toUpperCase()}
                   </div>
-
-                  {/* FB Caption */}
-                  <div style={{ padding: '4px 16px 12px', fontSize: 14, color: '#050505', lineHeight: 1.5, whiteSpace: 'pre-wrap', fontFamily: 'Segoe UI, Helvetica, Arial, sans-serif' }}>
-                    {captions.facebook || <span style={{ color: '#8c96a3', fontStyle: 'italic' }}>Escribe un copy para ver la vista previa aquí...</span>}
-                  </div>
-
-                  {/* FB Media Slot */}
-                  {contentUrl ? (
-                    contentType === 'image' ? (
-                      <div style={{ background: '#f0f2f5', borderTop: '1px solid #e5e7eb', borderBottom: '1px solid #e5e7eb', maxHeight: 360, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <img src={contentUrl} alt="Flyer" style={{ width: '100%', objectFit: 'contain', maxHeight: 360 }} />
-                      </div>
-                    ) : (
-                      <div style={{ height: 280, background: '#000', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                        <Video size={40} color="#10b981" />
-                        <span style={{ color: '#10b981', fontSize: 12, fontWeight: 700 }}>Video listo para reproducir en Facebook</span>
-                      </div>
-                    )
-                  ) : (
-                    <div style={{ height: 240, background: '#f7f8fa', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, borderTop: '1px solid #ced0d4', borderBottom: '1px solid #ced0d4' }}>
-                      <Upload size={28} color="#bcc0c4" />
-                      <span style={{ color: '#65676b', fontSize: 12 }}>Sube una imagen o video para visualizar el post</span>
-                    </div>
-                  )}
-
-                  {/* FB Reactions bar */}
-                  <div style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#65676b' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <span style={{ background: '#1877F2', borderRadius: '50%', width: 16, height: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, color: '#fff' }}>👍</span>
-                      <span style={{ background: '#F02849', borderRadius: '50%', width: 16, height: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, color: '#fff' }}>❤️</span>
-                      <span style={{ fontWeight: 600 }}>Tú y 42 personas más</span>
-                    </div>
-                    <div>
-                      <span>12 comentarios</span>
-                      <span style={{ margin: '0 6px' }}>·</span>
-                      <span>5 veces compartido</span>
-                    </div>
-                  </div>
-
-                  {/* FB Action Buttons */}
-                  <div style={{ padding: '4px', display: 'flex', justifyContent: 'space-around', color: '#65676b', fontSize: 13, fontWeight: 600 }}>
-                    <div style={{ padding: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, flex: 1, justifyContent: 'center', borderRadius: 4 }} onMouseEnter={(e) => e.currentTarget.style.background = '#f2f2f2'} onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
-                      <span>👍</span> Me gusta
-                    </div>
-                    <div style={{ padding: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, flex: 1, justifyContent: 'center', borderRadius: 4 }} onMouseEnter={(e) => e.currentTarget.style.background = '#f2f2f2'} onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
-                      <span>💬</span> Comentar
-                    </div>
-                    <div style={{ padding: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, flex: 1, justifyContent: 'center', borderRadius: 4 }} onMouseEnter={(e) => e.currentTarget.style.background = '#f2f2f2'} onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
-                      <span>📤</span> Compartir
-                    </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{activeAccountLabel}</div>
+                    <div className="text-[11px] text-slate-400">Ahora · Público</div>
                   </div>
                 </div>
-              ) : (
-                /* Instagram Mockup Card */
-                <div style={{ background: '#ffffff', borderRadius: 8, width: '100%', maxWidth: 450, boxShadow: '0 1px 3px rgba(0,0,0,0.1)', overflow: 'hidden', border: '1px solid #dbdbdb' }}>
-                  {/* IG Profile Row */}
-                  <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid #efefef' }}>
-                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)', padding: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', flexShrink: 0 }}>
-                      <div style={{ width: '100%', height: '100%', borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: '#262626' }}>
-                        {(selectedAccounts['instagram']?.account_name || 'A')[0].toUpperCase()}
-                      </div>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#262626', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        {selectedAccounts['instagram']?.account_name || 'ariasdefense'}
-                        <span style={{ color: '#3897f0', fontSize: 11 }}>✓</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: '#8e8e8e', marginTop: 1 }}>San Salvador, El Salvador</div>
-                    </div>
+                {previewPlatform === 'facebook' && (
+                  <div className="px-4 py-3 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+                    {currentCaption || 'Sin texto todavía'}
                   </div>
-
-                  {/* IG Media */}
-                  {contentUrl ? (
-                    contentType === 'image' ? (
-                      <div style={{ background: '#fafafa', display: 'flex', alignItems: 'center', justifyContent: 'center', maxHeight: 400, overflow: 'hidden' }}>
-                        <img src={contentUrl} alt="Instagram post" style={{ width: '100%', objectFit: 'cover', display: 'block' }} />
-                      </div>
+                )}
+                {contentUrl && (
+                  <div className="bg-slate-100 border-y border-slate-100">
+                    {contentType === 'image' ? (
+                      <img src={contentUrl} alt="" className="w-full max-h-96 object-contain" />
                     ) : (
-                      <div style={{ height: 320, background: '#000', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                        <Video size={40} color="#E1306C" />
-                        <span style={{ color: '#ffffff', fontSize: 12, fontWeight: 700 }}>Instagram Reel listo</span>
+                      <div className="py-16 flex flex-col items-center gap-2 text-slate-600">
+                        <Video className="w-10 h-10 text-[#1D4ED8]" />
+                        <span className="text-xs font-bold">Video adjunto</span>
                       </div>
-                    )
-                  ) : (
-                    <div style={{ height: 300, background: '#fafafa', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, borderBottom: '1px solid #dbdbdb' }}>
-                      <Upload size={26} color="#8e8e8e" />
-                      <span style={{ color: '#8e8e8e', fontSize: 12 }}>Sube una imagen para ver la preview de Instagram</span>
-                    </div>
-                  )}
-
-                  {/* IG Action Icons Row */}
-                  <div style={{ padding: '12px 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                      <span style={{ fontSize: 20, cursor: 'pointer' }}>❤️</span>
-                      <span style={{ fontSize: 20, cursor: 'pointer' }}>💬</span>
-                      <span style={{ fontSize: 20, cursor: 'pointer' }}>📤</span>
-                    </div>
-                    <span style={{ fontSize: 20, cursor: 'pointer' }}>🔖</span>
+                    )}
                   </div>
-
-                  {/* IG Likes Count */}
-                  <div style={{ padding: '0 14px 4px', fontSize: 13, fontWeight: 700, color: '#262626' }}>
-                    423 Me gusta
+                )}
+                {previewPlatform !== 'facebook' && (
+                  <div className="px-4 py-3 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+                    <strong className="mr-1.5">{activeAccountLabel}</strong>
+                    {currentCaption || 'Sin texto todavía'}
                   </div>
-
-                  {/* IG Caption */}
-                  <div style={{ padding: '0 14px 14px', fontSize: 13, color: '#262626', lineHeight: 1.5, whiteSpace: 'pre-wrap', fontFamily: '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif' }}>
-                    <strong style={{ marginRight: 6 }}>{selectedAccounts['instagram']?.account_name || 'ariasdefense'}</strong>
-                    {captions.instagram || <span style={{ color: '#8e8e8e', fontStyle: 'italic' }}>El copy aparecerá aquí...</span>}
-                  </div>
-                </div>
-              )}
-
-            </div>
-
-            {/* Modal Footer */}
-            <div style={{ padding: '12px 20px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8, background: '#f8fafc' }}>
-              <button
-                onClick={() => setIsPreviewModalOpen(false)}
-                style={{
-                  background: '#ffffff', border: '1px solid #d8dde6', borderRadius: 6,
-                  padding: '8px 16px', fontSize: 12, fontWeight: 700, color: '#0070d2', cursor: 'pointer'
-                }}
-              >
-                Cerrar
-              </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

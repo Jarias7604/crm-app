@@ -29,6 +29,7 @@ import {
     type MetaRecommendationItem,
 } from '../../services/social/metaAdsService';
 import { InfoHint } from '../InfoHint';
+import { ModernSelect } from '../ui/ModernSelect';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import { MetaCampaignLauncherModal, type MetaLauncherInitialTarget } from './MetaCampaignLauncherModal';
 import {
@@ -429,8 +430,8 @@ export function MetaCampaignsView({
             )}
 
             {/* 2. CONTROLES: ESTADO + BÚSQUEDA + ORDEN + NUEVA CAMPAÑA */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-w-full">
                     {statusPills.map((pill) => {
                         const active = statusFilter === pill.id;
                         return (
@@ -438,15 +439,15 @@ export function MetaCampaignsView({
                                 key={pill.id}
                                 type="button"
                                 onClick={() => setStatusFilter(pill.id)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer border ${
+                                className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
                                     active
-                                        ? 'bg-slate-900 text-white border-slate-900'
-                                        : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50'
+                                        ? 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/80'
+                                        : 'text-slate-500 hover:text-slate-800'
                                 }`}
                             >
                                 {pill.label}{' '}
-                                <span className={`text-[11px] ${active ? 'text-slate-300' : 'text-slate-400'}`}>
-                                    ({pill.count})
+                                <span className={`text-[10.5px] ${active ? 'text-[#1D4ED8] font-bold' : 'text-slate-400'}`}>
+                                    {pill.count}
                                 </span>
                             </button>
                         );
@@ -454,31 +455,32 @@ export function MetaCampaignsView({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative flex-1 md:w-52">
+                    <div className="relative w-44 sm:w-48">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Buscar campaña…"
-                            className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400"
+                            className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200/90 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 transition"
                         />
                     </div>
 
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 shrink-0">
-                        <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" />
-                        <select
-                            value={sortMode}
-                            onChange={(e) => setSortMode(e.target.value as SortMode)}
-                            aria-label="Ordenar campañas"
-                            className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
-                        >
-                            <option value="spend">Mayor gasto</option>
-                            <option value="cost">Mejor costo</option>
-                            <option value="results">Más resultados</option>
-                            {!agencyScoped && <option value="sales">Más ventas CRM</option>}
-                        </select>
-                    </div>
+                    <ModernSelect
+                        value={sortMode}
+                        onChange={(v) => setSortMode(v as SortMode)}
+                        size="sm"
+                        align="right"
+                        ariaLabel="Ordenar campañas"
+                        leadingIcon={<ArrowDownUp className="w-3.5 h-3.5" />}
+                        className="w-[148px] shrink-0"
+                        options={[
+                            { value: 'spend', label: 'Mayor gasto' },
+                            { value: 'cost', label: 'Mejor costo' },
+                            { value: 'results', label: 'Más resultados' },
+                            ...(!agencyScoped ? [{ value: 'sales', label: 'Más ventas CRM' }] : []),
+                        ]}
+                    />
 
                     {connected && (
                         <>
@@ -756,18 +758,18 @@ export function MetaCampaignsView({
                         })}
                     </div>
 
-                    {/* 4B. VISTA DESKTOP / LAPTOP (>= md): TABLA LIMPIA ORDENABLE ESTILO FOTO 4 */}
-                    <div className="hidden md:block bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-                        <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    {/* 4B. VISTA DESKTOP / LAPTOP (>= md): TABLA LIMPIA ORDENABLE SIN SCROLL HORIZONTAL EN 1440px */}
+                    <div className="hidden md:block bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <h3 className="text-sm font-bold text-slate-900">
                                     Comparativa de Campañas (Meta Ads → CRM)
                                 </h3>
-                                <p className="text-xs text-slate-500 mt-0.5">
-                                    Período {since} al {until} · Clic en cualquier campaña para abrir su embudo y leads
+                                <p className="text-[11.5px] text-slate-500 mt-0.5">
+                                    Período {since} al {until} · Clic en cualquier campaña para abrir conjuntos, anuncios y embudo
                                 </p>
                             </div>
-                            <span className="text-xs font-semibold text-slate-500">
+                            <span className="text-xs font-semibold text-slate-500 tabular-nums">
                                 {filteredCampaigns.length} campaña(s) · Total {fmtUsd(summary.spend)}
                             </span>
                         </div>
@@ -775,33 +777,33 @@ export function MetaCampaignsView({
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
-                                    <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                        <th className="py-3 px-6">Campaña</th>
-                                        <th className="py-3 px-4">Estado</th>
-                                        <th className="py-3 px-4 text-right">Presupuesto</th>
-                                        <th className="py-3 px-4 text-right">Resultado</th>
-                                        <th className="py-3 px-4 text-right">
+                                    <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                                        <th className="py-2.5 pl-4 pr-2">Campaña</th>
+                                        <th className="py-2.5 px-2">Estado</th>
+                                        <th className="py-2.5 px-2 text-right">Presup.</th>
+                                        <th className="py-2.5 px-2 text-right">Result.</th>
+                                        <th className="py-2.5 px-2 text-right">
                                             <span className="inline-flex items-center justify-end gap-1">
-                                                Costo / Res.
+                                                Costo
                                                 <InfoHint
                                                     align="center"
                                                     text="Costo unitario por cada resultado principal (ej. costo por lead en Clientes Potenciales o por interacción en Crecimiento)."
                                                 />
                                             </span>
                                         </th>
-                                        <th className="py-3 px-4 text-right">Gastado</th>
-                                        <th className="py-3 px-4 text-right">
+                                        <th className="py-2.5 px-2 text-right">Gastado</th>
+                                        <th className="py-2.5 px-2 text-right">
                                             <span className="inline-flex items-center justify-end gap-1">
-                                                Alcance · CTR · Frec.
+                                                Alcance · CTR
                                                 <InfoHint
                                                     align="right"
                                                     text="Alcance = personas alcanzadas. CTR = % de clics sobre vistas. Frecuencia (ej. 2.55x) = cuántas veces vio el anuncio cada persona; arriba de 2.5x conviene rotar el anuncio."
                                                 />
                                             </span>
                                         </th>
-                                        <th className="py-3 px-4 text-right">
+                                        <th className="py-2.5 px-2 text-right">
                                             <span className="inline-flex items-center justify-end gap-1">
-                                                {agencyScoped ? 'Leads CRM' : 'CRM (Leads · Cierres)'}
+                                                {agencyScoped ? 'Leads CRM' : 'CRM'}
                                                 <InfoHint
                                                     align="right"
                                                     text={
@@ -812,7 +814,7 @@ export function MetaCampaignsView({
                                                 />
                                             </span>
                                         </th>
-                                        <th className="py-3 px-6 text-right">Acciones</th>
+                                        <th className="py-2.5 pl-2 pr-4 text-right">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -846,13 +848,13 @@ export function MetaCampaignsView({
                                                 onClick={() => setSelectedCampaign(c)}
                                                 className="hover:bg-[#F8FAFC] cursor-pointer transition-colors"
                                             >
-                                                <td className="py-3.5 px-6">
-                                                    <div className="flex items-center gap-3 min-w-[220px] max-w-[320px]">
+                                                <td className="py-3 pl-4 pr-2">
+                                                    <div className="flex items-center gap-2.5 min-w-[180px] max-w-[235px]">
                                                         <CampaignThumbnail
                                                             thumbnailUrl={c.thumbnail_url}
                                                             name={c.campaign_name}
                                                             statusDotClass={statusMeta.dotClass}
-                                                            sizeClass="w-10 h-10"
+                                                            sizeClass="w-9 h-9"
                                                         />
                                                         <div className="min-w-0">
                                                             <div className="flex items-center gap-1.5">
@@ -920,59 +922,58 @@ export function MetaCampaignsView({
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                                <td className="py-3 px-2 whitespace-nowrap">
                                                     <span
-                                                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusMeta.pillClass}`}
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${statusMeta.pillClass}`}
                                                     >
                                                         <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
                                                         {statusMeta.label}
                                                     </span>
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                <td className="py-3 px-2 text-right whitespace-nowrap">
                                                     <div className="font-bold text-slate-900 tabular-nums">
                                                         {budgetSummary.primary}
                                                     </div>
                                                     {c.lifetime_rush_risk ? (
-                                                        <div className="text-[10.5px] text-rose-600 font-bold">Riesgo último día</div>
+                                                        <div className="text-[10px] text-rose-600 font-bold">Riesgo último día</div>
                                                     ) : typeof c.lifetime_remaining_usd === 'number' && (c.lifetime_budget || 0) > 0 ? (
-                                                        <div className="text-[10.5px] text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
+                                                        <div className="text-[10px] text-slate-500" title="Saldo real = presupuesto total − gasto acumulado histórico">
                                                             Quedan {fmtUsd(c.lifetime_remaining_usd)}
-                                                            {typeof c.lifetime_spend_usd === 'number' ? ` · gastado ${fmtUsd(c.lifetime_spend_usd)}` : ''}
                                                         </div>
                                                     ) : (
                                                         budgetSummary.secondary && (
-                                                            <div className="text-[10.5px] text-slate-400">{budgetSummary.secondary}</div>
+                                                            <div className="text-[10px] text-slate-400">{budgetSummary.secondary}</div>
                                                         )
                                                     )}
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                <td className="py-3 px-2 text-right whitespace-nowrap">
                                                     <div className="font-bold text-slate-900 tabular-nums">
                                                         {fmtCompactMetric(resultsCount)}
                                                     </div>
-                                                    <div className="text-[10.5px] text-slate-400">{resultLabel}</div>
+                                                    <div className="text-[10px] text-slate-400">{resultLabel}</div>
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                <td className="py-3 px-2 text-right whitespace-nowrap">
                                                     <div className="font-bold text-[#1D4ED8] tabular-nums">
                                                         {resultsCount > 0 ? fmtUsd(costVal) : '—'}
                                                     </div>
-                                                    <div className="text-[10.5px] text-slate-400">{costLabel}</div>
+                                                    <div className="text-[10px] text-slate-400">{costLabel}</div>
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                <td className="py-3 px-2 text-right whitespace-nowrap">
                                                     <div className="font-bold text-slate-900 tabular-nums">
                                                         {fmtUsd(c.spend)}
                                                     </div>
                                                     {typeof c.today_spend === 'number' && c.today_spend > 0 && (
-                                                        <div className="text-[10.5px] text-slate-500 tabular-nums">
+                                                        <div className="text-[10px] text-slate-500 tabular-nums">
                                                             Hoy {fmtUsd(c.today_spend)}
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                <td className="py-3 px-2 text-right whitespace-nowrap">
                                                     <div className="font-semibold text-slate-700 tabular-nums">
                                                         {fmtCompactMetric(c.reach)}
                                                     </div>
-                                                    <div className="text-[10.5px] text-slate-400">
-                                                        CTR {c.ctr}%
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {c.ctr}%
                                                         {(c.frequency || 0) > 0 && (
                                                             <span
                                                                 className={
@@ -987,7 +988,7 @@ export function MetaCampaignsView({
                                                         )}
                                                     </div>
                                                 </td>
-                                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                <td className="py-3 px-2 text-right whitespace-nowrap">
                                                     {!agencyScoped && (c.crm_won_deals || 0) > 0 ? (
                                                         <div>
                                                             <span className="font-bold text-emerald-700 tabular-nums">
@@ -1023,8 +1024,8 @@ export function MetaCampaignsView({
                                                         <span className="text-slate-400">—</span>
                                                     )}
                                                 </td>
-                                                <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                                                    <div className="inline-flex items-center justify-end gap-2">
+                                                <td className="py-3 pl-2 pr-4 text-right whitespace-nowrap">
+                                                    <div className="inline-flex items-center justify-end gap-1.5">
                                                         {connected && canManageMetaAds && /^\d+$/.test(c.campaign_id) && c.normalized_status !== 'completed' && (
                                                             <button
                                                                 type="button"
@@ -1059,19 +1060,19 @@ export function MetaCampaignsView({
                                     })}
                                 </tbody>
                                 <tfoot>
-                                    <tr className="bg-slate-50/80 border-t border-slate-200 text-xs font-bold text-slate-900">
-                                        <td className="py-3 px-6" colSpan={3}>
+                                    <tr className="bg-slate-50/80 border-t border-slate-200 text-[11.5px] font-bold text-slate-900">
+                                        <td className="py-3 pl-4 pr-2" colSpan={3}>
                                             Total del período ({campaigns.length} campaña{campaigns.length === 1 ? '' : 's'})
                                         </td>
-                                        <td className="py-3 px-4 text-right text-slate-800">
+                                        <td className="py-3 px-2 text-right text-slate-800 whitespace-nowrap">
                                             {summary.meta_leads.toLocaleString('en-US')} form.
                                         </td>
-                                        <td className="py-3 px-4 text-right text-[#1D4ED8]">
+                                        <td className="py-3 px-2 text-right text-[#1D4ED8] whitespace-nowrap">
                                             {summary.meta_leads > 0 ? (
                                                 <div>
-                                                    <div>{fmtUsd(leadCpl)} / lead</div>
+                                                    <div>{fmtUsd(leadCpl)}/lead</div>
                                                     {hasBlendedDiff && (
-                                                        <div className="text-[10px] font-medium text-slate-500">
+                                                        <div className="text-[9.5px] font-medium text-slate-500">
                                                             Global {fmtUsd(summary.cpl)}
                                                         </div>
                                                     )}
@@ -1080,12 +1081,12 @@ export function MetaCampaignsView({
                                                 '—'
                                             )}
                                         </td>
-                                        <td className="py-3 px-4 text-right">{fmtUsd(summary.spend)}</td>
-                                        <td className="py-3 px-4 text-right text-slate-600">
+                                        <td className="py-3 px-2 text-right whitespace-nowrap">{fmtUsd(summary.spend)}</td>
+                                        <td className="py-3 px-2 text-right text-slate-600 whitespace-nowrap">
                                             <div>{fmtCompactMetric(summary.reach)} · {summary.ctr}%</div>
-                                            <div className="text-[10px] font-medium text-slate-400">Alcance cuenta</div>
+                                            <div className="text-[9.5px] font-medium text-slate-400">Alcance cuenta</div>
                                         </td>
-                                        <td className="py-3 px-4 text-right">
+                                        <td className="py-3 px-2 text-right whitespace-nowrap">
                                             {agencyScoped ? (
                                                 totalCrmLeadsAttributed > 0 ? (
                                                     <div>

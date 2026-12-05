@@ -65,6 +65,7 @@ import { groupSocialBrands, pickDistinctPlatformAccounts } from '../../lib/socia
 import { useSocialAgencyAccess } from '../../hooks/useSocialAgencyAccess';
 import { filterAccountsForAgency } from '../../services/social/socialAgencyService';
 import { SocialAgencyAccessModal } from '../../components/social/SocialAgencyAccessModal';
+import { ModernSelect } from '../../components/ui/ModernSelect';
 
 type PlanningTab = 'calendar' | 'list' | 'deleted' | 'analytics' | 'connections';
 type CalendarMode = 'hourly' | 'cards';
@@ -205,6 +206,18 @@ export default function SocialPlanning() {
     const [showAgencyAccessModal, setShowAgencyAccessModal] = useState(false);
     const [knownCampaigns, setKnownCampaigns] = useState<MetaAdsCampaignPoint[]>([]);
 
+    const switchTab = useCallback(
+        (next: PlanningTab) => {
+            setActiveTab(next);
+            if (next === 'calendar') {
+                setSearchParams({}, { replace: true });
+            } else {
+                setSearchParams({ tab: next }, { replace: true });
+            }
+        },
+        [setSearchParams],
+    );
+
     useEffect(() => {
         const tabParam = searchParams.get('tab');
         if (
@@ -214,33 +227,41 @@ export default function SocialPlanning() {
             tabParam === 'analytics' ||
             tabParam === 'calendar'
         ) {
+            let resolved: PlanningTab = tabParam;
             if (isAgencyScoped && tabParam === 'connections') {
-                setActiveTab(agencyPolicy.canPlanning ? 'calendar' : 'analytics');
+                resolved = agencyPolicy.canPlanning ? 'calendar' : 'analytics';
             } else if (isAgencyScoped && !agencyPolicy.canPlanning && tabParam !== 'analytics') {
-                setActiveTab('analytics');
+                resolved = 'analytics';
             } else if (isAgencyScoped && !agencyPolicy.canMetaAds && tabParam === 'analytics') {
-                setActiveTab('calendar');
-            } else {
-                setActiveTab(tabParam);
+                resolved = 'calendar';
             }
-            setSearchParams({}, { replace: true });
+            setActiveTab(resolved);
+            if (resolved !== tabParam) {
+                setSearchParams(resolved === 'calendar' ? {} : { tab: resolved }, { replace: true });
+            }
+        } else if (tabParam === null) {
+            const fallback: PlanningTab = isAgencyScoped && !agencyPolicy.canPlanning ? 'analytics' : 'calendar';
+            setActiveTab((prev) => (prev === fallback ? prev : fallback));
+            if (fallback === 'analytics') {
+                setSearchParams({ tab: 'analytics' }, { replace: true });
+            }
         }
     }, [searchParams, setSearchParams, isAgencyScoped, agencyPolicy.canPlanning, agencyPolicy.canMetaAds]);
 
     useEffect(() => {
         if (!isAgencyScoped) return;
         if (activeTab === 'connections') {
-            setActiveTab(agencyPolicy.canPlanning ? 'calendar' : 'analytics');
+            switchTab(agencyPolicy.canPlanning ? 'calendar' : 'analytics');
             return;
         }
         if ((activeTab === 'calendar' || activeTab === 'list' || activeTab === 'deleted') && !agencyPolicy.canPlanning) {
-            if (agencyPolicy.canMetaAds) setActiveTab('analytics');
+            if (agencyPolicy.canMetaAds) switchTab('analytics');
             return;
         }
         if (activeTab === 'analytics' && !agencyPolicy.canMetaAds && agencyPolicy.canPlanning) {
-            setActiveTab('calendar');
+            switchTab('calendar');
         }
-    }, [isAgencyScoped, activeTab, agencyPolicy.canPlanning, agencyPolicy.canMetaAds]);
+    }, [isAgencyScoped, activeTab, agencyPolicy.canPlanning, agencyPolicy.canMetaAds, switchTab]);
 
     const [loading, setLoading] = useState(true);
     const [flagEnabled, setFlagEnabled] = useState<boolean | null>(null);
@@ -285,6 +306,10 @@ export default function SocialPlanning() {
     const publishableAccounts = useMemo(
         () => accounts.filter((a) => a.platform !== 'meta_ads'),
         [accounts],
+    );
+    const pendingDraftsCount = useMemo(
+        () => posts.filter((p) => p.status === 'draft').length,
+        [posts],
     );
     const metaAdsAccounts = useMemo(
         () => accounts.filter((a) => a.platform === 'meta_ads'),
@@ -761,7 +786,10 @@ export default function SocialPlanning() {
             toast.error('Selecciona al menos una red o página destino');
             return;
         }
-        if (formMode === 'schedule' && !formScheduledLocal) {
+        const effectiveMode: 'publish_now' | 'schedule' | 'draft' =
+            isAgencyScoped && agencyPolicy.publishRequiresApproval ? 'draft' : formMode;
+
+        if (effectiveMode === 'schedule' && !formScheduledLocal) {
             toast.error('Elige fecha y hora para programar en Planning');
             return;
         }
@@ -769,9 +797,6 @@ export default function SocialPlanning() {
             toast.error('Sube una imagen o video (o créalo desde ChatGPT conectado)');
             return;
         }
-
-        const effectiveMode: 'publish_now' | 'schedule' | 'draft' =
-            isAgencyScoped && agencyPolicy.publishRequiresApproval ? 'draft' : formMode;
 
         setSavingPost(true);
         try {
@@ -1091,7 +1116,7 @@ export default function SocialPlanning() {
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                         {/* Left: Clean Minimalist Underline Tabs */}
                         <div className="flex items-center gap-1 sm:gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            {(!isAgencyScoped || agencyPolicy.canPublish) && (
+                            {!isAgencyScoped && (
                                 <Link
                                     to="/marketing/social"
                                     className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-700 pb-3 pr-2 border-r border-slate-200 mr-1 whitespace-nowrap"
@@ -1128,7 +1153,7 @@ export default function SocialPlanning() {
                                     <button
                                         key={t.id}
                                         type="button"
-                                        onClick={() => setActiveTab(t.id)}
+                                        onClick={() => switchTab(t.id)}
                                         className={`relative pb-3 px-1 text-[13px] whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${
                                             isActive
                                                 ? 'text-slate-900 font-semibold border-b-2 border-zinc-900'
@@ -1162,20 +1187,25 @@ export default function SocialPlanning() {
                             {/* Global Metricool-Style Brand & Connected Pages Switcher */}
                             <div className="relative">
                                 {(() => {
-                                    const activeAvatarUrl = activeBrand
-                                        ? activeBrand.avatarUrls.find((u) => !failedAvatarUrls[u]) || null
+                                    const singleBrandFallback =
+                                        !activeSingleAccount && !activeBrand && brandGroups.length === 1
+                                            ? brandGroups[0]
+                                            : null;
+                                    const displayedBrand = activeBrand || singleBrandFallback;
+                                    const activeAvatarUrl = displayedBrand
+                                        ? displayedBrand.avatarUrls.find((u) => !failedAvatarUrls[u]) || null
                                         : activeSingleAccount?.avatar_url && !failedAvatarUrls[activeSingleAccount.avatar_url]
                                         ? activeSingleAccount.avatar_url
                                         : null;
                                     const triggerLabel = activeSingleAccount
                                         ? activeSingleAccount.display_name || activeSingleAccount.account_name || activeSingleAccount.platform
-                                        : activeBrand
-                                        ? activeBrand.name
+                                        : displayedBrand
+                                        ? displayedBrand.name
                                         : 'Todas las marcas';
                                     const triggerSub = activeSingleAccount
                                         ? activeSingleAccount.platform
-                                        : activeBrand
-                                        ? `${activeBrand.publishableAccounts.length} red(es)`
+                                        : displayedBrand
+                                        ? `${displayedBrand.publishableAccounts.length} ${displayedBrand.publishableAccounts.length === 1 ? 'red' : 'redes'}`
                                         : `${publishableAccounts.length} ${publishableAccounts.length === 1 ? 'red' : 'redes'}`;
                                     const initials =
                                         triggerLabel
@@ -1199,7 +1229,7 @@ export default function SocialPlanning() {
                                             }`}
                                             title="Cambiar marca o filtrar por página conectada"
                                         >
-                                            {activeBrand || activeSingleAccount ? (
+                                            {displayedBrand || activeSingleAccount ? (
                                                 activeAvatarUrl ? (
                                                     <img
                                                         src={activeAvatarUrl}
@@ -1236,8 +1266,8 @@ export default function SocialPlanning() {
                                                     {triggerLabel}
                                                 </div>
                                                 <div className="flex items-center gap-1 text-[10px] font-medium text-slate-500">
-                                                    {activeBrand &&
-                                                        activeBrand.platforms.slice(0, 4).map((p) => (
+                                                    {displayedBrand &&
+                                                        displayedBrand.platforms.slice(0, 4).map((p) => (
                                                             <span key={p} className="inline-flex shrink-0">
                                                                 {renderPlatformIcon(p, 'w-3 h-3')}
                                                             </span>
@@ -1438,7 +1468,7 @@ export default function SocialPlanning() {
                                                                 type="button"
                                                                 onClick={() => {
                                                                     setShowBrandMenu(false);
-                                                                    setActiveTab('connections');
+                                                                    switchTab('connections');
                                                                 }}
                                                                 className="text-[11px] font-semibold text-[#0081FB] hover:underline cursor-pointer"
                                                             >
@@ -1497,13 +1527,6 @@ export default function SocialPlanning() {
                                     <Users className="w-3.5 h-3.5" />
                                     <span>Acceso Agencias</span>
                                 </button>
-                            )}
-
-                            {isAgencyScoped && (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 text-[11px] font-bold">
-                                    <ShieldCheck className="w-3.5 h-3.5" />
-                                    Modo Agencia
-                                </span>
                             )}
 
                             {!isAgencyScoped && (
@@ -1659,18 +1682,20 @@ export default function SocialPlanning() {
                                     </button>
                                     {showBulkMenu && selectedIds.length > 0 && (
                                         <div className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-30">
-                                            <button
-                                                type="button"
-                                                onClick={handleBulkPublish}
-                                                className="w-full text-left px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2"
-                                            >
-                                                <Send className="w-3.5 h-3.5" />
-                                                Publicar seleccionados
-                                            </button>
+                                            {!(isAgencyScoped && agencyPolicy.publishRequiresApproval) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleBulkPublish}
+                                                    className="w-full text-left px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+                                                >
+                                                    <Send className="w-3.5 h-3.5" />
+                                                    Publicar seleccionados
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={handleBulkDelete}
-                                                className="w-full text-left px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                                className="w-full text-left px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
                                             >
                                                 <Trash2 className="w-3.5 h-3.5" />
                                                 Mover a eliminados
@@ -1824,6 +1849,28 @@ export default function SocialPlanning() {
                                 )}
                             </div>
 
+                            {isAgencyAdmin && !isAgencyScoped && pendingDraftsCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setStatusFilter('draft');
+                                        switchTab('list');
+                                    }}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold shadow-2xs transition cursor-pointer ${
+                                        activeTab === 'list' && statusFilter === 'draft'
+                                            ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                            : 'bg-amber-50/80 border-amber-200 text-amber-800 hover:bg-amber-100/80'
+                                    }`}
+                                    title="Revisar y aprobar borradores pendientes de publicación"
+                                >
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                    <span>Por aprobar</span>
+                                    <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-bold tabular-nums">
+                                        {pendingDraftsCount}
+                                    </span>
+                                </button>
+                            )}
+
                             <button
                                 type="button"
                                 onClick={loadAll}
@@ -1915,7 +1962,7 @@ export default function SocialPlanning() {
                                     type="button"
                                     onClick={() => {
                                         setAnalyticsInitialSubTab('campaigns');
-                                        setActiveTab('analytics');
+                                        switchTab('analytics');
                                     }}
                                     className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8] hover:underline shrink-0 cursor-pointer"
                                 >
@@ -2408,18 +2455,21 @@ export default function SocialPlanning() {
                                                                     >
                                                                         Editar / Ver detalle
                                                                     </button>
-                                                                    {p.status !== 'published' && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                setOpenRowMenuId(null);
-                                                                                handlePublishNow(p);
-                                                                            }}
-                                                                            className="w-full px-3 py-2 text-xs text-emerald-700 hover:bg-emerald-50 font-medium flex items-center gap-2"
-                                                                        >
-                                                                            Publicar ahora
-                                                                        </button>
-                                                                    )}
+                                                                    {p.status !== 'published' &&
+                                                                        !(isAgencyScoped && agencyPolicy.publishRequiresApproval) && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setOpenRowMenuId(null);
+                                                                                    handlePublishNow(p);
+                                                                                }}
+                                                                                className="w-full px-3 py-2 text-xs text-emerald-700 hover:bg-emerald-50 font-medium flex items-center gap-2 cursor-pointer"
+                                                                            >
+                                                                                {isAgencyAdmin && p.status === 'draft'
+                                                                                    ? 'Aprobar y publicar ahora'
+                                                                                    : 'Publicar ahora'}
+                                                                            </button>
+                                                                        )}
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => {
@@ -2535,7 +2585,7 @@ export default function SocialPlanning() {
                         maxDailyBudgetUsd={agencyPolicy.maxDailyBudgetUsd}
                         onCampaignsLoaded={setKnownCampaigns}
                         onOpenConnect={() => {
-                            if (!isAgencyScoped) setActiveTab('connections');
+                            if (!isAgencyScoped) switchTab('connections');
                         }}
                     />
                 )}
@@ -2757,17 +2807,15 @@ export default function SocialPlanning() {
                                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                             Línea editorial
                                         </label>
-                                        <select
+                                        <ModernSelect
                                             value={formLine}
-                                            onChange={(e) => setFormLine(e.target.value)}
-                                            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-800"
-                                        >
-                                            {EDITORIAL_LINES.map((l) => (
-                                                <option key={l} value={l}>
-                                                    {l}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            onChange={(val) => setFormLine(val)}
+                                            size="sm"
+                                            options={EDITORIAL_LINES.map((l) => ({
+                                                value: l,
+                                                label: l,
+                                            }))}
+                                        />
                                     </div>
                                     <div>
                                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -2884,7 +2932,9 @@ export default function SocialPlanning() {
                                 ) : (
                                     <Send className="w-3.5 h-3.5" />
                                 )}
-                                {formMode === 'publish_now'
+                                {isAgencyScoped && agencyPolicy.publishRequiresApproval
+                                    ? 'Guardar borrador'
+                                    : formMode === 'publish_now'
                                     ? 'Publicar ahora'
                                     : formMode === 'schedule'
                                     ? 'Guardar programación'

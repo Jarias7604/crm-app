@@ -43,6 +43,7 @@ import {
 } from '../../services/social/metaAdsService';
 import type { SocialAccount } from '../../services/social/socialPublishService';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
+import { ModernSelect } from '../ui/ModernSelect';
 import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
 import { MetaCampaignsView } from './MetaCampaignsView';
 import { MetaCapiModal } from './MetaCapiModal';
@@ -736,12 +737,11 @@ export function PlanningAnalyticsTab({
                             {effectiveAgencyScoped ? 'Campañas Meta Ads' : 'Rendimiento comercial'}
                         </h2>
                         {effectiveAgencyScoped && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                Modo Agencia
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/90 border border-slate-200/90 text-slate-700 text-[11px] font-semibold">
+                                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
                                 {typeof effectiveMaxDailyBudgetUsd === 'number'
-                                    ? ` · Tope $${effectiveMaxDailyBudgetUsd}/día`
-                                    : ''}
+                                    ? `Tope diario: $${effectiveMaxDailyBudgetUsd}/día`
+                                    : 'Espacio aislado'}
                             </span>
                         )}
                     </div>
@@ -1131,24 +1131,17 @@ export function PlanningAnalyticsTab({
                     {/* FILTER STRIP: ORIGEN DROPDOWN + COHORTE PILLS */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
-                            <label htmlFor="overview-source-select" className="text-xs font-medium text-slate-500">
-                                Origen:
-                            </label>
-                            <div className="relative">
-                                <select
-                                    id="overview-source-select"
-                                    value={sourceScope}
-                                    onChange={(e) => setSourceScope(e.target.value as SourceScope)}
-                                    className="appearance-none pl-3.5 pr-8 py-1.5 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 shadow-2xs focus:outline-none focus:border-blue-400 cursor-pointer"
-                                >
-                                    {overviewSourcePills.map((opt) => (
-                                        <option key={opt.id} value={opt.id}>
-                                            {opt.label}
-                                        </option>
-                                    ))}
-                                </select>
-                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            </div>
+                            <span className="text-xs font-medium text-slate-500">Origen:</span>
+                            <ModernSelect
+                                value={sourceScope}
+                                onChange={(val) => setSourceScope(val as SourceScope)}
+                                size="sm"
+                                className="min-w-[180px]"
+                                options={overviewSourcePills.map((opt) => ({
+                                    value: opt.id,
+                                    label: opt.label,
+                                }))}
+                            />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5">
