@@ -625,18 +625,18 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><td><strong>1. Dolor real primero (SPIN)</strong></td><td>Ante respuestas cortas o numéricas (ej. <em>&quot;5&quot;</em>), la IA NO ofrece horarios <code>1) 2) 3)</code>; primero pregunta el problema concreto (cobros, morosos, inventario, DTE) para ganar contexto y confianza.</td></tr>
         <tr><td><strong>2. Pedido de video / socios</strong></td><td>Detecta frases como <em>&quot;envíenmelo primero&quot;</em>, <em>&quot;paso ocupado&quot;</em> o <em>&quot;revisar con socios&quot;</em>, pausa la IA, responde pidiendo qué áreas enfocar en el video y dispara alerta <code>🎬 LEAD PIDE VIDEO / INFO ANTES DE DEMO</code>.</td></tr>
         <tr><td><strong>3. Cero insistencia / fricción</strong></td><td>Prohíbe repetir bloques de horarios o contradecir con <em>&quot;lo mejor es demo en vivo&quot;</em>. Ante rechazo/fricción, se disculpa sin presionar y dispara <code>⚠️ ALERTA FRICCIÓN</code> 24/7.</td></tr>
-        <tr><td><strong>4. Copia Multi-Admin + SLA</strong></td><td>Todo escalamiento notifica al asesor + copias de regla + <code>sla_backup_user_id</code> + todos los <code>company_admin</code> activos (deduplicado por teléfono WA). El watchdog SLA vigila <code>handed_off</code> y <code>max_turns</code>.</td></tr>
+        <tr><td><strong>4. Escalamiento por Niveles (Tier 1 → Tier 2)</strong></td><td>100% dinámico en BD (cero hardcoded): <strong>Nivel 1</strong> (asesor + copias en regla) atiende traspasos normales sin ruido; <strong>Nivel 2</strong> (<code>sla_backup_user_id</code> + <code>company_admin</code> activos, deduplicado por WhatsApp) entra al instante por <code>⚠️ ALERTA FRICCIÓN</code> o al vencer <code>sla_escalation_minutes</code> (en <code>handed_off</code> y <code>max_turns</code>). Switch opcional <code>Copiar a admins en todos los traspasos</code>.</td></tr>
       </tbody>
     </table>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">09 ·</span> Verificar regla única deduplicada y caja de Escalamiento protegido en Equipo</div>
-    <p class="body-p" style="margin-bottom:4px;">En <strong>Leads → Calificador IA → Equipo</strong> (identidad visual Arias CRM <code>#032D60</code> / <code>#0176D3</code>), confirme una sola regla activa por producto y la garantía de copia automática a administradores.</p>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">09 ·</span> Verificar regla Nivel 1 y switch de Escalamiento por niveles en Equipo</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Leads → Calificador IA → Equipo</strong> (identidad Arias CRM <code>#032D60</code> / <code>#0176D3</code>), confirme su regla Nivel 1 y el control dinámico de copia a administradores.</p>
     <div class="shot-frame" style="width:86%;margin:4px auto 3px auto;overflow:visible;">
-      <img src="${mV112Equipo}" alt="Pestaña Equipo con regla deduplicada y Escalamiento protegido en Branding Arias CRM" />
-      <div class="callout-box" style="left:21.7%;top:57.2%;width:42.4%;height:20.0%;"><span class="callout-tag">1. Regla única deduplicada (Asesor + Copias)</span></div>
-      <div class="callout-box" style="left:66.6%;top:63.4%;width:26.8%;height:8.0%;"><span class="callout-tag right">2. Escalamiento protegido Multi-Admin</span></div>
+      <img src="${mV112Equipo}" alt="Pestaña Equipo con regla Nivel 1 y Escalamiento por niveles en Branding Arias CRM" />
+      <div class="callout-box" style="left:21.7%;top:57.2%;width:42.4%;height:20.0%;"><span class="callout-tag">1. Regla Nivel 1 (Asesor + Copias)</span></div>
+      <div class="callout-box" style="left:66.6%;top:63.4%;width:26.8%;height:8.2%;"><span class="callout-tag right">2. Escalamiento por niveles (Tier 1 → 2)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 10. Vista real en producción (<code>1440×900</code>) de <code>Equipo</code> con identidad Arias CRM, regla única sin sombras y copia protegida a administradores activos.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 10. Vista real en producción (<code>1440×900</code>) de <code>Equipo</code> con regla Nivel 1 (sin duplicados), caja <em>Escalamiento por niveles</em> y switch opcional <em>Copiar a admins en todos los traspasos</em>.</div>
   </div>
   ${ftr(12, 13)}
 </section>
@@ -671,7 +671,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody style="font-size:7.4px;line-height:1.12;">
-        <tr><td style="padding:2.5px 8px;">1.12 / 5 Dic. 2026</td><td style="padding:2.5px 8px;"><strong>Modo Consultivo Anti-Insistencia (SPIN/Sandler)</strong>, detección de video/socios/fricción, corta-circuito anti-spam de horarios, copia automática a <code>company_admin</code> + <code>max_turns</code> SLA, deduplicación de reglas/WhatsApp y Branding Arias CRM (<code>#032D60</code> / <code>#0176D3</code>).</td><td style="padding:2.5px 8px;">Vigente en producción</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.12 / 5 Dic. 2026</td><td style="padding:2.5px 8px;"><strong>Modo Consultivo Anti-Insistencia (SPIN/Sandler)</strong>, detección de video/socios/fricción, corta-circuito anti-spam de horarios, <strong>Escalamiento Dinámico por Niveles (Tier 1 → Tier 2)</strong> con switch <code>notify_admins_on_all_handoffs</code>, <code>max_turns</code> SLA, deduplicación WhatsApp/reglas y Branding Arias CRM (<code>#032D60</code> / <code>#0176D3</code>).</td><td style="padding:2.5px 8px;">Vigente en producción</td></tr>
         <tr><td style="padding:2.5px 8px;">1.11 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Contadores compactos bajo <strong>Gasto OpenAI (mes)</strong>: cantidad de respuestas Chat (<code>resp.</code>), Seguimientos y Audios Whisper (cantidad y minutos).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
         <tr><td style="padding:3.2px 8px;">1.10 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Controles inline <strong>Editar</strong> y <strong>Quitar</strong> teléfono WhatsApp en <strong>Equipo</strong> (con correo del asesor) + acceso <strong>Ir a Equipo</strong> (<code>/company/team</code>).</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
         <tr><td style="padding:3.2px 8px;">1.9 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Tooltips <code>?</code>, etiqueta <strong>Gasto OpenAI (mes)</strong> vs WhatsApp gratis (<code>$0</code>) y registro rápido de WhatsApp en <strong>Equipo</strong>.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
