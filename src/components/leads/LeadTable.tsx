@@ -14,6 +14,8 @@ import { StatusBadge } from './StatusBadge';
 import { PriorityBadge } from './PriorityBadge';
 import { LeadScoreBadge } from './LeadScoreBadge';
 import { ResponseVelocityBadge } from '../ui/ResponseVelocityBadge';
+import { formatNextFollowUpDisplay } from '../../utils/leadFollowUpColumn';
+import { DEFAULT_TIMEZONE } from '../../utils/timezone';
 
 interface LeadTableProps {
     columnOrder: string[];
@@ -38,6 +40,7 @@ interface LeadTableProps {
     products: LeadProduct[];
     waCampaignByLeadId?: Record<string, { touch: number; campaign: string; sentAt?: string }>;
     intakeFields?: IntakeFieldDefinition[];
+    companyTimezone?: string;
 }
 
 export const LeadTable: React.FC<LeadTableProps> = ({
@@ -63,6 +66,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     products,
     waCampaignByLeadId,
     intakeFields = [],
+    companyTimezone = DEFAULT_TIMEZONE,
 }) => {
     return (
         <table
@@ -263,6 +267,19 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                                                                     >
                                                                                         Último Seguimiento
                                                                                         <ArrowUpDown className={`w-3 h-3 ${sortConfig?.key === 'last_follow_up_at' ? 'text-indigo-600' : 'text-slate-300 group-hover:text-indigo-500'} transition-all`} />
+                                                                                    </div>
+                                                                                )}
+
+                                                                                {colId === 'next_followup_date' && (
+                                                                                    <div
+                                                                                        className="cursor-pointer hover:text-indigo-600 transition-colors group flex items-center gap-1"
+                                                                                        onClick={() => setSortConfig({
+                                                                                            key: 'next_followup_date' as keyof Lead,
+                                                                                            direction: sortConfig?.key === 'next_followup_date' && sortConfig.direction === 'asc' ? 'desc' : 'asc'
+                                                                                        })}
+                                                                                    >
+                                                                                        Próximo Seguimiento
+                                                                                        <ArrowUpDown className={`w-3 h-3 ${sortConfig?.key === 'next_followup_date' ? 'text-indigo-600' : 'text-slate-300 group-hover:text-indigo-500'} transition-all`} />
                                                                                     </div>
                                                                                 )}
 
@@ -531,6 +548,38 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                                                                 <span>{(() => { try { return format(new Date(d.substring(0,10)+'T12:00:00'), 'dd MMM yyyy', { locale: es }).toUpperCase(); } catch { return '—'; } })()}</span>
                                                                             </div>
                                                                             <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border w-fit ${badgeColor}`}>{relLabel}</span>
+                                                                        </div>
+                                                                    );
+                                                                })()}
+
+                                                                {colId === 'next_followup_date' && (() => {
+                                                                    const info = formatNextFollowUpDisplay(lead, companyTimezone);
+                                                                    if (!info.hasDate) {
+                                                                        return <span className="text-[10px] text-gray-300 font-bold">—</span>;
+                                                                    }
+                                                                    const badgeStyle = info.tone === 'overdue'
+                                                                        ? 'bg-red-50 text-red-600 border-red-100'
+                                                                        : info.tone === 'today'
+                                                                        ? 'bg-indigo-50 text-indigo-600 border-indigo-200'
+                                                                        : info.tone === 'tomorrow'
+                                                                        ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                                                                        : 'bg-sky-50 text-sky-600 border-sky-100';
+                                                                    const iconColor = info.tone === 'overdue'
+                                                                        ? 'text-red-400'
+                                                                        : info.tone === 'today'
+                                                                        ? 'text-indigo-500'
+                                                                        : 'text-emerald-500';
+                                                                    return (
+                                                                        <div className="flex flex-col gap-0.5" title={info.timeLabel ? `${info.dateLabel} · ${info.timeLabel}` : info.dateLabel}>
+                                                                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
+                                                                                <Calendar className={`w-3 h-3 ${iconColor} shrink-0`} />
+                                                                                <span>{info.dateLabel}</span>
+                                                                            </div>
+                                                                            {info.badgeLabel && (
+                                                                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border w-fit truncate max-w-[130px] ${badgeStyle}`}>
+                                                                                    {info.badgeLabel}
+                                                                                </span>
+                                                                            )}
                                                                         </div>
                                                                     );
                                                                 })()}

@@ -12,7 +12,7 @@ import { supabase } from '../services/supabase';
 import { useAuth } from '../auth/AuthProvider';
 import { usePermissions } from '../hooks/usePermissions';
 import { pdfService } from '../services/pdfService';
-import { formatUnitLabel, getBaseUnit } from '../utils/quoteUtils';
+import { buildPlanBreakdownDisplay, shouldShowFinancingBreakdown, formatUnitLabel, getBaseUnit } from '../utils/quoteUtils';
 import toast from 'react-hot-toast';
 import { logger } from '../utils/logger';
 
@@ -2007,11 +2007,23 @@ export default function CotizadorPro() {
                                                             </p>
                                                         )}
                                                         <div className="mt-2 pt-2 border-t border-gray-200">
-                                                            <p className={`text-xs font-bold ${plan.tipo_ajuste === 'discount' ? 'text-green-600' : plan.tipo_ajuste === 'recharge' ? 'text-blue-600' : 'text-gray-500'}`}>
-                                                                {plan.tipo_ajuste === 'discount' ? `-${plan.interes_porcentaje}% OFF` :
-                                                                    plan.tipo_ajuste === 'recharge' ? `+${plan.interes_porcentaje}% Interés` :
-                                                                        'Precio Base'}
-                                                            </p>
+                                                            {(() => {
+                                                                const showPct = shouldShowFinancingBreakdown(plan, paymentSettings);
+                                                                if (!showPct && plan.tipo_ajuste === 'recharge') {
+                                                                    return (
+                                                                        <p className="text-xs font-bold text-blue-600">
+                                                                            {plan.cuotas || plan.meses} pagos
+                                                                        </p>
+                                                                    );
+                                                                }
+                                                                return (
+                                                                    <p className={`text-xs font-bold ${plan.tipo_ajuste === 'discount' ? 'text-green-600' : plan.tipo_ajuste === 'recharge' ? 'text-blue-600' : 'text-gray-500'}`}>
+                                                                        {plan.tipo_ajuste === 'discount' ? `-${plan.interes_porcentaje}% OFF` :
+                                                                            plan.tipo_ajuste === 'recharge' ? `+${plan.interes_porcentaje}% Interés` :
+                                                                                'Precio Base'}
+                                                                    </p>
+                                                                );
+                                                            })()}
                                                         </div>
                                                     </div>
                                                     {selectedPlanId === plan.id && (
@@ -2284,6 +2296,21 @@ export default function CotizadorPro() {
                                                                 ? Number((recurrenteLinesSum * (plan.interes_porcentaje / 100)).toFixed(2))
                                                                 : 0;
                                                             const manualDiscOnRec = Number(Math.max(0, (recurrenteLinesSum + (!isPU ? pt.recargo_mensual_monto : 0) - planDiscAmt) - pt.precio_anual_con_recargo).toFixed(2));
+                                                            const bd = buildPlanBreakdownDisplay({
+                                                                lines: recurringLines.map((d, i) => ({
+                                                                    key: `rec-${i}`,
+                                                                    label: `${d.nombre}${!isPU && d.usa_mensual_propio ? ` ($${d.precio_mensual.toLocaleString()}/mes)` : ''}`,
+                                                                    baseAmount: d.precio_anual,
+                                                                    isFinanceable: !d.usa_mensual_propio,
+                                                                })),
+                                                                plan,
+                                                                paymentSettings,
+                                                                isPagoUnico: isPU,
+                                                                recargoMonto: pt.recargo_mensual_monto,
+                                                                ajustePct: (plan.interes_porcentaje || 0) / 100,
+                                                                tipoAjuste: plan.tipo_ajuste || 'none',
+                                                                planDiscountAmount: planDiscAmt,
+                                                            });
                                                             return (
                                                                 <div key={planId} className={`rounded-2xl p-5 border-2 relative ${isMain ? 'border-[#4449AA] bg-gradient-to-br from-blue-50 to-indigo-50 shadow-lg shadow-[#4449AA]/10' : 'border-gray-200 bg-white shadow-sm'}`}>
                                                                     <div className="flex gap-1.5 mb-3 flex-wrap min-h-[22px]">
@@ -2299,16 +2326,20 @@ export default function CotizadorPro() {
                                                                     </div>
                                                                     <p className={`text-[10px] font-bold mb-4 ${isPU ? 'text-emerald-500' : 'text-blue-500'}`}>{isPU ? 'Pago único adelantado' : `${numCuotas} pagos consecutivos`}</p>
                                                                     <div className="space-y-1.5 mb-4 border-t border-gray-100 pt-3">
-                                                                        {recurringLines.map((d, i) => (
-                                                                            <div key={i} className="flex justify-between text-[10px] text-gray-500 font-medium">
-                                                                                <span className="truncate">
-                                                                                    {d.nombre}{!isPU && d.usa_mensual_propio ? ` ($${d.precio_mensual.toLocaleString()}/mes)` : ''}
-                                                                                </span>
-                                                                                <span className="font-bold text-gray-700 ml-2 flex-shrink-0">${d.precio_anual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                        {bd.lines.map((line) => (
+                                                                            <div key={line.key} className="flex justify-between text-[10px] text-gray-500 font-medium">
+                                                                                <span className="truncate">{line.label}</span>
+                                                                                <span className="font-bold text-gray-700 ml-2 flex-shrink-0">${line.displayAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                                                             </div>
                                                                         ))}
-                                                                        {!isPU && pt.recargo_mensual_monto > 0 && <div className="flex justify-between text-[10px] text-blue-500 font-medium"><span>+ {plan.etiqueta_ajuste?.trim() || 'Financiamiento'} ({plan.interes_porcentaje}%)</span><span>+${pt.recargo_mensual_monto.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
-                                                                        {planDiscAmt > 0 && <div className="flex justify-between text-[10px] text-emerald-600 font-medium"><span>- {plan.etiqueta_ajuste?.trim() || 'Descuento anticipado'} ({plan.interes_porcentaje}%)</span><span>-${planDiscAmt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
+                                                                        {bd.showSubtotalLine && (
+                                                                            <div className="flex justify-between text-[10px] text-gray-400 font-medium border-t border-gray-100 pt-1">
+                                                                                <span>Subtotal recurrente</span>
+                                                                                <span className="font-bold text-gray-600 ml-2 flex-shrink-0">${bd.subtotalDisplayed.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                            </div>
+                                                                        )}
+                                                                        {bd.showFinancingLine && <div className="flex justify-between text-[10px] text-blue-500 font-medium"><span>{bd.financingLineLabel}</span><span>+${bd.financingLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
+                                                                        {bd.showPlanDiscountLine && <div className="flex justify-between text-[10px] text-emerald-600 font-medium"><span>{bd.planDiscountLineLabel}</span><span>-${bd.planDiscountLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
                                                                         {manualDiscOnRec > 0 && <div className="flex justify-between text-[10px] text-emerald-600 font-medium"><span>- Descuento ({formData.descuento_porcentaje}%)</span><span>-${manualDiscOnRec.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
                                                                         <div className="flex justify-between text-[10px] text-gray-400 font-medium"><span>IVA ({formData.iva_porcentaje}%)</span><span className={isPU ? 'text-emerald-500' : 'text-blue-500'}>+${pt.iva_monto_recurrente.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
                                                                         <div className="pt-2 border-t border-gray-100 flex justify-between text-[11px] font-bold text-gray-700"><span>Total {isPU ? 'a pagar' : `(${numCuotas} cuotas)`}</span><span>${pt.total_recurrente.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>

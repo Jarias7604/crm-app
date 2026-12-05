@@ -535,3 +535,260 @@ export function getBaseUnit(rawUnit?: string, tipo?: string): string {
     return base;
 }
 
+// ─── UNIFIED FINANCING BREAKDOWN VISIBILITY & CONSOLIDATION ──────────────────
+
+export interface BreakdownLineInput {
+    key: string;
+    label: string;
+    baseAmount: number;
+    isFinanceable: boolean;
+}
+
+export interface BreakdownLineOutput extends BreakdownLineInput {
+    displayAmount: number;
+}
+
+export interface PlanBreakdownDisplay {
+    showBreakdown: boolean;
+    showFinancingLine: boolean;
+    showPlanDiscountLine: boolean;
+    lines: BreakdownLineOutput[];
+    subtotalDisplayed: number;
+    showSubtotalLine: boolean;
+    financingLineLabel: string;
+    financingLineAmount: number;
+    planDiscountLineLabel: string;
+    planDiscountLineAmount: number;
+}
+
+const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * Single Source of Truth for whether a quote payment plan should show its
+ * financing/adjustment % as a separate line or consolidate it seamlessly into base prices.
+ *
+ * Returns `false` (hide + consolidate) if EITHER:
+ * - Company global setting `payment_settings.show_financing_breakdown === false`, OR
+ * - Individual plan setting `financing_plans.show_breakdown === false`.
+ */
+export function shouldShowFinancingBreakdown(
+    plan?: { show_breakdown?: boolean | null } | null,
+    paymentSettings?: { show_financing_breakdown?: boolean | null } | null,
+): boolean {
+    if (paymentSettings && paymentSettings.show_financing_breakdown === false) {
+        return false;
+    }
+    if (plan && plan.show_breakdown === false) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Sanitizes discount labels on PAGO INICIAL cards so a recharge/financing label
+ * (e.g. "Financiamiento (20%)") can NEVER leak onto a green discount line.
+ */
+export function sanitizeDiscountLabel(
+    ajusteLabel?: string | null,
+    descuentoManualPct?: number | null,
+): string {
+    const clean = String(ajusteLabel || '').trim();
+    if (clean && !/financiamiento|recargo|inter[eé]s/i.test(clean)) {
+        return clean;
+    }
+    if (descuentoManualPct && Number(descuentoManualPct) > 0) {
+        return `Descuento (${Number(descuentoManualPct)}%)`;
+    }
+    return 'Descuento aplicado';
+}
+
+/**
+ * Builds the penny-exact visual breakdown lines for any quote view (CotizadorPro,
+ * CotizacionDetalle, PublicQuoteView, CotizacionesMobileView, and PDF).
+ *
+ * When financing is hidden (`showBreakdown === false`):
+ * - Removes the "+ Financiamiento (X%)" line completely (never shows the text or %).
+ * - Absorbs `recargoMonto` proportionally across financeable lines with penny-exact
+ *   reconciliation so `sum(lines.displayAmount) + IVA - manualDiscount === total` to the cent.
+ * - Preserves all modules & WhatsApp lines (never hides add-on items by mistake).
+ */
+export function buildPlanBreakdownDisplay(params: {
+    lines: BreakdownLineInput[];
+    plan?: {
+        show_breakdown?: boolean | null;
+        etiqueta_ajuste?: string | null;
+        interes_porcentaje?: number | null;
+        tipo_ajuste?: 'discount' | 'recharge' | 'none' | null;
+    } | null;
+    paymentSettings?: { show_financing_breakdown?: boolean | null } | null;
+    isPagoUnico: boolean;
+    recargoMonto: number;
+    ajustePct: number; // decimal, e.g. 0.20
+    tipoAjuste: 'discount' | 'recharge' | 'none';
+    planDiscountAmount?: number;
+}): PlanBreakdownDisplay {
+    const {
+        plan,
+        paymentSettings,
+        isPagoUnico,
+        recargoMonto,
+        ajustePct,
+        tipoAjuste,
+        planDiscountAmount,
+    } = params;
+
+    const activeLines = (params.lines || []).filter((l) => Number(l.baseAmount) > 0);
+    const rawSum = round2(activeLines.reduce((acc, l) => acc + Number(l.baseAmount), 0));
+
+    const showBreakdown = shouldShowFinancingBreakdown(plan, paymentSettings);
+    const effectiveRecargo = !isPagoUnico && Number(recargoMonto) > 0 ? round2(recargoMonto) : 0;
+    const effectivePlanDiscount =
+        tipoAjuste === 'discount' && Number(ajustePct) > 0
+            ? round2(planDiscountAmount !== undefined ? planDiscountAmount : rawSum * ajustePct)
+            : 0;
+
+    // Hide plan discount line only if the specific plan explicitly toggled show_breakdown = false
+    const hidePlanDiscount = plan?.show_breakdown === false && effectivePlanDiscount > 0;
+    const hideSurcharge = !showBreakdown && effectiveRecargo > 0;
+
+    let displayLines: BreakdownLineOutput[] = activeLines.map((l) => ({
+        ...l,
+        displayAmount: round2(l.baseAmount),
+    }));
+
+    // Helper: distribute delta across eligible indices with exact penny reconciliation on largest eligible item
+    const distributeDelta = (delta: number, eligibleIndices: number[]) => {
+        if (delta === 0 || eligibleIndices.length === 0) return;
+        const eligibleSum = eligibleIndices.reduce((s, idx) => s + displayLines[idx].displayAmount, 0);
+        if (eligibleSum <= 0) return;
+
+        let allocated = 0;
+        let largestIdx = eligibleIndices[0];
+        let largestVal = -1;
+
+        for (const idx of eligibleIndices) {
+            const base = displayLines[idx].displayAmount;
+            if (base > largestVal) {
+                largestVal = base;
+                largestIdx = idx;
+            }
+            const share = round2(delta * (base / eligibleSum));
+            displayLines[idx] = {
+                ...displayLines[idx],
+                displayAmount: round2(base + share),
+            };
+            allocated = round2(allocated + share);
+        }
+
+        const drift = round2(delta - allocated);
+        if (drift !== 0) {
+            displayLines[largestIdx] = {
+                ...displayLines[largestIdx],
+                displayAmount: round2(displayLines[largestIdx].displayAmount + drift),
+            };
+        }
+    };
+
+    if (hideSurcharge) {
+        const finIndices = displayLines
+            .map((l, idx) => (l.isFinanceable ? idx : -1))
+            .filter((idx) => idx >= 0);
+        const targetIndices = finIndices.length > 0 ? finIndices : displayLines.map((_, idx) => idx);
+        distributeDelta(effectiveRecargo, targetIndices);
+    }
+
+    if (hidePlanDiscount) {
+        const allIndices = displayLines.map((_, idx) => idx);
+        distributeDelta(-effectivePlanDiscount, allIndices);
+    }
+
+    const subtotalDisplayed = round2(displayLines.reduce((s, l) => s + l.displayAmount, 0));
+    const pctDisplay = Math.round(
+        (ajustePct > 0 ? ajustePct * 100 : Number(plan?.interes_porcentaje || 0))
+    );
+
+    const financingTag = plan?.etiqueta_ajuste?.trim() || 'Financiamiento';
+    const discountTag = plan?.etiqueta_ajuste?.trim() || 'Descuento anticipado';
+
+    return {
+        showBreakdown,
+        showFinancingLine: !hideSurcharge && effectiveRecargo > 0,
+        showPlanDiscountLine: !hidePlanDiscount && effectivePlanDiscount > 0,
+        lines: displayLines,
+        subtotalDisplayed,
+        showSubtotalLine: displayLines.length > 1,
+        financingLineLabel: `+ ${financingTag} (${pctDisplay}%)`,
+        financingLineAmount: effectiveRecargo,
+        planDiscountLineLabel: `- ${discountTag} (${pctDisplay}%)`,
+        planDiscountLineAmount: effectivePlanDiscount,
+    };
+}
+
+/**
+ * Convenience builder to extract recurring (or service-only) breakdown lines from a CotizacionData record.
+ */
+export function buildQuoteBreakdownLines(
+    cotizacion: Partial<CotizacionData>,
+    cuotas: number,
+    options?: { isServiceOnly?: boolean; compactMonthlySuffix?: boolean },
+): BreakdownLineInput[] {
+    const isServiceOnly = Boolean(options?.isServiceOnly);
+    const compactMonthlySuffix = Boolean(options?.compactMonthlySuffix);
+    const lines: BreakdownLineInput[] = [];
+    const modulos = parseModules(cotizacion.modulos_adicionales);
+
+    const licenciaBase = Number(cotizacion.costo_plan_anual) || 0;
+    if (licenciaBase > 0) {
+        const planLabel = cotizacion.plan_nombre ? ` ${cotizacion.plan_nombre}` : '';
+        lines.push({
+            key: 'base-license',
+            label: `Licencia${planLabel}`,
+            baseAmount: licenciaBase,
+            isFinanceable: true,
+        });
+    }
+
+    modulos.forEach((mod: any, idx: number) => {
+        const mp = getModulePlanPricing(mod, cuotas);
+        if (mp.amount > 0) {
+            const suffix = mp.usesExplicitMonthly
+                ? (compactMonthlySuffix ? ' (Mensual)' : ` ($${mp.monthlyRate.toLocaleString()}/mes)`)
+                : (Number(mod.pago_unico) > 0 && !compactMonthlySuffix ? ' (Suscripción)' : '');
+            lines.push({
+                key: `mod-rec-${idx}`,
+                label: `${mod.nombre || 'Módulo'}${suffix}`,
+                baseAmount: mp.amount,
+                isFinanceable: !mp.usesExplicitMonthly,
+            });
+        } else if (isServiceOnly && Number(mod.pago_unico) > 0) {
+            lines.push({
+                key: `mod-once-${idx}`,
+                label: mod.nombre || 'Servicio',
+                baseAmount: Number(mod.pago_unico),
+                isFinanceable: true,
+            });
+        }
+    });
+
+    if (isServiceOnly && Number(cotizacion.costo_implementacion) > 0) {
+        lines.push({
+            key: 'impl-base',
+            label: 'Implementación',
+            baseAmount: Number(cotizacion.costo_implementacion),
+            isFinanceable: true,
+        });
+    }
+
+    if (cotizacion.servicio_whatsapp && Number(cotizacion.costo_whatsapp) > 0) {
+        lines.push({
+            key: 'whatsapp-ai',
+            label: compactMonthlySuffix ? 'WhatsApp' : 'WhatsApp AI',
+            baseAmount: Number(cotizacion.costo_whatsapp),
+            isFinanceable: true,
+        });
+    }
+
+    return lines;
+}
+
+

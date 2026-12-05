@@ -300,3 +300,27 @@ test('Invariant 9: Google Calendar team editing targets owner integration, enfor
     'GoogleMeetScheduler must NEVER initialize edit startTime using browser local timezone',
   );
 });
+
+test('Invariant 10: Hidden financing breakdown consolidates penny-exact across all 5 quote surfaces + PDF, and Leads table displays sortable Próximo Seguimiento', () => {
+  for (const rel of [
+    'src/pages/CotizadorPro.tsx',
+    'src/pages/CotizacionDetalle.tsx',
+    'src/pages/PublicQuoteView.tsx',
+    'src/pages/CotizacionesMobileView.tsx',
+    'src/services/pdfService.ts',
+  ]) {
+    const src = read(rel);
+    assert.ok(src.includes('buildPlanBreakdownDisplay('), `${rel} must delegate financing visibility/consolidation to buildPlanBreakdownDisplay`);
+  }
+  const pdfSrc = read('src/services/pdfService.ts');
+  assert.ok(pdfSrc.includes('show_financing_breakdown'), 'pdfService.ts must load payment_settings.show_financing_breakdown');
+  assert.ok(pdfSrc.includes('show_breakdown'), 'pdfService.ts must load financing_plans.show_breakdown');
+  const finRulesSrc = read('src/pages/admin/FinancialRules.tsx');
+  assert.ok(finRulesSrc.includes('shouldShowFinancingBreakdown('), 'FinancialRules.tsx must reflect consolidated financing visibility on plan cards');
+
+  const leadsSrc = read('src/pages/Leads.tsx');
+  const tableSrc = read('src/components/leads/LeadTable.tsx');
+  assert.ok(leadsSrc.includes("id: 'next_followup_date'"), 'Leads.tsx must include next_followup_date column');
+  assert.ok(leadsSrc.includes('compareLeadFollowUpDates('), 'Leads.tsx must sort next_followup_date pushing empty/terminal rows to the bottom');
+  assert.ok(tableSrc.includes('formatNextFollowUpDisplay('), 'LeadTable.tsx must render Próximo Seguimiento with timezone + terminal guards');
+});

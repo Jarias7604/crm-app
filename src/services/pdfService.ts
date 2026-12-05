@@ -1,7 +1,15 @@
 import { jsPDF } from 'jspdf';
 import { supabase } from './supabase';
 import { format } from 'date-fns';
-import { calculateQuoteFinancialsV2, getModulePlanPricing, parseModules, formatUnitLabel, type CotizacionData } from '../utils/quoteUtils';
+import {
+    calculateQuoteFinancialsV2,
+    getModulePlanPricing,
+    buildQuoteBreakdownLines,
+    buildPlanBreakdownDisplay,
+    parseModules,
+    formatUnitLabel,
+    type CotizacionData,
+} from '../utils/quoteUtils';
 import { imageCache } from '../utils/imageCache';
 
 /**
@@ -18,6 +26,7 @@ type PlanForPDF = {
     tipo_ajuste?: 'discount' | 'recharge' | 'none';
     es_popular?: boolean;
     show_breakdown?: boolean;
+    etiqueta_ajuste?: string;
 };
 
 export const pdfService = {
@@ -56,24 +65,31 @@ export const pdfService = {
                 `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(publicPropuestaUrl)}`
             ]);
 
-            // ── Etiquetas dinámicas por empresa ───────────────────────────────────
+            // ── Etiquetas dinámicas por empresa + preferencia global de desglose ──
             // Auto: "PAGO Único" si solo pago único, "PAGO INICIAL" si hay recurrentes
             let LABEL_PAGO_UNICO = 'PAGO ÚNICO';
             let LABEL_PAGO_INICIAL = 'PAGO INICIAL';
+            let showFinancingBreakdownGlobal: boolean | null = null;
             try {
                 const companyId = (cotizacion as any).company_id || (cotizacion.company as any)?.id || null;
                 if (companyId) {
                     const { data: pdfCfg } = await supabase
                         .from('payment_settings')
-                        .select('etiqueta_pago_unico, etiqueta_pago_inicial')
+                        .select('etiqueta_pago_unico, etiqueta_pago_inicial, show_financing_breakdown')
                         .or(`company_id.eq.${companyId},company_id.is.null`)
                         .order('company_id', { ascending: false, nullsFirst: false })
                         .limit(1)
                         .maybeSingle();
                     if (pdfCfg?.etiqueta_pago_unico?.trim()) LABEL_PAGO_UNICO = pdfCfg.etiqueta_pago_unico.trim();
                     if (pdfCfg?.etiqueta_pago_inicial?.trim()) LABEL_PAGO_INICIAL = pdfCfg.etiqueta_pago_inicial.trim();
+                    if (typeof pdfCfg?.show_financing_breakdown === 'boolean') {
+                        showFinancingBreakdownGlobal = pdfCfg.show_financing_breakdown;
+                    }
                 }
             } catch { /* usa defaults si falla */ }
+            const pdfPaymentSettings = showFinancingBreakdownGlobal !== null
+                ? { show_financing_breakdown: showFinancingBreakdownGlobal }
+                : null;
 
 
             const drawHeader = () => {
@@ -397,7 +413,7 @@ export const pdfService = {
 
             // 🎯 PLAN DE FINANCIAMIENTO — usar el elegido por el prospecto si está disponible
             const companyId = (cotizacion as any).company_id || (cotizacion.company as any)?.id;
-            let financingPlan: { titulo?: string; descripcion?: string; interes_porcentaje?: number; tipo_ajuste?: 'discount' | 'recharge' | 'none' } | undefined;
+            let financingPlan: PlanForPDF | undefined;
 
             if (clientSelectedPlan) {
                 financingPlan = clientSelectedPlan;
@@ -405,7 +421,7 @@ export const pdfService = {
                 // Fallback: buscar en BD el plan que corresponde al plan guardado
                 const { data: planData } = await supabase
                     .from('financing_plans')
-                    .select('titulo, descripcion, interes_porcentaje, tipo_ajuste, etiqueta_ajuste')
+                    .select('titulo, descripcion, interes_porcentaje, tipo_ajuste, etiqueta_ajuste, show_breakdown')
                     .or(`company_id.eq.${companyId},company_id.is.null`)
                     .eq('cuotas', numCuotas)
                     .eq('activo', true)
@@ -414,7 +430,7 @@ export const pdfService = {
                     .maybeSingle();
 
                 if (planData) {
-                    financingPlan = planData;
+                    financingPlan = planData as PlanForPDF;
                 }
             }
 
@@ -588,41 +604,39 @@ export const pdfService = {
 
                     finalLineY = lineY + 4;
                 } else {
-                    // Desglose de recurrentes
-                    const licenciaBase = Number(cotizacion.costo_plan_anual) || 0;
-
+                    // Desglose de recurrentes (consolidado automáticamente si financiamiento está oculto)
                     let lineY = y + 18;
+                    const { ivaRecurrente } = financials;
+                    const singleBd = buildPlanBreakdownDisplay({
+                        lines: buildQuoteBreakdownLines(cotizacion, divisor, { compactMonthlySuffix: true }),
+                        plan: financingPlan,
+                        paymentSettings: pdfPaymentSettings,
+                        isPagoUnico,
+                        recargoMonto: financials.recargoFinanciamiento,
+                        ajustePct: financials.ajustePct,
+                        tipoAjuste: financialsV2.tipoAjuste,
+                        planDiscountAmount: financialsV2.tipoAjuste === 'discount' && financials.ajustePct > 0
+                            ? subtotalRecurrenteBase * financials.ajustePct
+                            : 0,
+                    });
 
-                    // Licencia
-                    if (licenciaBase > 0) {
-                        const planLabel = cotizacion.plan_nombre ? ` ${cotizacion.plan_nombre}` : '';
-                        doc.text(`Licencia${planLabel}`, x + 7, lineY);
-                        doc.text(`$${licenciaBase.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
-                        lineY += lineHeight;
-                    }
-
-                    // Módulos recurrentes
-                    serviciosRec.forEach((serv: any) => {
-                        const mp = getModulePlanPricing(serv, divisor);
-                        const label = mp.usesExplicitMonthly ? `${serv.nombre} (Mensual)` : serv.nombre;
-                        doc.text(label.substring(0, 22), x + 7, lineY);
-                        doc.text(`$${mp.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
+                    singleBd.lines.forEach((line) => {
+                        doc.text(line.label.substring(0, 26), x + 7, lineY);
+                        doc.text(`$${line.displayAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
                         lineY += lineHeight;
                     });
 
-                    // WhatsApp
-                    if (costoWhatsApp > 0) {
-                        doc.text('WhatsApp', x + 7, lineY);
-                        doc.text(`$${costoWhatsApp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
+                    if (singleBd.showFinancingLine) {
+                        doc.text(singleBd.financingLineLabel.replace(/^\+\s*/, ''), x + 7, lineY);
+                        doc.text(`+$ ${singleBd.financingLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
                         lineY += lineHeight;
                     }
 
-                    const { recargoFinanciamiento, ivaRecurrente } = financials;
-
-                    if (recargoFinanciamiento > 0) {
-                        const pctLabel = financials.ajustePct ? ` (${Math.round(financials.ajustePct * 100)}%)` : '';
-                        doc.text(`Financiamiento${pctLabel}`, x + 7, lineY);
-                        doc.text(`+$ ${recargoFinanciamiento.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
+                    if (singleBd.showPlanDiscountLine) {
+                        doc.setTextColor(22, 163, 74);
+                        doc.text(singleBd.planDiscountLineLabel.replace(/^-\s*/, ''), x + 7, lineY);
+                        doc.text(`-$ ${singleBd.planDiscountLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, x + boxW - 7, lineY, { align: 'right' });
+                        doc.setTextColor(148, 163, 184);
                         lineY += lineHeight;
                     }
 
@@ -787,77 +801,59 @@ export const pdfService = {
                     doc.setLineWidth(0.1);
                     doc.line(colX + 5, textY + 28, colX + colW - 5, textY + 28);
 
-                    // ── Breakdown lines ─────────────────────────────────────────────
+                    // ── Breakdown lines (unificado: consolida financiamiento si está oculto) ──
                     let lineY = textY + 33;
                     const lineH = 5;
                     doc.setFontSize(6);
 
-                    // Licencia base
-                    if (licenciaBase > 0) {
-                        doc.setTextColor(100, 116, 139);
-                        doc.setFont('helvetica', 'normal');
-                        doc.text('Licencia ' + (cotizacion.plan_nombre || ''), colX + 5, lineY);
-                        doc.setTextColor(51, 65, 85);
-                        doc.setFont('helvetica', 'bold');
-                        doc.text(`$${licenciaBase.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
-                        lineY += lineH;
-                    }
+                    const compBd = buildPlanBreakdownDisplay({
+                        lines: buildQuoteBreakdownLines(cotizacion, pf.cuotas, { compactMonthlySuffix: true }),
+                        plan,
+                        paymentSettings: pdfPaymentSettings,
+                        isPagoUnico: pf.isPagoUnico,
+                        recargoMonto: pf.recargoMonto,
+                        ajustePct: pf.ajustePct,
+                        tipoAjuste: pf.tipoAjuste,
+                        planDiscountAmount: pf.tipoAjuste === 'discount' && pf.ajustePct > 0 ? pf.licenciaAnual * pf.ajustePct : 0,
+                    });
 
-                    // Módulos recurrentes adicionales (incluye ítems híbridos y tarifa mensual explícita)
-                    const _planModulosRec = parseModules(cotizacion.modulos_adicionales)
-                        .filter((m: any) => getModulePlanPricing(m, pf.cuotas).amount > 0);
-                    const _planWAEnabled = cotizacion.servicio_whatsapp && Number(cotizacion.costo_whatsapp) > 0;
-                    _planModulosRec.forEach((m: any) => {
-                        const mp = getModulePlanPricing(m, pf.cuotas);
-                        const label = mp.usesExplicitMonthly ? `${m.nombre || ''} (Mensual)` : (m.nombre || '');
+                    compBd.lines.forEach((line) => {
                         doc.setTextColor(100, 116, 139);
                         doc.setFont('helvetica', 'normal');
-                        doc.text(label.substring(0, 22), colX + 5, lineY);
+                        doc.text(line.label.substring(0, 26), colX + 5, lineY);
                         doc.setTextColor(51, 65, 85);
                         doc.setFont('helvetica', 'bold');
-                        doc.text(`$${mp.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
+                        doc.text(`$${line.displayAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
                         lineY += lineH;
                     });
-                    if (_planWAEnabled) {
-                        doc.setTextColor(100, 116, 139);
-                        doc.setFont('helvetica', 'normal');
-                        doc.text('WhatsApp AI', colX + 5, lineY);
-                        doc.setTextColor(51, 65, 85);
-                        doc.setFont('helvetica', 'bold');
-                        doc.text(`$${Number(cotizacion.costo_whatsapp).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
-                        lineY += lineH;
-                    }
-                    // Subtotal recurrente (si hay más de la licencia base)
-                    if (pf.licenciaAnual > licenciaBase) {
+
+                    if (compBd.showSubtotalLine) {
                         doc.setTextColor(148, 163, 184);
                         doc.setFont('helvetica', 'italic');
                         doc.text('Subtotal recurrente', colX + 5, lineY);
                         doc.setFont('helvetica', 'bold');
-                        doc.text(`$${pf.licenciaAnual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
+                        doc.text(`$${compBd.subtotalDisplayed.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
                         lineY += lineH;
                     }
 
-                    // Financiamiento (solo si aplica)
-                    if (!pf.isPagoUnico && pf.recargoMonto > 0) {
-                        const etiquetaPDF = (plan as any).etiqueta_ajuste?.trim() || 'Financiamiento';
-                        const pctPDF = plan.interes_porcentaje || 0;
+                    // Financiamiento (solo si show_breakdown + show_financing_breakdown lo permiten)
+                    if (compBd.showFinancingLine) {
                         doc.setTextColor(100, 116, 139);
                         doc.setFont('helvetica', 'normal');
-                        doc.text(`${etiquetaPDF} ${pctPDF}%`, colX + 5, lineY);
+                        doc.text(compBd.financingLineLabel.replace(/^\+\s*/, ''), colX + 5, lineY);
                         doc.setTextColor(249, 115, 22);
                         doc.setFont('helvetica', 'bold');
-                        doc.text(`+$${pf.recargoMonto.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
+                        doc.text(`+$${compBd.financingLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
                         lineY += lineH;
                     }
 
                     // Descuento del plan (pago anticipado)
-                    if (pf.tipoAjuste === 'discount' && pf.ajustePct > 0) {
-                        const etiquetaDescPDF = (plan as any).etiqueta_ajuste?.trim() || 'Descuento anticipado';
+                    if (compBd.showPlanDiscountLine) {
                         doc.setTextColor(22, 163, 74);
                         doc.setFont('helvetica', 'normal');
-                        doc.text(`${etiquetaDescPDF} (${Math.round(pf.ajustePct * 100)}%)`, colX + 5, lineY);
+                        doc.text(compBd.planDiscountLineLabel.replace(/^-\s*/, ''), colX + 5, lineY);
                         doc.setFont('helvetica', 'bold');
-                        doc.text(`-$${(pf.licenciaAnual * pf.ajustePct).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
+                        doc.text(`-$${compBd.planDiscountLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, colX + colW - 5, lineY, { align: 'right' });
                         lineY += lineH;
                     }
 

@@ -5,7 +5,13 @@ import {
     Clock, Eye, Edit, Trash2, X, ChevronRight, DollarSign, Package, CheckCircle2
 } from 'lucide-react';
 import { supabase } from '../services/supabase';
-import { calculateQuoteFinancialsV2, getModulePlanPricing, parseModules } from '../utils/quoteUtils';
+import {
+    calculateQuoteFinancialsV2,
+    getModulePlanPricing,
+    buildQuoteBreakdownLines,
+    buildPlanBreakdownDisplay,
+    parseModules,
+} from '../utils/quoteUtils';
 import type { FinancingPlan } from '../types/pricing';
 
 /* ─── Status config ──────────────────────────────────────────── */
@@ -89,8 +95,9 @@ export function CotizacionesMobileView({ cotizaciones, stats, loading, onDelete 
     });
 
     // Fetch plans when sheet opens
+    const [sheetPaymentSettings, setSheetPaymentSettings] = useState<{ show_financing_breakdown?: boolean | null } | null>(null);
     useEffect(() => {
-        if (!sheet) { setSheetPlans([]); return; }
+        if (!sheet) { setSheetPlans([]); setSheetPaymentSettings(null); return; }
 
         const planesIds = (sheet.planes_comparativa || null) as string[] | null;
         if (!planesIds || planesIds.length === 0) { setSheetPlans([]); return; }
@@ -98,11 +105,23 @@ export function CotizacionesMobileView({ cotizaciones, stats, loading, onDelete 
         setLoadingPlans(true);
         (async () => {
             try {
-                const { data } = await supabase
-                    .from('financing_plans')
-                    .select('id, titulo, descripcion, cuotas, meses, interes_porcentaje, tipo_ajuste, es_popular, show_breakdown')
-                    .in('id', planesIds)
-                    .eq('activo', true);
+                const [{ data }, payRes] = await Promise.all([
+                    supabase
+                        .from('financing_plans')
+                        .select('id, titulo, descripcion, cuotas, meses, interes_porcentaje, tipo_ajuste, es_popular, show_breakdown, etiqueta_ajuste')
+                        .in('id', planesIds)
+                        .eq('activo', true),
+                    sheet.company_id
+                        ? supabase
+                              .from('payment_settings')
+                              .select('show_financing_breakdown')
+                              .or(`company_id.eq.${sheet.company_id},company_id.is.null`)
+                              .order('company_id', { ascending: false, nullsFirst: false })
+                              .limit(1)
+                              .maybeSingle()
+                        : Promise.resolve({ data: null }),
+                ]);
+                if (payRes?.data) setSheetPaymentSettings(payRes.data);
 
                 if (data && data.length > 0) {
                     const ordered = planesIds
@@ -426,58 +445,60 @@ export function CotizacionesMobileView({ cotizaciones, stats, loading, onDelete 
 
                                                         {/* Breakdown */}
                                                         <div className="space-y-1 border-t border-slate-100 pt-2.5">
-                                                            {Number(sheet.costo_plan_anual) > 0 && (
-                                                                <div className="flex justify-between text-[10px] text-slate-500 font-medium">
-                                                                    <span>Licencia {sheet.plan_nombre}</span>
-                                                                    <span className="font-bold text-slate-700">${Number(sheet.costo_plan_anual).toLocaleString()}</span>
-                                                                </div>
-                                                            )}
-                                                            {modulosArr
-                                                                .filter((mod: any) => getModulePlanPricing(mod, pf.cuotas).amount > 0)
-                                                                .map((mod: any, modIdx: number) => {
-                                                                    const mp = getModulePlanPricing(mod, pf.cuotas);
-                                                                    return (
-                                                                        <div key={modIdx} className="flex justify-between text-[10px] text-slate-500 font-medium">
-                                                                            <span className="truncate">
-                                                                                {mod.nombre}{mp.usesExplicitMonthly ? ` ($${mp.monthlyRate.toLocaleString()}/mes)` : ''}
-                                                                            </span>
-                                                                            <span className="font-bold text-slate-700">${mp.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                            {(() => {
+                                                                const bd = buildPlanBreakdownDisplay({
+                                                                    lines: buildQuoteBreakdownLines(cotizacionObj, pf.cuotas),
+                                                                    plan,
+                                                                    paymentSettings: sheetPaymentSettings,
+                                                                    isPagoUnico: pf.isPagoUnico,
+                                                                    recargoMonto: pf.recargoMonto,
+                                                                    ajustePct: pf.ajustePct,
+                                                                    tipoAjuste: pf.tipoAjuste,
+                                                                    planDiscountAmount: pf.tipoAjuste === 'discount' && pf.ajustePct > 0 ? pf.licenciaAnual * pf.ajustePct : 0,
+                                                                });
+                                                                return (
+                                                                    <>
+                                                                        {bd.lines.map((line) => (
+                                                                            <div key={line.key} className="flex justify-between text-[10px] text-slate-500 font-medium">
+                                                                                <span className="truncate">{line.label}</span>
+                                                                                <span className="font-bold text-slate-700">${line.displayAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                            </div>
+                                                                        ))}
+                                                                        {bd.showSubtotalLine && (
+                                                                            <div className="flex justify-between text-[10px] text-slate-400 font-medium border-t border-slate-100 pt-1">
+                                                                                <span>Subtotal recurrente</span>
+                                                                                <span className="font-bold text-slate-600">${bd.subtotalDisplayed.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                            </div>
+                                                                        )}
+                                                                        {bd.showFinancingLine && (
+                                                                            <div className="flex justify-between text-[10px] text-blue-500 font-medium">
+                                                                                <span>{bd.financingLineLabel}</span>
+                                                                                <span>+${bd.financingLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                            </div>
+                                                                        )}
+                                                                        {bd.showPlanDiscountLine && (
+                                                                            <div className="flex justify-between text-[10px] text-emerald-600 font-medium">
+                                                                                <span>{bd.planDiscountLineLabel}</span>
+                                                                                <span>-${bd.planDiscountLineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                            </div>
+                                                                        )}
+                                                                        {pf.descuentoManualMonto > 0 && (
+                                                                            <div className="flex justify-between text-[10px] text-emerald-600 font-medium">
+                                                                                <span>Descuento ({pf.descuentoManualPct}%)</span>
+                                                                                <span>-${pf.descuentoManualMonto.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                            </div>
+                                                                        )}
+                                                                        <div className="flex justify-between text-[10px] text-slate-400 font-medium">
+                                                                            <span>IVA ({Math.round(pf.ivaPct * 100)}%)</span>
+                                                                            <span className={pf.isPagoUnico ? 'text-emerald-500' : 'text-blue-500'}>+${pf.ivaLicencia.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                                                         </div>
-                                                                    );
-                                                                })
-                                                            }
-                                                            {sheet.servicio_whatsapp && Number(sheet.costo_whatsapp) > 0 && (
-                                                                <div className="flex justify-between text-[10px] text-slate-500 font-medium">
-                                                                    <span>WhatsApp AI</span>
-                                                                    <span className="font-bold text-slate-700">${Number(sheet.costo_whatsapp).toLocaleString()}</span>
-                                                                </div>
-                                                            )}
-                                                            {!pf.isPagoUnico && pf.recargoMonto > 0 && (
-                                                                <div className="flex justify-between text-[10px] text-slate-400 font-medium">
-                                                                    <span>Financiamiento {(plan as any).interes_porcentaje}%</span>
-                                                                    <span className="text-orange-500">+${pf.recargoMonto.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                                                </div>
-                                                            )}
-                                                            {pf.tipoAjuste === 'discount' && pf.ajustePct > 0 && (
-                                                                <div className="flex justify-between text-[10px] text-emerald-600 font-medium">
-                                                                    <span>Descuento anticipado ({Math.round(pf.ajustePct * 100)}%)</span>
-                                                                    <span>-${(pf.licenciaAnual * pf.ajustePct).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                                                </div>
-                                                            )}
-                                                            {pf.descuentoManualMonto > 0 && (
-                                                                <div className="flex justify-between text-[10px] text-emerald-600 font-medium">
-                                                                    <span>Descuento ({pf.descuentoManualPct}%)</span>
-                                                                    <span>-${pf.descuentoManualMonto.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                                                </div>
-                                                            )}
-                                                            <div className="flex justify-between text-[10px] text-slate-400 font-medium">
-                                                                <span>IVA ({Math.round(pf.ivaPct * 100)}%)</span>
-                                                                <span className={pf.isPagoUnico ? 'text-emerald-500' : 'text-blue-500'}>+${pf.ivaLicencia.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                                            </div>
-                                                            <div className="pt-1.5 border-t border-slate-100 flex justify-between text-[11px] font-bold text-slate-700">
-                                                                <span>Total ({pf.cuotas} {pf.cuotas === 1 ? 'cuota' : 'cuotas'})</span>
-                                                                <span>${pf.totalLicencia.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                                            </div>
+                                                                        <div className="pt-1.5 border-t border-slate-100 flex justify-between text-[11px] font-bold text-slate-700">
+                                                                            <span>Total ({pf.cuotas} {pf.cuotas === 1 ? 'cuota' : 'cuotas'})</span>
+                                                                            <span>${pf.totalLicencia.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                                        </div>
+                                                                    </>
+                                                                );
+                                                            })()}
                                                         </div>
 
                                                         {/* Status bar */}

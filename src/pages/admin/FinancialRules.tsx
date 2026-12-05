@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
 import { pricingService } from '../../services/pricing';
+import { shouldShowFinancingBreakdown } from '../../utils/quoteUtils';
 import type { FinancingPlan, PaymentSettings } from '../../types/pricing';
 import { Plus, Trash2, Edit2, Save, X, Percent, Loader2, Info, Settings as SettingsIcon, GripVertical } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-pangea/dnd';
@@ -17,6 +18,7 @@ export default function FinancialRules() {
     // Data States
     const [plans, setPlans] = useState<FinancingPlan[]>([]);
     const [settings, setSettings] = useState<PaymentSettings | null>(null);
+    const [initialShowFinancingBreakdown, setInitialShowFinancingBreakdown] = useState<boolean>(true);
 
     // Edit States
     const [isEditingSettings, setIsEditingSettings] = useState(false);
@@ -53,6 +55,7 @@ export default function FinancialRules() {
             ]);
             setPlans(plansData);
             setSettings(settingsData);
+            setInitialShowFinancingBreakdown(settingsData?.show_financing_breakdown ?? true);
         } catch (error) {
             console.error('Error loading pricing data:', error);
             toast.error('Error al cargar configuración');
@@ -68,7 +71,28 @@ export default function FinancialRules() {
 
         try {
             await pricingService.updatePaymentSettings(profile.company_id, settings);
-            toast.success('Configuración global actualizada');
+            const nextShowBreakdown = settings.show_financing_breakdown ?? true;
+
+            // Keep company plans aligned when the global breakdown toggle changes so public links (/propuesta/:id) stay 100% in sync
+            if (nextShowBreakdown !== initialShowFinancingBreakdown) {
+                const companyPlans = plans.filter((p) => p.company_id === profile.company_id);
+                if (companyPlans.length > 0) {
+                    await Promise.all(
+                        companyPlans.map((p) =>
+                            pricingService.updateFinancingPlan(p.id, { show_breakdown: nextShowBreakdown })
+                        )
+                    );
+                }
+                setInitialShowFinancingBreakdown(nextShowBreakdown);
+                await loadData();
+                toast.success(
+                    nextShowBreakdown
+                        ? 'Desglose de financiamiento activado en todos los planes'
+                        : 'Financiamiento oculto y consolidado en todos los planes'
+                );
+            } else {
+                toast.success('Configuración global actualizada');
+            }
             setIsEditingSettings(false);
         } catch (error) {
             toast.error('Error al guardar configuración');
@@ -87,7 +111,7 @@ export default function FinancialRules() {
             });
             toast.success('Plan de financiamiento creado');
             setIsCreatingPlan(false);
-            setNewPlan({ titulo: '', meses: 12, interes_porcentaje: 0, descripcion: '', es_popular: false, activo: true, orden: 10 });
+            setNewPlan({ titulo: '', meses: 12, interes_porcentaje: 0, tipo_ajuste: 'none', descripcion: '', es_popular: false, show_breakdown: settings?.show_financing_breakdown ?? true, etiqueta_ajuste: '', activo: true, orden: 10 });
             loadData();
         } catch (error) {
             toast.error('Error al crear plan');
@@ -481,6 +505,11 @@ export default function FinancialRules() {
                                                                             plan.tipo_ajuste === 'recharge' ? `+${plan.interes_porcentaje}% Interest` :
                                                                                 '0% Interest'}
                                                                     </span>
+                                                                    {!shouldShowFinancingBreakdown(plan, settings) && (
+                                                                        <span className="text-[9px] font-bold text-amber-600 mt-0.5">
+                                                                            Oculto en cotización (consolidado)
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                             </div>
 

@@ -61,6 +61,7 @@ import { useAriasTables } from '../hooks/useAriasTables';
 import { ResponseVelocityBadge } from '../components/ui/ResponseVelocityBadge';
 import { useTimezone } from '../hooks/useTimezone';
 import { localToUtcISO, DEFAULT_TIMEZONE } from '../utils/timezone';
+import { compareLeadFollowUpDates, insertNextFollowUpColumnInOrder } from '../utils/leadFollowUpColumn';
 import { PipelineIntelligenceBar, applyPipelineFilter } from '../components/leads/PipelineIntelligenceBar';
 import type { PipelineFilter } from '../components/leads/PipelineIntelligenceBar';
 
@@ -287,6 +288,7 @@ export default function Leads() {
             { id: 'value',             label: 'Valor',               icon: '💰' },
             { id: 'assigned_to',       label: 'Asignado',            icon: '👥' },
             { id: 'last_follow_up_at', label: 'Último Seguimiento',  icon: '🕐' },
+            { id: 'next_followup_date', label: 'Próximo Seguimiento', icon: '🗓️' },
             { id: 'internal_won_date', label: 'Fecha Cierre',        icon: '✅' },
             { id: 'created_at',        label: 'Creado el',           icon: '📅' },
             { id: 'interested_product_id', label: 'Producto',        icon: '📦' },
@@ -301,14 +303,19 @@ export default function Leads() {
 
     // Column order persistence
     const [columnOrder, setColumnOrder] = useState<string[]>(() => {
-        const defaultCols = ['name', 'email', 'phone', 'status', 'priority', 'source', 'industry', 'value', 'assigned_to', 'last_follow_up_at', 'internal_won_date', 'created_at', 'interested_product_id'];
+        const defaultCols = ['name', 'email', 'phone', 'status', 'priority', 'source', 'industry', 'value', 'assigned_to', 'last_follow_up_at', 'next_followup_date', 'internal_won_date', 'created_at', 'interested_product_id'];
         try {
             const saved = localStorage.getItem('lead_column_order');
             if (saved) {
                 const parsed = JSON.parse(saved);
                 if (Array.isArray(parsed) && parsed.length > 0) {
-                    const newCols = defaultCols.filter(c => !parsed.includes(c));
-                    return newCols.length > 0 ? [...parsed.slice(0, 1), ...newCols, ...parsed.slice(1)] : parsed;
+                    const withNext = insertNextFollowUpColumnInOrder(parsed);
+                    const otherNewCols = defaultCols.filter(c => !withNext.includes(c));
+                    const merged = otherNewCols.length > 0 ? [...withNext.slice(0, 1), ...otherNewCols, ...withNext.slice(1)] : withNext;
+                    if (merged.length !== parsed.length) {
+                        localStorage.setItem('lead_column_order', JSON.stringify(merged));
+                    }
+                    return merged;
                 }
             }
         } catch {}
@@ -317,7 +324,7 @@ export default function Leads() {
 
     // Column visibility — persists per device
     const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-        const defaultCols = ['name', 'email', 'phone', 'status', 'priority', 'source', 'industry', 'value', 'assigned_to', 'last_follow_up_at', 'internal_won_date', 'created_at', 'interested_product_id'];
+        const defaultCols = ['name', 'email', 'phone', 'status', 'priority', 'source', 'industry', 'value', 'assigned_to', 'last_follow_up_at', 'next_followup_date', 'internal_won_date', 'created_at', 'interested_product_id'];
         try {
             const saved = localStorage.getItem('lead_visible_columns');
             if (saved) {
@@ -325,13 +332,20 @@ export default function Leads() {
                 if (Array.isArray(parsed) && parsed.length > 0) {
                     // Filter to only columns that actually exist in ALL_COLUMNS, and guarantee 'name' is included
                     const validIds = new Set(ALL_COLUMNS.map(c => c.id));
-                    const sanitized = parsed.filter(c => validIds.has(c));
+                    let sanitized = parsed.filter(c => validIds.has(c));
                     if (sanitized.length > 0) {
+                        const alreadyMigrated = localStorage.getItem('lead_col_migrated_next_followup_v1') === '1';
+                        if (!alreadyMigrated) {
+                            sanitized = insertNextFollowUpColumnInOrder(sanitized);
+                            localStorage.setItem('lead_col_migrated_next_followup_v1', '1');
+                            localStorage.setItem('lead_visible_columns', JSON.stringify(sanitized));
+                        }
                         return sanitized.includes('name') ? sanitized : ['name', ...sanitized];
                     }
                 }
             }
         } catch {}
+        try { localStorage.setItem('lead_col_migrated_next_followup_v1', '1'); } catch {}
         return defaultCols;
     });
     const [showColumnModal, setShowColumnModal] = useState(false);
@@ -409,7 +423,7 @@ export default function Leads() {
     const DEFAULT_COL_WIDTHS: Record<string, number> = {
         name: 200, email: 180, phone: 140, status: 140,
         priority: 120, source: 130, industry: 150, value: 110, assigned_to: 140,
-        last_follow_up_at: 145, internal_won_date: 130, created_at: 120,
+        last_follow_up_at: 145, next_followup_date: 155, internal_won_date: 130, created_at: 120,
         interested_product_id: 140,
         'intake:punto_de_mejora': 185,
         'intake:urgencia': 170,
@@ -1068,6 +1082,9 @@ export default function Leads() {
         if (!sortConfig) return filteredLeads;
         return [...filteredLeads].sort((a, b) => {
             const { key, direction } = sortConfig;
+            if (key === 'next_followup_date' || key === 'last_follow_up_at') {
+                return compareLeadFollowUpDates(a, b, key, direction);
+            }
             const valA = key.startsWith('intake:')
                 ? getLeadIntakeFieldValue(a, key.slice(7))
                 : ((a as any)[key] ?? '');
@@ -2716,7 +2733,7 @@ export default function Leads() {
                                                         const defaultCols = [
                                                             'name', 'email', 'phone', 'status', 'priority', 'source', 'industry',
                                                             ...(intakeSettings.visible_in_table || []).map((k) => `intake:${k}`),
-                                                            'value', 'assigned_to', 'last_follow_up_at', 'internal_won_date', 'created_at', 'interested_product_id',
+                                                            'value', 'assigned_to', 'last_follow_up_at', 'next_followup_date', 'internal_won_date', 'created_at', 'interested_product_id',
                                                         ];
                                                         localStorage.removeItem('lead_manual_hidden_intake_cols');
                                                         setVisibleColumns(defaultCols);
@@ -2791,6 +2808,7 @@ export default function Leads() {
                                             products={products}
                                             waCampaignByLeadId={waCampaignByLeadId}
                                             intakeFields={discoveredIntakeFields}
+                                            companyTimezone={rawTimezone || DEFAULT_TIMEZONE}
                                         />
                                     </div>
                                 </div>
