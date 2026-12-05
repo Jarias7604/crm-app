@@ -754,4 +754,14 @@ test('Argoz Excel exact fidelity: null requested_at ("Sin fecha"), verbatim titl
     assert.match(hubSrc, /hub-inline-status-/);
     assert.match(hubSrc, /data-testid="hub-include-completed-toggle"/);
     assert.match(hubSrc, /handleQuickInlineUpdate/);
+
+    // 6. Live faceted counts next to every Module & Type option (both Portal & Hub) + portal click-through guard
+    const customSelectSrc = fs.readFileSync(path.resolve('src/components/ui/CustomSelect.tsx'), 'utf8');
+    assert.match(customSelectSrc, /badge\?:\s*string \| number/);
+    assert.match(customSelectSrc, /data-custom-select-portal="true"/);
+    assert.match(portalSrc, /portalModuleCounts/);
+    assert.match(portalSrc, /portalTypeCounts/);
+    assert.match(hubSrc, /hubModuleCounts/);
+    assert.match(hubSrc, /hubTypeCounts/);
+    assert.match(hubSrc, /data-custom-select-portal="true"/);
 });

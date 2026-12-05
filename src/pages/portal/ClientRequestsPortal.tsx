@@ -652,6 +652,52 @@ export default function ClientRequestsPortal() {
         [showNewModal, newTitle, newModule, requests]
     );
 
+    // Faceted counts for Module dropdown & Type segmented control (reflects active tab, section & search)
+    const portalScopedForTab = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        return requests.filter(r => {
+            if (activeTab === 'completed') {
+                if (r.status !== 'completed') return false;
+            } else {
+                if (r.status === 'completed') return false;
+                if (sectionFilter === 'attention' && r.status !== 'ready_for_approval' && r.status !== 'waiting_client') return false;
+                if (sectionFilter === 'in_progress' && (r.status === 'queued' || r.status === 'ready_for_approval' || r.status === 'waiting_client')) return false;
+                if (sectionFilter === 'queued' && r.status !== 'queued') return false;
+            }
+            if (q) {
+                const hay = `${r.request_code} ${r.title} ${r.description} ${r.requester_name} ${r.module_name || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [requests, activeTab, sectionFilter, searchTerm]);
+
+    const portalModuleCounts = useMemo(() => {
+        const map = new Map<string, number>();
+        let total = 0;
+        portalScopedForTab.forEach((r) => {
+            if (typeFilter !== 'all' && r.request_type !== typeFilter) return;
+            total += 1;
+            if (r.module_name) {
+                map.set(r.module_name, (map.get(r.module_name) || 0) + 1);
+            }
+        });
+        return { map, total };
+    }, [portalScopedForTab, typeFilter]);
+
+    const portalTypeCounts = useMemo(() => {
+        let all = 0;
+        let bug = 0;
+        let feature = 0;
+        portalScopedForTab.forEach((r) => {
+            if (moduleFilter !== 'all' && (r.module_name || '') !== moduleFilter) return;
+            all += 1;
+            if (r.request_type === 'bug') bug += 1;
+            else if (r.request_type === 'feature') feature += 1;
+        });
+        return { all, bug, feature };
+    }, [portalScopedForTab, moduleFilter]);
+
     const availableModules = useMemo(() => {
         const set = new Set<string>();
         (portalInfo?.modules || []).forEach((m) => {
@@ -660,8 +706,11 @@ export default function ClientRequestsPortal() {
         requests.forEach((r) => {
             if (r.module_name) set.add(r.module_name);
         });
-        return Array.from(set);
-    }, [portalInfo?.modules, requests]);
+        return Array.from(set).sort((a, b) => {
+            const diff = (portalModuleCounts.map.get(b) || 0) - (portalModuleCounts.map.get(a) || 0);
+            return diff !== 0 ? diff : a.localeCompare(b);
+        });
+    }, [portalInfo?.modules, requests, portalModuleCounts]);
 
     // ─── Partition & Filter Requests ──────────────────────────────────────────
     const filteredRequests = useMemo(() => {
@@ -1626,36 +1675,43 @@ export default function ClientRequestsPortal() {
                             <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
                                 {(
                                     [
-                                        ['all', 'Todas'],
-                                        ['bug', 'Errores'],
-                                        ['feature', 'Mejoras'],
+                                        ['all', 'Todas', portalTypeCounts.all],
+                                        ['bug', 'Errores', portalTypeCounts.bug],
+                                        ['feature', 'Mejoras', portalTypeCounts.feature],
                                     ] as const
-                                ).map(([k, lbl]) => (
+                                ).map(([k, lbl, cnt]) => (
                                     <button
                                         key={k}
                                         type="button"
                                         onClick={() => setTypeFilter(k)}
-                                        className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                                             typeFilter === k
                                                 ? 'bg-[#0f172a] text-white'
                                                 : 'text-slate-600 hover:text-slate-900'
                                         }`}
                                     >
-                                        {lbl}
+                                        <span>{lbl}</span>
+                                        <span className={`text-[10px] font-bold tabular-nums ${typeFilter === k ? 'text-white/75' : 'text-slate-400'}`}>
+                                            {cnt}
+                                        </span>
                                     </button>
                                 ))}
                             </div>
 
                             {availableModules.length >= 2 && (
-                                <div className="w-44" data-testid="portal-module-filter">
+                                <div className="w-52" data-testid="portal-module-filter">
                                     <CustomSelect
                                         value={moduleFilter}
                                         onChange={setModuleFilter}
                                         searchable={availableModules.length >= 7}
-                                        buttonClassName="w-full h-8 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
+                                        buttonClassName="w-full h-8 flex items-center justify-between gap-1.5 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
                                         options={[
-                                            { value: 'all', label: 'Todos los módulos' },
-                                            ...availableModules.map((mod) => ({ value: mod, label: mod })),
+                                            { value: 'all', label: 'Todos los módulos', badge: portalModuleCounts.total },
+                                            ...availableModules.map((mod) => ({
+                                                value: mod,
+                                                label: mod,
+                                                badge: portalModuleCounts.map.get(mod) || 0,
+                                            })),
                                         ]}
                                     />
                                 </div>

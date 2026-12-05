@@ -6,6 +6,7 @@ export interface SelectOption {
     value: string;
     label: string | React.ReactNode;
     shortLabel?: string;
+    badge?: string | number;
     icon?: React.ReactNode | string;
     color?: string;
 }
@@ -154,9 +155,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                 }}
                 className={buttonClassName || `w-full h-9 flex items-center justify-between bg-white border ${isOpen ? 'border-blue-600 ring-1 ring-blue-500' : 'border-slate-300 hover:border-slate-400'} shadow-2xs rounded-md px-3 text-left transition-all outline-none cursor-pointer`}
             >
-                <span className="flex items-center gap-2 text-xs font-semibold text-slate-800 truncate">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 truncate min-w-0">
                     {selectedOption?.icon && <span className="flex-shrink-0 text-base leading-none">{selectedOption.icon}</span>}
                     <span className="truncate">{selectedOption ? (selectedOption.shortLabel || selectedOption.label) : placeholder}</span>
+                    {selectedOption?.badge !== undefined && (
+                        <span className="flex-shrink-0 px-1.5 py-0.2 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums">
+                            {selectedOption.badge}
+                        </span>
+                    )}
                 </span>
                 <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180 text-blue-600' : ''}`} />
             </button>
@@ -165,6 +171,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                 createPortal(
                     <div
                         ref={portalRef}
+                        data-custom-select-portal="true"
                         style={popoverStyle}
                         className="bg-white rounded-xl shadow-[0_16px_44px_rgba(15,23,42,0.22)] border border-slate-200 overflow-hidden py-1 animate-in fade-in duration-100 font-sans"
                     >
@@ -224,9 +231,22 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                                                 ${isSelected ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-700 font-medium'}
                                             `}
                                         >
-                                            <span className={`flex items-center gap-2 ${option.color || ''}`}>
+                                            <span className={`flex items-center gap-1.5 min-w-0 ${option.color || ''}`}>
                                                 {option.icon && <span className="flex-shrink-0 text-base leading-none">{option.icon}</span>}
                                                 <span className="whitespace-normal leading-snug">{option.label}</span>
+                                                {option.badge !== undefined && (
+                                                    <span
+                                                        className={`flex-shrink-0 px-1.5 py-0.2 rounded-md text-[10px] font-bold tabular-nums ${
+                                                            isSelected
+                                                                ? 'bg-blue-100 text-blue-700'
+                                                                : Number(option.badge) === 0
+                                                                    ? 'bg-slate-50 text-slate-400'
+                                                                    : 'bg-slate-100 text-slate-600'
+                                                        }`}
+                                                    >
+                                                        {option.badge}
+                                                    </span>
+                                                )}
                                             </span>
                                             {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 flex-shrink-0 ml-2" />}
                                         </button>

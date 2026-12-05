@@ -134,6 +134,8 @@ export default function ClientRequestsHub() {
     useEffect(() => {
         if (!showFiltersPopover) return;
         const onDocClick = (e: MouseEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest?.('[data-custom-select-portal="true"]')) return;
             if (filtersPopoverRef.current && !filtersPopoverRef.current.contains(e.target as Node)) {
                 setShowFiltersPopover(false);
             }
@@ -400,13 +402,67 @@ export default function ClientRequestsHub() {
         [surveys, accountFilter]
     );
 
+    // Faceted base for Module & Type counts inside Filtros popover (reflects active company, status, onlyMine & search)
+    const hubFacetBaseRequests = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        return scopedRequests.filter((r) => {
+            if (onlyMine && profile?.id && r.assigned_to !== profile.id) return false;
+            if (statusFilter === 'new_incoming') {
+                if (!isNewClientRequest(r)) return false;
+            } else if (statusFilter === 'active') {
+                if (r.status === 'completed') return false;
+            } else if (statusFilter !== 'all' && r.status !== statusFilter) {
+                return false;
+            }
+            if (q) {
+                const hay = `${r.request_code} ${r.title} ${r.description || ''} ${r.requester_name} ${r.requester_email} ${r.portal_account?.name || ''} ${r.module_name || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [scopedRequests, onlyMine, profile?.id, statusFilter, searchTerm]);
+
+    const hubModuleCounts = useMemo(() => {
+        const map = new Map<string, number>();
+        let total = 0;
+        hubFacetBaseRequests.forEach((r) => {
+            if (typeFilter !== 'all' && r.request_type !== typeFilter) return;
+            total += 1;
+            if (r.module_name) {
+                map.set(r.module_name, (map.get(r.module_name) || 0) + 1);
+            }
+        });
+        return { map, total };
+    }, [hubFacetBaseRequests, typeFilter]);
+
+    const hubTypeCounts = useMemo(() => {
+        let all = 0;
+        let bug = 0;
+        let feature = 0;
+        hubFacetBaseRequests.forEach((r) => {
+            if (moduleFilter !== 'all' && (r.module_name || '') !== moduleFilter) return;
+            all += 1;
+            if (r.request_type === 'bug') bug += 1;
+            else if (r.request_type === 'feature') feature += 1;
+        });
+        return { all, bug, feature };
+    }, [hubFacetBaseRequests, moduleFilter]);
+
     const hubModuleOptions = useMemo(() => {
         const set = new Set<string>();
+        if (selectedAccount?.modules) {
+            selectedAccount.modules.forEach((m) => {
+                if (m) set.add(m);
+            });
+        }
         scopedRequests.forEach((r) => {
             if (r.module_name) set.add(r.module_name);
         });
-        return Array.from(set).sort((a, b) => a.localeCompare(b));
-    }, [scopedRequests]);
+        return Array.from(set).sort((a, b) => {
+            const diff = (hubModuleCounts.map.get(b) || 0) - (hubModuleCounts.map.get(a) || 0);
+            return diff !== 0 ? diff : a.localeCompare(b);
+        });
+    }, [selectedAccount?.modules, scopedRequests, hubModuleCounts]);
 
     const duplicatePairs = useMemo(
         () => detectSimilarRequestPairs(scopedRequests),
@@ -1294,7 +1350,7 @@ export default function ClientRequestsHub() {
                                             </div>
 
                                             {hubModuleOptions.length >= 2 && (
-                                                <div>
+                                                <div data-testid="hub-module-filter">
                                                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                                         Módulo / Área
                                                     </label>
@@ -1304,8 +1360,12 @@ export default function ClientRequestsHub() {
                                                         searchable={hubModuleOptions.length >= 7}
                                                         buttonClassName="w-full h-8 flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
                                                         options={[
-                                                            { value: 'all', label: 'Todos los módulos' },
-                                                            ...hubModuleOptions.map(mod => ({ value: mod, label: mod })),
+                                                            { value: 'all', label: 'Todos los módulos', badge: hubModuleCounts.total },
+                                                            ...hubModuleOptions.map(mod => ({
+                                                                value: mod,
+                                                                label: mod,
+                                                                badge: hubModuleCounts.map.get(mod) || 0,
+                                                            })),
                                                         ]}
                                                     />
                                                 </div>
@@ -1318,22 +1378,25 @@ export default function ClientRequestsHub() {
                                                 <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-slate-100">
                                                     {(
                                                         [
-                                                            ['all', 'Todas'],
-                                                            ['bug', 'Errores'],
-                                                            ['feature', 'Mejoras'],
+                                                            ['all', 'Todas', hubTypeCounts.all],
+                                                            ['bug', 'Errores', hubTypeCounts.bug],
+                                                            ['feature', 'Mejoras', hubTypeCounts.feature],
                                                         ] as const
-                                                    ).map(([val, lbl]) => (
+                                                    ).map(([val, lbl, cnt]) => (
                                                         <button
                                                             key={val}
                                                             type="button"
                                                             onClick={() => setTypeFilter(val)}
-                                                            className={`py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                            className={`inline-flex items-center justify-center gap-1 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                                                                 typeFilter === val
                                                                     ? 'bg-white text-slate-900 shadow-2xs'
                                                                     : 'text-slate-600 hover:text-slate-900'
                                                             }`}
                                                         >
-                                                            {lbl}
+                                                            <span>{lbl}</span>
+                                                            <span className={`text-[10px] font-bold tabular-nums ${typeFilter === val ? 'text-indigo-600' : 'text-slate-400'}`}>
+                                                                {cnt}
+                                                            </span>
                                                         </button>
                                                     ))}
                                                 </div>
