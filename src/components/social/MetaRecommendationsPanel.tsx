@@ -59,37 +59,42 @@ interface MetaRecommendationsPanelProps {
 
 function getCategoryMeta(cat: MetaRecommendationCategory): {
     label: string;
+    dotClass: string;
+    textClass: string;
     pillClass: string;
-    borderAccent: string;
     icon: typeof AlertTriangle;
 } {
     switch (cat) {
         case 'critical':
             return {
                 label: 'Urgente',
-                pillClass: 'bg-rose-100 text-rose-800',
-                borderAccent: 'border-l-rose-500',
+                dotClass: 'bg-rose-500',
+                textClass: 'text-rose-700',
+                pillClass: 'bg-rose-50 text-rose-700 border border-rose-200/70',
                 icon: AlertTriangle,
             };
         case 'opportunity':
             return {
                 label: 'Oportunidad',
-                pillClass: 'bg-emerald-100 text-emerald-800',
-                borderAccent: 'border-l-emerald-500',
+                dotClass: 'bg-emerald-500',
+                textClass: 'text-emerald-700',
+                pillClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200/70',
                 icon: TrendingUp,
             };
         case 'crm_quality':
             return {
                 label: 'Calidad CRM',
-                pillClass: 'bg-indigo-100 text-indigo-800',
-                borderAccent: 'border-l-indigo-500',
+                dotClass: 'bg-[#0176D3]',
+                textClass: 'text-[#032D60]',
+                pillClass: 'bg-[#EEF5FC] text-[#032D60] border border-[#C6DEF7]',
                 icon: Users,
             };
         default:
             return {
                 label: 'Atención',
-                pillClass: 'bg-amber-100 text-amber-900',
-                borderAccent: 'border-l-amber-500',
+                dotClass: 'bg-amber-500',
+                textClass: 'text-amber-800',
+                pillClass: 'bg-amber-50 text-amber-800 border border-amber-200/70',
                 icon: Clock,
             };
     }
@@ -378,14 +383,14 @@ export function MetaRecommendationsPanel({
                     </div>
 
                     {confirmRec.current_value_label && confirmRec.target_value_label && (
-                        <div className="rounded-xl bg-[#F4F7FC] border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
                             <div>
                                 <div className="text-[10px] font-semibold uppercase text-slate-400">Actual en Meta</div>
                                 <div className="text-xs font-bold text-slate-800 mt-0.5">
                                     {confirmRec.current_value_label}
                                 </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#0176D3] shrink-0" />
                             <div className="text-right">
                                 <div className="text-[10px] font-semibold uppercase text-slate-400">Nuevo estado</div>
                                 <div
@@ -469,7 +474,7 @@ export function MetaRecommendationsPanel({
                 >
                     <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center shrink-0">
+                            <span className="w-8 h-8 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7]/80 text-[#0176D3] flex items-center justify-center shrink-0">
                                 <Sparkles className="w-4 h-4" />
                             </span>
                             <div className="min-w-0">
@@ -505,7 +510,7 @@ export function MetaRecommendationsPanel({
                             <button
                                 type="button"
                                 onClick={onOpenAllTab}
-                                className="inline-flex items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0176D3] hover:text-[#032D60] hover:underline cursor-pointer shrink-0"
                             >
                                 Ver centro ({summary.active_count}) <ArrowUpRight className="w-3.5 h-3.5" />
                             </button>
@@ -540,17 +545,19 @@ export function MetaRecommendationsPanel({
                                 return (
                                     <div
                                         key={rec.key}
-                                        className={`px-5 py-3 flex flex-wrap items-center justify-between gap-3 border-l-[3px] ${cat.borderAccent}`}
+                                        className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/55 transition-colors"
                                     >
                                         <div className="min-w-0 flex-1 space-y-1">
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${cat.pillClass}`}>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${cat.textClass}`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${cat.dotClass}`} />
                                                     {cat.label}
                                                 </span>
-                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                                <span className="text-slate-300 text-[10px]">·</span>
+                                                <span className="text-[10.5px] font-medium text-slate-500">
                                                     {formatSourceLabel(rec.source)}
                                                 </span>
-                                                <span className="text-xs font-bold text-slate-900 truncate max-w-[380px]">
+                                                <span className="text-xs font-bold text-[#032D60] truncate max-w-[380px]">
                                                     {rec.title}
                                                 </span>
                                             </div>
@@ -558,7 +565,7 @@ export function MetaRecommendationsPanel({
                                                 {rec.why_numbers.slice(0, 3).map((num) => (
                                                     <span
                                                         key={num}
-                                                        className="px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200/70 text-slate-700 font-medium"
+                                                        className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/70 text-slate-600 font-medium"
                                                     >
                                                         {num}
                                                     </span>
@@ -571,12 +578,12 @@ export function MetaRecommendationsPanel({
                                                 type="button"
                                                 disabled={busyKey === rec.key}
                                                 onClick={() => handleTriggerCta(rec)}
-                                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 transition disabled:opacity-60 ${
+                                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer shrink-0 transition disabled:opacity-60 ${
                                                     rec.action_type === 'pause_entity'
                                                         ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                                         : rec.action_type === 'scale_budget' || rec.action_type === 'launch_relay'
-                                                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                                          : 'bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8]'
+                                                          ? 'bg-[#032D60] hover:bg-[#022249] text-white'
+                                                          : 'bg-white border border-slate-200/90 hover:border-[#0176D3] hover:bg-[#EEF5FC]/50 text-[#032D60]'
                                                 }`}
                                             >
                                                 {rec.action_label}
@@ -620,46 +627,46 @@ export function MetaRecommendationsPanel({
             {connected && (oppScore !== null || metaNativeCount > 0 || summary.meta_native_error || onOpenCapi) && (
                 <div
                     data-testid="meta-opportunity-score-banner"
-                    className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-[#EFF6FF] via-white to-indigo-50/60 px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
+                    className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
                 >
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
                         {oppScore !== null ? (
                             <div
-                                className={`w-12 h-12 rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 tabular-nums ${
+                                className={`w-11 h-11 rounded-xl border flex flex-col items-center justify-center shrink-0 tabular-nums ${
                                     oppScore >= 85
-                                        ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
                                         : oppScore >= 70
-                                          ? 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]'
-                                          : 'border-amber-400 bg-amber-50 text-amber-800'
+                                          ? 'border-[#C6DEF7] bg-[#EEF5FC] text-[#032D60]'
+                                          : 'border-amber-200 bg-amber-50/70 text-amber-800'
                                 }`}
                             >
-                                <span className="text-base font-black leading-none">{oppScore}</span>
-                                <span className="text-[9px] font-bold opacity-75">/100</span>
+                                <span className="text-[15px] font-black leading-none">{oppScore}</span>
+                                <span className="text-[9px] font-semibold opacity-70">/100</span>
                             </div>
                         ) : (
-                            <div className="w-11 h-11 rounded-2xl bg-indigo-100/80 text-indigo-700 flex items-center justify-center shrink-0">
-                                <Sparkles className="w-5 h-5" />
+                            <div className="w-10 h-10 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] flex items-center justify-center shrink-0">
+                                <Sparkles className="w-4.5 h-4.5" />
                             </div>
                         )}
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs sm:text-[13px] font-extrabold text-slate-900">
+                                <span className="text-xs sm:text-[13px] font-bold text-[#032D60]">
                                     {oppScore !== null
                                         ? `Puntuación de oportunidad Meta: ${oppScore}/100`
                                         : 'Recomendaciones oficiales de Meta Ads'}
                                 </span>
                                 {oppLift > 0 && (
-                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-extrabold">
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-700 text-[10.5px] font-semibold">
                                         +{oppLift} pts disponibles
                                     </span>
                                 )}
                                 {metaNativeCount > 0 && (
-                                    <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#1D4ED8] text-[10.5px] font-bold">
+                                    <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] text-[10.5px] font-semibold">
                                         {metaNativeCount} {metaNativeCount === 1 ? 'recomendación' : 'recomendaciones'} de Meta
                                     </span>
                                 )}
                             </div>
-                            <p className="text-[11px] text-slate-600 mt-0.5">
+                            <p className="text-[11px] text-slate-500 mt-0.5">
                                 {summary.meta_native_error
                                     ? `Meta API reportó: ${summary.meta_native_error}`
                                     : metaNativeCount > 0
@@ -674,10 +681,10 @@ export function MetaRecommendationsPanel({
                             type="button"
                             onClick={onOpenCapi}
                             data-testid="banner-open-capi-btn"
-                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0 transition border ${
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer shrink-0 transition border ${
                                 capiEnabled
-                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80'
-                                    : 'border-indigo-200 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-2xs'
+                                    ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70'
+                                    : 'border-[#0176D3] bg-[#0176D3] hover:bg-[#0160AC] text-white'
                             }`}
                         >
                             <Radio className="w-3.5 h-3.5" />
@@ -687,17 +694,17 @@ export function MetaRecommendationsPanel({
                 </div>
             )}
 
-            {/* 1. EXECUTIVE SUMMARY STRIP (FOTO-4 STYLE) */}
-            <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 sm:p-5">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
+            {/* 1. EXECUTIVE SUMMARY STRIP — CALM ARIAS WHITE CARD */}
+            <div className="rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/75">
                     <div className="lg:pr-5">
                         <div className="text-[11px] font-semibold text-slate-500">Recomendaciones activas</div>
                         <div className="flex items-baseline gap-2 mt-1">
-                            <span className="text-2xl sm:text-[26px] font-black text-slate-900 tracking-tight tabular-nums">
+                            <span className="text-2xl sm:text-[26px] font-black text-[#032D60] tracking-tight tabular-nums">
                                 {loading ? '…' : summary.active_count}
                             </span>
                             {!loading && summary.critical_count > 0 && (
-                                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10.5px] font-bold">
+                                <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200/70 text-rose-700 text-[10.5px] font-semibold">
                                     {summary.critical_count} urgente{summary.critical_count === 1 ? '' : 's'}
                                 </span>
                             )}
@@ -719,7 +726,7 @@ export function MetaRecommendationsPanel({
 
                     <div className="lg:px-5">
                         <div className="text-[11px] font-semibold text-slate-500">Acciones 1 clic en Meta</div>
-                        <div className="text-2xl sm:text-[26px] font-black text-[#1D4ED8] mt-1 tracking-tight tabular-nums">
+                        <div className="text-2xl sm:text-[26px] font-black text-[#0176D3] mt-1 tracking-tight tabular-nums">
                             {loading ? '…' : summary.live_actionable_count}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
@@ -730,7 +737,7 @@ export function MetaRecommendationsPanel({
                     <div className="lg:pl-5 flex flex-col justify-between">
                         <div>
                             <div className="text-[11px] font-semibold text-slate-500">Cobertura auditada</div>
-                            <div className="text-base sm:text-lg font-black text-slate-900 mt-1 tabular-nums">
+                            <div className="text-base sm:text-lg font-black text-[#032D60] mt-1 tabular-nums">
                                 {loading
                                     ? '…'
                                     : `${summary.analyzed_campaigns} camp · ${summary.analyzed_adsets} conj · ${summary.analyzed_ads} ads`}
@@ -742,7 +749,7 @@ export function MetaRecommendationsPanel({
                                 type="button"
                                 disabled={loading}
                                 onClick={onRefresh}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:text-[#032D60] hover:underline cursor-pointer disabled:opacity-50"
                             >
                                 <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
                                 Re-analizar
@@ -764,12 +771,12 @@ export function MetaRecommendationsPanel({
                                 onClick={() => setFilter(pill.id)}
                                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer border ${
                                     active
-                                        ? 'bg-slate-900 text-white border-slate-900'
-                                        : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50'
+                                        ? 'bg-[#032D60] text-white border-[#032D60]'
+                                        : 'bg-white text-slate-600 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50'
                                 }`}
                             >
                                 {pill.label}{' '}
-                                <span className={`text-[11px] ${active ? 'text-slate-300' : 'text-slate-400'}`}>
+                                <span className={`text-[11px] ${active ? 'text-white/75' : 'text-slate-400'}`}>
                                     ({pill.count})
                                 </span>
                             </button>
@@ -785,7 +792,7 @@ export function MetaRecommendationsPanel({
                             data-testid="toggle-dismissed-recs"
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition ${
                                 showDismissed
-                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    ? 'bg-[#032D60] text-white border-[#032D60]'
                                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                             }`}
                         >
@@ -806,7 +813,7 @@ export function MetaRecommendationsPanel({
                 </div>
             </div>
 
-            {/* 3. RECOMMENDATIONS LIST */}
+            {/* 3. RECOMMENDATIONS LIST — UNIFIED ARCHITECTURAL PANEL (ZERO AI RAINBOW BORDERS) */}
             {!connected ? (
                 <div className="bg-white border border-slate-200/80 rounded-2xl px-6 py-12 text-center space-y-3">
                     <p className="text-sm font-semibold text-slate-700">
@@ -815,14 +822,14 @@ export function MetaRecommendationsPanel({
                     <button
                         type="button"
                         onClick={onOpenConnect}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0081FB] hover:bg-[#006FE0] text-white text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold cursor-pointer"
                     >
                         Conectar Meta Ads
                     </button>
                 </div>
             ) : loading && allRecs.length === 0 ? (
                 <div className="bg-white border border-slate-200/80 rounded-2xl px-6 py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0176D3]" />
                     Auditando campañas, conjuntos, anuncios y leads del CRM…
                 </div>
             ) : filteredRecs.length === 0 ? (
@@ -838,98 +845,110 @@ export function MetaRecommendationsPanel({
                     </p>
                 </div>
             ) : (
-                <div className="space-y-3">
+                <div className="bg-white border border-slate-200/80 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                     {filteredRecs.map((rec) => {
                         const cat = getCategoryMeta(rec.category);
                         const campStatusMeta = rec.campaign_status ? getStatusMeta(rec.campaign_status) : null;
                         const isBusy = busyKey === rec.key;
+                        const isDirectAction =
+                            rec.action_type === 'pause_entity' ||
+                            rec.action_type === 'scale_budget' ||
+                            rec.action_type === 'lower_budget' ||
+                            rec.action_type === 'launch_relay' ||
+                            rec.action_type === 'open_leads_uncontacted' ||
+                            rec.action_type === 'open_leads_erroneous' ||
+                            rec.action_type === 'configure_capi' ||
+                            rec.action_type === 'apply_meta_native';
                         return (
                             <div
                                 key={rec.key}
                                 data-testid={`rec-card-${rec.rule_code}`}
-                                className={`bg-white border border-slate-200/85 border-l-4 ${cat.borderAccent} rounded-2xl p-4 sm:p-5 transition ${
-                                    rec.dismissed ? 'opacity-65 bg-slate-50/70' : 'shadow-2xs'
+                                className={`px-5 py-4 transition-colors ${
+                                    rec.dismissed ? 'opacity-60 bg-slate-50/70' : 'hover:bg-slate-50/55'
                                 }`}
                             >
-                                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                                     <div className="flex items-start gap-3.5 min-w-0 flex-1">
                                         {rec.entity_type !== 'account' ? (
                                             <CampaignThumbnail
                                                 thumbnailUrl={rec.thumbnail_url}
                                                 name={rec.entity_name}
                                                 statusDotClass={campStatusMeta?.dotClass || 'bg-slate-400'}
-                                                sizeClass="w-11 h-11"
+                                                sizeClass="w-10 h-10"
                                             />
                                         ) : (
-                                            <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-200/80 text-indigo-700 flex items-center justify-center shrink-0">
-                                                <Users className="w-5 h-5" />
+                                            <div className="w-10 h-10 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] flex items-center justify-center shrink-0">
+                                                <Users className="w-4.5 h-4.5" />
                                             </div>
                                         )}
 
-                                        <div className="min-w-0 flex-1 space-y-2">
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${cat.pillClass}`}>
+                                        <div className="min-w-0 flex-1 space-y-1.5">
+                                            {/* Quiet inline metadata row — zero noisy pill clutter */}
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                                                <span className={`inline-flex items-center gap-1.5 font-semibold ${cat.textClass}`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${cat.dotClass}`} />
                                                     {cat.label}
                                                 </span>
-                                                <span
-                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                                        rec.source === 'meta_api'
-                                                            ? 'bg-blue-100 text-[#1D4ED8] font-bold'
-                                                            : 'bg-slate-100 text-slate-600'
-                                                    }`}
-                                                >
+                                                <span className="text-slate-300">·</span>
+                                                <span className="font-medium text-slate-500">
                                                     {formatSourceLabel(rec.source)}
                                                 </span>
                                                 {typeof rec.opportunity_score_lift === 'number' && rec.opportunity_score_lift > 0 && (
-                                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
-                                                        +{rec.opportunity_score_lift} pts
-                                                    </span>
+                                                    <>
+                                                        <span className="text-slate-300">·</span>
+                                                        <span className="font-semibold text-emerald-700 tabular-nums">
+                                                            +{rec.opportunity_score_lift} pts
+                                                        </span>
+                                                    </>
                                                 )}
                                                 {campStatusMeta && (
-                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${campStatusMeta.pillClass}`}>
-                                                        Campaña {campStatusMeta.label.toLowerCase()}
-                                                    </span>
+                                                    <>
+                                                        <span className="text-slate-300">·</span>
+                                                        <span className="font-medium text-slate-500">
+                                                            Campaña {campStatusMeta.label.toLowerCase()}
+                                                        </span>
+                                                    </>
                                                 )}
                                                 {rec.is_live_meta_action && (
-                                                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#1D4ED8] text-[10px] font-bold">
+                                                    <span className="px-2 py-0.5 rounded-md bg-[#EEF5FC] text-[#0176D3] text-[10px] font-semibold">
                                                         1 clic en Meta
                                                     </span>
                                                 )}
                                                 {rec.dismissed && (
-                                                    <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
+                                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
                                                         Descartada (7d)
                                                     </span>
                                                 )}
                                             </div>
 
                                             <div>
-                                                <h4 className="text-sm font-extrabold text-slate-900 leading-snug">
+                                                <h4 className="text-[13.5px] font-bold text-[#032D60] leading-snug">
                                                     {rec.title}
                                                 </h4>
                                                 {rec.campaign_name && (
                                                     <div className="text-[11px] text-slate-400 mt-0.5 truncate">
-                                                        Campaña: {rec.campaign_name}
+                                                        {rec.campaign_name}
                                                     </div>
                                                 )}
-                                                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                                <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-3xl">
                                                     {rec.summary}
                                                 </p>
                                             </div>
 
-                                            {/* Exact Numeric Proof Chips */}
-                                            <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                                            {/* Quiet Numeric Proof Chips */}
+                                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 tabular-nums">
                                                 {rec.why_numbers.map((chip) => (
                                                     <span
                                                         key={chip}
-                                                        className="px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-700"
+                                                        className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/75 text-[11px] font-medium text-slate-600"
                                                     >
                                                         {chip}
                                                     </span>
                                                 ))}
                                                 {rec.current_value_label && rec.target_value_label && (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#EFF6FF] border border-blue-200/80 text-[11px] font-bold text-[#1D4ED8]">
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EEF5FC] border border-[#C6DEF7] text-[11px] font-semibold text-[#032D60]">
                                                         {rec.current_value_label}
-                                                        <ArrowRight className="w-3 h-3" />
+                                                        <ArrowRight className="w-3 h-3 text-[#0176D3]" />
                                                         {rec.target_value_label}
                                                     </span>
                                                 )}
@@ -937,8 +956,8 @@ export function MetaRecommendationsPanel({
                                         </div>
                                     </div>
 
-                                    {/* Right Action Column */}
-                                    <div className="flex flex-row md:flex-col items-center md:items-end justify-end gap-2 shrink-0">
+                                    {/* Right Action Column — Clear Primary vs Quiet Secondary Hierarchy */}
+                                    <div className="flex flex-row md:flex-col items-center md:items-end justify-end gap-1.5 shrink-0">
                                         {rec.action_type !== 'none' && !rec.dismissed && (
                                             <button
                                                 type="button"
@@ -949,16 +968,16 @@ export function MetaRecommendationsPanel({
                                                         : rec.action_label
                                                 }
                                                 onClick={() => handleTriggerCta(rec)}
-                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap disabled:opacity-50 ${
+                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition whitespace-nowrap disabled:opacity-50 ${
                                                     rec.action_type === 'pause_entity'
-                                                        ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-2xs'
+                                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                                         : rec.action_type === 'scale_budget' || rec.action_type === 'launch_relay'
-                                                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                                          ? 'bg-[#032D60] hover:bg-[#022249] text-white'
                                                           : rec.action_type === 'lower_budget'
-                                                            ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
-                                                            : rec.action_type === 'configure_capi'
-                                                              ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs'
-                                                              : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-2xs'
+                                                            ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                                            : isDirectAction
+                                                              ? 'bg-[#0176D3] hover:bg-[#0160AC] text-white'
+                                                              : 'bg-white border border-slate-200/90 hover:border-[#0176D3] hover:bg-[#EEF5FC]/50 text-[#032D60]'
                                                 }`}
                                             >
                                                 {isBusy ? (
@@ -978,43 +997,45 @@ export function MetaRecommendationsPanel({
                                             </button>
                                         )}
 
-                                        {rec.meta_external_url && !rec.dismissed && (
-                                            <a
-                                                href={rec.meta_external_url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100"
-                                            >
-                                                Ver en Meta
-                                                <ExternalLink className="w-3 h-3" />
-                                            </a>
-                                        )}
+                                        <div className="flex items-center gap-2">
+                                            {rec.meta_external_url && !rec.dismissed && (
+                                                <a
+                                                    href={rec.meta_external_url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-[#0176D3] hover:bg-slate-100/80 transition"
+                                                >
+                                                    Ver en Meta
+                                                    <ExternalLink className="w-3 h-3" />
+                                                </a>
+                                            )}
 
-                                        {effectiveCanManage && (
-                                            rec.dismissed ? (
-                                                <button
-                                                    type="button"
-                                                    disabled={isBusy}
-                                                    onClick={() => handleRestore(rec)}
-                                                    data-testid="restore-rec-btn"
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
-                                                >
-                                                    <RotateCcw className="w-3 h-3" />
-                                                    Restaurar
-                                                </button>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    disabled={isBusy}
-                                                    onClick={() => handleDismiss(rec)}
-                                                    data-testid="dismiss-rec-btn"
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-                                                >
-                                                    <EyeOff className="w-3 h-3" />
-                                                    Descartar 7d
-                                                </button>
-                                            )
-                                        )}
+                                            {effectiveCanManage && (
+                                                rec.dismissed ? (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isBusy}
+                                                        onClick={() => handleRestore(rec)}
+                                                        data-testid="restore-rec-btn"
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        <RotateCcw className="w-3 h-3" />
+                                                        Restaurar
+                                                    </button>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isBusy}
+                                                        onClick={() => handleDismiss(rec)}
+                                                        data-testid="dismiss-rec-btn"
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 cursor-pointer disabled:opacity-50 transition"
+                                                    >
+                                                        <EyeOff className="w-3 h-3" />
+                                                        Descartar 7d
+                                                    </button>
+                                                )
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                             </div>

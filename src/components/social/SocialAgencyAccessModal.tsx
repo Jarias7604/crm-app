@@ -316,8 +316,7 @@ export function SocialAgencyAccessModal({
         >
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
                 {/* Executive Light Header */}
-                <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-4 relative overflow-hidden">
-                    <div className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#032D60] via-[#0176D3] to-[#0176D3]/30" />
+                <div className="px-6 py-4 bg-white border-b border-slate-200/80 flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] flex items-center justify-center shrink-0 mt-0.5">
                             <ShieldCheck className="w-4 h-4" />

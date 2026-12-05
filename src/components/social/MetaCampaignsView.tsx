@@ -258,9 +258,8 @@ export function MetaCampaignsView({
     return (
         <div className="space-y-4">
             {/* 1. FRANJA DE RESUMEN LIMPIA — ARIAS CRM BRAND MINIMALIST */}
-            <div className="rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(3,45,96,0.04)] p-4 sm:p-5 relative overflow-hidden">
-                <div className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#032D60] via-[#0176D3] to-[#0176D3]/30" />
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
+            <div className="rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/75">
                     <div className="lg:pr-5">
                         <div className="text-[11px] font-semibold text-slate-500">Inversión Meta Ads</div>
                         <div className="text-2xl sm:text-[26px] font-black text-[#032D60] mt-1 tracking-tight tabular-nums">
