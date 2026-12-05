@@ -1134,7 +1134,7 @@ export default function ClientRequestsPortal() {
 
     if (viewState === 'boot_loading') {
         return (
-            <div className="min-h-screen bg-[#F6F7FC] flex items-center justify-center">
+            <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
                 <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
             </div>
         );
@@ -1151,7 +1151,7 @@ export default function ClientRequestsPortal() {
 
     if (viewState === 'session_error') {
         return (
-            <div className="min-h-screen bg-[#F1F4F9] flex items-center justify-center p-6">
+            <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
                 <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
                     <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4">
                         <AlertCircle className="w-5 h-5" />
@@ -1164,7 +1164,7 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => sessionToken && loadBoard(sessionToken)}
-                            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                         >
                             Reintentar
                         </button>
@@ -1183,7 +1183,7 @@ export default function ClientRequestsPortal() {
 
     if (viewState === 'portal_error' || !portalInfo) {
         return (
-            <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center p-6">
+            <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
                 <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-xs">
                     <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
                         <AlertCircle className="w-5 h-5" />
@@ -1195,30 +1195,29 @@ export default function ClientRequestsPortal() {
         );
     }
 
-    // ─── OTP LOGIN SCREEN (Arias CRM Indigo / Violet / Ink-Black Signature) ───
+    // ─── OTP LOGIN SCREEN (Clean Minimalist Enterprise Light) ─────────────────
     if (viewState === 'login' || !sessionToken || !user) {
         return (
-            <div className="min-h-screen bg-gradient-to-b from-indigo-50/70 via-[#F6F7FC] to-[#F6F7FC] flex flex-col justify-center items-center p-5">
+            <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-5">
                 <div className="w-full max-w-[440px]">
-                    <div className="bg-white border border-indigo-100/90 rounded-2xl shadow-lg shadow-indigo-950/5 overflow-hidden">
-                        <div className="h-1.5 w-full bg-gradient-to-r from-[#0f172a] via-indigo-600 to-violet-600" />
+                    <div className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_4px_24px_rgba(15,23,42,0.05)] overflow-hidden">
                         <div className="p-7 sm:p-8">
                             <div className="flex items-center gap-3.5 mb-6">
-                                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center font-black text-sm shrink-0 shadow-md shadow-indigo-500/20">
+                                <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">
                                     {portalInfo.name.slice(0, 2).toUpperCase()}
                                 </div>
                                 <div className="min-w-0">
-                                    <span className="inline-flex px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
+                                    <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold uppercase tracking-wider">
                                         {portalInfo.software_name}
                                     </span>
-                                    <h1 className="text-base font-extrabold text-slate-900 truncate mt-0.5">{portalInfo.name}</h1>
+                                    <h1 className="text-base font-bold text-slate-900 truncate mt-0.5">{portalInfo.name}</h1>
                                 </div>
                             </div>
 
                             {loginStep === 'email' ? (
                                 <form onSubmit={handleRequestOtp} className="space-y-4">
                                     <div>
-                                        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                                        <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                                             Portal de Solicitudes
                                         </h2>
                                         <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
@@ -1227,11 +1226,11 @@ export default function ClientRequestsPortal() {
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                                             Correo electrónico autorizado
                                         </label>
                                         <div className="relative">
-                                            <Mail className="w-4 h-4 text-indigo-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                                            <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                                             <input
                                                 type="email"
                                                 required
@@ -1239,7 +1238,7 @@ export default function ClientRequestsPortal() {
                                                 value={loginEmail}
                                                 onChange={(e) => setLoginEmail(e.target.value)}
                                                 placeholder="nombre@tuempresa.com"
-                                                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                                                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/60 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-500 transition-all"
                                             />
                                         </div>
                                     </div>
@@ -1247,7 +1246,7 @@ export default function ClientRequestsPortal() {
                                     <button
                                         type="submit"
                                         disabled={authBusy}
-                                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 disabled:opacity-60 text-white text-sm font-bold transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                                        className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors shadow-2xs flex items-center justify-center gap-2 cursor-pointer"
                                     >
                                         {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
                                         Enviar código de acceso
@@ -1256,17 +1255,17 @@ export default function ClientRequestsPortal() {
                             ) : (
                                 <div className="space-y-4">
                                     <div>
-                                        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                                        <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                                             Revisa tu correo
                                         </h2>
                                         <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                            Enviamos un código de 6 dígitos a <strong className="text-indigo-700">{loginEmail}</strong>. Puedes pegarlo directo con <code>Ctrl + V</code>.
+                                            Enviamos un código de 6 dígitos a <strong className="text-slate-900">{loginEmail}</strong>. Puedes pegarlo directo con <code>Ctrl + V</code>.
                                         </p>
                                     </div>
 
                                     {needsName && (
                                         <div>
-                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                                                 Tu nombre completo
                                             </label>
                                             <input
@@ -1274,7 +1273,7 @@ export default function ClientRequestsPortal() {
                                                 value={loginName}
                                                 onChange={(e) => setLoginName(e.target.value)}
                                                 placeholder="Ej. María González"
-                                                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                                                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-500"
                                             />
                                         </div>
                                     )}
@@ -1294,7 +1293,7 @@ export default function ClientRequestsPortal() {
                                                         otpRefs.current[i - 1]?.focus();
                                                     }
                                                 }}
-                                                className="w-11 h-12 text-center text-lg font-extrabold font-mono text-indigo-950 border border-indigo-200 rounded-xl bg-indigo-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-600 transition-all"
+                                                className="w-11 h-12 text-center text-lg font-bold font-mono text-slate-900 border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-all"
                                             />
                                         ))}
                                     </div>
@@ -1303,7 +1302,7 @@ export default function ClientRequestsPortal() {
                                         type="button"
                                         disabled={authBusy}
                                         onClick={() => handleVerifyOtp()}
-                                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 disabled:opacity-60 text-white text-sm font-bold transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                                        className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors shadow-2xs flex items-center justify-center gap-2 cursor-pointer"
                                     >
                                         {authBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                                         Verificar y entrar
@@ -1321,7 +1320,7 @@ export default function ClientRequestsPortal() {
                                             type="button"
                                             disabled={authBusy}
                                             onClick={handleRequestOtp}
-                                            className="text-indigo-600 hover:text-indigo-800 font-bold cursor-pointer"
+                                            className="text-sky-600 hover:text-sky-800 font-semibold cursor-pointer"
                                         >
                                             Reenviar código
                                         </button>
@@ -1403,26 +1402,25 @@ export default function ClientRequestsPortal() {
                     : `Bienvenido al centro de solicitudes de ${portalInfo.name}. Reporta errores o solicita mejoras pegando capturas directo con Ctrl + V.`;
 
     return (
-        <div className="min-h-screen bg-[#F1F4F9] text-slate-900">
-            {/* Executive Dark Midnight-Navy-Indigo Top Header (Arias CRM Signature — depth, never "flat paper") */}
-            <header className="sticky top-0 z-30 bg-gradient-to-r from-[#0B1120] via-[#131C3A] to-[#1E1B4B] text-white border-b border-white/10 shadow-[0_4px_20px_rgba(11,17,32,0.16)]">
-                <div className="h-[2px] w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-400/80" />
+        <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+            {/* Clean Minimalist Light Top Header */}
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200/80">
                 <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 backdrop-blur-sm text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
+                                <h1 className="text-sm sm:text-[15px] font-bold text-slate-900 truncate tracking-tight">
                                     {portalInfo.name}
                                 </h1>
-                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-indigo-400/15 border border-indigo-300/25 text-indigo-200 text-[10px] font-semibold tracking-wide">
+                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/70 text-slate-600 text-[10px] font-semibold tracking-wide">
                                     {portalInfo.software_name}
                                 </span>
                             </div>
-                            <p className="text-[11px] text-slate-300/80 truncate">
-                                Portal de Solicitudes · <span className="font-medium text-white">{user.full_name}</span>
+                            <p className="text-[11px] text-slate-500 truncate">
+                                Portal de Solicitudes · <span className="font-medium text-slate-800">{user.full_name}</span>
                             </p>
                         </div>
                     </div>
@@ -1433,14 +1431,14 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setShowTeammates(v => !v)}
-                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-xs font-medium text-white/90 transition-colors cursor-pointer"
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
                                     title="Personas de tu empresa con acceso a este tablero"
                                 >
-                                    <Users className="w-3.5 h-3.5 text-indigo-300" />
+                                    <Users className="w-3.5 h-3.5 text-slate-400" />
                                     {teammates.length} en tu equipo
                                 </button>
                                 {showTeammates && (
-                                    <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 border border-slate-200 rounded-xl shadow-xl p-3.5 z-40">
+                                    <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 border border-slate-200 rounded-xl shadow-lg p-3.5 z-40">
                                         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                                             Acceso compartido ({portalInfo.name})
                                         </p>
@@ -1462,16 +1460,16 @@ export default function ClientRequestsPortal() {
                             data-testid="portal-open-survey-btn"
                             onClick={() => setShowSurveyModal(true)}
                             title="Evaluar experiencia de servicio (5 preguntas rápidas)"
-                            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                                 portalInfo.survey_requested_at
-                                    ? 'border border-amber-400/35 bg-amber-400/15 hover:bg-amber-400/20 text-amber-100'
-                                    : 'border border-transparent bg-transparent hover:bg-white/10 text-slate-300 hover:text-white'
+                                    ? 'border-amber-200 bg-amber-50/80 hover:bg-amber-50 text-amber-800'
+                                    : 'border-transparent bg-transparent hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
                             }`}
                         >
-                            <Star className={`w-3.5 h-3.5 ${portalInfo.survey_requested_at ? 'text-amber-300 fill-amber-300' : 'text-amber-300/80'}`} />
+                            <Star className={`w-3.5 h-3.5 ${portalInfo.survey_requested_at ? 'text-amber-500 fill-amber-400' : 'text-amber-500/80'}`} />
                             <span className="hidden lg:inline">Evaluar servicio</span>
                             {portalInfo.survey_requested_at && (
-                                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#131C3A]" />
+                                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" />
                             )}
                         </button>
 
@@ -1480,16 +1478,16 @@ export default function ClientRequestsPortal() {
                             onClick={() => syncPortalNow(true)}
                             disabled={refreshingBoard}
                             title="Actualizar estado de solicitudes"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-white/90 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
                         >
-                            <RotateCcw className={`w-3.5 h-3.5 text-indigo-200 ${refreshingBoard ? 'animate-spin' : ''}`} />
+                            <RotateCcw className={`w-3.5 h-3.5 text-slate-400 ${refreshingBoard ? 'animate-spin text-sky-600' : ''}`} />
                             <span className="hidden md:inline">Actualizar</span>
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setShowNewModal(true)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 ring-1 ring-inset ring-white/20 text-white text-xs sm:text-[13px] font-semibold transition-all shadow-sm shadow-indigo-950/40 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
                         >
                             <Plus className="w-4 h-4" />
                             <span>Nueva solicitud</span>
@@ -1498,7 +1496,7 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={handleLogout}
-                            className="p-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                            className="p-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                             title="Cerrar sesión"
                         >
                             <LogOut className="w-4 h-4" />
@@ -1513,10 +1511,10 @@ export default function ClientRequestsPortal() {
                 {portalInfo.survey_requested_at && !surveyBannerDismissed && (
                     <div
                         data-testid="portal-survey-invite-banner"
-                        className="bg-gradient-to-r from-indigo-50 via-white to-violet-50 border border-indigo-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
+                        className="bg-white border border-slate-200/90 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
                     >
                         <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                            <span className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
                                 <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
                             </span>
                             <p className="text-xs text-slate-700 leading-snug">
@@ -1528,7 +1526,7 @@ export default function ClientRequestsPortal() {
                             <button
                                 type="button"
                                 onClick={() => setShowSurveyModal(true)}
-                                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                             >
                                 Responder ahora
                             </button>
@@ -1544,12 +1542,12 @@ export default function ClientRequestsPortal() {
                     </div>
                 )}
 
-                {/* Unified Elevated Command Bar: Greeting + Inline Counters + Filters (crisp depth, zero clutter) */}
-                <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
+                {/* Unified Elevated Command Bar: Greeting + Inline Counters + Filters (Clean light minimalism) */}
+                <div className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden">
                     {/* Row 1: Guided Context + Inline Status Counters */}
                     <div className="px-4 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-slate-100">
                         <p className="text-[13px] text-slate-600 leading-snug">
-                            <span className="font-bold text-slate-950">Hola, {firstName}.</span>{' '}
+                            <span className="font-semibold text-slate-900">Hola, {firstName}.</span>{' '}
                             {guidedSummaryText}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0" data-testid="portal-status-pills">
@@ -1560,14 +1558,14 @@ export default function ClientRequestsPortal() {
                                     onClick={() => toggleSectionPill('attention')}
                                     aria-pressed={activeTab === 'active' && sectionFilter === 'attention'}
                                     title="Filtrar entregas que requieren tu aprobación o respuesta"
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer ${
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                         activeTab === 'active' && sectionFilter === 'attention'
-                                            ? 'bg-violet-700 border-violet-700 text-white shadow-xs'
-                                            : 'bg-violet-50 border-violet-200 hover:border-violet-400 hover:bg-violet-100/70 text-violet-800'
+                                            ? 'bg-teal-50 border-teal-200/90 text-teal-900 font-semibold shadow-2xs'
+                                            : 'bg-white border-slate-200/80 hover:border-teal-200 hover:bg-teal-50/50 text-slate-600 font-medium'
                                     }`}
                                 >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'active' && sectionFilter === 'attention' ? 'bg-white' : 'bg-violet-600'}`} />
-                                    <span className="font-bold tabular-nums">{attentionCount}</span> {attentionPillLabel}
+                                    <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                                    <span className="font-semibold tabular-nums text-slate-900">{attentionCount}</span> {attentionPillLabel}
                                 </button>
                             )}
                             <button
@@ -1576,14 +1574,14 @@ export default function ClientRequestsPortal() {
                                 onClick={() => toggleSectionPill('in_progress')}
                                 aria-pressed={activeTab === 'active' && sectionFilter === 'in_progress'}
                                 title="Filtrar solicitudes que el equipo está desarrollando"
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                     activeTab === 'active' && sectionFilter === 'in_progress'
-                                        ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
-                                        : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-blue-50/50 text-slate-600'
+                                        ? 'bg-blue-50 border-blue-200/90 text-blue-900 font-semibold shadow-2xs'
+                                        : 'bg-white border-slate-200/80 hover:border-blue-200 hover:bg-blue-50/40 text-slate-600 font-medium'
                                 }`}
                             >
-                                <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'active' && sectionFilter === 'in_progress' ? 'bg-white' : 'bg-blue-500'}`} />
-                                <span className={`font-bold tabular-nums ${activeTab === 'active' && sectionFilter === 'in_progress' ? 'text-white' : 'text-slate-900'}`}>{inWorkCount}</span> en progreso
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                                <span className="font-semibold tabular-nums text-slate-900">{inWorkCount}</span> en progreso
                             </button>
                             <button
                                 type="button"
@@ -1591,14 +1589,14 @@ export default function ClientRequestsPortal() {
                                 onClick={() => toggleSectionPill('queued')}
                                 aria-pressed={activeTab === 'active' && sectionFilter === 'queued'}
                                 title="Filtrar tu cola pendiente editable"
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                     activeTab === 'active' && sectionFilter === 'queued'
-                                        ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-xs'
-                                        : 'bg-white border-slate-200 hover:border-slate-400 hover:bg-slate-50 text-slate-600'
+                                        ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold shadow-2xs'
+                                        : 'bg-white border-slate-200/80 hover:border-slate-300 hover:bg-slate-50 text-slate-600 font-medium'
                                 }`}
                             >
-                                <span className={`w-1.5 h-1.5 rounded-full ${activeTab === 'active' && sectionFilter === 'queued' ? 'bg-slate-300' : 'bg-slate-400'}`} />
-                                <span className={`font-bold tabular-nums ${activeTab === 'active' && sectionFilter === 'queued' ? 'text-white' : 'text-slate-900'}`}>{queued.length}</span> en cola
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                                <span className="font-semibold tabular-nums text-slate-900">{queued.length}</span> en cola
                             </button>
                             <button
                                 type="button"
@@ -1606,32 +1604,32 @@ export default function ClientRequestsPortal() {
                                 onClick={toggleCompletedPill}
                                 aria-pressed={activeTab === 'completed'}
                                 title="Ver historial de solicitudes cerradas y aprobadas"
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                     activeTab === 'completed'
-                                        ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                                        : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50 text-slate-600'
+                                        ? 'bg-emerald-50 border-emerald-200/90 text-emerald-900 font-semibold shadow-2xs'
+                                        : 'bg-white border-slate-200/80 hover:border-emerald-200 hover:bg-emerald-50/40 text-slate-600 font-medium'
                                 }`}
                             >
-                                <Check className={`w-3 h-3 ${activeTab === 'completed' ? 'text-white' : 'text-emerald-600'}`} />
-                                <span className={`font-bold tabular-nums ${activeTab === 'completed' ? 'text-white' : 'text-slate-900'}`}>{completed.length}</span> completadas
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span className="font-semibold tabular-nums text-slate-900">{completed.length}</span> completadas
                             </button>
                         </div>
                     </div>
 
                     {/* Row 2: Tabs + Type Filter + Search */}
-                    <div className="px-4 py-1.5 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="px-4 py-1.5 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 self-start">
-                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70">
+                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/60">
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setActiveTab('active');
                                         setSectionFilter('all');
                                     }}
-                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                    className={`px-3.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                                         activeTab === 'active'
-                                            ? 'bg-white text-slate-950 shadow-2xs'
-                                            : 'text-slate-600 hover:text-slate-900'
+                                            ? 'bg-white text-slate-900 shadow-2xs'
+                                            : 'text-slate-500 hover:text-slate-900'
                                     }`}
                                 >
                                     Activas ({activeCount})
@@ -1642,10 +1640,10 @@ export default function ClientRequestsPortal() {
                                         setActiveTab('completed');
                                         setSectionFilter('all');
                                     }}
-                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                    className={`px-3.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                                         activeTab === 'completed'
-                                            ? 'bg-white text-slate-950 shadow-2xs'
-                                            : 'text-slate-600 hover:text-slate-900'
+                                            ? 'bg-white text-slate-900 shadow-2xs'
+                                            : 'text-slate-500 hover:text-slate-900'
                                     }`}
                                 >
                                     Completadas ({completed.length})
@@ -1656,7 +1654,7 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setSectionFilter('all')}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[11px] font-semibold transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 hover:bg-sky-100/70 text-[11px] font-medium transition-colors cursor-pointer"
                                     title="Quitar filtro y mostrar todas las activas"
                                 >
                                     <span>
@@ -1672,7 +1670,7 @@ export default function ClientRequestsPortal() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+                            <div className="inline-flex items-center rounded-xl bg-slate-200/60 p-0.5 text-xs">
                                 {(
                                     [
                                         ['all', 'Todas', portalTypeCounts.all],
@@ -1686,12 +1684,12 @@ export default function ClientRequestsPortal() {
                                         onClick={() => setTypeFilter(k)}
                                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                                             typeFilter === k
-                                                ? 'bg-[#0f172a] text-white'
-                                                : 'text-slate-600 hover:text-slate-900'
+                                                ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                                                : 'text-slate-500 hover:text-slate-900'
                                         }`}
                                     >
                                         <span>{lbl}</span>
-                                        <span className={`text-[10px] font-bold tabular-nums ${typeFilter === k ? 'text-white/75' : 'text-slate-400'}`}>
+                                        <span className={`text-[10px] font-semibold tabular-nums ${typeFilter === k ? 'text-sky-600' : 'text-slate-400'}`}>
                                             {cnt}
                                         </span>
                                     </button>
@@ -1704,7 +1702,7 @@ export default function ClientRequestsPortal() {
                                         value={moduleFilter}
                                         onChange={setModuleFilter}
                                         searchable={availableModules.length >= 7}
-                                        buttonClassName="w-full h-8 flex items-center justify-between gap-1.5 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
+                                        buttonClassName="w-full h-8 flex items-center justify-between gap-1.5 bg-white border border-slate-200/90 hover:border-sky-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
                                         options={[
                                             { value: 'all', label: 'Todos los módulos', badge: portalModuleCounts.total },
                                             ...availableModules.map((mod) => ({
@@ -1724,7 +1722,7 @@ export default function ClientRequestsPortal() {
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                     placeholder="Buscar por código o título..."
-                                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-500"
+                                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-400"
                                 />
                             </div>
                         </div>
@@ -1742,10 +1740,10 @@ export default function ClientRequestsPortal() {
                             <section className="space-y-1.5" data-testid="portal-attention-section">
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                                     <div className="flex items-center gap-2">
-                                        <span className="w-5 h-5 rounded-md bg-violet-100 text-violet-700 flex items-center justify-center">
+                                        <span className="w-5 h-5 rounded-md bg-teal-50 border border-teal-200/70 text-teal-700 flex items-center justify-center">
                                             <CheckCircle2 className="w-3 h-3" />
                                         </span>
-                                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-violet-950">
+                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                                             {approvalCount > 0 && waitingCount === 0
                                                 ? `Requieren tu aprobación (${attentionItems.length})`
                                                 : `Requieren tu atención (${attentionItems.length})`}
@@ -1760,7 +1758,7 @@ export default function ClientRequestsPortal() {
                                                 type="button"
                                                 data-testid="portal-toggle-attention-collapse"
                                                 onClick={() => setAttentionCollapsed(v => !v)}
-                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-violet-200 bg-violet-50/70 hover:bg-violet-100 text-violet-700 text-[11px] font-semibold transition-colors cursor-pointer"
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
                                             >
                                                 {attentionCollapsed ? (
                                                     <>
@@ -1779,22 +1777,22 @@ export default function ClientRequestsPortal() {
                                 </div>
 
                                 {attentionItems.length === 0 ? (
-                                    <div className="bg-white border border-dashed border-violet-200/90 rounded-2xl p-8 text-center">
+                                    <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-8 text-center">
                                         <p className="text-sm font-semibold text-slate-700">
                                             No tienes solicitudes pendientes de tu aprobación.
                                         </p>
                                         <button
                                             type="button"
                                             onClick={() => setSectionFilter('all')}
-                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                                         >
                                             Ver todas las activas ({activeCount})
                                         </button>
                                     </div>
                                 ) : !attentionCollapsed ? (
-                                    <div className="bg-white border border-violet-200/80 rounded-2xl overflow-hidden shadow-xs">
+                                    <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                                         {/* Desktop Table Header — Shared Exact Grid Rails */}
-                                        <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-gradient-to-r from-violet-50/70 via-slate-50/80 to-white border-b border-violet-100 text-[10px] font-extrabold uppercase tracking-wider text-violet-900/55`}>
+                                        <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
                                             <span>Orden</span>
                                             <span>Solicitud</span>
                                             <span>Prioridad</span>
@@ -1813,10 +1811,10 @@ export default function ClientRequestsPortal() {
                                                     <div
                                                         key={req.id}
                                                         onClick={() => setSelectedRequestId(req.id)}
-                                                        className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 border-l-[3px] transition-colors cursor-pointer ${
+                                                        className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 border-l-2 hover:bg-slate-50/80 transition-colors cursor-pointer ${
                                                             needsReply
-                                                                ? 'border-l-amber-500 bg-amber-50/20 hover:bg-amber-50/45'
-                                                                : 'border-l-violet-500 bg-violet-50/15 hover:bg-violet-50/40'
+                                                                ? 'border-l-amber-400'
+                                                                : 'border-l-teal-500/80'
                                                         }`}
                                                     >
                                                         {/* Col 1: Lock */}
@@ -1824,8 +1822,8 @@ export default function ClientRequestsPortal() {
                                                             <div
                                                                 className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
                                                                     needsReply
-                                                                        ? 'bg-amber-50 text-amber-600 border-amber-200/80'
-                                                                        : 'bg-violet-50 text-violet-600 border-violet-200/80'
+                                                                        ? 'bg-amber-50/80 text-amber-600 border-amber-200/70'
+                                                                        : 'bg-teal-50/80 text-teal-700 border-teal-200/70'
                                                                 }`}
                                                                 title={needsReply ? 'Esperando tu respuesta' : 'Lista para tu aprobación'}
                                                             >
@@ -1837,18 +1835,18 @@ export default function ClientRequestsPortal() {
                                                             </span>
                                                         </div>
 
-                                                        {/* Col 2: Solicitud (single clean badge row — no duplicate Aprobar pill) */}
+                                                        {/* Col 2: Solicitud */}
                                                         <div className="min-w-0">
                                                             <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                                                                 <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                                     {req.request_code}
                                                                 </span>
-                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
                                                                     {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                                     {tp.shortLabel}
                                                                 </span>
                                                                 {req.module_name && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
                                                                         {req.module_name}
                                                                     </span>
                                                                 )}
@@ -1856,7 +1854,7 @@ export default function ClientRequestsPortal() {
                                                                     <span
                                                                         data-testid={`portal-att-badge-${req.request_code}`}
                                                                         title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
                                                                     >
                                                                         <Paperclip className="w-2.5 h-2.5" />
                                                                         {req.attachments.length}
@@ -1870,7 +1868,7 @@ export default function ClientRequestsPortal() {
 
                                                         {/* Col 3: Prioridad */}
                                                         <div>
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                                 {urg.label}
                                                             </span>
@@ -1878,7 +1876,7 @@ export default function ClientRequestsPortal() {
 
                                                         {/* Col 4: Solicitante */}
                                                         <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-bold text-[9px] flex items-center justify-center shrink-0">
+                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-semibold text-[9px] flex items-center justify-center shrink-0">
                                                                 {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                             </span>
                                                             <span className="truncate font-medium">{req.requester_name}</span>
@@ -1906,10 +1904,10 @@ export default function ClientRequestsPortal() {
                                                         <div className="hidden md:flex justify-end items-center">
                                                             <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap transition-all ${
                                                                 needsReply
-                                                                    ? 'bg-amber-50 border-amber-200 text-amber-800 group-hover:bg-amber-100'
-                                                                    : 'bg-violet-50 border-violet-200 text-violet-700 group-hover:bg-violet-600 group-hover:border-violet-600 group-hover:text-white'
+                                                                    ? 'bg-amber-50/90 border-amber-200/90 text-amber-800 group-hover:bg-amber-100'
+                                                                    : 'bg-teal-50/90 border-teal-200/90 text-teal-800 group-hover:bg-teal-600 group-hover:border-teal-600 group-hover:text-white'
                                                             }`}>
-                                                                <span className={`w-1.5 h-1.5 rounded-full ${needsReply ? 'bg-amber-500' : 'bg-violet-500 group-hover:bg-white'}`} />
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${needsReply ? 'bg-amber-500' : 'bg-teal-500 group-hover:bg-white'}`} />
                                                                 {needsReply ? 'Responder' : 'Revisar y aprobar'}
                                                                 <ChevronRight className="w-3 h-3 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                                                             </span>
@@ -1928,10 +1926,10 @@ export default function ClientRequestsPortal() {
                             <section className="space-y-1.5" data-testid="portal-inwork-section">
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                                     <div className="flex items-center gap-2">
-                                        <span className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center">
+                                        <span className="w-5 h-5 rounded-md bg-blue-50 border border-blue-200/70 text-blue-600 flex items-center justify-center">
                                             <Lock className="w-3 h-3" />
                                         </span>
-                                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                                             En progreso · Orden bloqueado ({inWorkItems.length})
                                         </h2>
                                     </div>
@@ -1941,22 +1939,22 @@ export default function ClientRequestsPortal() {
                                 </div>
 
                                 {inWorkItems.length === 0 ? (
-                                    <div className="bg-white border border-dashed border-blue-200/90 rounded-2xl p-8 text-center">
+                                    <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-8 text-center">
                                         <p className="text-sm font-semibold text-slate-700">
                                             No hay solicitudes en progreso en este momento.
                                         </p>
                                         <button
                                             type="button"
                                             onClick={() => setSectionFilter('all')}
-                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                                         >
                                             Ver todas las activas ({activeCount})
                                         </button>
                                     </div>
                                 ) : (
-                                    <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
+                                    <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                                         {/* Desktop Table Header — Shared Exact Grid Rails */}
-                                        <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10px] font-extrabold uppercase tracking-wider text-slate-400`}>
+                                        <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
                                             <span>Orden</span>
                                             <span>Solicitud</span>
                                             <span>Prioridad</span>
@@ -1974,12 +1972,12 @@ export default function ClientRequestsPortal() {
                                                     <div
                                                         key={req.id}
                                                         onClick={() => setSelectedRequestId(req.id)}
-                                                        className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 border-l-[3px] border-l-blue-500 hover:bg-indigo-50/35 transition-colors cursor-pointer`}
+                                                        className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 border-l-2 border-l-blue-400/80 hover:bg-slate-50/80 transition-colors cursor-pointer`}
                                                     >
                                                         {/* Col 1: Lock */}
                                                         <div className="flex items-center justify-between md:justify-start">
                                                             <div
-                                                                className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0"
+                                                                className="w-7 h-7 rounded-lg bg-blue-50/80 text-blue-600 border border-blue-200/70 flex items-center justify-center shrink-0"
                                                                 title="Orden bloqueado — en análisis o ejecución"
                                                             >
                                                                 <Lock className="w-3.5 h-3.5" />
@@ -1996,12 +1994,12 @@ export default function ClientRequestsPortal() {
                                                                 <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                                     {req.request_code}
                                                                 </span>
-                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
                                                                     {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                                     {tp.shortLabel}
                                                                 </span>
                                                                 {req.module_name && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
                                                                         {req.module_name}
                                                                     </span>
                                                                 )}
@@ -2009,7 +2007,7 @@ export default function ClientRequestsPortal() {
                                                                     <span
                                                                         data-testid={`portal-att-badge-${req.request_code}`}
                                                                         title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
                                                                     >
                                                                         <Paperclip className="w-2.5 h-2.5" />
                                                                         {req.attachments.length}
@@ -2023,7 +2021,7 @@ export default function ClientRequestsPortal() {
 
                                                         {/* Col 3: Prioridad */}
                                                         <div>
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                                 {urg.label}
                                                             </span>
@@ -2031,7 +2029,7 @@ export default function ClientRequestsPortal() {
 
                                                         {/* Col 4: Solicitante */}
                                                         <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-bold text-[9px] flex items-center justify-center shrink-0">
+                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-semibold text-[9px] flex items-center justify-center shrink-0">
                                                                 {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                             </span>
                                                             <span className="truncate font-medium">{req.requester_name}</span>
@@ -2057,11 +2055,11 @@ export default function ClientRequestsPortal() {
 
                                                         {/* Col 7: Estado + subtle hover chevron */}
                                                         <div className="hidden md:flex justify-end items-center gap-1">
-                                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${st.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap ${st.badgeCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
                                                                 {st.clientLabel}
                                                             </span>
-                                                            <ChevronRight className="w-3.5 h-3.5 text-slate-300 opacity-0 group-hover:opacity-100 group-hover:text-indigo-500 transition-all" />
+                                                            <ChevronRight className="w-3.5 h-3.5 text-slate-300 opacity-0 group-hover:opacity-100 group-hover:text-slate-600 transition-all" />
                                                         </div>
                                                     </div>
                                                 );
@@ -2077,13 +2075,13 @@ export default function ClientRequestsPortal() {
                         <section className="space-y-1.5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-1">
                                 <div className="flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-md bg-violet-100 text-violet-700 flex items-center justify-center">
+                                    <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-600 flex items-center justify-center">
                                         <GripVertical className="w-3 h-3" />
                                     </span>
-                                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                                         En cola · Tu prioridad ({queued.length})
                                     </h2>
-                                    {savingOrder && <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin" />}
+                                    {savingOrder && <Loader2 className="w-3.5 h-3.5 text-sky-600 animate-spin" />}
                                 </div>
                                     <span className="text-[11px] text-slate-500 self-start sm:self-auto">
                                         {canReorderNow ? (
@@ -2119,8 +2117,8 @@ export default function ClientRequestsPortal() {
                                         </button>
                                     </div>
                                 ) : (
-                                <div className="bg-white border border-dashed border-indigo-200/90 rounded-2xl p-7 sm:p-8 text-center">
-                                    <p className="text-sm font-extrabold text-slate-800">
+                                <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-7 sm:p-8 text-center">
+                                    <p className="text-sm font-bold text-slate-800">
                                         {activeLocked.length > 0
                                             ? 'No tienes solicitudes pendientes en cola — todo está en atención'
                                             : '¿Necesitas reportar un error o pedir una mejora?'}
@@ -2129,23 +2127,23 @@ export default function ClientRequestsPortal() {
                                         Así de fácil funciona tu portal en 3 pasos:
                                     </p>
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto mt-4 text-left">
-                                        <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-100/80">
-                                            <p className="text-[11px] font-extrabold text-indigo-700">1. Crea y pega fotos</p>
+                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                                            <p className="text-[11px] font-bold text-slate-800">1. Crea y pega fotos</p>
                                             <p className="text-[11px] text-slate-600 mt-0.5">Presiona <code>Ctrl + V</code> para pegar capturas o archivos al instante.</p>
                                         </div>
-                                        <div className="p-3 rounded-xl bg-violet-50/50 border border-violet-100/80">
-                                            <p className="text-[11px] font-extrabold text-violet-700">2. Define prioridad</p>
+                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                                            <p className="text-[11px] font-bold text-slate-800">2. Define prioridad</p>
                                             <p className="text-[11px] text-slate-600 mt-0.5">Si agregas varias, arrastra arriba la más importante para tu empresa.</p>
                                         </div>
-                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                                            <p className="text-[11px] font-extrabold text-slate-800">3. Recibe notificaciones</p>
+                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                                            <p className="text-[11px] font-bold text-slate-800">3. Recibe notificaciones</p>
                                             <p className="text-[11px] text-slate-600 mt-0.5">Te notificamos por correo cada vez que cambie el estado o la fecha de entrega.</p>
                                         </div>
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => setShowNewModal(true)}
-                                        className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold shadow-md shadow-indigo-500/20 transition-all cursor-pointer"
+                                        className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                                     >
                                         <Plus className="w-3.5 h-3.5" />
                                         Nueva solicitud
@@ -2153,9 +2151,9 @@ export default function ClientRequestsPortal() {
                                 </div>
                                 )
                             ) : (
-                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-visible shadow-xs">
+                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-visible shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                                     {/* Desktop Table Header — Shared Exact Grid Rails */}
-                                    <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-slate-400`}>
+                                    <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 rounded-t-2xl text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -2196,7 +2194,7 @@ export default function ClientRequestsPortal() {
                                                     className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 transition-all cursor-pointer last:rounded-b-2xl ${
                                                         isUrgencyMenuOpen ? 'relative z-30' : ''
                                                     } ${
-                                                        draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-indigo-50/30'
+                                                        draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
                                                     } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
                                                 >
                                                     {/* Col 1: Drag Handle + Queue Order # */}
@@ -2214,9 +2212,9 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                             <span
-                                                                className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center ${
+                                                                className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-semibold tabular-nums flex items-center justify-center ${
                                                                     isFirst
-                                                                        ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                                                                        ? 'bg-slate-900 text-white'
                                                                         : 'bg-slate-100 text-slate-600'
                                                                 }`}
                                                             >
@@ -2236,7 +2234,7 @@ export default function ClientRequestsPortal() {
                                                                 <ChevronDown className="w-2.5 h-2.5 opacity-60" />
                                                             </button>
                                                             {isUrgencyMenuOpen && (
-                                                                <div className="absolute right-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40">
+                                                                <div className="absolute right-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-40">
                                                                     {(['critical', 'high', 'normal', 'low'] as const).map((lvl) => {
                                                                         const m = CLIENT_REQUEST_URGENCY_META[lvl];
                                                                         const active = (req.urgency || 'normal') === lvl;
@@ -2245,13 +2243,13 @@ export default function ClientRequestsPortal() {
                                                                                 key={lvl}
                                                                                 type="button"
                                                                                 onClick={() => handleQuickUrgencyChange(req, lvl)}
-                                                                                className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${active ? 'font-bold text-slate-900 bg-slate-50/70' : 'text-slate-700'}`}
+                                                                                className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${active ? 'font-semibold text-slate-900 bg-slate-50/70' : 'text-slate-700'}`}
                                                                             >
                                                                                 <span className="inline-flex items-center gap-2">
                                                                                     <span className={`w-2 h-2 rounded-full ${m.dotCls}`} />
                                                                                     {m.label}
                                                                                 </span>
-                                                                                {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                                                {active && <Check className="w-3.5 h-3.5 text-sky-600" />}
                                                                             </button>
                                                                         );
                                                                     })}
@@ -2266,17 +2264,17 @@ export default function ClientRequestsPortal() {
                                                             <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                                 {req.request_code}
                                                             </span>
-                                                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
                                                                 {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                                 {tp.shortLabel}
                                                             </span>
                                                             {isFirst && (
-                                                                <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold">
                                                                     Siguiente
                                                                 </span>
                                                             )}
                                                             {req.module_name && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                                <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
                                                                     {req.module_name}
                                                                 </span>
                                                             )}
@@ -2284,7 +2282,7 @@ export default function ClientRequestsPortal() {
                                                                 <span
                                                                     data-testid={`portal-att-badge-${req.request_code}`}
                                                                     title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
                                                                 >
                                                                     <Paperclip className="w-2.5 h-2.5" />
                                                                     {req.attachments.length}
@@ -2292,7 +2290,7 @@ export default function ClientRequestsPortal() {
                                                             )}
                                                             {(req.upvote_count || 0) > 0 && (
                                                                 <span
-                                                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold"
+                                                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
                                                                     title="Personas de tu equipo que también necesitan esta solicitud"
                                                                 >
                                                                     <ThumbsUp className="w-2.5 h-2.5" />
@@ -2318,7 +2316,7 @@ export default function ClientRequestsPortal() {
                                                                 setUrgencyPopoverReqId(prev => (prev === req.id ? null : req.id))
                                                             }
                                                             title="Clic para cambiar nivel de prioridad (editable mientras está en cola)"
-                                                            className={`group/urg inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-all hover:ring-2 hover:ring-indigo-500/15 cursor-pointer ${urg.badgeCls}`}
+                                                            className={`group/urg inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-all hover:ring-2 hover:ring-slate-900/5 cursor-pointer ${urg.badgeCls}`}
                                                         >
                                                             {isSavingUrgency ? (
                                                                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -2331,7 +2329,7 @@ export default function ClientRequestsPortal() {
                                                         {isUrgencyMenuOpen && (
                                                             <div
                                                                 data-testid="portal-queued-urgency-menu"
-                                                                className="absolute left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-40"
+                                                                className="absolute left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-40"
                                                             >
                                                                 <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                                                     Nivel de prioridad
@@ -2345,15 +2343,15 @@ export default function ClientRequestsPortal() {
                                                                             type="button"
                                                                             data-testid={`portal-urgency-opt-${lvl}`}
                                                                             onClick={() => handleQuickUrgencyChange(req, lvl)}
-                                                                            className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-indigo-50/60 transition-colors cursor-pointer ${
-                                                                                active ? 'font-bold text-slate-900 bg-slate-50/80' : 'text-slate-700'
+                                                                            className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer ${
+                                                                                active ? 'font-semibold text-slate-900 bg-slate-50/80' : 'text-slate-700'
                                                                             }`}
                                                                         >
                                                                             <span className="inline-flex items-center gap-2">
                                                                                 <span className={`w-2 h-2 rounded-full ${m.dotCls}`} />
                                                                                 {m.label}
                                                                             </span>
-                                                                            {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                                            {active && <Check className="w-3.5 h-3.5 text-sky-600" />}
                                                                         </button>
                                                                     );
                                                                 })}
@@ -2363,7 +2361,7 @@ export default function ClientRequestsPortal() {
 
                                                     {/* Col 4: Solicitante */}
                                                     <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                                                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-bold text-[9px] flex items-center justify-center shrink-0">
+                                                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-semibold text-[9px] flex items-center justify-center shrink-0">
                                                             {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                         </span>
                                                         <span className="truncate font-medium">{req.requester_name}</span>
@@ -2401,7 +2399,7 @@ export default function ClientRequestsPortal() {
                                                                         data-testid={`portal-move-top-${req.request_code}`}
                                                                         disabled={savingOrder}
                                                                         onClick={() => handleMoveQueueToTop(req.id)}
-                                                                        className="w-[26px] h-[26px] rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 disabled:opacity-30 flex items-center justify-center text-indigo-700 transition-colors cursor-pointer"
+                                                                        className="w-[26px] h-[26px] rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 disabled:opacity-30 flex items-center justify-center text-slate-500 hover:text-sky-700 transition-colors cursor-pointer"
                                                                         title="Enviar al #1 (atender siguiente)"
                                                                     >
                                                                         <ArrowUpToLine className="w-3.5 h-3.5" />
@@ -2432,7 +2430,7 @@ export default function ClientRequestsPortal() {
                                                         <button
                                                             type="button"
                                                             onClick={() => setSelectedRequestId(req.id)}
-                                                            className="hidden md:inline-flex items-center justify-center w-5 h-6 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-indigo-600 transition-all cursor-pointer"
+                                                            className="hidden md:inline-flex items-center justify-center w-5 h-6 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-slate-700 transition-all cursor-pointer"
                                                             title="Abrir detalle"
                                                         >
                                                             <ChevronRight className="w-3.5 h-3.5" />
@@ -2455,8 +2453,8 @@ export default function ClientRequestsPortal() {
                                 <p className="text-sm font-medium text-slate-500">Aún no hay solicitudes completadas.</p>
                             </div>
                         ) : (
-                            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
-                                <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-extrabold uppercase tracking-wider text-slate-400`}>
+                            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                                <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
                                     <span>Estado</span>
                                     <span>Solicitud</span>
                                     <span>Prioridad</span>
@@ -2473,13 +2471,13 @@ export default function ClientRequestsPortal() {
                                             <div
                                                 key={req.id}
                                                 onClick={() => setSelectedRequestId(req.id)}
-                                                className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 hover:bg-emerald-50/25 transition-colors cursor-pointer`}
+                                                className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer`}
                                             >
                                                 <div className="flex items-center justify-between md:justify-start">
-                                                    <span className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-600 flex items-center justify-center shrink-0">
+                                                    <span className="w-7 h-7 rounded-lg bg-emerald-50/80 border border-emerald-200/70 text-emerald-600 flex items-center justify-center shrink-0">
                                                         <CheckCircle2 className="w-4 h-4" />
                                                     </span>
-                                                    <span className="md:hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                    <span className="md:hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50/80 text-emerald-700 border-emerald-200/70">
                                                         Completado
                                                     </span>
                                                 </div>
@@ -2488,14 +2486,14 @@ export default function ClientRequestsPortal() {
                                                         <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                             {req.request_code}
                                                         </span>
-                                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${tp.badgeCls}`}>
                                                             {tp.shortLabel}
                                                         </span>
                                                         {req.attachments?.length > 0 && (
                                                             <span
                                                                 data-testid={`portal-att-badge-${req.request_code}`}
                                                                 title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
                                                             >
                                                                 <Paperclip className="w-2.5 h-2.5" />
                                                                 {req.attachments.length}
@@ -2510,7 +2508,7 @@ export default function ClientRequestsPortal() {
                                                     <p className="text-[13px] font-medium text-slate-700 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">{req.title}</p>
                                                 </div>
                                                 <div>
-                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
                                                         <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                         {urg.label}
                                                     </span>
@@ -2531,11 +2529,11 @@ export default function ClientRequestsPortal() {
                                                     )}
                                                 </div>
                                                 <div className="hidden md:flex justify-end items-center gap-1">
-                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-medium bg-emerald-50/80 text-emerald-700 border-emerald-200/70">
                                                         <Check className="w-3 h-3" />
                                                         Completado
                                                     </span>
-                                                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 opacity-0 group-hover:opacity-100 group-hover:text-emerald-600 transition-all" />
+                                                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 opacity-0 group-hover:opacity-100 group-hover:text-slate-600 transition-all" />
                                                 </div>
                                             </div>
                                         );
@@ -2550,7 +2548,7 @@ export default function ClientRequestsPortal() {
             {/* ─── NEW REQUEST MODAL (With Global Ctrl+V Capture) ──────────────── */}
             {showNewModal && (
                 <div
-                    className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-4"
                     onClick={() => setShowNewModal(false)}
                 >
                     <div
@@ -2558,7 +2556,6 @@ export default function ClientRequestsPortal() {
                         onClick={(e) => e.stopPropagation()}
                         className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden"
                     >
-                        <div className="h-1 w-full bg-gradient-to-r from-[#0B1120] via-indigo-600 to-violet-600 shrink-0" />
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                             <div>
                                 <h2 className="text-base font-bold text-slate-900">Nueva solicitud</h2>
@@ -2583,11 +2580,11 @@ export default function ClientRequestsPortal() {
                                     onClick={() => setNewType('bug')}
                                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                         newType === 'bug'
-                                            ? 'border-rose-500 bg-rose-50/60 ring-2 ring-rose-500/15'
+                                            ? 'border-rose-300 bg-rose-50/60 ring-2 ring-rose-500/10'
                                             : 'border-slate-200 bg-white hover:bg-slate-50'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-2 text-xs font-bold text-rose-700">
+                                    <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
                                         <Bug className="w-4 h-4" />
                                         Error del sistema
                                     </div>
@@ -2598,11 +2595,11 @@ export default function ClientRequestsPortal() {
                                     onClick={() => setNewType('feature')}
                                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                         newType === 'feature'
-                                            ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-500/15'
+                                            ? 'border-sky-300 bg-sky-50/60 ring-2 ring-sky-500/10'
                                             : 'border-slate-200 bg-white hover:bg-slate-50'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-700">
+                                    <div className="flex items-center gap-2 text-xs font-semibold text-sky-700">
                                         <Sparkles className="w-4 h-4" />
                                         Mejora / Personalización
                                     </div>
@@ -2626,19 +2623,19 @@ export default function ClientRequestsPortal() {
                                             ? 'Ej. Error al imprimir factura con descuento'
                                             : 'Ej. Agregar filtro por sucursal en reporte de ventas'
                                     }
-                                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-500"
                                 />
                                 {/* Live Anti-Duplicate Radar (prevents duplicate submissions across teammates) */}
                                 {similarNewMatches.length > 0 && (
                                     <div
                                         data-testid="portal-similar-radar"
-                                        className="mt-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2"
+                                        className="mt-2.5 rounded-xl border border-sky-200/90 bg-sky-50/50 p-3 space-y-2"
                                     >
                                         <div className="flex items-center justify-between gap-2">
-                                            <p className="text-[11px] font-bold text-indigo-950">
+                                            <p className="text-[11px] font-semibold text-slate-900">
                                                 ¿Ya existe una solicitud parecida en tu tablero?
                                             </p>
-                                            <span className="text-[10px] text-indigo-600 font-semibold">
+                                            <span className="text-[10px] text-sky-700 font-semibold">
                                                 Evita duplicados
                                             </span>
                                         </div>
@@ -2649,11 +2646,11 @@ export default function ClientRequestsPortal() {
                                                 return (
                                                     <div
                                                         key={m.id}
-                                                        className="bg-white border border-indigo-100 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2"
+                                                        className="bg-white border border-sky-100 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2"
                                                     >
                                                         <div className="min-w-0">
                                                             <div className="flex items-center gap-1.5">
-                                                                <span className="font-mono text-[10px] font-bold text-indigo-600">
+                                                                <span className="font-mono text-[10px] font-semibold text-sky-700">
                                                                     {m.request_code}
                                                                 </span>
                                                                 <span className={`px-1.5 py-0.5 rounded-full border text-[9px] font-semibold ${st.badgeCls}`}>
@@ -2671,10 +2668,10 @@ export default function ClientRequestsPortal() {
                                                                     data-testid={`portal-radar-upvote-${m.request_code}`}
                                                                     disabled={upvotingId === m.id}
                                                                     onClick={() => handleToggleUpvote(m.id, m.request_code, true)}
-                                                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                                                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                                                                         alreadyVoted
                                                                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                                                            : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                                                            : 'bg-slate-900 hover:bg-slate-800 text-white'
                                                                     }`}
                                                                 >
                                                                     <ThumbsUp className="w-3 h-3" />
@@ -2710,7 +2707,7 @@ export default function ClientRequestsPortal() {
                                         value={newModule}
                                         onChange={setNewModule}
                                         searchable={(portalInfo.modules || []).length >= 7}
-                                        buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                        buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 hover:border-sky-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                                         options={[
                                             { value: '', label: 'General' },
                                             ...(portalInfo.modules || []).map((mod) => ({
@@ -2728,17 +2725,17 @@ export default function ClientRequestsPortal() {
                                         value={newUrgency}
                                         onChange={(val) => setNewUrgency(val as ClientRequestUrgency)}
                                         searchable={false}
-                                        buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                        buttonClassName="w-full h-10 flex items-center justify-between bg-white border border-slate-200 hover:border-sky-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                                         options={[
                                             {
                                                 value: 'low',
                                                 label: 'Bajo',
-                                                icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />,
+                                                icon: <span className="w-2 h-2 rounded-full bg-slate-300 inline-block" />,
                                             },
                                             {
                                                 value: 'normal',
                                                 label: 'Normal',
-                                                icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" />,
+                                                icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />,
                                             },
                                             {
                                                 value: 'high',
@@ -2817,21 +2814,22 @@ export default function ClientRequestsPortal() {
                             </div>
                         ) : (
                             <>
-                                {/* Drawer Header (Arias CRM Signature Dark Navy-Indigo-Violet) */}
-                                <div className="px-6 py-4 bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#3730a3] text-white flex items-start justify-between gap-3 shrink-0">
+                                {/* Clean Minimalist Light Drawer Header */}
+                                <div className="px-6 py-4 bg-white border-b border-slate-200/80 flex items-start justify-between gap-3 shrink-0">
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                                            <span className="font-mono text-[11px] font-bold text-indigo-200 bg-white/10 px-2 py-0.5 rounded-md">
+                                            <span className="font-mono text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
                                                 {detailRequest.request_code}
                                             </span>
-                                            <span className="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">
+                                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${CLIENT_REQUEST_TYPE_META[detailRequest.request_type].badgeCls}`}>
                                                 {CLIENT_REQUEST_TYPE_META[detailRequest.request_type].label}
                                             </span>
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/30 border border-indigo-300/30 text-indigo-100 text-[10px] font-bold">
+                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${CLIENT_REQUEST_STATUS_META[detailRequest.status].badgeCls}`}>
+                                                <span className={`w-1.5 h-1.5 rounded-full ${CLIENT_REQUEST_STATUS_META[detailRequest.status].dotCls}`} />
                                                 {CLIENT_REQUEST_STATUS_META[detailRequest.status].clientLabel}
                                             </span>
                                         </div>
-                                        <h2 className="text-base font-extrabold text-white leading-snug">
+                                        <h2 className="text-base font-bold text-slate-900 leading-snug">
                                             {detailRequest.title}
                                         </h2>
                                     </div>
@@ -2841,7 +2839,7 @@ export default function ClientRequestsPortal() {
                                                 type="button"
                                                 data-testid="portal-drawer-edit-btn"
                                                 onClick={startEditingDetail}
-                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-semibold cursor-pointer transition-colors"
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
                                                 title="Editar solicitud mientras sigue en cola"
                                             >
                                                 <Pencil className="w-3.5 h-3.5" />
@@ -2851,7 +2849,7 @@ export default function ClientRequestsPortal() {
                                         <button
                                             type="button"
                                             onClick={closeDetailDrawer}
-                                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer shrink-0 transition-colors"
+                                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0 transition-colors"
                                         >
                                             <X className="w-4 h-4" />
                                         </button>
@@ -2899,19 +2897,19 @@ export default function ClientRequestsPortal() {
 
                                     {/* Approval CTA + Integrated 1-Click Micro-CSAT (Only when ready_for_approval) */}
                                     {detailRequest.status === 'ready_for_approval' && (
-                                        <div className="bg-violet-50/80 border border-violet-200 rounded-xl p-4 space-y-3">
+                                        <div className="bg-teal-50/60 border border-teal-200/80 rounded-xl p-4 space-y-3">
                                             <div>
-                                                <p className="text-xs font-bold text-violet-950">
+                                                <p className="text-xs font-bold text-teal-950">
                                                     Tu entrega está lista para validación
                                                 </p>
-                                                <p className="text-[11px] text-violet-700 mt-0.5">
+                                                <p className="text-[11px] text-teal-800/80 mt-0.5">
                                                     Pruébala y confirma si podemos cerrarla o si requiere algún ajuste.
                                                 </p>
                                             </div>
                                             {showApproveCsat ? (
                                                 <div
                                                     data-testid="portal-csat-box"
-                                                    className="bg-white border border-violet-200 rounded-xl p-3.5 space-y-3"
+                                                    className="bg-white border border-teal-200/80 rounded-xl p-3.5 space-y-3"
                                                 >
                                                     <div>
                                                         <p className="text-xs font-bold text-slate-900">
@@ -2964,8 +2962,8 @@ export default function ClientRequestsPortal() {
                                                                         }
                                                                         className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
                                                                             active
-                                                                                ? 'bg-indigo-600 border-indigo-600 text-white'
-                                                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-indigo-300'
+                                                                                ? 'bg-slate-900 border-slate-900 text-white'
+                                                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
                                                                         }`}
                                                                     >
                                                                         {tag}
@@ -3131,7 +3129,7 @@ export default function ClientRequestsPortal() {
                                                                         }
                                                                         className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
                                                                             active
-                                                                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                                                                ? 'bg-slate-900 border-slate-900 text-white'
                                                                                 : 'bg-white border-slate-200 text-slate-600'
                                                                         }`}
                                                                     >
@@ -3146,13 +3144,13 @@ export default function ClientRequestsPortal() {
                                                                 value={csatComment}
                                                                 onChange={(e) => setCsatComment(e.target.value)}
                                                                 placeholder="Comentario opcional..."
-                                                                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400"
+                                                                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-sky-400"
                                                             />
                                                             <button
                                                                 type="button"
                                                                 disabled={submittingCsat}
                                                                 onClick={handleSubmitStandaloneCsat}
-                                                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                                                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
                                                             >
                                                                 {submittingCsat ? 'Guardando...' : 'Enviar'}
                                                             </button>
@@ -3200,10 +3198,10 @@ export default function ClientRequestsPortal() {
                                                         data-testid="portal-drawer-upvote-btn"
                                                         disabled={upvotingId === detailRequest.id}
                                                         onClick={() => handleToggleUpvote(detailRequest.id, detailRequest.request_code)}
-                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer ${
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-semibold transition-colors cursor-pointer ${
                                                             myUpvotedIds.has(detailRequest.id)
-                                                                ? 'bg-indigo-600 border-indigo-600 text-white'
-                                                                : 'bg-white border-slate-200 hover:border-indigo-300 text-slate-600'
+                                                                ? 'bg-sky-50 border-sky-200 text-sky-800'
+                                                                : 'bg-white border-slate-200 hover:border-sky-300 text-slate-600'
                                                         }`}
                                                         title="Sumar apoyo de tu equipo a esta solicitud"
                                                     >
@@ -3222,11 +3220,11 @@ export default function ClientRequestsPortal() {
                                         <form
                                             onSubmit={handleSaveDetailEdit}
                                             data-testid="portal-edit-form"
-                                            className="space-y-4 bg-indigo-50/40 border border-indigo-200/80 rounded-2xl p-4"
+                                            className="space-y-4 bg-slate-50/90 border border-slate-200/90 rounded-2xl p-4"
                                         >
                                             <div className="flex items-center justify-between gap-2">
                                                 <div>
-                                                    <p className="text-xs font-extrabold text-indigo-950">
+                                                    <p className="text-xs font-bold text-slate-900">
                                                         Editar solicitud en cola
                                                     </p>
                                                     <p className="text-[11px] text-slate-500">
@@ -3241,11 +3239,11 @@ export default function ClientRequestsPortal() {
                                                     onClick={() => setEditType('bug')}
                                                     className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                                                         editType === 'bug'
-                                                            ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-500/15'
+                                                            ? 'border-rose-300 bg-rose-50/70 ring-2 ring-rose-500/10'
                                                             : 'border-slate-200 bg-white hover:bg-slate-50'
                                                     }`}
                                                 >
-                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700">
+                                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700">
                                                         <Bug className="w-3.5 h-3.5" />
                                                         Error del sistema
                                                     </div>
@@ -3255,11 +3253,11 @@ export default function ClientRequestsPortal() {
                                                     onClick={() => setEditType('feature')}
                                                     className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                                                         editType === 'feature'
-                                                            ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/15'
+                                                            ? 'border-sky-300 bg-sky-50/70 ring-2 ring-sky-500/10'
                                                             : 'border-slate-200 bg-white hover:bg-slate-50'
                                                     }`}
                                                 >
-                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700">
+                                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700">
                                                         <Sparkles className="w-3.5 h-3.5" />
                                                         Mejora / Personalización
                                                     </div>
@@ -3275,7 +3273,7 @@ export default function ClientRequestsPortal() {
                                                     required
                                                     value={editTitle}
                                                     onChange={(e) => setEditTitle(e.target.value)}
-                                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-500"
                                                 />
                                             </div>
 
@@ -3288,7 +3286,7 @@ export default function ClientRequestsPortal() {
                                                         value={editModule}
                                                         onChange={setEditModule}
                                                         searchable={(portalInfo.modules || []).length >= 7}
-                                                        buttonClassName="w-full h-9 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                                        buttonClassName="w-full h-9 flex items-center justify-between bg-white border border-slate-200 hover:border-sky-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                                                         options={[
                                                             { value: '', label: 'General' },
                                                             ...Array.from(
@@ -3308,17 +3306,17 @@ export default function ClientRequestsPortal() {
                                                         value={editUrgency}
                                                         onChange={(val) => setEditUrgency(val as ClientRequestUrgency)}
                                                         searchable={false}
-                                                        buttonClassName="w-full h-9 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                                        buttonClassName="w-full h-9 flex items-center justify-between bg-white border border-slate-200 hover:border-sky-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                                                         options={[
                                                             {
                                                                 value: 'low',
                                                                 label: 'Baja',
-                                                                icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />,
+                                                                icon: <span className="w-2 h-2 rounded-full bg-slate-300 inline-block" />,
                                                             },
                                                             {
                                                                 value: 'normal',
                                                                 label: 'Normal',
-                                                                icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" />,
+                                                                icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />,
                                                             },
                                                             {
                                                                 value: 'high',
@@ -3345,7 +3343,7 @@ export default function ClientRequestsPortal() {
                                                     value={editDescription}
                                                     onChange={(e) => setEditDescription(e.target.value)}
                                                     placeholder="Describe el comportamiento actual, lo que necesitas o pega capturas con Ctrl + V..."
-                                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-y"
+                                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-500 resize-y"
                                                 />
                                             </div>
 
@@ -3356,7 +3354,7 @@ export default function ClientRequestsPortal() {
                                                 onRemove={(p) => setEditAttachments(prev => prev.filter(a => a.path !== p))}
                                             />
 
-                                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-indigo-100">
+                                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/80">
                                                 <button
                                                     type="button"
                                                     disabled={savingDetailEdit}
@@ -3369,7 +3367,7 @@ export default function ClientRequestsPortal() {
                                                     type="submit"
                                                     data-testid="portal-save-edit-btn"
                                                     disabled={savingDetailEdit || editUploadingCount > 0}
-                                                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                                                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                                                 >
                                                     {savingDetailEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                                     Guardar cambios
@@ -3389,7 +3387,7 @@ export default function ClientRequestsPortal() {
                                                             <button
                                                                 type="button"
                                                                 onClick={startEditingDetail}
-                                                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                                                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 hover:text-sky-800 cursor-pointer"
                                                             >
                                                                 <Pencil className="w-3 h-3" />
                                                                 Editable en cola
@@ -3406,7 +3404,7 @@ export default function ClientRequestsPortal() {
                                                         <button
                                                             type="button"
                                                             onClick={startEditingDetail}
-                                                            className="w-full text-left text-xs text-slate-400 hover:text-indigo-600 bg-slate-50/60 hover:bg-indigo-50/40 border border-dashed border-slate-200 hover:border-indigo-300 rounded-xl p-3.5 transition-colors cursor-pointer"
+                                                            className="w-full text-left text-xs text-slate-400 hover:text-sky-700 bg-slate-50/60 hover:bg-sky-50/40 border border-dashed border-slate-200 hover:border-sky-300 rounded-xl p-3.5 transition-colors cursor-pointer"
                                                         >
                                                             + Agregar descripción o capturas de referencia mientras está en cola
                                                         </button>
@@ -3429,7 +3427,7 @@ export default function ClientRequestsPortal() {
                                                                     type="button"
                                                                     onClick={() => setLightboxUrl(att.signed_url!)}
                                                                     title={`Ampliar: ${att.name}`}
-                                                                    className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100 cursor-pointer shadow-xs transition-all"
+                                                                    className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 hover:border-sky-400 bg-slate-100 cursor-pointer shadow-xs transition-all"
                                                                 >
                                                                     <img
                                                                         src={att.signed_url}
@@ -3487,7 +3485,7 @@ export default function ClientRequestsPortal() {
                                                             key={c.id}
                                                             className={`p-3 rounded-xl border text-xs ${
                                                                 c.author_type === 'staff'
-                                                                    ? 'bg-indigo-50/50 border-indigo-100 text-slate-800'
+                                                                    ? 'bg-sky-50/50 border-sky-100 text-slate-800'
                                                                     : 'bg-white border-slate-200 text-slate-800'
                                                             }`}
                                                         >
@@ -3495,7 +3493,7 @@ export default function ClientRequestsPortal() {
                                                                 <span className="font-bold text-slate-800">
                                                                     {c.author_name}
                                                                     {c.author_type === 'staff' && (
-                                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[9px] font-bold uppercase">
+                                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold uppercase">
                                                                             Soporte
                                                                         </span>
                                                                     )}
@@ -3554,7 +3552,7 @@ export default function ClientRequestsPortal() {
                                                 setSelectedRequestId(null);
                                                 setShowNewModal(true);
                                             }}
-                                            className="px-3 py-1.5 rounded-xl bg-[#0f172a] hover:bg-[#1e1b4b] text-white text-xs font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                                            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             Nueva solicitud
@@ -3603,12 +3601,12 @@ export default function ClientRequestsPortal() {
                                                         ? 'Responde al equipo o pega una captura con Ctrl + V...'
                                                         : 'Agrega un dato o captura adicional para este mismo caso...'
                                                 }
-                                                className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-none"
+                                                className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-sky-500 resize-none"
                                             />
                                             <button
                                                 type="submit"
                                                 disabled={sendingComment || commentUploadingCount > 0 || (!commentBody.trim() && commentAttachments.length === 0)}
-                                                className="h-9 px-3.5 rounded-xl bg-[#0f172a] hover:bg-[#1e1b4b] disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                                                className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
                                             >
                                                 {sendingComment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                                                 Enviar
@@ -3631,7 +3629,7 @@ export default function ClientRequestsPortal() {
                                         <button
                                             type="button"
                                             onClick={() => setShowClarificationBox(true)}
-                                            className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 hover:text-indigo-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                                            className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             Agregar aclaración
@@ -3647,7 +3645,7 @@ export default function ClientRequestsPortal() {
             {/* ─── EXECUTIVE 5-QUESTION SATISFACTION SURVEY MODAL ─────────────── */}
             {showSurveyModal && (
                 <div
-                    className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-4"
                     onClick={() => setShowSurveyModal(false)}
                 >
                     <div
@@ -3655,10 +3653,9 @@ export default function ClientRequestsPortal() {
                         onClick={(e) => e.stopPropagation()}
                         className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
                     >
-                        <div className="h-1 w-full bg-gradient-to-r from-[#0B1120] via-indigo-600 to-violet-600 shrink-0" />
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
                             <div>
-                                <h2 className="text-base font-extrabold text-slate-900">
+                                <h2 className="text-base font-bold text-slate-900">
                                     Evaluar experiencia de servicio
                                 </h2>
                                 <p className="text-xs text-slate-500 mt-0.5">
@@ -3713,9 +3710,9 @@ export default function ClientRequestsPortal() {
                             </div>
 
                             {/* Question 5: Executive NPS (0-10) */}
-                            <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/70 space-y-2.5">
+                            <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/80 space-y-2.5">
                                 <div>
-                                    <p className="text-xs font-bold text-indigo-950">
+                                    <p className="text-xs font-bold text-slate-900">
                                         5. Recomendación general (NPS)
                                     </p>
                                     <p className="text-[11px] text-slate-600">
@@ -3736,7 +3733,7 @@ export default function ClientRequestsPortal() {
                                                         : n >= 7
                                                             ? 'bg-amber-500 border-amber-500 text-white shadow-xs'
                                                             : 'bg-rose-600 border-rose-600 text-white shadow-xs'
-                                                    : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-400'
+                                                    : 'bg-white border-slate-200 text-slate-700 hover:border-sky-400'
                                             }`}
                                         >
                                             {n}
@@ -3758,7 +3755,7 @@ export default function ClientRequestsPortal() {
                                     value={surveyComment}
                                     onChange={(e) => setSurveyComment(e.target.value)}
                                     placeholder="Cuéntanos qué estamos haciendo bien o qué podemos mejorar..."
-                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-none"
+                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-sky-500 resize-none"
                                 />
                             </div>
 
@@ -3774,7 +3771,7 @@ export default function ClientRequestsPortal() {
                                     type="submit"
                                     data-testid="portal-survey-submit-btn"
                                     disabled={submittingSurvey}
-                                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
                                     {submittingSurvey && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                     Enviar evaluación

@@ -741,10 +741,13 @@ test('Argoz Excel exact fidelity: null requested_at ("Sin fecha"), verbatim titl
     assert.equal(hubSrc.includes('Todas las empresas ('), false, 'Duplicate company dropdown must stay removed in Lean Hub');
     assert.match(portalSrc, /max-w-\[1440px\]/);
 
-    // 5. Eagle-Eye UX 10/10 polish guards: mutually-exclusive counts, unified semantic palette, aligned rails & Hub inline triage
-    assert.equal(mod.CLIENT_REQUEST_STATUS_META.ready_for_approval.dotCls, 'bg-violet-500');
+    // 5. Clean Minimalist Light UI guards: mutually-exclusive counts, serene non-AI semantic palette, aligned rails & Hub inline triage
+    assert.equal(mod.CLIENT_REQUEST_STATUS_META.ready_for_approval.dotCls, 'bg-teal-500');
     assert.equal(mod.CLIENT_REQUEST_STATUS_META.in_progress.dotCls, 'bg-blue-500');
     assert.equal(mod.CLIENT_REQUEST_STATUS_META.completed.dotCls, 'bg-emerald-500');
+    assert.equal(mod.CLIENT_REQUEST_TYPE_META.feature.dotCls, 'bg-sky-500');
+    assert.equal(/violet|bg-gradient-/.test(hubSrc), false, 'Admin Hub must stay clean minimalist light (zero violet or AI gradients)');
+    assert.equal(/violet|bg-gradient-/.test(portalSrc), false, 'Client Portal must stay clean minimalist light (zero violet or AI gradients)');
     assert.match(portalSrc, /const PORTAL_GRID_COLS =/);
     assert.match(portalSrc, /data-testid="portal-attention-section"/);
     assert.match(portalSrc, /data-testid="portal-inwork-section"/);

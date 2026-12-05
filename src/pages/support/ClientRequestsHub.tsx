@@ -966,29 +966,29 @@ export default function ClientRequestsHub() {
             {/* Row 1: Compact Lean Page Header */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/20 shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/90 text-slate-700 flex items-center justify-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] shrink-0">
                         <Inbox className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                        <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                        <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
                             Solicitudes de Clientes
                         </h1>
                         <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium">
-                            <Link2 className="w-3 h-3 text-indigo-400" />
+                            <Link2 className="w-3 h-3 text-slate-400" />
                             Sincronizado con <strong className="text-slate-600 font-semibold">Tickets</strong> y <strong className="text-slate-600 font-semibold">Atrasados</strong>
                         </span>
                     </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                    <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
+                    <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100/90 border border-slate-200/70">
                         <button
                             type="button"
                             onClick={() => setActiveTab('requests')}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                                 activeTab === 'requests'
-                                    ? 'bg-white text-indigo-950 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-500 hover:text-slate-900'
                             }`}
                         >
                             <Inbox className="w-3.5 h-3.5" />
@@ -997,15 +997,15 @@ export default function ClientRequestsHub() {
                         <button
                             type="button"
                             onClick={() => setActiveTab('portals')}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                                 activeTab === 'portals'
-                                    ? 'bg-white text-indigo-950 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-500 hover:text-slate-900'
                             }`}
                         >
                             <Building2 className="w-3.5 h-3.5" />
                             <span>Portales</span>
-                            <span className="px-1.5 rounded bg-slate-200/70 text-slate-600 text-[10px] font-bold tabular-nums">
+                            <span className="px-1.5 rounded bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
                                 {accounts.length}
                             </span>
                         </button>
@@ -1016,15 +1016,15 @@ export default function ClientRequestsHub() {
                         onClick={() => void loadAll()}
                         disabled={hubQuery.isFetching}
                         title="Actualizar bandeja"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer disabled:opacity-60"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer disabled:opacity-60"
                     >
-                        <RefreshCw className={`w-3.5 h-3.5 ${hubQuery.isFetching ? 'animate-spin text-indigo-600' : ''}`} />
+                        <RefreshCw className={`w-3.5 h-3.5 ${hubQuery.isFetching ? 'animate-spin text-sky-600' : ''}`} />
                     </button>
 
                     <button
                         type="button"
                         onClick={openNewAccountModal}
-                        className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold transition-all cursor-pointer shadow-sm shadow-indigo-500/20"
+                        className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         Nueva Empresa
@@ -1034,10 +1034,10 @@ export default function ClientRequestsHub() {
 
             {activeTab === 'requests' ? (
                 <>
-                    {/* Row 2: Unified Lean Command Bar (Zero duplicate dropdowns, ~55% less vertical chrome) */}
+                    {/* Row 2: Unified Lean Command Bar (Minimalist light enterprise aesthetic) */}
                     <div
                         data-testid="hub-lean-command-bar"
-                        className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.03)] overflow-visible"
+                        className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-visible"
                     >
                         {/* Band A: Client Quick Switcher + Smart Contextual Signals */}
                         {accounts.length > 0 && (
@@ -1046,13 +1046,20 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setAccountFilter('all')}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all cursor-pointer ${
                                             accountFilter === 'all'
-                                                ? 'bg-slate-900 text-white shadow-2xs'
-                                                : 'bg-slate-100/90 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+                                                ? 'bg-sky-50 border-sky-200/90 text-sky-900 font-semibold shadow-2xs'
+                                                : 'bg-transparent border-transparent text-slate-600 font-medium hover:bg-slate-100/80 hover:text-slate-900'
                                         }`}
                                     >
-                                        Todas <span className="opacity-75 tabular-nums ml-0.5">{requests.filter(r => r.status !== 'completed').length}</span>
+                                        <span>Todas</span>
+                                        <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-semibold tabular-nums ${
+                                            accountFilter === 'all'
+                                                ? 'bg-white border border-sky-200/70 text-sky-700'
+                                                : 'bg-slate-100 text-slate-500'
+                                        }`}>
+                                            {requests.filter(r => r.status !== 'completed').length}
+                                        </span>
                                     </button>
                                     {accounts.map((acc) => {
                                         const openCount = requests.filter(
@@ -1067,28 +1074,30 @@ export default function ClientRequestsHub() {
                                                 key={acc.id}
                                                 type="button"
                                                 onClick={() => setAccountFilter(active ? 'all' : acc.id)}
-                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all cursor-pointer ${
                                                     active
-                                                        ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
-                                                        : 'bg-slate-50 border border-slate-200/80 text-slate-700 hover:bg-indigo-50/70 hover:border-indigo-200'
+                                                        ? 'bg-sky-50 border-sky-200/90 text-sky-900 font-semibold shadow-2xs'
+                                                        : 'bg-transparent border-transparent text-slate-600 font-medium hover:bg-slate-100/80 hover:text-slate-900'
                                                 }`}
                                             >
                                                 <span>{acc.name}</span>
-                                                <span className={`px-1.5 rounded text-[10px] font-extrabold tabular-nums ${
-                                                    active ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-700'
+                                                <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-semibold tabular-nums ${
+                                                    active
+                                                        ? 'bg-white border border-sky-200/70 text-sky-700'
+                                                        : 'bg-slate-100 text-slate-500'
                                                 }`}>
                                                     {openCount}
                                                 </span>
                                                 {newCount > 0 && (
                                                     <span
-                                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tracking-wide ${
+                                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${
                                                             active
-                                                                ? 'bg-emerald-400 text-emerald-950'
-                                                                : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                                                                ? 'bg-white border-teal-200/80 text-teal-700'
+                                                                : 'bg-teal-50/70 border-teal-200/70 text-teal-700'
                                                         }`}
                                                         title={`${newCount} solicitud(es) nueva(s) sin atender`}
                                                     >
-                                                        <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-900' : 'bg-emerald-500'} animate-pulse`} />
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                                                         {newCount} {newCount === 1 ? 'nueva' : 'nuevas'}
                                                     </span>
                                                 )}
@@ -1103,12 +1112,12 @@ export default function ClientRequestsHub() {
                                             type="button"
                                             data-testid="hub-duplicates-btn"
                                             onClick={() => setShowDuplicatesModal(true)}
-                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition-all cursor-pointer"
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200/90 bg-white hover:bg-amber-50/60 hover:border-amber-200 text-slate-700 text-[11px] font-medium transition-all cursor-pointer"
                                             title="Solicitudes similares detectadas para consolidar y evitar doble trabajo"
                                         >
                                             <GitMerge className="w-3 h-3 text-amber-600" />
                                             <span>Similares</span>
-                                            <span className="px-1 rounded bg-amber-500 text-white text-[10px] font-extrabold tabular-nums">
+                                            <span className="px-1.5 rounded bg-amber-50 border border-amber-200/70 text-amber-800 text-[10px] font-semibold tabular-nums">
                                                 {duplicatePairs.length}
                                             </span>
                                         </button>
@@ -1119,10 +1128,10 @@ export default function ClientRequestsHub() {
                                             type="button"
                                             data-testid="hub-satisfaction-btn"
                                             onClick={() => setShowSatisfactionModal(true)}
-                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
                                                 satisfactionSummary.lowRatingAlerts > 0
-                                                    ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
-                                                    : 'bg-amber-50/70 border-amber-200 text-amber-800 hover:bg-amber-100/70'
+                                                    ? 'bg-rose-50/70 border-rose-200/80 text-rose-700 hover:bg-rose-50'
+                                                    : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
                                             }`}
                                             title="Ver calificaciones de entregas y encuestas 5 preguntas"
                                         >
@@ -1131,7 +1140,7 @@ export default function ClientRequestsHub() {
                                                 ? `${satisfactionSummary.avgDeliveryCsat}★ CSAT`
                                                 : `${satisfactionSummary.avgSurveyStars}★ Servicio`}
                                             {satisfactionSummary.npsScore !== null && (
-                                                <span className="px-1 rounded bg-white/80 text-[10px] font-extrabold text-slate-700">
+                                                <span className="px-1.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-700">
                                                     NPS {satisfactionSummary.npsScore}
                                                 </span>
                                             )}
@@ -1145,7 +1154,11 @@ export default function ClientRequestsHub() {
                                                 data-testid="hub-request-survey-btn"
                                                 disabled={requestingSurveyId === selectedAccount.id}
                                                 onClick={() => handleRequestSurveyForAccount(selectedAccount)}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-colors cursor-pointer"
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                                                    selectedAccount.survey_requested_at
+                                                        ? 'border-sky-200 bg-sky-50/80 text-sky-800 hover:bg-sky-50'
+                                                        : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700'
+                                                }`}
                                                 title="Muestra una invitación amable en el portal del cliente para responder la encuesta de 5 preguntas"
                                             >
                                                 <Star className="w-3 h-3 text-amber-500" />
@@ -1155,10 +1168,10 @@ export default function ClientRequestsHub() {
                                                 href={`/portal/solicitudes/${selectedAccount.slug}`}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-violet-700 text-white text-[11px] font-bold shadow-2xs transition-colors shrink-0"
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-800 text-[11px] font-semibold transition-colors shrink-0"
                                                 title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
                                             >
-                                                <Presentation className="w-3 h-3 text-indigo-300" />
+                                                <Presentation className="w-3 h-3 text-sky-600" />
                                                 Modo Reunión
                                             </a>
                                         </>
@@ -1168,20 +1181,20 @@ export default function ClientRequestsHub() {
                         )}
 
                         {/* Band B: 1-Click Status Tabs + Compact Search + Secondary Filters Popover */}
-                        <div className="px-3.5 py-2 bg-slate-50/55 rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
+                        <div className="px-3.5 py-2 bg-slate-50/60 rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1">
                                 <button
                                     type="button"
                                     onClick={() => setStatusFilter('active')}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                         statusFilter === 'active'
-                                            ? 'bg-slate-900 text-white shadow-2xs'
-                                            : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                                            ? 'bg-white border-slate-200/90 text-slate-900 font-semibold shadow-2xs'
+                                            : 'border-transparent text-slate-600 font-medium hover:bg-white/80 hover:text-slate-900'
                                     }`}
                                 >
                                     <span>Activas</span>
-                                    <span className={`tabular-nums px-1 rounded text-[10px] ${
-                                        statusFilter === 'active' ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-700'
+                                    <span className={`tabular-nums px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                        statusFilter === 'active' ? 'bg-slate-100 text-slate-800' : 'text-slate-500'
                                     }`}>
                                         {scopedRequests.filter(r => r.status !== 'completed').length}
                                     </span>
@@ -1191,17 +1204,17 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setStatusFilter(prev => (prev === 'new_incoming' ? 'active' : 'new_incoming'))}
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                             statusFilter === 'new_incoming'
-                                                ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
-                                                : 'bg-emerald-50 border-emerald-200 hover:border-emerald-400 text-emerald-800'
+                                                ? 'bg-teal-50 border-teal-200/90 text-teal-900 font-semibold shadow-2xs'
+                                                : 'border-transparent text-slate-600 font-medium hover:bg-white/80 hover:text-slate-900'
                                         }`}
                                         title="Solicitudes recién llegadas en las últimas 24h sin asignar ni gestionar"
                                     >
-                                        <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'new_incoming' ? 'bg-white' : 'bg-emerald-500'} animate-pulse`} />
+                                        <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                                         <span>Nuevas</span>
-                                        <span className={`font-extrabold tabular-nums px-1 rounded text-[10px] ${
-                                            statusFilter === 'new_incoming' ? 'bg-white/20 text-white' : 'bg-emerald-500 text-white'
+                                        <span className={`font-semibold tabular-nums text-[10px] ${
+                                            statusFilter === 'new_incoming' ? 'text-teal-800' : 'text-teal-700'
                                         }`}>
                                             {kpis.nuevas}
                                         </span>
@@ -1217,7 +1230,7 @@ export default function ClientRequestsHub() {
                                     ...(kpis.waiting > 0
                                         ? [{ label: 'Esperando', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client', isCheck: false }]
                                         : []),
-                                    { label: 'Por aprobar', value: kpis.approval, dot: 'bg-violet-500', key: 'ready_for_approval', isCheck: false },
+                                    { label: 'Por aprobar', value: kpis.approval, dot: 'bg-teal-500', key: 'ready_for_approval', isCheck: false },
                                     { label: 'Completadas', value: kpis.completed, dot: 'bg-emerald-500', key: 'completed', isCheck: true },
                                 ].map((k) => {
                                     const selected = statusFilter === k.key;
@@ -1228,18 +1241,18 @@ export default function ClientRequestsHub() {
                                             onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
                                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                                 selected
-                                                    ? 'bg-slate-900 border-slate-900 text-white font-bold shadow-2xs'
-                                                    : 'bg-white/90 border-slate-200/80 hover:border-indigo-300 text-slate-600 font-medium'
+                                                    ? 'bg-white border-slate-200/90 text-slate-900 font-semibold shadow-2xs'
+                                                    : 'border-transparent text-slate-600 font-medium hover:bg-white/80 hover:text-slate-900'
                                             }`}
                                         >
                                             {k.isCheck ? (
-                                                <Check className={`w-3 h-3 ${selected ? 'text-emerald-300' : 'text-emerald-600'}`} />
+                                                <Check className="w-3 h-3 text-emerald-600" />
                                             ) : (
-                                                <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-indigo-300' : k.dot}`} />
+                                                <span className={`w-1.5 h-1.5 rounded-full ${k.dot}`} />
                                             )}
                                             <span>{k.label}</span>
-                                            <span className={`font-bold tabular-nums text-[10px] ${
-                                                selected ? 'text-white/90' : 'text-slate-900'
+                                            <span className={`font-semibold tabular-nums text-[10px] ${
+                                                selected ? 'text-slate-900' : 'text-slate-500'
                                             }`}>
                                                 {k.value}
                                             </span>
@@ -1254,7 +1267,7 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setModuleFilter('all')}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold cursor-pointer hover:bg-indigo-100"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/70"
                                         title="Quitar filtro de módulo"
                                     >
                                         <span className="max-w-[120px] truncate">{moduleFilter}</span>
@@ -1265,7 +1278,7 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setTypeFilter('all')}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold cursor-pointer hover:bg-indigo-100"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/70"
                                         title="Quitar filtro de tipo"
                                     >
                                         <span>{typeFilter === 'bug' ? 'Solo Errores' : 'Solo Mejoras'}</span>
@@ -1276,7 +1289,7 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setOnlyMine(false)}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold cursor-pointer hover:bg-slate-700"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/70"
                                         title="Quitar filtro Mis asignadas"
                                     >
                                         <span>Mis asignadas</span>
@@ -1291,7 +1304,7 @@ export default function ClientRequestsHub() {
                                         value={searchTerm}
                                         onChange={(e) => setSearchTerm(e.target.value)}
                                         placeholder="Buscar código, título o detalle..."
-                                        className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-400"
+                                        className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-400"
                                     />
                                     {searchTerm && (
                                         <button
@@ -1310,16 +1323,16 @@ export default function ClientRequestsHub() {
                                         type="button"
                                         data-testid="hub-filters-popover-btn"
                                         onClick={() => setShowFiltersPopover(v => !v)}
-                                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
                                             showFiltersPopover || activeSecondaryFiltersCount > 0
-                                                ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
-                                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                                                ? 'bg-sky-50 border-sky-200/90 text-sky-800 font-semibold'
+                                                : 'bg-white border-slate-200/90 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
                                         }`}
                                     >
                                         <SlidersHorizontal className="w-3.5 h-3.5" />
                                         <span>Filtros</span>
                                         {activeSecondaryFiltersCount > 0 && (
-                                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold tabular-nums">
+                                            <span className="px-1.5 py-0.2 rounded-full bg-sky-600 text-white text-[10px] font-bold tabular-nums">
                                                 {activeSecondaryFiltersCount}
                                             </span>
                                         )}
@@ -1328,10 +1341,10 @@ export default function ClientRequestsHub() {
                                     {showFiltersPopover && (
                                         <div
                                             data-testid="hub-filters-popover"
-                                            className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-3.5 z-[90] space-y-3"
+                                            className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-lg p-3.5 z-[90] space-y-3"
                                         >
                                             <div className="flex items-center justify-between">
-                                                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                                                     Filtros adicionales
                                                 </p>
                                                 {activeSecondaryFiltersCount > 0 && (
@@ -1342,7 +1355,7 @@ export default function ClientRequestsHub() {
                                                             setTypeFilter('all');
                                                             setOnlyMine(false);
                                                         }}
-                                                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                                                        className="text-[11px] font-semibold text-sky-600 hover:text-sky-800 cursor-pointer"
                                                     >
                                                         Limpiar
                                                     </button>
@@ -1358,7 +1371,7 @@ export default function ClientRequestsHub() {
                                                         value={moduleFilter}
                                                         onChange={setModuleFilter}
                                                         searchable={hubModuleOptions.length >= 7}
-                                                        buttonClassName="w-full h-8 flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
+                                                        buttonClassName="w-full h-8 flex items-center justify-between gap-2 bg-slate-50/80 border border-slate-200 hover:border-sky-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
                                                         options={[
                                                             { value: 'all', label: 'Todos los módulos', badge: hubModuleCounts.total },
                                                             ...hubModuleOptions.map(mod => ({
@@ -1387,14 +1400,14 @@ export default function ClientRequestsHub() {
                                                             key={val}
                                                             type="button"
                                                             onClick={() => setTypeFilter(val)}
-                                                            className={`inline-flex items-center justify-center gap-1 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                            className={`inline-flex items-center justify-center gap-1 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                                                                 typeFilter === val
                                                                     ? 'bg-white text-slate-900 shadow-2xs'
                                                                     : 'text-slate-600 hover:text-slate-900'
                                                             }`}
                                                         >
                                                             <span>{lbl}</span>
-                                                            <span className={`text-[10px] font-bold tabular-nums ${typeFilter === val ? 'text-indigo-600' : 'text-slate-400'}`}>
+                                                            <span className={`text-[10px] font-semibold tabular-nums ${typeFilter === val ? 'text-sky-600' : 'text-slate-400'}`}>
                                                                 {cnt}
                                                             </span>
                                                         </button>
@@ -1403,22 +1416,22 @@ export default function ClientRequestsHub() {
                                             </div>
 
                                             <div className="pt-2 border-t border-slate-100 space-y-2">
-                                                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
                                                     <input
                                                         type="checkbox"
                                                         checked={onlyMine}
                                                         onChange={(e) => setOnlyMine(e.target.checked)}
-                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                                        className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
                                                     />
                                                     Solo mis asignadas
                                                 </label>
-                                                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
                                                     <input
                                                         type="checkbox"
                                                         data-testid="hub-include-completed-toggle"
                                                         checked={statusFilter === 'all'}
                                                         onChange={(e) => setStatusFilter(e.target.checked ? 'all' : 'active')}
-                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                                        className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
                                                     />
                                                     Incluir completadas (historial total)
                                                 </label>
@@ -1488,10 +1501,10 @@ export default function ClientRequestsHub() {
                                                 isAssigneeMenuOpen || isStatusMenuOpen ? 'relative z-30' : ''
                                             } ${
                                                 isNew
-                                                    ? 'border-l-[3px] border-l-emerald-500 bg-emerald-50/35 hover:bg-emerald-50/65'
+                                                    ? 'border-l-2 border-l-teal-500 hover:bg-slate-50/80'
                                                     : req.status === 'ready_for_approval'
-                                                        ? 'border-l-[3px] border-l-violet-400 hover:bg-violet-50/25'
-                                                        : 'hover:bg-indigo-50/30'
+                                                        ? 'border-l-2 border-l-teal-400/70 hover:bg-slate-50/80'
+                                                        : 'hover:bg-slate-50/80'
                                             }`}
                                         >
                                             {/* Col 1: Order / Lock */}
@@ -1499,12 +1512,10 @@ export default function ClientRequestsHub() {
                                                 <div>
                                                     {req.status === 'queued' ? (
                                                         <span
-                                                            className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center ${
-                                                                isNew
-                                                                    ? 'bg-emerald-600 text-white shadow-2xs'
-                                                                    : req.client_priority_rank === 1
-                                                                        ? 'bg-slate-900 text-white'
-                                                                        : 'bg-slate-100 text-slate-600'
+                                                            className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center tabular-nums ${
+                                                                req.client_priority_rank === 1
+                                                                    ? 'bg-slate-900 text-white'
+                                                                    : 'bg-slate-100 text-slate-600'
                                                             }`}
                                                             title="Prioridad elegida por el cliente en su cola"
                                                         >
@@ -1521,7 +1532,7 @@ export default function ClientRequestsHub() {
                                                         </span>
                                                     )}
                                                 </div>
-                                                <span className={`lg:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeCls}`}>
+                                                <span className={`lg:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
                                                     <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
                                                     {st.label}
                                                 </span>
@@ -1532,10 +1543,10 @@ export default function ClientRequestsHub() {
                                                 <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                                                     {isNew && (
                                                         <span
-                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-2xs"
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 text-[10px] font-semibold"
                                                             title="Solicitud recién llegada — aún sin asignar ni gestionar"
                                                         >
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                                                            <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                                                             Nueva
                                                         </span>
                                                     )}
@@ -1543,16 +1554,16 @@ export default function ClientRequestsHub() {
                                                         {req.request_code}
                                                     </span>
                                                     {accountFilter === 'all' && (
-                                                        <span className="px-1.5 py-0.5 rounded-md bg-slate-900/5 text-slate-700 text-[10px] font-bold">
+                                                        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold">
                                                             {req.portal_account?.name || 'Cliente'}
                                                         </span>
                                                     )}
-                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
+                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
                                                         {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                         {tp.shortLabel}
                                                     </span>
                                                     {req.module_name && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
                                                             {req.module_name}
                                                         </span>
                                                     )}
@@ -1565,7 +1576,7 @@ export default function ClientRequestsHub() {
                                                         <span
                                                             data-testid={`hub-att-badge-${req.request_code}`}
                                                             title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-bold"
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
                                                         >
                                                             <Paperclip className="w-2.5 h-2.5" />
                                                             {req.attachments.length}
@@ -1573,7 +1584,7 @@ export default function ClientRequestsHub() {
                                                     )}
                                                     {(req.upvote_count || 0) > 0 && (
                                                         <span
-                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold"
+                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
                                                             title="Apoyos de otros usuarios del cliente (+1 También me afecta)"
                                                         >
                                                             <ThumbsUp className="w-2.5 h-2.5" />
@@ -1582,10 +1593,10 @@ export default function ClientRequestsHub() {
                                                     )}
                                                     {req.csat_rating && (
                                                         <span
-                                                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
+                                                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${
                                                                 req.csat_rating <= 3
-                                                                    ? 'bg-rose-50 border-rose-200 text-rose-700'
-                                                                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                                                                    ? 'bg-rose-50/80 border-rose-200/80 text-rose-700'
+                                                                    : 'bg-amber-50/80 border-amber-200/80 text-amber-800'
                                                             }`}
                                                             title={`Calificación del cliente: ${req.csat_rating}/5`}
                                                         >
@@ -1600,7 +1611,7 @@ export default function ClientRequestsHub() {
                                                                 e.stopPropagation();
                                                                 navigate(`/support/tickets?ticket=${req.linked_ticket_id}`);
                                                             }}
-                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50/90 hover:bg-indigo-100 text-indigo-600 text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-700 text-[10px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                                                             title="Abrir Ticket técnico sincronizado"
                                                         >
                                                             <Link2 className="w-2.5 h-2.5" />
@@ -1615,7 +1626,7 @@ export default function ClientRequestsHub() {
 
                                             {/* Col 3: Prioridad / Impacto */}
                                             <div>
-                                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
+                                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
                                                     <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                     {urg.label}
                                                 </span>
@@ -1637,13 +1648,13 @@ export default function ClientRequestsHub() {
                                                     title={assigneeName ? `Responsable: ${assigneeName} — clic para reasignar` : 'Clic para asignar responsable técnico'}
                                                     className={`w-full max-w-[120px] inline-flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
                                                         assigneeName
-                                                            ? 'bg-indigo-50/55 border-indigo-200/80 text-indigo-900 font-semibold hover:border-indigo-400'
-                                                            : 'bg-white border-dashed border-slate-200 text-slate-400 hover:border-indigo-300 hover:text-indigo-700 font-medium'
+                                                            ? 'bg-slate-50/90 border-slate-200/90 text-slate-700 font-medium hover:border-slate-300 hover:bg-white'
+                                                            : 'bg-white border-dashed border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-700 font-medium'
                                                     }`}
                                                 >
                                                     <span className="inline-flex items-center gap-1.5 min-w-0">
                                                         {assigneeName ? (
-                                                            <span className="w-4 h-4 rounded-full bg-indigo-600 text-white font-bold text-[9px] flex items-center justify-center shrink-0">
+                                                            <span className="w-4 h-4 rounded-full bg-slate-200 text-slate-700 font-semibold text-[9px] flex items-center justify-center shrink-0">
                                                                 {assigneeName.slice(0, 1).toUpperCase()}
                                                             </span>
                                                         ) : (
@@ -1656,7 +1667,7 @@ export default function ClientRequestsHub() {
                                                 {isAssigneeMenuOpen && (
                                                     <div
                                                         data-testid="hub-inline-assignee-menu"
-                                                        className="absolute left-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-[80] max-h-60 overflow-y-auto"
+                                                        className="absolute left-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-[80] max-h-60 overflow-y-auto"
                                                     >
                                                         <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                                             Responsable técnico
@@ -1665,11 +1676,11 @@ export default function ClientRequestsHub() {
                                                             type="button"
                                                             onClick={() => handleQuickInlineUpdate(req, { assigned_to: null })}
                                                             className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${
-                                                                !req.assigned_to ? 'font-bold text-slate-900 bg-slate-50/80' : 'text-slate-500'
+                                                                !req.assigned_to ? 'font-semibold text-slate-900 bg-slate-50/80' : 'text-slate-500'
                                                             }`}
                                                         >
                                                             <span>Sin asignar</span>
-                                                            {!req.assigned_to && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                            {!req.assigned_to && <Check className="w-3.5 h-3.5 text-sky-600" />}
                                                         </button>
                                                         {staffProfiles.map((sp) => {
                                                             const active = req.assigned_to === sp.id;
@@ -1678,12 +1689,12 @@ export default function ClientRequestsHub() {
                                                                     key={sp.id}
                                                                     type="button"
                                                                     onClick={() => handleQuickInlineUpdate(req, { assigned_to: sp.id })}
-                                                                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-indigo-50/60 cursor-pointer ${
-                                                                        active ? 'font-bold text-indigo-950 bg-indigo-50/50' : 'text-slate-700'
+                                                                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${
+                                                                        active ? 'font-semibold text-sky-900 bg-sky-50/70' : 'text-slate-700'
                                                                     }`}
                                                                 >
                                                                     <span className="truncate">{sp.full_name}</span>
-                                                                    {active && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                                                                    {active && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
                                                                 </button>
                                                             );
                                                         })}
@@ -1727,7 +1738,7 @@ export default function ClientRequestsHub() {
                                                         )
                                                     }
                                                     title="Clic para cambiar estado rápidamente"
-                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap transition-all hover:ring-2 hover:ring-indigo-500/15 cursor-pointer ${st.badgeCls}`}
+                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap transition-all hover:ring-2 hover:ring-slate-900/5 cursor-pointer ${st.badgeCls}`}
                                                 >
                                                     {isSavingRow ? (
                                                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -1740,7 +1751,7 @@ export default function ClientRequestsHub() {
                                                 <button
                                                     type="button"
                                                     onClick={() => openRequestDrawer(req)}
-                                                    className="inline-flex items-center justify-center w-4 h-6 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-indigo-600 transition-all cursor-pointer"
+                                                    className="inline-flex items-center justify-center w-4 h-6 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-slate-700 transition-all cursor-pointer"
                                                     title="Abrir detalle y notas"
                                                 >
                                                     <ChevronRight className="w-3.5 h-3.5" />
@@ -1748,7 +1759,7 @@ export default function ClientRequestsHub() {
                                                 {isStatusMenuOpen && (
                                                     <div
                                                         data-testid="hub-inline-status-menu"
-                                                        className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-[80]"
+                                                        className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-[80]"
                                                     >
                                                         <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                                             Cambiar estado
@@ -1761,15 +1772,15 @@ export default function ClientRequestsHub() {
                                                                     key={stKey}
                                                                     type="button"
                                                                     onClick={() => handleQuickInlineUpdate(req, { status: stKey })}
-                                                                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-indigo-50/60 cursor-pointer ${
-                                                                        active ? 'font-bold text-slate-900 bg-slate-50/80' : 'text-slate-700'
+                                                                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${
+                                                                        active ? 'font-semibold text-slate-900 bg-slate-50/80' : 'text-slate-700'
                                                                     }`}
                                                                 >
                                                                     <span className="inline-flex items-center gap-2">
                                                                         <span className={`w-2 h-2 rounded-full ${m.dotCls}`} />
                                                                         {m.label}
                                                                     </span>
-                                                                    {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                                    {active && <Check className="w-3.5 h-3.5 text-sky-600" />}
                                                                 </button>
                                                             );
                                                         })}
@@ -1992,33 +2003,35 @@ export default function ClientRequestsHub() {
                         onClick={(e) => e.stopPropagation()}
                         className="bg-white w-full max-w-2xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
                     >
-                        {/* Header (Arias CRM Signature Dark Navy-Indigo-Violet) */}
-                        <div className="px-6 py-4 bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#3730a3] text-white flex items-start justify-between gap-3 shrink-0">
+                        {/* Clean Minimalist Light Drawer Header */}
+                        <div className="px-6 py-4 bg-white border-b border-slate-200/80 flex items-start justify-between gap-3 shrink-0">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                                     {isNewClientRequest(selectedReq) && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400 text-emerald-950 text-[10px] font-extrabold uppercase tracking-wider">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-900 animate-pulse" />
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 text-[10px] font-semibold">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                                             Nueva
                                         </span>
                                     )}
-                                    <span className="font-mono text-[11px] font-bold text-indigo-200 bg-white/10 px-2 py-0.5 rounded-md">{selectedReq.request_code}</span>
-                                    <span className="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">
+                                    <span className="font-mono text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                                        {selectedReq.request_code}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200/70 text-sky-800 text-[10px] font-semibold">
                                         {selectedReq.portal_account?.name}
                                     </span>
-                                    <span className="px-2 py-0.5 rounded-md bg-violet-500/30 border border-violet-300/30 text-violet-100 text-[10px] font-bold">
+                                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${CLIENT_REQUEST_TYPE_META[selectedReq.request_type].badgeCls}`}>
                                         {CLIENT_REQUEST_TYPE_META[selectedReq.request_type].label}
                                     </span>
                                 </div>
-                                <h2 className="text-base font-extrabold text-white leading-snug">{selectedReq.title}</h2>
-                                <p className="text-[11px] text-indigo-200/90 mt-1">
-                                    Solicitó: <strong className="text-white">{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {selectedReq.requested_at ? formatDateShort(selectedReq.requested_at) : 'Sin fecha'}
+                                <h2 className="text-base font-bold text-slate-900 leading-snug">{selectedReq.title}</h2>
+                                <p className="text-[11px] text-slate-500 mt-1">
+                                    Solicitó: <strong className="text-slate-700 font-semibold">{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {selectedReq.requested_at ? formatDateShort(selectedReq.requested_at) : 'Sin fecha'}
                                 </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setSelectedReq(null)}
-                                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer transition-colors"
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -2028,20 +2041,20 @@ export default function ClientRequestsHub() {
                         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
                             {/* Chain Sync Strip -> Direct link to Tickets */}
                             {selectedReq.linked_ticket_id && (
-                                <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-200/80 rounded-xl px-3.5 py-2.5">
-                                    <div className="flex items-center gap-2 text-xs text-indigo-900">
-                                        <Link2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5">
+                                    <div className="flex items-center gap-2 text-xs text-slate-700">
+                                        <Link2 className="w-4 h-4 text-sky-600 shrink-0" />
                                         <span>
-                                            <strong>Sincronizado en cadena con Tickets:</strong> cualquier cambio aquí o en Tickets se refleja en ambos lados automáticamente.
+                                            <strong className="text-slate-900">Sincronizado en cadena con Tickets:</strong> cualquier cambio aquí o en Tickets se refleja en ambos lados automáticamente.
                                         </span>
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => navigate(`/support/tickets?ticket=${selectedReq.linked_ticket_id}`)}
-                                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
                                     >
                                         Abrir Ticket
-                                        <ExternalLink className="w-3 h-3" />
+                                        <ExternalLink className="w-3 h-3 text-slate-500" />
                                     </button>
                                 </div>
                             )}
@@ -2057,7 +2070,7 @@ export default function ClientRequestsHub() {
                                             value={editStatus}
                                             onChange={(val) => setEditStatus(val as ClientRequestStatus)}
                                             searchable={false}
-                                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-sky-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                                             options={CLIENT_REQUEST_STATUS_ORDER.map(st => {
                                                 const m = CLIENT_REQUEST_STATUS_META[st];
                                                 return {
@@ -2077,7 +2090,7 @@ export default function ClientRequestsHub() {
                                             type="date"
                                             value={editDueDate}
                                             onChange={(e) => setEditDueDate(e.target.value)}
-                                            className="w-full h-9 px-2.5 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+                                            className="w-full h-9 px-2.5 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-sky-500"
                                         />
                                     </div>
                                     <div>
@@ -2088,7 +2101,7 @@ export default function ClientRequestsHub() {
                                             value={editAssignee}
                                             onChange={setEditAssignee}
                                             searchable={staffProfiles.length >= 6}
-                                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-sky-400 rounded-xl px-3 text-left transition-all cursor-pointer"
                                             options={[
                                                 { value: '', label: 'Sin asignar' },
                                                 ...staffProfiles.map(s => ({
@@ -2184,7 +2197,7 @@ export default function ClientRequestsHub() {
                                                         type="button"
                                                         onClick={() => setLightboxUrl(att.signed_url!)}
                                                         title={`Ampliar: ${att.name}`}
-                                                        className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100 cursor-pointer shadow-xs transition-all"
+                                                        className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 hover:border-sky-400 bg-slate-100 cursor-pointer shadow-xs transition-all"
                                                     >
                                                         <img
                                                             src={att.signed_url}
@@ -2639,11 +2652,11 @@ export default function ClientRequestsHub() {
                                             </div>
 
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                                <div className="p-3 rounded-xl bg-white border-2 border-indigo-300">
-                                                    <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold uppercase mb-1">
+                                                <div className="p-3 rounded-xl bg-white border-2 border-sky-300">
+                                                    <span className="inline-block px-1.5 py-0.5 rounded bg-sky-600 text-white text-[9px] font-bold uppercase mb-1">
                                                         Principal (se conserva)
                                                     </span>
-                                                    <p className="font-mono text-[11px] font-bold text-indigo-600">
+                                                    <p className="font-mono text-[11px] font-bold text-sky-700">
                                                         {primary.request_code} · {primary.module_name || 'General'}
                                                     </p>
                                                     <p className="text-xs font-bold text-slate-900 mt-0.5 leading-snug">
@@ -2668,7 +2681,7 @@ export default function ClientRequestsHub() {
                                                     type="button"
                                                     disabled={busy}
                                                     onClick={() => handleMergePair(secondary.id, primary.id, pairKey)}
-                                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+                                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
                                                 >
                                                     {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitMerge className="w-3.5 h-3.5" />}
                                                     Consolidar {secondary.request_code} → {primary.request_code}
@@ -2715,23 +2728,23 @@ export default function ClientRequestsHub() {
 
                         <div className="p-5 overflow-y-auto space-y-5">
                             <div className="grid grid-cols-3 gap-3">
-                                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">CSAT Entregas</p>
-                                    <p className="text-xl font-black text-slate-900 mt-0.5">
+                                <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">CSAT Entregas</p>
+                                    <p className="text-xl font-bold text-slate-900 mt-0.5">
                                         {satisfactionSummary.avgDeliveryCsat !== null ? `${satisfactionSummary.avgDeliveryCsat} / 5★` : '—'}
                                     </p>
                                     <p className="text-[11px] text-slate-500">{satisfactionSummary.ratedDeliveries} calificadas</p>
                                 </div>
-                                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Encuestas 5P</p>
-                                    <p className="text-xl font-black text-slate-900 mt-0.5">
+                                <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Encuestas 5P</p>
+                                    <p className="text-xl font-bold text-slate-900 mt-0.5">
                                         {satisfactionSummary.avgSurveyStars !== null ? `${satisfactionSummary.avgSurveyStars} / 5★` : '—'}
                                     </p>
                                     <p className="text-[11px] text-slate-500">{satisfactionSummary.surveyCount} respuestas</p>
                                 </div>
-                                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">NPS Global</p>
-                                    <p className="text-xl font-black text-slate-900 mt-0.5">
+                                <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">NPS Global</p>
+                                    <p className="text-xl font-bold text-slate-900 mt-0.5">
                                         {satisfactionSummary.npsScore !== null ? satisfactionSummary.npsScore : '—'}
                                     </p>
                                     <p className="text-[11px] text-slate-500">
@@ -2779,7 +2792,7 @@ export default function ClientRequestsHub() {
                                             <div key={r.id} className="p-3 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-3">
                                                 <div className="min-w-0">
                                                     <p className="text-xs font-bold text-slate-900">
-                                                        <span className="font-mono text-indigo-600 mr-1.5">{r.request_code}</span>
+                                                        <span className="font-mono text-sky-700 mr-1.5">{r.request_code}</span>
                                                         {r.title}
                                                     </p>
                                                     {r.csat_tags && r.csat_tags.length > 0 && (

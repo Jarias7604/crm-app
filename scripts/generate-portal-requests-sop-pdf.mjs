@@ -214,9 +214,11 @@ const sExcelBoard = loadShot('11_portal_argoz_exact_board.png', [
   { left: 65.6, top: 27.5, width: 4.8, height: 71.0, radius: 6 },// Columna Solicitante
 ]);
 const sExcelDrawerImg = loadShot('12_portal_argoz_sol023_image.png', [
-  { left: 61.0, top: 28.5, width: 4.5, height: 2.8, radius: 6 }, // Solicitante en drawer
-  { left: 66.8, top: 74.2, width: 9.8, height: 2.3, radius: 5 }, // Referencia empresa
-  { left: 62.6, top: 84.8, width: 8.4, height: 5.5, radius: 4 }, // Datos personales dentro de captura DTE
+  { left: 4.3, top: 1.0, width: 5.5, height: 4.5, radius: 6 },  // Brand name in dimmed backdrop
+  { left: 2.6, top: 9.2, width: 5.5, height: 2.8, radius: 6 },  // Hola, <nombre> in dimmed backdrop
+  { left: 60.8, top: 28.5, width: 4.8, height: 2.8, radius: 6 }, // Solicitante en drawer
+  { left: 66.5, top: 73.8, width: 10.6, height: 2.6, radius: 5 }, // Referencia empresa
+  { left: 62.4, top: 84.5, width: 8.6, height: 5.8, radius: 4 }, // Datos personales dentro de captura DTE
 ]);
 const hubRowCompanyBlurs = [
   { left: 28.5, top: 29.0, width: 3.1, height: 2.1, radius: 4 },
@@ -229,14 +231,16 @@ const hubRowCompanyBlurs = [
   { left: 28.5, top: 86.0, width: 3.1, height: 2.1, radius: 4 },
   { left: 28.5, top: 92.6, width: 3.1, height: 2.1, radius: 4 },
 ];
+const hubPillCompanyBlurs = [
+  { left: 27.6, top: 13.8, width: 3.2, height: 2.6, radius: 5 }, // Pill empresa 1
+  { left: 38.7, top: 13.8, width: 3.9, height: 2.6, radius: 5 }, // Pill empresa 2
+];
 const sHubLean = loadShot('13_hub_lean_header.png', [
-  { left: 26.8, top: 13.6, width: 3.5, height: 2.6, radius: 5 }, // Pill empresa 1
-  { left: 38.0, top: 13.6, width: 4.1, height: 2.6, radius: 5 }, // Pill empresa 2
+  ...hubPillCompanyBlurs,
   ...hubRowCompanyBlurs,
 ]);
 const sHubInlineTriage = loadShot('15_hub_inline_triage.png', [
-  { left: 26.8, top: 13.6, width: 3.5, height: 2.6, radius: 5 }, // Pill empresa 1
-  { left: 38.0, top: 13.6, width: 4.1, height: 2.6, radius: 5 }, // Pill empresa 2
+  ...hubPillCompanyBlurs,
   ...hubRowCompanyBlurs,
 ]);
 const sPortalModCounts = loadShot('16_portal_modules_counts.png', [
@@ -245,8 +249,7 @@ const sPortalModCounts = loadShot('16_portal_modules_counts.png', [
   { left: 65.6, top: 53.0, width: 4.8, height: 45.5, radius: 6 },// Solicitante filas debajo del dropdown
 ]);
 const sHubModCounts = loadShot('17_hub_modules_counts.png', [
-  { left: 26.8, top: 13.6, width: 3.5, height: 2.6, radius: 5 }, // Pill empresa 1
-  { left: 38.0, top: 13.6, width: 4.1, height: 2.6, radius: 5 }, // Pill empresa 2
+  ...hubPillCompanyBlurs,
   ...hubRowCompanyBlurs,
 ]);
 
@@ -463,27 +466,27 @@ const hdr = (code = 'SOP-COM-2026-09 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.7</span>
+    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.8</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
 const TOTAL = 12;
 
-const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.7)')}
+const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.8)')}
 
 <!-- PAGE 1: PORTADA Y CONTROL DOCUMENTAL -->
 <section class="page">
   <div>
     ${hdr()}
-    <div style="margin-top:12px;">
+    <div style="margin-top:10px;">
       <div class="kicker">OPERACIÓN DE SOPORTE Y PRODUCTO / PROCEDIMIENTO ESTÁNDAR DE OPERACIÓN</div>
       <div class="cover-title">Portal externo SaaS de solicitudes<br/>de clientes y sincronización en cadena</div>
-      <div class="cover-sub">Recepción ordenada con acceso OTP de 6 dígitos, alerta visual <strong>● NUEVA</strong>, sincronización en vivo en tiempo real, priorización por cola (#1..#N), motor técnico único en Tickets/Atrasados y Modo Reunión en Arias CRM</div>
+      <div class="cover-sub">Recepción ordenada con acceso OTP de 6 dígitos, indicador limpio <strong>● Nueva</strong>, sincronización en vivo, priorización por cola (#1..#N), motor técnico único en Tickets/Atrasados y estética minimalista clara en Arias CRM</div>
 
-      <div class="kicker" style="margin-top:12px;">CONTROL DOCUMENTAL</div>
+      <div class="kicker" style="margin-top:10px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-09</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.7 · UX 10/10 + Contadores Dinámicos por Módulo y Tipo en Portal y Hub</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.8 · Estética Minimalista Clara (Arias Clean Light) + Contadores Dinámicos</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Actualización operativa 04 dic 2026)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (Arias CRM y cualquier software externo administrado para clientes)</td></tr>
         <tr><td class="kv-key">Módulos cubiertos</td><td class="kv-val">Portal Externo (<code>/portal/solicitudes/:slug</code>), Solicitudes de Clientes (<code>/support/solicitudes</code>), Tickets (<code>/support/tickets</code>) y Atrasados (<code>/support/atrasados</code>)</td></tr>
@@ -502,19 +505,20 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
       </table>
 
       <h3 class="sub-h">Control de versiones</h3>
-      <table class="inst">
+      <table class="inst" style="font-size:8.6px;">
         <thead>
-          <tr><th style="width:11%;">Versión</th><th style="width:15%;">Fecha</th><th style="width:74%;">Cambios implementados en producción</th></tr>
+          <tr><th style="width:10%;">Versión</th><th style="width:14%;">Fecha</th><th style="width:76%;">Cambios implementados en producción</th></tr>
         </thead>
         <tbody>
           <tr><td><strong>1.0</strong></td><td>01 dic 2026</td><td>Lanzamiento inicial del Portal Externo OTP, cadena bidireccional con Tickets, Modo Reunión y controles anti-chat.</td></tr>
-          <tr><td><strong>1.1</strong></td><td>02 dic 2026</td><td>Indicador verde <span class="badge-pill b-emerald">● NUEVA</span>, sincronización en vivo (Realtime + refresco 20 s) y endurecimiento multi-empresa.</td></tr>
+          <tr><td><strong>1.1</strong></td><td>02 dic 2026</td><td>Indicador <span class="badge-pill b-emerald">● NUEVA</span>, sincronización en vivo (Realtime + refresco 20 s) y endurecimiento multi-empresa.</td></tr>
           <tr><td><strong>1.2</strong></td><td>04 dic 2026</td><td><strong>Edición segura en cola:</strong> prioridad 1 clic, editor en panel lateral con <code>Ctrl + V</code> y bloqueo HTTP <code>409</code> al iniciar.</td></tr>
           <tr><td><strong>1.3</strong></td><td>04 dic 2026</td><td><strong>Pack de Excelencia:</strong> radar anti-duplicados (<code>+1</code>), salto a <code>#1</code>, fusión atómica, Micro-CSAT y Encuesta 5★/NPS.</td></tr>
           <tr><td><strong>1.4</strong></td><td>04 dic 2026</td><td><strong>Importación fiel Excel:</strong> títulos literales (420 car.), fechas reales (<code>Sin fecha</code>), estados por color y PNGs (<code>xl/richData/</code>).</td></tr>
           <tr><td><strong>1.5</strong></td><td>04 dic 2026</td><td><strong>Rediseño Lean:</strong> Hub consolidado en 2 filas (popover <strong>Filtros</strong> <code>z-[90]</code>) y Portal ancho <code>1440px</code> (~10–13 filas).</td></tr>
-          <tr><td><strong>1.6</strong></td><td>04 dic 2026</td><td><strong>Pulido UX 10/10:</strong> contadores excluyentes exactos, secciones separadas colapsables, semáforo único, rieles <code>0 px</code> y triaje 1-clic inline en Hub.</td></tr>
-          <tr><td><strong>1.7</strong></td><td>04 dic 2026</td><td><strong>Contadores dinámicos en filtros:</strong> badge de cantidad a la par de cada <em>Módulo</em> (ordenado por volumen) y en <em>Todas / Errores / Mejoras</em> en Portal y Hub.</td></tr>
+          <tr><td><strong>1.6</strong></td><td>04 dic 2026</td><td><strong>Pulido UX 10/10:</strong> contadores excluyentes exactos, secciones separadas colapsables, rieles <code>0 px</code> y triaje 1-clic inline en Hub.</td></tr>
+          <tr><td><strong>1.7</strong></td><td>04 dic 2026</td><td><strong>Contadores dinámicos en filtros:</strong> badge de cantidad a la par de cada <em>Módulo</em> (ordenado por volumen) y en <em>Todas / Errores / Mejoras</em>.</td></tr>
+          <tr><td><strong>1.8</strong></td><td>04 dic 2026</td><td><strong>Estética Minimalista Clara (Arias Clean Light):</strong> eliminación total de gradientes morados/neón; cabeceras y drawers blancos, acentos claros <em>Sky/Teal/Blue</em> y baja saturación en Portal y Hub.</td></tr>
         </tbody>
       </table>
 
@@ -1021,24 +1025,24 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
         <span class="callout-tag right">1. Contadores exactos (7 + 1 + 25 = 33)</span>
       </div>
       <div class="callout-box" style="left:1.5%; top:22.8%; width:95.8%; height:48.4%;">
-        <span class="callout-tag" style="left:28%;">2. Requieren tu aprobación (Violeta · colapsable · Revisar y aprobar ›)</span>
+        <span class="callout-tag" style="left:28%;">2. Requieren tu aprobación (Teal claro · colapsable · Revisar y aprobar ›)</span>
       </div>
       <div class="callout-box" style="left:58.5%; top:76.5%; width:28.5%; height:9.5%;">
         <span class="callout-tag bottom right">3. Rieles alineados 0 px · fechas sobre "—"</span>
       </div>
     </div>
-    <div class="fig-cap">Figura 11. Captura real (1440×900) del Portal v1.6: separa <em>Requieren tu aprobación</em> (Violeta colapsable), <em>En progreso</em> (Azul) y <em>En cola</em> con columnas alineadas a <code>0 px</code> y guiones <code>—</code> minimalistas para vacíos.</div>
+    <div class="fig-cap">Figura 11. Portal v1.8 (1440×900, minimalista claro): cabecera blanca, <em>Requieren tu aprobación</em> (Teal colapsable), <em>En progreso</em> y <em>En cola</em> alineados a <code>0 px</code>.</div>
 
     <div class="shot-frame compact-72">
-      <img src="${sExcelDrawerImg}" alt="Panel de detalle mostrando badge de captura adjunta en tabla y vista previa ampliable de imagen real del Excel" />
-      <div class="callout-box" style="left:32.5%; top:50.6%; width:3.4%; height:3.2%;">
-        <span class="callout-tag">4. Badge 📎 N visible</span>
+      <img src="${sExcelDrawerImg}" alt="Panel de detalle blanco minimalista con captura real del Excel ampliable" />
+      <div class="callout-box" style="left:59.6%; top:1.0%; width:38.2%; height:13.2%;">
+        <span class="callout-tag bottom right">4. Panel lateral blanco limpio + Editar</span>
       </div>
-      <div class="callout-box" style="left:60.1%; top:81.8%; width:12.6%; height:11.6%;">
+      <div class="callout-box" style="left:60.1%; top:81.8%; width:12.6%; height:12.2%;">
         <span class="callout-tag right">5. Captura real extraída del Excel (clic = zoom)</span>
       </div>
     </div>
-    <div class="fig-cap">Figura 12. Panel lateral del portal y del Hub (<code>/support/solicitudes</code>): badge celeste <code>📎 N</code> en tabla y miniatura firmada con zoom Lightbox para cada imagen extraída de <code>xl/media/</code>.</div>
+    <div class="fig-cap">Figura 12. Panel lateral blanco limpio (Portal y Hub): control <strong>Editar</strong> en cola y miniatura firmada con zoom Lightbox para cada imagen extraída de <code>xl/media/</code>.</div>
 
     <div class="step-hdr"><span class="num">PASO 13.</span>Fidelidad de títulos, estados por color y fechas nulas</div>
     <p class="body-p">La columna <code>requested_at</code> admite <code>NULL</code> para cargas históricas sin fecha (mostrando <em>Sin fecha</em> sin activar falsas alertas <strong>● NUEVA</strong>), mientras toda solicitud creada en el portal registra fecha automática. Los títulos soportan hasta <strong>420 caracteres</strong> editables en cola y se replican idénticos en Portal, Hub y Tickets (con búsqueda en título + descripción).</p>
@@ -1081,8 +1085,8 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
     </div>
     <div class="fig-cap">Figura 14. Columna dedicada <strong>Responsable</strong> y selector rápido de <strong>Estado</strong> directo en cada fila (<code>z-[80]</code>): permite distribuir 25+ solicitudes entre técnicos en menos de 2 minutos con guardado optimista + sincronización a Tickets.</div>
 
-    <div class="step-hdr"><span class="num">PASO 15.</span>Semáforo único y cero ruido visual (Portal + Hub)</div>
-    <p class="body-p">Cada estado conserva exactamente un color en todo el sistema: <strong>En cola</strong> (Gris), <strong>En progreso</strong> (Azul), <strong>Esperando cliente</strong> (Ámbar), <strong>Por aprobar</strong> (Violeta) y <strong>Completado ✓</strong> (Esmeralda). Los campos vacíos en tabla usan <code>—</code> (conservando detalle completo <em>Sin fecha / Por definir</em> en el panel lateral).</p>
+    <div class="step-hdr"><span class="num">PASO 15.</span>Paleta minimalista clara y cero ruido visual (Portal + Hub)</div>
+    <p class="body-p">La interfaz v1.8 elimina gradientes morados/neón y usa superficies blancas luminosas con señales suaves y constantes: <strong>En cola</strong> (Gris), <strong>En progreso</strong> (Azul claro), <strong>Esperando cliente</strong> (Ámbar suave), <strong>Por aprobar</strong> (Teal/Turquesa claro) y <strong>Completado ✓</strong> (Esmeralda). Los campos vacíos en tabla usan <code>—</code> (conservando <em>Sin fecha / Por definir</em> en el panel lateral).</p>
 
     <div class="step-hdr"><span class="num">PASO 16.</span>Triaje rápido en 1 clic y popover Filtros (<code>z-[90]</code>)</div>
     <p class="body-p">Desde la tabla del Hub, el coordinador asigna técnico o avanza estado en 1 clic sin abrir el drawer (preservando la sincronización en cadena con Tickets y el registro automático en bitácora). Los filtros secundarios (<em>Módulo</em>, <em>Errores/Mejoras</em>, <em>Solo mis asignadas</em> e <em>Incluir completadas</em>) permanecen a 1 clic en <strong>Filtros</strong>.</p>
@@ -1127,7 +1131,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
 
     <div class="privacy-box">
       <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
-      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.7). Todas las capturas provienen del entorno real con nombres y datos de clientes difuminados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.8). Todas las capturas provienen del entorno real con nombres y datos de clientes difuminados. Prohibida su distribución externa sin autorización de Dirección General.</p>
     </div>
   </div>
   ${ftr(12, TOTAL)}

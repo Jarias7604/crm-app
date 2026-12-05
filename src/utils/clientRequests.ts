@@ -162,9 +162,9 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: false,
         isOptional: false,
         isTerminal: false,
-        badgeCls: 'bg-slate-100 text-slate-700 border-slate-200',
+        badgeCls: 'bg-slate-50 text-slate-600 border-slate-200/80',
         dotCls: 'bg-slate-400',
-        hexColor: '#475569',
+        hexColor: '#64748b',
     },
     in_review: {
         key: 'in_review',
@@ -174,9 +174,9 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: true,
         isTerminal: false,
-        badgeCls: 'bg-sky-50 text-sky-700 border-sky-200',
+        badgeCls: 'bg-sky-50/80 text-sky-700 border-sky-200/70',
         dotCls: 'bg-sky-500',
-        hexColor: '#0369a1',
+        hexColor: '#0284c7',
     },
     in_progress: {
         key: 'in_progress',
@@ -186,9 +186,9 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: false,
         isTerminal: false,
-        badgeCls: 'bg-blue-50 text-blue-700 border-blue-200',
+        badgeCls: 'bg-blue-50/80 text-blue-700 border-blue-200/70',
         dotCls: 'bg-blue-500',
-        hexColor: '#1d4ed8',
+        hexColor: '#2563eb',
     },
     waiting_client: {
         key: 'waiting_client',
@@ -198,9 +198,9 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: true,
         isTerminal: false,
-        badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
+        badgeCls: 'bg-amber-50/80 text-amber-800 border-amber-200/70',
         dotCls: 'bg-amber-500',
-        hexColor: '#b45309',
+        hexColor: '#d97706',
     },
     ready_for_approval: {
         key: 'ready_for_approval',
@@ -210,9 +210,9 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: true,
         isTerminal: false,
-        badgeCls: 'bg-violet-50 text-violet-700 border-violet-200',
-        dotCls: 'bg-violet-500',
-        hexColor: '#6d28d9',
+        badgeCls: 'bg-teal-50/80 text-teal-800 border-teal-200/80',
+        dotCls: 'bg-teal-500',
+        hexColor: '#0d9488',
     },
     completed: {
         key: 'completed',
@@ -222,9 +222,9 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: false,
         isTerminal: true,
-        badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        badgeCls: 'bg-emerald-50/80 text-emerald-700 border-emerald-200/70',
         dotCls: 'bg-emerald-500',
-        hexColor: '#047857',
+        hexColor: '#059669',
     },
 };
 
@@ -237,14 +237,14 @@ export const CLIENT_REQUEST_TYPE_META: Record<ClientRequestType, {
     bug: {
         label: 'Error del sistema',
         shortLabel: 'Error',
-        badgeCls: 'bg-rose-50 text-rose-700 border-rose-200',
+        badgeCls: 'bg-rose-50/70 text-rose-700 border-rose-200/70',
         dotCls: 'bg-rose-500',
     },
     feature: {
         label: 'Mejora / Personalización',
         shortLabel: 'Mejora',
-        badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-        dotCls: 'bg-indigo-500',
+        badgeCls: 'bg-sky-50/70 text-sky-700 border-sky-200/70',
+        dotCls: 'bg-sky-500',
     },
 };
 
@@ -255,22 +255,22 @@ export const CLIENT_REQUEST_URGENCY_META: Record<ClientRequestUrgency, {
 }> = {
     critical: {
         label: 'Crítico',
-        badgeCls: 'bg-rose-50 text-rose-700 border-rose-200',
+        badgeCls: 'bg-rose-50/70 text-rose-700 border-rose-200/70',
         dotCls: 'bg-rose-500',
     },
     high: {
         label: 'Alta',
-        badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
+        badgeCls: 'bg-amber-50/70 text-amber-800 border-amber-200/70',
         dotCls: 'bg-amber-500',
     },
     normal: {
         label: 'Normal',
-        badgeCls: 'bg-slate-100 text-slate-600 border-slate-200',
+        badgeCls: 'bg-slate-50 text-slate-600 border-slate-200/80',
         dotCls: 'bg-slate-400',
     },
     low: {
         label: 'Baja',
-        badgeCls: 'bg-slate-50 text-slate-500 border-slate-200',
+        badgeCls: 'bg-white text-slate-500 border-slate-200/70',
         dotCls: 'bg-slate-300',
     },
 };

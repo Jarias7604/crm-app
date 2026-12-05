@@ -13,49 +13,48 @@ interface PortalBoardSkeletonProps {
  */
 export function PortalBoardSkeleton({ portalName, softwareName }: PortalBoardSkeletonProps) {
     return (
-        <div className="min-h-screen bg-[#F1F4F9] text-slate-900">
-            <header className="sticky top-0 z-30 bg-gradient-to-r from-[#0B1120] via-[#131C3A] to-[#1E1B4B] text-white border-b border-white/10 shadow-[0_4px_20px_rgba(11,17,32,0.16)]">
-                <div className="h-[2px] w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-400/80" />
-                <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200/80">
+                <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
                             {portalName ? (
                                 portalName.slice(0, 2).toUpperCase()
                             ) : (
-                                <Loader2 className="w-4 h-4 animate-spin text-indigo-300" />
+                                <Loader2 className="w-4 h-4 animate-spin text-slate-300" />
                             )}
                         </div>
                         <div className="min-w-0">
                             {portalName ? (
                                 <>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
+                                        <span className="text-sm sm:text-[15px] font-bold text-slate-900 truncate tracking-tight">
                                             {portalName}
                                         </span>
                                         {softwareName && (
-                                            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-indigo-400/15 border border-indigo-300/25 text-indigo-200 text-[10px] font-semibold tracking-wide">
+                                            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/70 text-slate-600 text-[10px] font-semibold tracking-wide">
                                                 {softwareName}
                                             </span>
                                         )}
                                     </div>
-                                    <div className="h-2.5 w-32 rounded-full bg-white/15 animate-pulse mt-1" />
+                                    <div className="h-2.5 w-32 rounded-full bg-slate-200/80 animate-pulse mt-1" />
                                 </>
                             ) : (
                                 <div className="space-y-1.5">
-                                    <div className="h-3.5 w-28 rounded-full bg-white/15 animate-pulse" />
-                                    <div className="h-2.5 w-36 rounded-full bg-white/10 animate-pulse" />
+                                    <div className="h-3.5 w-28 rounded-full bg-slate-200/80 animate-pulse" />
+                                    <div className="h-2.5 w-36 rounded-full bg-slate-100 animate-pulse" />
                                 </div>
                             )}
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
-                        <div className="h-9 w-24 rounded-xl bg-white/10 animate-pulse hidden sm:block" />
-                        <div className="h-9 w-32 rounded-xl bg-indigo-500/40 animate-pulse" />
+                        <div className="h-8 w-24 rounded-xl bg-slate-100 animate-pulse hidden sm:block" />
+                        <div className="h-8 w-32 rounded-xl bg-slate-900/15 animate-pulse" />
                     </div>
                 </div>
             </header>
 
-            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+            <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-4">
                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
                     <div className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-100">
                         <div className="h-3.5 w-72 max-w-full rounded-full bg-slate-200/80 animate-pulse" />
