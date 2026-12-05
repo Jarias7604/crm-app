@@ -162,7 +162,7 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: false,
         isOptional: false,
         isTerminal: false,
-        badgeCls: 'bg-slate-50 text-slate-600 border-slate-200/80',
+        badgeCls: 'bg-slate-100/80 text-slate-600 border-transparent',
         dotCls: 'bg-slate-400',
         hexColor: '#64748b',
     },
@@ -174,7 +174,7 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: true,
         isTerminal: false,
-        badgeCls: 'bg-sky-50/80 text-sky-700 border-sky-200/70',
+        badgeCls: 'bg-sky-50/90 text-sky-700 border-transparent',
         dotCls: 'bg-sky-500',
         hexColor: '#0284c7',
     },
@@ -186,7 +186,7 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: false,
         isTerminal: false,
-        badgeCls: 'bg-blue-50/80 text-blue-700 border-blue-200/70',
+        badgeCls: 'bg-blue-50/90 text-blue-700 border-transparent',
         dotCls: 'bg-blue-500',
         hexColor: '#2563eb',
     },
@@ -198,7 +198,7 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: true,
         isTerminal: false,
-        badgeCls: 'bg-amber-50/80 text-amber-800 border-amber-200/70',
+        badgeCls: 'bg-amber-50/90 text-amber-800 border-transparent',
         dotCls: 'bg-amber-500',
         hexColor: '#d97706',
     },
@@ -210,7 +210,7 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: true,
         isTerminal: false,
-        badgeCls: 'bg-teal-50/80 text-teal-800 border-teal-200/80',
+        badgeCls: 'bg-teal-50/90 text-teal-700 border-transparent',
         dotCls: 'bg-teal-500',
         hexColor: '#0d9488',
     },
@@ -222,7 +222,7 @@ export const CLIENT_REQUEST_STATUS_META: Record<ClientRequestStatus, StatusMeta>
         isLocked: true,
         isOptional: false,
         isTerminal: true,
-        badgeCls: 'bg-emerald-50/80 text-emerald-700 border-emerald-200/70',
+        badgeCls: 'bg-emerald-50/90 text-emerald-700 border-transparent',
         dotCls: 'bg-emerald-500',
         hexColor: '#059669',
     },
@@ -232,18 +232,21 @@ export const CLIENT_REQUEST_TYPE_META: Record<ClientRequestType, {
     label: string;
     shortLabel: string;
     badgeCls: string;
+    textCls: string;
     dotCls: string;
 }> = {
     bug: {
         label: 'Error del sistema',
         shortLabel: 'Error',
-        badgeCls: 'bg-rose-50/70 text-rose-700 border-rose-200/70',
+        badgeCls: 'bg-rose-50/80 text-rose-700 border-transparent',
+        textCls: 'text-rose-600/90',
         dotCls: 'bg-rose-500',
     },
     feature: {
         label: 'Mejora / Personalización',
         shortLabel: 'Mejora',
-        badgeCls: 'bg-sky-50/70 text-sky-700 border-sky-200/70',
+        badgeCls: 'bg-sky-50/80 text-sky-700 border-transparent',
+        textCls: 'text-sky-600/90',
         dotCls: 'bg-sky-500',
     },
 };
@@ -251,29 +254,93 @@ export const CLIENT_REQUEST_TYPE_META: Record<ClientRequestType, {
 export const CLIENT_REQUEST_URGENCY_META: Record<ClientRequestUrgency, {
     label: string;
     badgeCls: string;
+    inlineCls: string;
     dotCls: string;
 }> = {
     critical: {
         label: 'Crítico',
-        badgeCls: 'bg-rose-50/70 text-rose-700 border-rose-200/70',
+        badgeCls: 'bg-rose-50/90 text-rose-700 border-rose-200/60',
+        inlineCls: 'bg-rose-50/90 text-rose-700 px-2 py-0.5 rounded-md font-medium',
         dotCls: 'bg-rose-500',
     },
     high: {
         label: 'Alta',
-        badgeCls: 'bg-amber-50/70 text-amber-800 border-amber-200/70',
+        badgeCls: 'bg-amber-50/80 text-amber-800 border-transparent',
+        inlineCls: 'text-amber-700 font-medium',
         dotCls: 'bg-amber-500',
     },
     normal: {
         label: 'Normal',
-        badgeCls: 'bg-slate-50 text-slate-600 border-slate-200/80',
-        dotCls: 'bg-slate-400',
+        badgeCls: 'bg-slate-100/80 text-slate-600 border-transparent',
+        inlineCls: 'text-slate-500 font-normal',
+        dotCls: 'bg-slate-300',
     },
     low: {
         label: 'Baja',
-        badgeCls: 'bg-white text-slate-500 border-slate-200/70',
+        badgeCls: 'bg-slate-50 text-slate-500 border-transparent',
+        inlineCls: 'text-slate-400 font-normal',
         dotCls: 'bg-slate-300',
     },
 };
+
+const DISPLAY_ACRONYMS = new Set([
+    'DTE', 'PDF', 'JSON', 'CSV', 'CCF', 'IVA', 'NIT', 'DUI', 'NRC', 'POS',
+    'ERP', 'CRM', 'SIPLE', 'API', 'URL', 'OTP', 'NPS', 'CSAT', 'QA', 'SLA',
+    'MH', 'XML', 'XLS', 'XLSX', 'ZIP', 'PNG', 'JPG', 'QR', 'ID', 'SQL',
+    'FSE', 'NC', 'ND', 'FE', 'USD', 'CXC', 'CXP',
+]);
+
+const DISPLAY_PROPER_NOUNS: Record<string, string> = {
+    hacienda: 'Hacienda',
+    dashboard: 'Dashboard',
+    excel: 'Excel',
+    whatsapp: 'WhatsApp',
+    anexo: 'Anexo',
+    casilla: 'Casilla',
+    argoz: 'Argoz',
+    arias: 'Arias',
+    'san miguel': 'San Miguel',
+    'san salvador': 'San Salvador',
+    'santa ana': 'Santa Ana',
+};
+
+/**
+ * Non-destructive visual formatter for request titles.
+ * Preserves 100% of original words, numbers, and codes verbatim.
+ * Only softens screaming ALL-CAPS strings (>= 85% uppercase letters) into
+ * clean sentence case while keeping technical acronyms (DTE, PDF, CCF, SIPLE...) intact.
+ */
+export function formatDisplayTitle(raw?: string | null): string {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    const letters = clean.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g);
+    if (!letters || letters.length < 8) return clean;
+    const upperCount = letters.filter(ch => ch === ch.toUpperCase() && ch !== ch.toLowerCase()).length;
+    if (upperCount / letters.length < 0.85) return clean;
+
+    let out = clean.toLowerCase();
+    // Capitalize first letter of string and letter immediately after sentence boundary (. ! ? : —)
+    out = out.replace(/^([^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*)([a-záéíóúüñ])/, (_, pre, ch) => `${pre}${ch.toUpperCase()}`);
+    out = out.replace(/([.!?]\s+)([a-záéíóúüñ])/g, (_, sep, ch) => `${sep}${ch.toUpperCase()}`);
+
+    // Restore multi-word proper nouns first
+    for (const [k, v] of Object.entries(DISPLAY_PROPER_NOUNS)) {
+        if (k.includes(' ')) {
+            out = out.replace(new RegExp(`\\b${k}\\b`, 'gi'), v);
+        }
+    }
+
+    // Restore technical acronyms & single-word proper nouns
+    out = out.replace(/\b([a-záéíóúüñ]{2,})\b/gi, (word) => {
+        const up = word.toUpperCase();
+        if (DISPLAY_ACRONYMS.has(up)) return up;
+        const low = word.toLowerCase();
+        if (DISPLAY_PROPER_NOUNS[low]) return DISPLAY_PROPER_NOUNS[low];
+        return word;
+    });
+
+    return out;
+}
 
 export const ALLOWED_REQUEST_MIME_TYPES = [
     'image/png',

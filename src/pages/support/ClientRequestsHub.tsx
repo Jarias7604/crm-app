@@ -11,8 +11,6 @@ import {
     Copy,
     ExternalLink,
     Search,
-    Bug,
-    Sparkles,
     Lock,
     Users,
     Send,
@@ -50,6 +48,7 @@ import {
     CLIENT_REQUEST_URGENCY_META,
     computePortalSatisfactionSummary,
     detectSimilarRequestPairs,
+    formatDisplayTitle,
     isNewClientRequest,
     slugifyPortalName,
     type ClientPortalAccount,
@@ -1034,29 +1033,29 @@ export default function ClientRequestsHub() {
 
             {activeTab === 'requests' ? (
                 <>
-                    {/* Row 2: Unified Lean Command Bar (Minimalist light enterprise aesthetic) */}
+                    {/* Row 2: Unified Lean Command Bar (Luxury minimalist enterprise aesthetic) */}
                     <div
                         data-testid="hub-lean-command-bar"
-                        className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-visible"
+                        className="bg-white border border-slate-200/75 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.025),0_4px_14px_rgba(15,23,42,0.02)] overflow-visible"
                     >
                         {/* Band A: Client Quick Switcher + Smart Contextual Signals */}
                         {accounts.length > 0 && (
-                            <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
-                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
+                                <div className="flex flex-wrap items-center gap-1 min-w-0">
                                     <button
                                         type="button"
                                         onClick={() => setAccountFilter('all')}
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer ${
                                             accountFilter === 'all'
-                                                ? 'bg-sky-50 border-sky-200/90 text-sky-900 font-semibold shadow-2xs'
-                                                : 'bg-transparent border-transparent text-slate-600 font-medium hover:bg-slate-100/80 hover:text-slate-900'
+                                                ? 'bg-sky-50 text-sky-900 font-semibold ring-1 ring-inset ring-sky-200/80'
+                                                : 'text-slate-500 font-medium hover:bg-slate-100/80 hover:text-slate-900'
                                         }`}
                                     >
                                         <span>Todas</span>
-                                        <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-semibold tabular-nums ${
+                                        <span className={`text-[11px] tabular-nums ${
                                             accountFilter === 'all'
-                                                ? 'bg-white border border-sky-200/70 text-sky-700'
-                                                : 'bg-slate-100 text-slate-500'
+                                                ? 'text-sky-700 font-semibold'
+                                                : 'text-slate-400'
                                         }`}>
                                             {requests.filter(r => r.status !== 'completed').length}
                                         </span>
@@ -1074,27 +1073,23 @@ export default function ClientRequestsHub() {
                                                 key={acc.id}
                                                 type="button"
                                                 onClick={() => setAccountFilter(active ? 'all' : acc.id)}
-                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all cursor-pointer ${
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer ${
                                                     active
-                                                        ? 'bg-sky-50 border-sky-200/90 text-sky-900 font-semibold shadow-2xs'
-                                                        : 'bg-transparent border-transparent text-slate-600 font-medium hover:bg-slate-100/80 hover:text-slate-900'
+                                                        ? 'bg-sky-50 text-sky-900 font-semibold ring-1 ring-inset ring-sky-200/80'
+                                                        : 'text-slate-500 font-medium hover:bg-slate-100/80 hover:text-slate-900'
                                                 }`}
                                             >
                                                 <span>{acc.name}</span>
-                                                <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-semibold tabular-nums ${
+                                                <span className={`text-[11px] tabular-nums ${
                                                     active
-                                                        ? 'bg-white border border-sky-200/70 text-sky-700'
-                                                        : 'bg-slate-100 text-slate-500'
+                                                        ? 'text-sky-700 font-semibold'
+                                                        : 'text-slate-400'
                                                 }`}>
                                                     {openCount}
                                                 </span>
                                                 {newCount > 0 && (
                                                     <span
-                                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${
-                                                            active
-                                                                ? 'bg-white border-teal-200/80 text-teal-700'
-                                                                : 'bg-teal-50/70 border-teal-200/70 text-teal-700'
-                                                        }`}
+                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-[10px] font-medium"
                                                         title={`${newCount} solicitud(es) nueva(s) sin atender`}
                                                     >
                                                         <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
@@ -1112,12 +1107,12 @@ export default function ClientRequestsHub() {
                                             type="button"
                                             data-testid="hub-duplicates-btn"
                                             onClick={() => setShowDuplicatesModal(true)}
-                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200/90 bg-white hover:bg-amber-50/60 hover:border-amber-200 text-slate-700 text-[11px] font-medium transition-all cursor-pointer"
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50/70 hover:bg-amber-50 text-amber-800 text-[11.5px] font-medium transition-colors cursor-pointer"
                                             title="Solicitudes similares detectadas para consolidar y evitar doble trabajo"
                                         >
                                             <GitMerge className="w-3 h-3 text-amber-600" />
                                             <span>Similares</span>
-                                            <span className="px-1.5 rounded bg-amber-50 border border-amber-200/70 text-amber-800 text-[10px] font-semibold tabular-nums">
+                                            <span className="font-semibold tabular-nums text-amber-900">
                                                 {duplicatePairs.length}
                                             </span>
                                         </button>
@@ -1128,10 +1123,10 @@ export default function ClientRequestsHub() {
                                             type="button"
                                             data-testid="hub-satisfaction-btn"
                                             onClick={() => setShowSatisfactionModal(true)}
-                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer ${
                                                 satisfactionSummary.lowRatingAlerts > 0
-                                                    ? 'bg-rose-50/70 border-rose-200/80 text-rose-700 hover:bg-rose-50'
-                                                    : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                                                    ? 'bg-rose-50 text-rose-700 hover:bg-rose-100/70'
+                                                    : 'bg-slate-100/80 text-slate-700 hover:bg-slate-100'
                                             }`}
                                             title="Ver calificaciones de entregas y encuestas 5 preguntas"
                                         >
@@ -1140,8 +1135,8 @@ export default function ClientRequestsHub() {
                                                 ? `${satisfactionSummary.avgDeliveryCsat}★ CSAT`
                                                 : `${satisfactionSummary.avgSurveyStars}★ Servicio`}
                                             {satisfactionSummary.npsScore !== null && (
-                                                <span className="px-1.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-700">
-                                                    NPS {satisfactionSummary.npsScore}
+                                                <span className="text-[10.5px] font-semibold text-slate-600">
+                                                    · NPS {satisfactionSummary.npsScore}
                                                 </span>
                                             )}
                                         </button>
@@ -1154,10 +1149,10 @@ export default function ClientRequestsHub() {
                                                 data-testid="hub-request-survey-btn"
                                                 disabled={requestingSurveyId === selectedAccount.id}
                                                 onClick={() => handleRequestSurveyForAccount(selectedAccount)}
-                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer ${
                                                     selectedAccount.survey_requested_at
-                                                        ? 'border-sky-200 bg-sky-50/80 text-sky-800 hover:bg-sky-50'
-                                                        : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700'
+                                                        ? 'bg-sky-50 text-sky-800 hover:bg-sky-100/70'
+                                                        : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700'
                                                 }`}
                                                 title="Muestra una invitación amable en el portal del cliente para responder la encuesta de 5 preguntas"
                                             >
@@ -1168,10 +1163,10 @@ export default function ClientRequestsHub() {
                                                 href={`/portal/solicitudes/${selectedAccount.slug}`}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-800 text-[11px] font-semibold transition-colors shrink-0"
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-medium transition-colors shrink-0"
                                                 title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
                                             >
-                                                <Presentation className="w-3 h-3 text-sky-600" />
+                                                <Presentation className="w-3 h-3 text-slate-300" />
                                                 Modo Reunión
                                             </a>
                                         </>
@@ -1181,20 +1176,20 @@ export default function ClientRequestsHub() {
                         )}
 
                         {/* Band B: 1-Click Status Tabs + Compact Search + Secondary Filters Popover */}
-                        <div className="px-3.5 py-2 bg-slate-50/60 rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1">
+                        <div className="px-4 py-2 bg-[#FAFBFD] rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-0.5">
                                 <button
                                     type="button"
                                     onClick={() => setStatusFilter('active')}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
                                         statusFilter === 'active'
-                                            ? 'bg-white border-slate-200/90 text-slate-900 font-semibold shadow-2xs'
-                                            : 'border-transparent text-slate-600 font-medium hover:bg-white/80 hover:text-slate-900'
+                                            ? 'bg-white text-slate-900 font-semibold shadow-2xs ring-1 ring-slate-200/80'
+                                            : 'text-slate-500 font-medium hover:bg-white/80 hover:text-slate-900'
                                     }`}
                                 >
                                     <span>Activas</span>
-                                    <span className={`tabular-nums px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                                        statusFilter === 'active' ? 'bg-slate-100 text-slate-800' : 'text-slate-500'
+                                    <span className={`tabular-nums text-[11px] ${
+                                        statusFilter === 'active' ? 'text-slate-700 font-semibold' : 'text-slate-400'
                                     }`}>
                                         {scopedRequests.filter(r => r.status !== 'completed').length}
                                     </span>
@@ -1204,18 +1199,16 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setStatusFilter(prev => (prev === 'new_incoming' ? 'active' : 'new_incoming'))}
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
                                             statusFilter === 'new_incoming'
-                                                ? 'bg-teal-50 border-teal-200/90 text-teal-900 font-semibold shadow-2xs'
-                                                : 'border-transparent text-slate-600 font-medium hover:bg-white/80 hover:text-slate-900'
+                                                ? 'bg-teal-50 text-teal-900 font-semibold ring-1 ring-teal-200/80'
+                                                : 'text-slate-500 font-medium hover:bg-white/80 hover:text-slate-900'
                                         }`}
                                         title="Solicitudes recién llegadas en las últimas 24h sin asignar ni gestionar"
                                     >
                                         <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                                         <span>Nuevas</span>
-                                        <span className={`font-semibold tabular-nums text-[10px] ${
-                                            statusFilter === 'new_incoming' ? 'text-teal-800' : 'text-teal-700'
-                                        }`}>
+                                        <span className="font-semibold tabular-nums text-[11px] text-teal-700">
                                             {kpis.nuevas}
                                         </span>
                                     </button>
@@ -1239,10 +1232,10 @@ export default function ClientRequestsHub() {
                                             key={k.key}
                                             type="button"
                                             onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
-                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
                                                 selected
-                                                    ? 'bg-white border-slate-200/90 text-slate-900 font-semibold shadow-2xs'
-                                                    : 'border-transparent text-slate-600 font-medium hover:bg-white/80 hover:text-slate-900'
+                                                    ? 'bg-white text-slate-900 font-semibold shadow-2xs ring-1 ring-slate-200/80'
+                                                    : 'text-slate-500 font-medium hover:bg-white/80 hover:text-slate-900'
                                             }`}
                                         >
                                             {k.isCheck ? (
@@ -1251,8 +1244,8 @@ export default function ClientRequestsHub() {
                                                 <span className={`w-1.5 h-1.5 rounded-full ${k.dot}`} />
                                             )}
                                             <span>{k.label}</span>
-                                            <span className={`font-semibold tabular-nums text-[10px] ${
-                                                selected ? 'text-slate-900' : 'text-slate-500'
+                                            <span className={`tabular-nums text-[11px] ${
+                                                selected ? 'text-slate-900 font-semibold' : 'text-slate-400'
                                             }`}>
                                                 {k.value}
                                             </span>
@@ -1261,13 +1254,13 @@ export default function ClientRequestsHub() {
                                 })}
                             </div>
 
-                            {/* Right: Search + Secondary Filters Popover (Lean: keeps rare filters 1 click away) */}
+                            {/* Right: Search + Secondary Filters Popover */}
                             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
                                 {moduleFilter !== 'all' && (
                                     <button
                                         type="button"
                                         onClick={() => setModuleFilter('all')}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/70"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/80"
                                         title="Quitar filtro de módulo"
                                     >
                                         <span className="max-w-[120px] truncate">{moduleFilter}</span>
@@ -1278,7 +1271,7 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setTypeFilter('all')}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/70"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/80"
                                         title="Quitar filtro de tipo"
                                     >
                                         <span>{typeFilter === 'bug' ? 'Solo Errores' : 'Solo Mejoras'}</span>
@@ -1289,7 +1282,7 @@ export default function ClientRequestsHub() {
                                     <button
                                         type="button"
                                         onClick={() => setOnlyMine(false)}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/70"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 text-sky-800 text-[11px] font-medium cursor-pointer hover:bg-sky-100/80"
                                         title="Quitar filtro Mis asignadas"
                                     >
                                         <span>Mis asignadas</span>
@@ -1304,7 +1297,7 @@ export default function ClientRequestsHub() {
                                         value={searchTerm}
                                         onChange={(e) => setSearchTerm(e.target.value)}
                                         placeholder="Buscar código, título o detalle..."
-                                        className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-400"
+                                        className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200/80 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/10 focus:border-slate-300 placeholder:text-slate-400"
                                     />
                                     {searchTerm && (
                                         <button
@@ -1323,10 +1316,10 @@ export default function ClientRequestsHub() {
                                         type="button"
                                         data-testid="hub-filters-popover-btn"
                                         onClick={() => setShowFiltersPopover(v => !v)}
-                                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
+                                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
                                             showFiltersPopover || activeSecondaryFiltersCount > 0
                                                 ? 'bg-sky-50 border-sky-200/90 text-sky-800 font-semibold'
-                                                : 'bg-white border-slate-200/90 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                                                : 'bg-white border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
                                         }`}
                                     >
                                         <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1470,9 +1463,9 @@ export default function ClientRequestsHub() {
                             )}
                         </div>
                     ) : (
-                        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-visible shadow-xs">
+                        <div className="bg-white border border-slate-200/75 rounded-2xl overflow-visible shadow-[0_1px_2px_rgba(15,23,42,0.025),0_4px_14px_rgba(15,23,42,0.02)]">
                             {/* Desktop Column Header (Lean + Dedicated Inline Responsable & Estado) */}
-                            <div className="hidden lg:grid lg:grid-cols-[44px_minmax(0,1fr)_82px_124px_76px_76px_156px] gap-2.5 items-center px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                            <div className="hidden lg:grid lg:grid-cols-[44px_minmax(0,1fr)_82px_124px_78px_78px_156px] gap-2.5 items-center px-5 py-2.5 bg-[#FAFBFD] border-b border-slate-100 rounded-t-2xl text-[10.5px] font-medium uppercase tracking-[0.06em] text-slate-400">
                                 <span>Orden</span>
                                 <span>{accountFilter === 'all' ? 'Solicitud · Empresa' : 'Solicitud'}</span>
                                 <span>Prioridad</span>
@@ -1482,7 +1475,7 @@ export default function ClientRequestsHub() {
                                 <span className="text-right">Estado</span>
                             </div>
 
-                            <div className="divide-y divide-slate-100">
+                            <div className="divide-y divide-slate-100/90">
                                 {filteredRequests.map((req) => {
                                     const st = CLIENT_REQUEST_STATUS_META[req.status];
                                     const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
@@ -1497,112 +1490,139 @@ export default function ClientRequestsHub() {
                                         <div
                                             key={req.id}
                                             onClick={() => openRequestDrawer(req)}
-                                            className={`group px-4 py-2 lg:px-4 lg:grid lg:grid-cols-[44px_minmax(0,1fr)_82px_124px_76px_76px_156px] lg:gap-2.5 lg:items-center flex flex-col gap-2 transition-colors cursor-pointer last:rounded-b-2xl ${
+                                            className={`group px-5 py-2.5 lg:grid lg:grid-cols-[44px_minmax(0,1fr)_82px_124px_78px_78px_156px] lg:gap-2.5 lg:items-center flex flex-col gap-2 hover:bg-slate-50/75 transition-colors cursor-pointer last:rounded-b-2xl ${
                                                 isAssigneeMenuOpen || isStatusMenuOpen ? 'relative z-30' : ''
-                                            } ${
-                                                isNew
-                                                    ? 'border-l-2 border-l-teal-500 hover:bg-slate-50/80'
-                                                    : req.status === 'ready_for_approval'
-                                                        ? 'border-l-2 border-l-teal-400/70 hover:bg-slate-50/80'
-                                                        : 'hover:bg-slate-50/80'
                                             }`}
                                         >
-                                            {/* Col 1: Order / Lock */}
+                                            {/* Col 1: Order / Soft Circular Lock */}
                                             <div className="flex items-center justify-between lg:justify-start shrink-0">
                                                 <div>
                                                     {req.status === 'queued' ? (
                                                         <span
-                                                            className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center tabular-nums ${
+                                                            className={`min-w-[26px] h-6 px-1.5 rounded-md text-[11.5px] flex items-center justify-center tabular-nums ${
                                                                 req.client_priority_rank === 1
-                                                                    ? 'bg-slate-900 text-white'
-                                                                    : 'bg-slate-100 text-slate-600'
+                                                                    ? 'bg-slate-900 text-white font-semibold'
+                                                                    : 'text-slate-400 font-medium'
                                                             }`}
                                                             title="Prioridad elegida por el cliente en su cola"
                                                         >
                                                             #{req.client_priority_rank}
                                                         </span>
                                                     ) : req.status === 'completed' ? (
-                                                        <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                                                        <span className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                                                            <CheckCircle2 className="w-4 h-4" />
+                                                        </span>
                                                     ) : (
                                                         <span
-                                                            className="w-7 h-6 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center"
+                                                            className={`w-7 h-7 rounded-full flex items-center justify-center ${
+                                                                req.status === 'ready_for_approval'
+                                                                    ? 'bg-teal-50/90 text-teal-600'
+                                                                    : req.status === 'in_progress'
+                                                                        ? 'bg-blue-50/90 text-blue-600'
+                                                                        : req.status === 'waiting_client'
+                                                                            ? 'bg-amber-50/90 text-amber-600'
+                                                                            : 'bg-slate-100/80 text-slate-400'
+                                                            }`}
                                                             title="Orden bloqueado (en curso)"
                                                         >
-                                                            <Lock className="w-3 h-3" />
+                                                            <Lock className="w-3.5 h-3.5" />
                                                         </span>
                                                     )}
                                                 </div>
-                                                <span className={`lg:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
+                                                <span className={`lg:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-medium ${st.badgeCls}`}>
                                                     <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
                                                     {st.label}
                                                 </span>
                                             </div>
 
-                                            {/* Col 2: Solicitud + Clean De-noised Metadata */}
+                                            {/* Col 2: Title-First Hero + Whisper-Clean Inline Metadata */}
                                             <div className="min-w-0">
-                                                <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                                                <p className="text-[13.5px] font-medium text-slate-900 group-hover:text-slate-950 leading-[1.38] line-clamp-2 tracking-[-0.005em] transition-colors">
+                                                    {formatDisplayTitle(req.title)}
+                                                </p>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11.5px] text-slate-400">
                                                     {isNew && (
-                                                        <span
-                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 text-[10px] font-semibold"
-                                                            title="Solicitud recién llegada — aún sin asignar ni gestionar"
-                                                        >
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                                                            Nueva
-                                                        </span>
+                                                        <>
+                                                            <span
+                                                                className="inline-flex items-center gap-1 text-teal-700 font-semibold"
+                                                                title="Solicitud recién llegada — aún sin asignar ni gestionar"
+                                                            >
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                                                                Nueva
+                                                            </span>
+                                                            <span className="text-slate-300">·</span>
+                                                        </>
                                                     )}
-                                                    <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                    <span className="font-mono text-[11px] text-slate-400">
                                                         {req.request_code}
                                                     </span>
                                                     {accountFilter === 'all' && (
-                                                        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                                                            {req.portal_account?.name || 'Cliente'}
-                                                        </span>
+                                                        <>
+                                                            <span className="text-slate-300">·</span>
+                                                            <span className="text-slate-600 font-medium">
+                                                                {req.portal_account?.name || 'Cliente'}
+                                                            </span>
+                                                        </>
                                                     )}
-                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
-                                                        {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                    <span className="text-slate-300">·</span>
+                                                    <span className={`inline-flex items-center gap-1 font-medium ${tp.textCls}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${tp.dotCls}`} />
                                                         {tp.shortLabel}
                                                     </span>
                                                     {req.module_name && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
-                                                            {req.module_name}
-                                                        </span>
+                                                        <>
+                                                            <span className="text-slate-300">·</span>
+                                                            <span className="text-slate-500">
+                                                                {req.module_name}
+                                                            </span>
+                                                        </>
                                                     )}
                                                     {req.requester_name && (
-                                                        <span className="text-[10px] text-slate-400 font-medium truncate max-w-[110px]" title={`Solicitó: ${req.requester_name}`}>
-                                                            · {req.requester_name}
-                                                        </span>
+                                                        <>
+                                                            <span className="text-slate-300">·</span>
+                                                            <span className="text-slate-400 truncate max-w-[110px]" title={`Solicitó: ${req.requester_name}`}>
+                                                                {req.requester_name}
+                                                            </span>
+                                                        </>
                                                     )}
                                                     {req.attachments?.length > 0 && (
-                                                        <span
-                                                            data-testid={`hub-att-badge-${req.request_code}`}
-                                                            title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
-                                                        >
-                                                            <Paperclip className="w-2.5 h-2.5" />
-                                                            {req.attachments.length}
-                                                        </span>
+                                                        <>
+                                                            <span className="text-slate-300">·</span>
+                                                            <span
+                                                                data-testid={`hub-att-badge-${req.request_code}`}
+                                                                title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                className="inline-flex items-center gap-1 text-slate-500 font-medium"
+                                                            >
+                                                                <Paperclip className="w-3 h-3 text-slate-400" />
+                                                                {req.attachments.length}
+                                                            </span>
+                                                        </>
                                                     )}
                                                     {(req.upvote_count || 0) > 0 && (
-                                                        <span
-                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
-                                                            title="Apoyos de otros usuarios del cliente (+1 También me afecta)"
-                                                        >
-                                                            <ThumbsUp className="w-2.5 h-2.5" />
-                                                            +{req.upvote_count}
-                                                        </span>
+                                                        <>
+                                                            <span className="text-slate-300">·</span>
+                                                            <span
+                                                                className="inline-flex items-center gap-0.5 text-sky-600 font-medium"
+                                                                title="Apoyos de otros usuarios del cliente (+1 También me afecta)"
+                                                            >
+                                                                <ThumbsUp className="w-3 h-3" />
+                                                                +{req.upvote_count}
+                                                            </span>
+                                                        </>
                                                     )}
                                                     {req.csat_rating && (
-                                                        <span
-                                                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${
-                                                                req.csat_rating <= 3
-                                                                    ? 'bg-rose-50/80 border-rose-200/80 text-rose-700'
-                                                                    : 'bg-amber-50/80 border-amber-200/80 text-amber-800'
-                                                            }`}
-                                                            title={`Calificación del cliente: ${req.csat_rating}/5`}
-                                                        >
-                                                            <Star className="w-2.5 h-2.5 fill-current" />
-                                                            {req.csat_rating}/5
-                                                        </span>
+                                                        <>
+                                                            <span className="text-slate-300">·</span>
+                                                            <span
+                                                                className={`inline-flex items-center gap-0.5 font-medium ${
+                                                                    req.csat_rating <= 3 ? 'text-rose-600' : 'text-amber-600'
+                                                                }`}
+                                                                title={`Calificación del cliente: ${req.csat_rating}/5`}
+                                                            >
+                                                                <Star className="w-3 h-3 fill-current" />
+                                                                {req.csat_rating}/5
+                                                            </span>
+                                                        </>
                                                     )}
                                                     {req.linked_ticket_id && (
                                                         <button
@@ -1611,7 +1631,7 @@ export default function ClientRequestsHub() {
                                                                 e.stopPropagation();
                                                                 navigate(`/support/tickets?ticket=${req.linked_ticket_id}`);
                                                             }}
-                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-700 text-[10px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-sky-50 text-slate-500 hover:text-sky-700 text-[10.5px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                                                             title="Abrir Ticket técnico sincronizado"
                                                         >
                                                             <Link2 className="w-2.5 h-2.5" />
@@ -1619,20 +1639,17 @@ export default function ClientRequestsHub() {
                                                         </button>
                                                     )}
                                                 </div>
-                                                <p className="text-[13px] font-medium text-slate-800 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">
-                                                    {req.title}
-                                                </p>
                                             </div>
 
-                                            {/* Col 3: Prioridad / Impacto */}
+                                            {/* Col 3: Prioridad (Linear-style unboxed dot + label) */}
                                             <div>
-                                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
+                                                <span className={`inline-flex items-center gap-1.5 text-[12px] ${urg.inlineCls}`}>
                                                     <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                     {urg.label}
                                                 </span>
                                             </div>
 
-                                            {/* Col 4: Responsable (1-Click Inline Assignee Picker) */}
+                                            {/* Col 4: Responsable (Clean Ghost 1-Click Inline Assignee Picker) */}
                                             <div className="relative" onClick={(e) => e.stopPropagation()}>
                                                 <button
                                                     type="button"
@@ -1646,30 +1663,30 @@ export default function ClientRequestsHub() {
                                                         )
                                                     }
                                                     title={assigneeName ? `Responsable: ${assigneeName} — clic para reasignar` : 'Clic para asignar responsable técnico'}
-                                                    className={`w-full max-w-[120px] inline-flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                                                    className={`w-full max-w-[120px] inline-flex items-center justify-between gap-1 px-2 py-1 -ml-1.5 rounded-lg text-[12px] transition-colors cursor-pointer ${
                                                         assigneeName
-                                                            ? 'bg-slate-50/90 border-slate-200/90 text-slate-700 font-medium hover:border-slate-300 hover:bg-white'
-                                                            : 'bg-white border-dashed border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-700 font-medium'
+                                                            ? 'text-slate-700 font-medium hover:bg-slate-100/90'
+                                                            : 'text-slate-400 hover:bg-slate-100/90 hover:text-slate-700 font-normal'
                                                     }`}
                                                 >
                                                     <span className="inline-flex items-center gap-1.5 min-w-0">
                                                         {assigneeName ? (
-                                                            <span className="w-4 h-4 rounded-full bg-slate-200 text-slate-700 font-semibold text-[9px] flex items-center justify-center shrink-0">
+                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-medium text-[10px] flex items-center justify-center shrink-0">
                                                                 {assigneeName.slice(0, 1).toUpperCase()}
                                                             </span>
                                                         ) : (
-                                                            <UserCheck className="w-3 h-3 shrink-0 opacity-65" />
+                                                            <UserCheck className="w-3.5 h-3.5 shrink-0 opacity-50" />
                                                         )}
                                                         <span className="truncate">{assigneeShort || 'Asignar'}</span>
                                                     </span>
-                                                    <ChevronDown className="w-3 h-3 opacity-50 shrink-0" />
+                                                    <ChevronDown className="w-3 h-3 opacity-25 group-hover:opacity-60 shrink-0 transition-opacity" />
                                                 </button>
                                                 {isAssigneeMenuOpen && (
                                                     <div
                                                         data-testid="hub-inline-assignee-menu"
-                                                        className="absolute left-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-[80] max-h-60 overflow-y-auto"
+                                                        className="absolute left-0 mt-1.5 w-52 bg-white border border-slate-200/90 rounded-xl shadow-lg py-1.5 z-[80] max-h-60 overflow-y-auto"
                                                     >
-                                                        <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                        <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                                                             Responsable técnico
                                                         </p>
                                                         <button
@@ -1703,25 +1720,25 @@ export default function ClientRequestsHub() {
                                             </div>
 
                                             {/* Col 5: Solicitada */}
-                                            <div className="text-xs whitespace-nowrap">
+                                            <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                 <span className="lg:hidden text-slate-400 mr-1">Solicitada:</span>
                                                 {req.requested_at ? (
-                                                    <span className="text-slate-600 font-medium">{formatDateShort(req.requested_at)}</span>
+                                                    <span className="text-slate-500">{formatDateShort(req.requested_at)}</span>
                                                 ) : (
                                                     <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                 )}
                                             </div>
 
                                             {/* Col 6: Entrega estimada */}
-                                            <div className="text-xs whitespace-nowrap">
+                                            <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                 {req.due_date ? (
-                                                    <span className="font-semibold text-slate-800">{formatDateShort(req.due_date)}</span>
+                                                    <span className="font-medium text-slate-700">{formatDateShort(req.due_date)}</span>
                                                 ) : (
                                                     <span className="text-slate-300" title="Fecha de entrega por definir">—</span>
                                                 )}
                                             </div>
 
-                                            {/* Col 7: Estado (1-Click Inline Status Picker) + Hover Drawer Cue */}
+                                            {/* Col 7: Estado (Soft Borderless 1-Click Inline Status Picker) + Hover Drawer Cue */}
                                             <div
                                                 className="hidden lg:flex justify-end items-center gap-1 relative"
                                                 onClick={(e) => e.stopPropagation()}
@@ -1738,7 +1755,7 @@ export default function ClientRequestsHub() {
                                                         )
                                                     }
                                                     title="Clic para cambiar estado rápidamente"
-                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap transition-all hover:ring-2 hover:ring-slate-900/5 cursor-pointer ${st.badgeCls}`}
+                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-all hover:brightness-95 cursor-pointer ${st.badgeCls}`}
                                                 >
                                                     {isSavingRow ? (
                                                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -2023,7 +2040,7 @@ export default function ClientRequestsHub() {
                                         {CLIENT_REQUEST_TYPE_META[selectedReq.request_type].label}
                                     </span>
                                 </div>
-                                <h2 className="text-base font-bold text-slate-900 leading-snug">{selectedReq.title}</h2>
+                                <h2 className="text-base font-semibold text-slate-900 leading-snug tracking-[-0.01em]">{formatDisplayTitle(selectedReq.title)}</h2>
                                 <p className="text-[11px] text-slate-500 mt-1">
                                     Solicitó: <strong className="text-slate-700 font-semibold">{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {selectedReq.requested_at ? formatDateShort(selectedReq.requested_at) : 'Sin fecha'}
                                 </p>

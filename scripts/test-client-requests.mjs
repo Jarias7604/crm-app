@@ -767,4 +767,25 @@ test('Argoz Excel exact fidelity: null requested_at ("Sin fecha"), verbatim titl
     assert.match(hubSrc, /hubModuleCounts/);
     assert.match(hubSrc, /hubTypeCounts/);
     assert.match(hubSrc, /data-custom-select-portal="true"/);
+
+    // 7. Non-destructive display title formatter (softens ALL-CAPS without losing a single word/code/acronym)
+    assert.equal(
+        mod.formatDisplayTitle('EN LA EMISION DE LOS DTE, EN LA VISUALIZACION DE LOS PDF OBSERVAMOS QUE ESTA COLOCANDO EL CODIGO'),
+        'En la emision de los DTE, en la visualizacion de los PDF observamos que esta colocando el codigo'
+    );
+    assert.equal(
+        mod.formatDisplayTitle('REPORTE DE SUJETOS EXCLUIDOS (ANEXO 5)'),
+        'Reporte de sujetos excluidos (Anexo 5)'
+    );
+    assert.equal(
+        mod.formatDisplayTitle('EN EL REPORTE DE VENTAS PERSONALIZADOS MUESTRA VENTAS CON CODIGO DE PROYECTO 539, 540 Y 541'),
+        'En el reporte de ventas personalizados muestra ventas con codigo de proyecto 539, 540 y 541'
+    );
+    // Mixed-case user titles remain 100% untouched
+    assert.equal(
+        mod.formatDisplayTitle('Descarga Masiva de PDF y JSON por Proyecto'),
+        'Descarga Masiva de PDF y JSON por Proyecto'
+    );
+    assert.match(portalSrc, /formatDisplayTitle\(/);
+    assert.match(hubSrc, /formatDisplayTitle\(/);
 });

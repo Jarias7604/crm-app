@@ -44,6 +44,7 @@ import {
     EXECUTIVE_SURVEY_PILLARS,
     canClientEditRequest,
     findSimilarClientRequests,
+    formatDisplayTitle,
     getClientVisibleSteps,
     moveQueueItemToTop,
     partitionClientRequests,
@@ -1369,7 +1370,7 @@ export default function ClientRequestsPortal() {
         !visibleSections.onlyAttention &&
         (inWorkItems.length > 0 || effectiveSectionFilter === 'in_progress');
     // Shared exact column tracks across ALL Portal tables for laser-straight vertical alignment
-    const PORTAL_GRID_COLS = 'md:grid md:grid-cols-[58px_minmax(0,1fr)_90px_92px_82px_82px_148px] md:gap-2.5 md:items-center';
+    const PORTAL_GRID_COLS = 'md:grid md:grid-cols-[54px_minmax(0,1fr)_88px_92px_82px_84px_150px] md:gap-2.5 md:items-center';
 
     const toggleSectionPill = (target: 'in_progress' | 'queued' | 'attention') => {
         if (activeTab === 'active' && sectionFilter === target) {
@@ -1402,25 +1403,25 @@ export default function ClientRequestsPortal() {
                     : `Bienvenido al centro de solicitudes de ${portalInfo.name}. Reporta errores o solicita mejoras pegando capturas directo con Ctrl + V.`;
 
     return (
-        <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+        <div className="min-h-screen bg-[#F7F8FA] text-slate-900 antialiased">
             {/* Executive Solid Deep Navy Top Header (crisp framing, zero AI purple gradients) */}
-            <header className="sticky top-0 z-30 bg-[#0F172A] text-white border-b border-slate-800/90 shadow-[0_2px_12px_rgba(15,23,42,0.12)]">
+            <header className="sticky top-0 z-30 bg-[#0B1220] text-white border-b border-white/[0.08] shadow-[0_1px_12px_rgba(11,18,32,0.14)]">
                 <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-semibold text-xs tracking-tight shrink-0">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h1 className="text-sm sm:text-[15px] font-bold text-white truncate tracking-tight">
+                                <h1 className="text-sm sm:text-[15px] font-semibold text-white truncate tracking-[-0.01em]">
                                     {portalInfo.name}
                                 </h1>
-                                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700/80 text-slate-300 text-[10px] font-semibold tracking-wide">
+                                <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-white/[0.08] text-slate-300 text-[10px] font-medium tracking-wide">
                                     {portalInfo.software_name}
                                 </span>
                             </div>
                             <p className="text-[11px] text-slate-400 truncate">
-                                Portal de Solicitudes · <span className="font-medium text-slate-100">{user.full_name}</span>
+                                Portal de Solicitudes · <span className="font-medium text-slate-200">{user.full_name}</span>
                             </p>
                         </div>
                     </div>
@@ -1431,21 +1432,21 @@ export default function ClientRequestsPortal() {
                                 <button
                                     type="button"
                                     onClick={() => setShowTeammates(v => !v)}
-                                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700/80 bg-slate-800/60 hover:bg-slate-800 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
                                     title="Personas de tu empresa con acceso a este tablero"
                                 >
                                     <Users className="w-3.5 h-3.5 text-slate-400" />
                                     {teammates.length} en tu equipo
                                 </button>
                                 {showTeammates && (
-                                    <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 border border-slate-200 rounded-xl shadow-lg p-3.5 z-40">
-                                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+                                    <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 border border-slate-200/90 rounded-xl shadow-lg p-3.5 z-40">
+                                        <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
                                             Acceso compartido ({portalInfo.name})
                                         </p>
                                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
                                             {teammates.map(tm => (
                                                 <div key={tm.id} className="text-xs py-1 border-b border-slate-100 last:border-0">
-                                                    <p className="font-semibold text-slate-800">{tm.full_name}</p>
+                                                    <p className="font-medium text-slate-800">{tm.full_name}</p>
                                                     <p className="text-[11px] text-slate-400 truncate">{tm.email}</p>
                                                 </div>
                                             ))}
@@ -1460,16 +1461,16 @@ export default function ClientRequestsPortal() {
                             data-testid="portal-open-survey-btn"
                             onClick={() => setShowSurveyModal(true)}
                             title="Evaluar experiencia de servicio (5 preguntas rápidas)"
-                            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                                 portalInfo.survey_requested_at
-                                    ? 'border-amber-400/35 bg-amber-400/15 hover:bg-amber-400/20 text-amber-100'
-                                    : 'border-transparent bg-transparent hover:bg-slate-800/80 text-slate-300 hover:text-white'
+                                    ? 'bg-amber-400/15 hover:bg-amber-400/20 text-amber-100 ring-1 ring-inset ring-amber-400/30'
+                                    : 'bg-transparent hover:bg-white/[0.08] text-slate-300 hover:text-white'
                             }`}
                         >
-                            <Star className={`w-3.5 h-3.5 ${portalInfo.survey_requested_at ? 'text-amber-300 fill-amber-300' : 'text-amber-300/85'}`} />
+                            <Star className={`w-3.5 h-3.5 ${portalInfo.survey_requested_at ? 'text-amber-300 fill-amber-300' : 'text-amber-300/80'}`} />
                             <span className="hidden lg:inline">Evaluar servicio</span>
                             {portalInfo.survey_requested_at && (
-                                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0F172A]" />
+                                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0B1220]" />
                             )}
                         </button>
 
@@ -1478,7 +1479,7 @@ export default function ClientRequestsPortal() {
                             onClick={() => syncPortalNow(true)}
                             disabled={refreshingBoard}
                             title="Actualizar estado de solicitudes"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-700/80 bg-slate-800/60 hover:bg-slate-800 text-slate-200 hover:text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-slate-200 hover:text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
                         >
                             <RotateCcw className={`w-3.5 h-3.5 text-slate-400 ${refreshingBoard ? 'animate-spin text-sky-400' : ''}`} />
                             <span className="hidden md:inline">Actualizar</span>
@@ -1487,16 +1488,16 @@ export default function ClientRequestsPortal() {
                         <button
                             type="button"
                             onClick={() => setShowNewModal(true)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs sm:text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 text-xs sm:text-[13px] font-semibold transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.2)] cursor-pointer"
                         >
-                            <Plus className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                             <span>Nueva solicitud</span>
                         </button>
 
                         <button
                             type="button"
                             onClick={handleLogout}
-                            className="p-2 rounded-xl border border-slate-700/80 bg-slate-800/40 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-400 hover:text-white transition-colors cursor-pointer"
                             title="Cerrar sesión"
                         >
                             <LogOut className="w-4 h-4" />
@@ -1506,19 +1507,19 @@ export default function ClientRequestsPortal() {
             </header>
 
             {/* Main Container */}
-            <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 sm:py-4 space-y-3.5">
+            <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-4">
                 {/* Optional On-Demand 5-Question Survey Invite Banner (only when requested by provider) */}
                 {portalInfo.survey_requested_at && !surveyBannerDismissed && (
                     <div
                         data-testid="portal-survey-invite-banner"
-                        className="bg-white border border-slate-200/90 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
+                        className="bg-white border border-slate-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.025)]"
                     >
                         <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
+                            <span className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                                 <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
                             </span>
-                            <p className="text-xs text-slate-700 leading-snug">
-                                <strong className="text-slate-900">¿Cómo vamos con tu servicio?</strong>{' '}
+                            <p className="text-xs text-slate-600 leading-snug">
+                                <strong className="text-slate-900 font-semibold">¿Cómo vamos con tu servicio?</strong>{' '}
                                 Tu opinión en 5 preguntas rápidas (40 seg) nos ayuda a mejorar cada entrega para {portalInfo.name}.
                             </p>
                         </div>
@@ -1526,7 +1527,7 @@ export default function ClientRequestsPortal() {
                             <button
                                 type="button"
                                 onClick={() => setShowSurveyModal(true)}
-                                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer"
                             >
                                 Responder ahora
                             </button>
@@ -1542,257 +1543,274 @@ export default function ClientRequestsPortal() {
                     </div>
                 )}
 
-                {/* Unified Elevated Command Bar: Greeting + Inline Counters + Filters (Clean light minimalism) */}
-                <div className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden">
-                    {/* Row 1: Guided Context + Inline Status Counters */}
-                    <div className="px-4 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-slate-100">
-                        <p className="text-[13px] text-slate-600 leading-snug">
-                            <span className="font-semibold text-slate-900">Hola, {firstName}.</span>{' '}
+                {/* Open Editorial Hero Strip + Unified Architectural Status Capsule */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-0.5">
+                    <div className="min-w-0">
+                        <h2 className="text-[17px] font-semibold text-slate-900 tracking-[-0.015em] leading-snug">
+                            Hola, {firstName}
+                        </h2>
+                        <p className="text-[13px] text-slate-500 leading-snug mt-0.5">
                             {guidedSummaryText}
                         </p>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0" data-testid="portal-status-pills">
-                            {attentionCount > 0 && (
-                                <button
-                                    type="button"
-                                    data-testid="portal-pill-attention"
-                                    onClick={() => toggleSectionPill('attention')}
-                                    aria-pressed={activeTab === 'active' && sectionFilter === 'attention'}
-                                    title="Filtrar entregas que requieren tu aprobación o respuesta"
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
-                                        activeTab === 'active' && sectionFilter === 'attention'
-                                            ? 'bg-teal-50 border-teal-200/90 text-teal-900 font-semibold shadow-2xs'
-                                            : 'bg-white border-slate-200/80 hover:border-teal-200 hover:bg-teal-50/50 text-slate-600 font-medium'
-                                    }`}
-                                >
-                                    <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                                    <span className="font-semibold tabular-nums text-slate-900">{attentionCount}</span> {attentionPillLabel}
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                data-testid="portal-pill-in-progress"
-                                onClick={() => toggleSectionPill('in_progress')}
-                                aria-pressed={activeTab === 'active' && sectionFilter === 'in_progress'}
-                                title="Filtrar solicitudes que el equipo está desarrollando"
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
-                                    activeTab === 'active' && sectionFilter === 'in_progress'
-                                        ? 'bg-blue-50 border-blue-200/90 text-blue-900 font-semibold shadow-2xs'
-                                        : 'bg-white border-slate-200/80 hover:border-blue-200 hover:bg-blue-50/40 text-slate-600 font-medium'
-                                }`}
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                                <span className="font-semibold tabular-nums text-slate-900">{inWorkCount}</span> en progreso
-                            </button>
-                            <button
-                                type="button"
-                                data-testid="portal-pill-queued"
-                                onClick={() => toggleSectionPill('queued')}
-                                aria-pressed={activeTab === 'active' && sectionFilter === 'queued'}
-                                title="Filtrar tu cola pendiente editable"
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
-                                    activeTab === 'active' && sectionFilter === 'queued'
-                                        ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold shadow-2xs'
-                                        : 'bg-white border-slate-200/80 hover:border-slate-300 hover:bg-slate-50 text-slate-600 font-medium'
-                                }`}
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                                <span className="font-semibold tabular-nums text-slate-900">{queued.length}</span> en cola
-                            </button>
-                            <button
-                                type="button"
-                                data-testid="portal-pill-completed"
-                                onClick={toggleCompletedPill}
-                                aria-pressed={activeTab === 'completed'}
-                                title="Ver historial de solicitudes cerradas y aprobadas"
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
-                                    activeTab === 'completed'
-                                        ? 'bg-emerald-50 border-emerald-200/90 text-emerald-900 font-semibold shadow-2xs'
-                                        : 'bg-white border-slate-200/80 hover:border-emerald-200 hover:bg-emerald-50/40 text-slate-600 font-medium'
-                                }`}
-                            >
-                                <Check className="w-3 h-3 text-emerald-600" />
-                                <span className="font-semibold tabular-nums text-slate-900">{completed.length}</span> completadas
-                            </button>
-                        </div>
                     </div>
 
-                    {/* Row 2: Tabs + Type Filter + Search */}
-                    <div className="px-4 py-1.5 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 self-start">
-                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/60">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActiveTab('active');
-                                        setSectionFilter('all');
-                                    }}
-                                    className={`px-3.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                        activeTab === 'active'
-                                            ? 'bg-white text-slate-900 shadow-2xs'
-                                            : 'text-slate-500 hover:text-slate-900'
-                                    }`}
-                                >
-                                    Activas ({activeCount})
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActiveTab('completed');
-                                        setSectionFilter('all');
-                                    }}
-                                    className={`px-3.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                        activeTab === 'completed'
-                                            ? 'bg-white text-slate-900 shadow-2xs'
-                                            : 'text-slate-500 hover:text-slate-900'
-                                    }`}
-                                >
-                                    Completadas ({completed.length})
-                                </button>
-                            </div>
+                    <div
+                        className="inline-flex flex-wrap items-center gap-0.5 bg-white border border-slate-200/80 rounded-xl p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)] self-start lg:self-auto shrink-0"
+                        data-testid="portal-status-pills"
+                    >
+                        {attentionCount > 0 && (
+                            <button
+                                type="button"
+                                data-testid="portal-pill-attention"
+                                onClick={() => toggleSectionPill('attention')}
+                                aria-pressed={activeTab === 'active' && sectionFilter === 'attention'}
+                                title="Filtrar entregas que requieren tu aprobación o respuesta"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
+                                    activeTab === 'active' && sectionFilter === 'attention'
+                                        ? 'bg-teal-50 text-teal-900 font-semibold'
+                                        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                                }`}
+                            >
+                                <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                                <span className="font-semibold tabular-nums text-slate-900">{attentionCount}</span>
+                                <span>{attentionPillLabel}</span>
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            data-testid="portal-pill-in-progress"
+                            onClick={() => toggleSectionPill('in_progress')}
+                            aria-pressed={activeTab === 'active' && sectionFilter === 'in_progress'}
+                            title="Filtrar solicitudes que el equipo está desarrollando"
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
+                                activeTab === 'active' && sectionFilter === 'in_progress'
+                                    ? 'bg-blue-50 text-blue-900 font-semibold'
+                                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                            }`}
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                            <span className="font-semibold tabular-nums text-slate-900">{inWorkCount}</span>
+                            <span>en progreso</span>
+                        </button>
+                        <button
+                            type="button"
+                            data-testid="portal-pill-queued"
+                            onClick={() => toggleSectionPill('queued')}
+                            aria-pressed={activeTab === 'active' && sectionFilter === 'queued'}
+                            title="Filtrar tu cola pendiente editable"
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
+                                activeTab === 'active' && sectionFilter === 'queued'
+                                    ? 'bg-slate-100 text-slate-900 font-semibold'
+                                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                            }`}
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                            <span className="font-semibold tabular-nums text-slate-900">{queued.length}</span>
+                            <span>en cola</span>
+                        </button>
+                        <span className="hidden sm:block h-3.5 w-px bg-slate-200/80 mx-0.5" />
+                        <button
+                            type="button"
+                            data-testid="portal-pill-completed"
+                            onClick={toggleCompletedPill}
+                            aria-pressed={activeTab === 'completed'}
+                            title="Ver historial de solicitudes cerradas y aprobadas"
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] transition-all cursor-pointer ${
+                                activeTab === 'completed'
+                                    ? 'bg-emerald-50 text-emerald-900 font-semibold'
+                                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                            }`}
+                        >
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span className="font-semibold tabular-nums text-slate-900">{completed.length}</span>
+                            <span>completadas</span>
+                        </button>
+                    </div>
+                </div>
 
-                            {activeTab === 'active' && sectionFilter !== 'all' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSectionFilter('all')}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 hover:bg-sky-100/70 text-[11px] font-medium transition-colors cursor-pointer"
-                                    title="Quitar filtro y mostrar todas las activas"
-                                >
-                                    <span>
-                                        {sectionFilter === 'in_progress'
-                                            ? 'Viendo: Solo en progreso'
-                                            : sectionFilter === 'queued'
-                                                ? 'Viendo: Solo en cola'
-                                                : `Viendo: ${attentionPillLabel}`}
-                                    </span>
-                                    <X className="w-3 h-3" />
-                                </button>
-                            )}
+                {/* Single Airy Filter & Navigation Toolbar (Zero nested box clutter) */}
+                <div className="bg-white border border-slate-200/75 rounded-xl px-2.5 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.025)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
+                        <div className="inline-flex items-center gap-0.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveTab('active');
+                                    setSectionFilter('all');
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                                    activeTab === 'active'
+                                        ? 'bg-slate-100 text-slate-900 font-semibold'
+                                        : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-medium'
+                                }`}
+                            >
+                                <span>Activas</span>
+                                <span className={`text-[11px] tabular-nums ${activeTab === 'active' ? 'text-slate-600' : 'text-slate-400'}`}>
+                                    {activeCount}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveTab('completed');
+                                    setSectionFilter('all');
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                                    activeTab === 'completed'
+                                        ? 'bg-slate-100 text-slate-900 font-semibold'
+                                        : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-medium'
+                                }`}
+                            >
+                                <span>Completadas</span>
+                                <span className={`text-[11px] tabular-nums ${activeTab === 'completed' ? 'text-slate-600' : 'text-slate-400'}`}>
+                                    {completed.length}
+                                </span>
+                            </button>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex items-center rounded-xl bg-slate-200/60 p-0.5 text-xs">
-                                {(
-                                    [
-                                        ['all', 'Todas', portalTypeCounts.all],
-                                        ['bug', 'Errores', portalTypeCounts.bug],
-                                        ['feature', 'Mejoras', portalTypeCounts.feature],
-                                    ] as const
-                                ).map(([k, lbl, cnt]) => (
-                                    <button
-                                        key={k}
-                                        type="button"
-                                        onClick={() => setTypeFilter(k)}
-                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                                            typeFilter === k
-                                                ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                                                : 'text-slate-500 hover:text-slate-900'
-                                        }`}
-                                    >
-                                        <span>{lbl}</span>
-                                        <span className={`text-[10px] font-semibold tabular-nums ${typeFilter === k ? 'text-sky-600' : 'text-slate-400'}`}>
-                                            {cnt}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
+                        {activeTab === 'active' && sectionFilter !== 'all' && (
+                            <button
+                                type="button"
+                                onClick={() => setSectionFilter('all')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 hover:bg-sky-100/80 text-[11px] font-medium transition-colors cursor-pointer"
+                                title="Quitar filtro y mostrar todas las activas"
+                            >
+                                <span>
+                                    {sectionFilter === 'in_progress'
+                                        ? 'Viendo: Solo en progreso'
+                                        : sectionFilter === 'queued'
+                                            ? 'Viendo: Solo en cola'
+                                            : `Viendo: ${attentionPillLabel}`}
+                                </span>
+                                <X className="w-3 h-3" />
+                            </button>
+                        )}
+                    </div>
 
-                            {availableModules.length >= 2 && (
-                                <div className="w-52" data-testid="portal-module-filter">
-                                    <CustomSelect
-                                        value={moduleFilter}
-                                        onChange={setModuleFilter}
-                                        searchable={availableModules.length >= 7}
-                                        buttonClassName="w-full h-8 flex items-center justify-between gap-1.5 bg-white border border-slate-200/90 hover:border-sky-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
-                                        options={[
-                                            { value: 'all', label: 'Todos los módulos', badge: portalModuleCounts.total },
-                                            ...availableModules.map((mod) => ({
-                                                value: mod,
-                                                label: mod,
-                                                badge: portalModuleCounts.map.get(mod) || 0,
-                                            })),
-                                        ]}
-                                    />
-                                </div>
-                            )}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-0.5 text-xs">
+                            {(
+                                [
+                                    ['all', 'Todas', portalTypeCounts.all],
+                                    ['bug', 'Errores', portalTypeCounts.bug],
+                                    ['feature', 'Mejoras', portalTypeCounts.feature],
+                                ] as const
+                            ).map(([k, lbl, cnt]) => (
+                                <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => setTypeFilter(k)}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                                        typeFilter === k
+                                            ? 'bg-slate-100 text-slate-900 font-semibold'
+                                            : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-medium'
+                                    }`}
+                                >
+                                    <span>{lbl}</span>
+                                    <span className={`text-[11px] tabular-nums ${typeFilter === k ? 'text-sky-600 font-semibold' : 'text-slate-400'}`}>
+                                        {cnt}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
 
-                            <div className="relative flex-1 sm:w-56">
-                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                                <input
-                                    type="text"
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    placeholder="Buscar por código o título..."
-                                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/15 focus:border-sky-400"
+                        <span className="hidden sm:block h-4 w-px bg-slate-200/80" />
+
+                        {availableModules.length >= 2 && (
+                            <div className="w-52" data-testid="portal-module-filter">
+                                <CustomSelect
+                                    value={moduleFilter}
+                                    onChange={setModuleFilter}
+                                    searchable={availableModules.length >= 7}
+                                    buttonClassName="w-full h-8 flex items-center justify-between gap-1.5 bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/70 hover:border-slate-300 rounded-lg px-2.5 text-xs text-left transition-all cursor-pointer"
+                                    options={[
+                                        { value: 'all', label: 'Todos los módulos', badge: portalModuleCounts.total },
+                                        ...availableModules.map((mod) => ({
+                                            value: mod,
+                                            label: mod,
+                                            badge: portalModuleCounts.map.get(mod) || 0,
+                                        })),
+                                    ]}
                                 />
                             </div>
+                        )}
+
+                        <div className="relative flex-1 sm:w-56">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                            <input
+                                type="text"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                placeholder="Buscar por código o título..."
+                                className="w-full h-8 pl-8 pr-3 text-xs bg-slate-50/80 hover:bg-slate-100/70 focus:bg-white border border-transparent focus:border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/10 transition-all placeholder:text-slate-400"
+                            />
                         </div>
                     </div>
                 </div>
 
                 {loadingBoard ? (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-16 flex items-center justify-center">
+                    <div className="bg-white border border-slate-200/75 rounded-2xl p-16 flex items-center justify-center">
                         <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
                     </div>
                 ) : !visibleSections.showCompleted ? (
-                    <div className="space-y-4">
+                    <div className="space-y-5">
                         {/* ZONE 1A: REQUIEREN TU APROBACIÓN / RESPUESTA (CLIENT ACTION REQUIRED) */}
                         {showAttentionSection && (
-                            <section className="space-y-1.5" data-testid="portal-attention-section">
+                            <section className="space-y-2" data-testid="portal-attention-section">
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="w-5 h-5 rounded-md bg-teal-50 border border-teal-200/70 text-teal-700 flex items-center justify-center">
-                                            <CheckCircle2 className="w-3 h-3" />
-                                        </span>
-                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />
+                                        <h3 className="text-[13px] font-semibold text-slate-900 tracking-[-0.01em]">
                                             {approvalCount > 0 && waitingCount === 0
-                                                ? `Requieren tu aprobación (${attentionItems.length})`
-                                                : `Requieren tu atención (${attentionItems.length})`}
-                                        </h2>
-                                    </div>
-                                    <div className="flex items-center gap-2.5">
-                                        <span className="text-[11px] text-slate-500 hidden sm:inline">
-                                            Haz clic en una fila para probar y aprobar
+                                                ? 'Requieren tu aprobación'
+                                                : 'Requieren tu atención'}
+                                        </h3>
+                                        <span className="px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-[11px] font-semibold tabular-nums leading-none">
+                                            {attentionItems.length}
                                         </span>
-                                        {effectiveSectionFilter === 'all' && attentionItems.length > 0 && (
-                                            <button
-                                                type="button"
-                                                data-testid="portal-toggle-attention-collapse"
-                                                onClick={() => setAttentionCollapsed(v => !v)}
-                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
-                                            >
-                                                {attentionCollapsed ? (
-                                                    <>
-                                                        Ver las {attentionItems.length}
-                                                        <ChevronDown className="w-3 h-3" />
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        Ocultar
-                                                        <ChevronUp className="w-3 h-3" />
-                                                    </>
-                                                )}
-                                            </button>
-                                        )}
+                                        <span className="text-[12px] text-slate-400 hidden sm:inline truncate">
+                                            · Haz clic en una fila para probar y aprobar
+                                        </span>
                                     </div>
+                                    {effectiveSectionFilter === 'all' && attentionItems.length > 0 && (
+                                        <button
+                                            type="button"
+                                            data-testid="portal-toggle-attention-collapse"
+                                            onClick={() => setAttentionCollapsed(v => !v)}
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/50 text-[12px] font-medium transition-colors cursor-pointer"
+                                        >
+                                            {attentionCollapsed ? (
+                                                <>
+                                                    Ver las {attentionItems.length}
+                                                    <ChevronDown className="w-3.5 h-3.5" />
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Ocultar
+                                                    <ChevronUp className="w-3.5 h-3.5" />
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
                                 </div>
 
                                 {attentionItems.length === 0 ? (
                                     <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-8 text-center">
-                                        <p className="text-sm font-semibold text-slate-700">
+                                        <p className="text-sm font-medium text-slate-700">
                                             No tienes solicitudes pendientes de tu aprobación.
                                         </p>
                                         <button
                                             type="button"
                                             onClick={() => setSectionFilter('all')}
-                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer"
                                         >
                                             Ver todas las activas ({activeCount})
                                         </button>
                                     </div>
                                 ) : !attentionCollapsed ? (
-                                    <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                                    <div className="bg-white border border-slate-200/75 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.025),0_4px_14px_rgba(15,23,42,0.02)]">
                                         {/* Desktop Table Header — Shared Exact Grid Rails */}
-                                        <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
+                                        <div className={`hidden ${PORTAL_GRID_COLS} px-5 py-2.5 bg-[#FAFBFD] border-b border-slate-100 text-[10.5px] font-medium uppercase tracking-[0.06em] text-slate-400`}>
                                             <span>Orden</span>
                                             <span>Solicitud</span>
                                             <span>Prioridad</span>
@@ -1801,7 +1819,7 @@ export default function ClientRequestsPortal() {
                                             <span>Entrega est.</span>
                                             <span className="text-right">Acción</span>
                                         </div>
-                                        <div className="divide-y divide-slate-100">
+                                        <div className="divide-y divide-slate-100/90">
                                             {attentionItems.map((req) => {
                                                 const st = CLIENT_REQUEST_STATUS_META[req.status];
                                                 const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
@@ -1811,105 +1829,105 @@ export default function ClientRequestsPortal() {
                                                     <div
                                                         key={req.id}
                                                         onClick={() => setSelectedRequestId(req.id)}
-                                                        className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 border-l-2 hover:bg-slate-50/80 transition-colors cursor-pointer ${
-                                                            needsReply
-                                                                ? 'border-l-amber-400'
-                                                                : 'border-l-teal-500/80'
-                                                        }`}
+                                                        className={`group px-5 py-2.5 ${PORTAL_GRID_COLS} flex flex-col gap-2 hover:bg-slate-50/75 transition-colors cursor-pointer`}
                                                     >
-                                                        {/* Col 1: Lock */}
+                                                        {/* Col 1: Soft Borderless Status Glyph */}
                                                         <div className="flex items-center justify-between md:justify-start">
                                                             <div
-                                                                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
+                                                                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
                                                                     needsReply
-                                                                        ? 'bg-amber-50/80 text-amber-600 border-amber-200/70'
-                                                                        : 'bg-teal-50/80 text-teal-700 border-teal-200/70'
+                                                                        ? 'bg-amber-50 text-amber-600'
+                                                                        : 'bg-teal-50/90 text-teal-600'
                                                                 }`}
                                                                 title={needsReply ? 'Esperando tu respuesta' : 'Lista para tu aprobación'}
                                                             >
                                                                 <Lock className="w-3.5 h-3.5" />
                                                             </div>
-                                                            <span className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
+                                                            <span className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-medium ${st.badgeCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
                                                                 {needsReply ? 'Responder' : 'Revisar y aprobar'}
                                                             </span>
                                                         </div>
 
-                                                        {/* Col 2: Solicitud */}
+                                                        {/* Col 2: Title-First Hero + Whisper-Clean Inline Metadata */}
                                                         <div className="min-w-0">
-                                                            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                                                                <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                            <p className="text-[13.5px] font-medium text-slate-900 group-hover:text-slate-950 leading-[1.38] line-clamp-2 tracking-[-0.005em] transition-colors">
+                                                                {formatDisplayTitle(req.title)}
+                                                            </p>
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11.5px] text-slate-400">
+                                                                <span className="font-mono text-[11px] text-slate-400">
                                                                     {req.request_code}
                                                                 </span>
-                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
-                                                                    {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                                <span className="text-slate-300">·</span>
+                                                                <span className={`inline-flex items-center gap-1 font-medium ${tp.textCls}`}>
+                                                                    <span className={`w-1.5 h-1.5 rounded-full ${tp.dotCls}`} />
                                                                     {tp.shortLabel}
                                                                 </span>
                                                                 {req.module_name && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
-                                                                        {req.module_name}
-                                                                    </span>
+                                                                    <>
+                                                                        <span className="text-slate-300">·</span>
+                                                                        <span className="text-slate-500">{req.module_name}</span>
+                                                                    </>
                                                                 )}
                                                                 {req.attachments?.length > 0 && (
-                                                                    <span
-                                                                        data-testid={`portal-att-badge-${req.request_code}`}
-                                                                        title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
-                                                                    >
-                                                                        <Paperclip className="w-2.5 h-2.5" />
-                                                                        {req.attachments.length}
-                                                                    </span>
+                                                                    <>
+                                                                        <span className="text-slate-300">·</span>
+                                                                        <span
+                                                                            data-testid={`portal-att-badge-${req.request_code}`}
+                                                                            title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                            className="inline-flex items-center gap-1 text-slate-500 font-medium"
+                                                                        >
+                                                                            <Paperclip className="w-3 h-3 text-slate-400" />
+                                                                            {req.attachments.length}
+                                                                        </span>
+                                                                    </>
                                                                 )}
                                                             </div>
-                                                            <p className="text-[13px] font-medium text-slate-800 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">
-                                                                {req.title}
-                                                            </p>
                                                         </div>
 
-                                                        {/* Col 3: Prioridad */}
+                                                        {/* Col 3: Prioridad (Linear-style unboxed dot + label) */}
                                                         <div>
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1.5 text-[12px] ${urg.inlineCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                                 {urg.label}
                                                             </span>
                                                         </div>
 
                                                         {/* Col 4: Solicitante */}
-                                                        <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-semibold text-[9px] flex items-center justify-center shrink-0">
+                                                        <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-slate-600">
+                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-medium text-[10px] flex items-center justify-center shrink-0">
                                                                 {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                             </span>
-                                                            <span className="truncate font-medium">{req.requester_name}</span>
+                                                            <span className="truncate">{req.requester_name}</span>
                                                         </div>
 
                                                         {/* Col 5: Fecha solicitada */}
-                                                        <div className="text-xs whitespace-nowrap">
+                                                        <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                             {req.requested_at ? (
-                                                                <span className="text-slate-600 font-medium">{formatShortDate(req.requested_at)}</span>
+                                                                <span className="text-slate-500">{formatShortDate(req.requested_at)}</span>
                                                             ) : (
                                                                 <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                             )}
                                                         </div>
 
                                                         {/* Col 6: Entrega estimada */}
-                                                        <div className="text-xs whitespace-nowrap">
+                                                        <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                             {req.due_date ? (
-                                                                <span className="font-semibold text-slate-800">{formatShortDate(req.due_date)}</span>
+                                                                <span className="font-medium text-slate-700">{formatShortDate(req.due_date)}</span>
                                                             ) : (
                                                                 <span className="text-slate-300" title="Fecha de entrega por definir">—</span>
                                                             )}
                                                         </div>
 
-                                                        {/* Col 7: Direct Action CTA Pill */}
+                                                        {/* Col 7: Soft Light Action CTA */}
                                                         <div className="hidden md:flex justify-end items-center">
-                                                            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap transition-all ${
+                                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                                                                 needsReply
-                                                                    ? 'bg-amber-50/90 border-amber-200/90 text-amber-800 group-hover:bg-amber-100'
-                                                                    : 'bg-teal-50/90 border-teal-200/90 text-teal-800 group-hover:bg-teal-600 group-hover:border-teal-600 group-hover:text-white'
+                                                                    ? 'bg-amber-50/90 text-amber-800 group-hover:bg-amber-100'
+                                                                    : 'bg-teal-50/85 text-teal-700 group-hover:bg-teal-600 group-hover:text-white'
                                                             }`}>
-                                                                <span className={`w-1.5 h-1.5 rounded-full ${needsReply ? 'bg-amber-500' : 'bg-teal-500 group-hover:bg-white'}`} />
-                                                                {needsReply ? 'Responder' : 'Revisar y aprobar'}
-                                                                <ChevronRight className="w-3 h-3 opacity-75 group-hover:translate-x-0.5 transition-transform" />
+                                                                <span>{needsReply ? 'Responder' : 'Revisar y aprobar'}</span>
+                                                                <ChevronRight className="w-3.5 h-3.5 opacity-70 group-hover:translate-x-0.5 transition-transform" />
                                                             </span>
                                                         </div>
                                                     </div>
@@ -1923,38 +1941,39 @@ export default function ClientRequestsPortal() {
 
                         {/* ZONE 1B: EN PROGRESO (ACTIVELY BEING WORKED ON BY TEAM — LOCKED ORDER) */}
                         {showInWorkSection && (
-                            <section className="space-y-1.5" data-testid="portal-inwork-section">
+                            <section className="space-y-2" data-testid="portal-inwork-section">
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="w-5 h-5 rounded-md bg-blue-50 border border-blue-200/70 text-blue-600 flex items-center justify-center">
-                                            <Lock className="w-3 h-3" />
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                                        <h3 className="text-[13px] font-semibold text-slate-900 tracking-[-0.01em]">
+                                            En progreso
+                                        </h3>
+                                        <span className="px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold tabular-nums leading-none">
+                                            {inWorkItems.length}
                                         </span>
-                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                                            En progreso · Orden bloqueado ({inWorkItems.length})
-                                        </h2>
+                                        <span className="text-[12px] text-slate-400 hidden sm:inline truncate">
+                                            · Orden bloqueado mientras el equipo desarrolla
+                                        </span>
                                     </div>
-                                    <span className="text-[11px] text-slate-500">
-                                        En desarrollo activo · haz clic en una fila para ver avances
-                                    </span>
                                 </div>
 
                                 {inWorkItems.length === 0 ? (
                                     <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-8 text-center">
-                                        <p className="text-sm font-semibold text-slate-700">
+                                        <p className="text-sm font-medium text-slate-700">
                                             No hay solicitudes en progreso en este momento.
                                         </p>
                                         <button
                                             type="button"
                                             onClick={() => setSectionFilter('all')}
-                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                                            className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer"
                                         >
                                             Ver todas las activas ({activeCount})
                                         </button>
                                     </div>
                                 ) : (
-                                    <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                                    <div className="bg-white border border-slate-200/75 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.025),0_4px_14px_rgba(15,23,42,0.02)]">
                                         {/* Desktop Table Header — Shared Exact Grid Rails */}
-                                        <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
+                                        <div className={`hidden ${PORTAL_GRID_COLS} px-5 py-2.5 bg-[#FAFBFD] border-b border-slate-100 text-[10.5px] font-medium uppercase tracking-[0.06em] text-slate-400`}>
                                             <span>Orden</span>
                                             <span>Solicitud</span>
                                             <span>Prioridad</span>
@@ -1963,7 +1982,7 @@ export default function ClientRequestsPortal() {
                                             <span>Entrega est.</span>
                                             <span className="text-right">Estado</span>
                                         </div>
-                                        <div className="divide-y divide-slate-100">
+                                        <div className="divide-y divide-slate-100/90">
                                             {inWorkItems.map((req) => {
                                                 const st = CLIENT_REQUEST_STATUS_META[req.status];
                                                 const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
@@ -1972,90 +1991,95 @@ export default function ClientRequestsPortal() {
                                                     <div
                                                         key={req.id}
                                                         onClick={() => setSelectedRequestId(req.id)}
-                                                        className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 border-l-2 border-l-blue-400/80 hover:bg-slate-50/80 transition-colors cursor-pointer`}
+                                                        className={`group px-5 py-2.5 ${PORTAL_GRID_COLS} flex flex-col gap-2 hover:bg-slate-50/75 transition-colors cursor-pointer`}
                                                     >
-                                                        {/* Col 1: Lock */}
+                                                        {/* Col 1: Soft Borderless Lock */}
                                                         <div className="flex items-center justify-between md:justify-start">
                                                             <div
-                                                                className="w-7 h-7 rounded-lg bg-blue-50/80 text-blue-600 border border-blue-200/70 flex items-center justify-center shrink-0"
+                                                                className="w-7 h-7 rounded-full bg-blue-50/90 text-blue-600 flex items-center justify-center shrink-0"
                                                                 title="Orden bloqueado — en análisis o ejecución"
                                                             >
                                                                 <Lock className="w-3.5 h-3.5" />
                                                             </div>
-                                                            <span className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${st.badgeCls}`}>
+                                                            <span className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-medium ${st.badgeCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
                                                                 {st.clientLabel}
                                                             </span>
                                                         </div>
 
-                                                        {/* Col 2: Solicitud */}
+                                                        {/* Col 2: Title-First Hero + Quiet Metadata */}
                                                         <div className="min-w-0">
-                                                            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                                                                <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                            <p className="text-[13.5px] font-medium text-slate-900 group-hover:text-slate-950 leading-[1.38] line-clamp-2 tracking-[-0.005em] transition-colors">
+                                                                {formatDisplayTitle(req.title)}
+                                                            </p>
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11.5px] text-slate-400">
+                                                                <span className="font-mono text-[11px] text-slate-400">
                                                                     {req.request_code}
                                                                 </span>
-                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
-                                                                    {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                                <span className="text-slate-300">·</span>
+                                                                <span className={`inline-flex items-center gap-1 font-medium ${tp.textCls}`}>
+                                                                    <span className={`w-1.5 h-1.5 rounded-full ${tp.dotCls}`} />
                                                                     {tp.shortLabel}
                                                                 </span>
                                                                 {req.module_name && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
-                                                                        {req.module_name}
-                                                                    </span>
+                                                                    <>
+                                                                        <span className="text-slate-300">·</span>
+                                                                        <span className="text-slate-500">{req.module_name}</span>
+                                                                    </>
                                                                 )}
                                                                 {req.attachments?.length > 0 && (
-                                                                    <span
-                                                                        data-testid={`portal-att-badge-${req.request_code}`}
-                                                                        title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
-                                                                    >
-                                                                        <Paperclip className="w-2.5 h-2.5" />
-                                                                        {req.attachments.length}
-                                                                    </span>
+                                                                    <>
+                                                                        <span className="text-slate-300">·</span>
+                                                                        <span
+                                                                            data-testid={`portal-att-badge-${req.request_code}`}
+                                                                            title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                            className="inline-flex items-center gap-1 text-slate-500 font-medium"
+                                                                        >
+                                                                            <Paperclip className="w-3 h-3 text-slate-400" />
+                                                                            {req.attachments.length}
+                                                                        </span>
+                                                                    </>
                                                                 )}
                                                             </div>
-                                                            <p className="text-[13px] font-medium text-slate-800 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">
-                                                                {req.title}
-                                                            </p>
                                                         </div>
 
                                                         {/* Col 3: Prioridad */}
                                                         <div>
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1.5 text-[12px] ${urg.inlineCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                                 {urg.label}
                                                             </span>
                                                         </div>
 
                                                         {/* Col 4: Solicitante */}
-                                                        <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-semibold text-[9px] flex items-center justify-center shrink-0">
+                                                        <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-slate-600">
+                                                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-medium text-[10px] flex items-center justify-center shrink-0">
                                                                 {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                             </span>
-                                                            <span className="truncate font-medium">{req.requester_name}</span>
+                                                            <span className="truncate">{req.requester_name}</span>
                                                         </div>
 
                                                         {/* Col 5: Fecha solicitada */}
-                                                        <div className="text-xs whitespace-nowrap">
+                                                        <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                             {req.requested_at ? (
-                                                                <span className="text-slate-600 font-medium">{formatShortDate(req.requested_at)}</span>
+                                                                <span className="text-slate-500">{formatShortDate(req.requested_at)}</span>
                                                             ) : (
                                                                 <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                             )}
                                                         </div>
 
                                                         {/* Col 6: Entrega estimada */}
-                                                        <div className="text-xs whitespace-nowrap">
+                                                        <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                             {req.due_date ? (
-                                                                <span className="font-semibold text-slate-800">{formatShortDate(req.due_date)}</span>
+                                                                <span className="font-medium text-slate-700">{formatShortDate(req.due_date)}</span>
                                                             ) : (
                                                                 <span className="text-slate-300" title="Fecha de entrega por definir">—</span>
                                                             )}
                                                         </div>
 
-                                                        {/* Col 7: Estado + subtle hover chevron */}
+                                                        {/* Col 7: Soft Status Pill + Hover Chevron */}
                                                         <div className="hidden md:flex justify-end items-center gap-1">
-                                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap ${st.badgeCls}`}>
+                                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap ${st.badgeCls}`}>
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
                                                                 {st.clientLabel}
                                                             </span>
@@ -2072,37 +2096,38 @@ export default function ClientRequestsPortal() {
 
                         {/* ZONE 2: CLIENT-PRIORITIZED QUEUE (DRAG & DROP ENABLED) */}
                         {visibleSections.showQueued && (
-                        <section className="space-y-1.5">
+                        <section className="space-y-2">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-1">
-                                <div className="flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-600 flex items-center justify-center">
-                                        <GripVertical className="w-3 h-3" />
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
+                                    <h3 className="text-[13px] font-semibold text-slate-900 tracking-[-0.01em]">
+                                        En cola · Tu prioridad
+                                    </h3>
+                                    <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[11px] font-semibold tabular-nums leading-none">
+                                        {queued.length}
                                     </span>
-                                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                                        En cola · Tu prioridad ({queued.length})
-                                    </h2>
                                     {savingOrder && <Loader2 className="w-3.5 h-3.5 text-sky-600 animate-spin" />}
                                 </div>
-                                    <span className="text-[11px] text-slate-500 self-start sm:self-auto">
-                                        {canReorderNow ? (
-                                            <>
-                                                Editable en cola · cambia prioridad en 1 clic, sube a #1 con <code>⤒</code> o arrastra ⋮⋮
-                                                {portalInfo.last_reordered_by_name && (
-                                                    <span className="hidden xl:inline text-slate-400">
-                                                        {' '}· Último orden: {portalInfo.last_reordered_by_name}
-                                                    </span>
-                                                )}
-                                            </>
-                                        ) : (
-                                            'Quita los filtros para cambiar el orden de prioridad'
-                                        )}
-                                    </span>
+                                <span className="text-[12px] text-slate-400 self-start sm:self-auto">
+                                    {canReorderNow ? (
+                                        <>
+                                            Cambia prioridad en 1 clic, sube a #1 con <code>⤒</code> o arrastra ⋮⋮
+                                            {portalInfo.last_reordered_by_name && (
+                                                <span className="hidden xl:inline text-slate-400">
+                                                    {' '}· Último orden: {portalInfo.last_reordered_by_name}
+                                                </span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        'Quita los filtros para cambiar el orden de prioridad'
+                                    )}
+                                </span>
                             </div>
 
                             {queued.length === 0 ? (
                                 (searchTerm.trim() || typeFilter !== 'all' || moduleFilter !== 'all') ? (
                                     <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-7 text-center">
-                                        <p className="text-sm font-bold text-slate-700">
+                                        <p className="text-sm font-medium text-slate-700">
                                             Sin solicitudes en cola que coincidan con tu filtro
                                         </p>
                                         <p className="text-xs text-slate-500 mt-1">
@@ -2111,14 +2136,14 @@ export default function ClientRequestsPortal() {
                                         <button
                                             type="button"
                                             onClick={() => { setSearchTerm(''); setTypeFilter('all'); setModuleFilter('all'); }}
-                                            className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                                            className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
                                         >
                                             Limpiar filtros
                                         </button>
                                     </div>
                                 ) : (
                                 <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-7 sm:p-8 text-center">
-                                    <p className="text-sm font-bold text-slate-800">
+                                    <p className="text-sm font-semibold text-slate-800">
                                         {activeLocked.length > 0
                                             ? 'No tienes solicitudes pendientes en cola — todo está en atención'
                                             : '¿Necesitas reportar un error o pedir una mejora?'}
@@ -2127,23 +2152,23 @@ export default function ClientRequestsPortal() {
                                         Así de fácil funciona tu portal en 3 pasos:
                                     </p>
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto mt-4 text-left">
-                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
-                                            <p className="text-[11px] font-bold text-slate-800">1. Crea y pega fotos</p>
-                                            <p className="text-[11px] text-slate-600 mt-0.5">Presiona <code>Ctrl + V</code> para pegar capturas o archivos al instante.</p>
+                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/70">
+                                            <p className="text-[11px] font-semibold text-slate-800">1. Crea y pega fotos</p>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">Presiona <code>Ctrl + V</code> para pegar capturas o archivos al instante.</p>
                                         </div>
-                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
-                                            <p className="text-[11px] font-bold text-slate-800">2. Define prioridad</p>
-                                            <p className="text-[11px] text-slate-600 mt-0.5">Si agregas varias, arrastra arriba la más importante para tu empresa.</p>
+                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/70">
+                                            <p className="text-[11px] font-semibold text-slate-800">2. Define prioridad</p>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">Si agregas varias, arrastra arriba la más importante para tu empresa.</p>
                                         </div>
-                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
-                                            <p className="text-[11px] font-bold text-slate-800">3. Recibe notificaciones</p>
-                                            <p className="text-[11px] text-slate-600 mt-0.5">Te notificamos por correo cada vez que cambie el estado o la fecha de entrega.</p>
+                                        <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/70">
+                                            <p className="text-[11px] font-semibold text-slate-800">3. Recibe notificaciones</p>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">Te notificamos por correo cada vez que cambie el estado o la fecha de entrega.</p>
                                         </div>
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => setShowNewModal(true)}
-                                        className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                                        className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer"
                                     >
                                         <Plus className="w-3.5 h-3.5" />
                                         Nueva solicitud
@@ -2151,9 +2176,9 @@ export default function ClientRequestsPortal() {
                                 </div>
                                 )
                             ) : (
-                                <div className="bg-white border border-slate-200/90 rounded-2xl overflow-visible shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                                <div className="bg-white border border-slate-200/75 rounded-2xl overflow-visible shadow-[0_1px_2px_rgba(15,23,42,0.025),0_4px_14px_rgba(15,23,42,0.02)]">
                                     {/* Desktop Table Header — Shared Exact Grid Rails */}
-                                    <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 rounded-t-2xl text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
+                                    <div className={`hidden ${PORTAL_GRID_COLS} px-5 py-2.5 bg-[#FAFBFD] border-b border-slate-100 rounded-t-2xl text-[10.5px] font-medium uppercase tracking-[0.06em] text-slate-400`}>
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -2162,7 +2187,7 @@ export default function ClientRequestsPortal() {
                                         <span>Entrega est.</span>
                                         <span className="text-right">Mover</span>
                                     </div>
-                                    <div className="divide-y divide-slate-100">
+                                    <div className="divide-y divide-slate-100/90">
                                         {queued.map((req, idx) => {
                                             const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
                                             const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
@@ -2191,31 +2216,31 @@ export default function ClientRequestsPortal() {
                                                         setDragOverId(null);
                                                     }}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 transition-all cursor-pointer last:rounded-b-2xl ${
+                                                    className={`group px-5 py-2.5 ${PORTAL_GRID_COLS} flex flex-col gap-2 transition-colors cursor-pointer last:rounded-b-2xl ${
                                                         isUrgencyMenuOpen ? 'relative z-30' : ''
                                                     } ${
-                                                        draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
+                                                        draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/75'
                                                     } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
                                                 >
-                                                    {/* Col 1: Drag Handle + Queue Order # */}
+                                                    {/* Col 1: Drag Handle + Clean Queue Order # */}
                                                     <div
-                                                        className="flex items-center justify-between md:justify-start gap-1.5"
+                                                        className="flex items-center justify-between md:justify-start gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
-                                                        <div className="flex items-center gap-1.5">
+                                                        <div className="flex items-center gap-1">
                                                             {canReorderNow && (
                                                                 <span
-                                                                    className="text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                                                                    className="text-slate-300 group-hover:text-slate-400 hover:!text-slate-700 cursor-grab active:cursor-grabbing transition-colors"
                                                                     title="Arrastra para cambiar prioridad"
                                                                 >
-                                                                    <GripVertical className="w-4 h-4" />
+                                                                    <GripVertical className="w-3.5 h-3.5" />
                                                                 </span>
                                                             )}
                                                             <span
-                                                                className={`min-w-[28px] h-6 px-1.5 rounded-lg text-[11px] font-semibold tabular-nums flex items-center justify-center ${
+                                                                className={`min-w-[26px] h-6 px-1.5 rounded-md text-[11.5px] tabular-nums flex items-center justify-center ${
                                                                     isFirst
-                                                                        ? 'bg-slate-900 text-white'
-                                                                        : 'bg-slate-100 text-slate-600'
+                                                                        ? 'bg-slate-900 text-white font-semibold'
+                                                                        : 'text-slate-400 font-medium'
                                                                 }`}
                                                             >
                                                                 #{req.client_priority_rank}
@@ -2226,7 +2251,7 @@ export default function ClientRequestsPortal() {
                                                                 type="button"
                                                                 disabled={isSavingUrgency}
                                                                 onClick={() => setUrgencyPopoverReqId(prev => (prev === req.id ? null : req.id))}
-                                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer ${urg.badgeCls}`}
+                                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${urg.badgeCls}`}
                                                                 title="Cambiar nivel de prioridad"
                                                             >
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
@@ -2234,7 +2259,7 @@ export default function ClientRequestsPortal() {
                                                                 <ChevronDown className="w-2.5 h-2.5 opacity-60" />
                                                             </button>
                                                             {isUrgencyMenuOpen && (
-                                                                <div className="absolute right-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-40">
+                                                                <div className="absolute right-0 mt-1.5 w-40 bg-white border border-slate-200/90 rounded-xl shadow-lg py-1 z-40">
                                                                     {(['critical', 'high', 'normal', 'low'] as const).map((lvl) => {
                                                                         const m = CLIENT_REQUEST_URGENCY_META[lvl];
                                                                         const active = (req.urgency || 'normal') === lvl;
@@ -2258,52 +2283,60 @@ export default function ClientRequestsPortal() {
                                                         </div>
                                                     </div>
 
-                                                    {/* Col 2: Solicitud */}
+                                                    {/* Col 2: Title-First Hero + Quiet Inline Metadata */}
                                                     <div className="min-w-0">
-                                                        <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                                                            <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                        <p className="text-[13.5px] font-medium text-slate-900 group-hover:text-slate-950 leading-[1.38] line-clamp-2 tracking-[-0.005em] transition-colors">
+                                                            {formatDisplayTitle(req.title)}
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11.5px] text-slate-400">
+                                                            <span className="font-mono text-[11px] text-slate-400">
                                                                 {req.request_code}
                                                             </span>
-                                                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${tp.badgeCls}`}>
-                                                                {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
+                                                            <span className="text-slate-300">·</span>
+                                                            <span className={`inline-flex items-center gap-1 font-medium ${tp.textCls}`}>
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${tp.dotCls}`} />
                                                                 {tp.shortLabel}
                                                             </span>
                                                             {isFirst && (
-                                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold">
+                                                                <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-medium">
                                                                     Siguiente
                                                                 </span>
                                                             )}
                                                             {req.module_name && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-500 text-[10px] font-medium">
-                                                                    {req.module_name}
-                                                                </span>
+                                                                <>
+                                                                    <span className="text-slate-300">·</span>
+                                                                    <span className="text-slate-500">{req.module_name}</span>
+                                                                </>
                                                             )}
                                                             {req.attachments?.length > 0 && (
-                                                                <span
-                                                                    data-testid={`portal-att-badge-${req.request_code}`}
-                                                                    title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
-                                                                >
-                                                                    <Paperclip className="w-2.5 h-2.5" />
-                                                                    {req.attachments.length}
-                                                                </span>
+                                                                <>
+                                                                    <span className="text-slate-300">·</span>
+                                                                    <span
+                                                                        data-testid={`portal-att-badge-${req.request_code}`}
+                                                                        title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                        className="inline-flex items-center gap-1 text-slate-500 font-medium"
+                                                                    >
+                                                                        <Paperclip className="w-3 h-3 text-slate-400" />
+                                                                        {req.attachments.length}
+                                                                    </span>
+                                                                </>
                                                             )}
                                                             {(req.upvote_count || 0) > 0 && (
-                                                                <span
-                                                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
-                                                                    title="Personas de tu equipo que también necesitan esta solicitud"
-                                                                >
-                                                                    <ThumbsUp className="w-2.5 h-2.5" />
-                                                                    +{req.upvote_count}
-                                                                </span>
+                                                                <>
+                                                                    <span className="text-slate-300">·</span>
+                                                                    <span
+                                                                        className="inline-flex items-center gap-0.5 text-sky-600 font-medium"
+                                                                        title="Personas de tu equipo que también necesitan esta solicitud"
+                                                                    >
+                                                                        <ThumbsUp className="w-3 h-3" />
+                                                                        +{req.upvote_count}
+                                                                    </span>
+                                                                </>
                                                             )}
                                                         </div>
-                                                        <p className="text-[13px] font-medium text-slate-800 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">
-                                                            {req.title}
-                                                        </p>
                                                     </div>
 
-                                                    {/* Col 3: Prioridad / Impacto (1-click editable while En cola) */}
+                                                    {/* Col 3: Prioridad (1-click tactile ghost picker while En cola) */}
                                                     <div
                                                         className="hidden md:block relative"
                                                         onClick={(e) => e.stopPropagation()}
@@ -2316,7 +2349,7 @@ export default function ClientRequestsPortal() {
                                                                 setUrgencyPopoverReqId(prev => (prev === req.id ? null : req.id))
                                                             }
                                                             title="Clic para cambiar nivel de prioridad (editable mientras está en cola)"
-                                                            className={`group/urg inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-all hover:ring-2 hover:ring-slate-900/5 cursor-pointer ${urg.badgeCls}`}
+                                                            className={`group/urg inline-flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-lg text-[12px] hover:bg-slate-100/90 transition-colors cursor-pointer ${urg.inlineCls}`}
                                                         >
                                                             {isSavingUrgency ? (
                                                                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -2324,14 +2357,14 @@ export default function ClientRequestsPortal() {
                                                                 <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                             )}
                                                             <span>{urg.label}</span>
-                                                            <ChevronDown className="w-3 h-3 opacity-45 group-hover/urg:opacity-90 transition-opacity" />
+                                                            <ChevronDown className="w-3 h-3 opacity-25 group-hover:opacity-65 group-hover/urg:opacity-90 transition-opacity" />
                                                         </button>
                                                         {isUrgencyMenuOpen && (
                                                             <div
                                                                 data-testid="portal-queued-urgency-menu"
-                                                                className="absolute left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-40"
+                                                                className="absolute left-0 mt-1.5 w-44 bg-white border border-slate-200/90 rounded-xl shadow-lg py-1.5 z-40"
                                                             >
-                                                                <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                                <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                                                                     Nivel de prioridad
                                                                 </p>
                                                                 {(['critical', 'high', 'normal', 'low'] as const).map((lvl) => {
@@ -2360,35 +2393,35 @@ export default function ClientRequestsPortal() {
                                                     </div>
 
                                                     {/* Col 4: Solicitante */}
-                                                    <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-500">
-                                                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-semibold text-[9px] flex items-center justify-center shrink-0">
+                                                    <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-slate-600">
+                                                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-medium text-[10px] flex items-center justify-center shrink-0">
                                                             {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                         </span>
-                                                        <span className="truncate font-medium">{req.requester_name}</span>
+                                                        <span className="truncate">{req.requester_name}</span>
                                                     </div>
 
                                                     {/* Col 5: Fecha solicitada */}
-                                                    <div className="text-xs whitespace-nowrap">
+                                                    <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                         <span className="md:hidden text-slate-400 mr-1">Solicitada:</span>
                                                         {req.requested_at ? (
-                                                            <span className="text-slate-600 font-medium">{formatShortDate(req.requested_at)}</span>
+                                                            <span className="text-slate-500">{formatShortDate(req.requested_at)}</span>
                                                         ) : (
                                                             <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                         )}
                                                     </div>
 
                                                     {/* Col 6: Entrega estimada */}
-                                                    <div className="text-xs whitespace-nowrap">
+                                                    <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                         {req.due_date ? (
-                                                            <span className="font-semibold text-slate-800">{formatShortDate(req.due_date)}</span>
+                                                            <span className="font-medium text-slate-700">{formatShortDate(req.due_date)}</span>
                                                         ) : (
                                                             <span className="text-slate-300" title="Fecha de entrega por definir">—</span>
                                                         )}
                                                     </div>
 
-                                                    {/* Col 7: Send-to-#1 + Up/Down Controls + subtle hover open cue */}
+                                                    {/* Col 7: Clean Ghost Reorder Controls + Hover Open Cue */}
                                                     <div
-                                                        className="flex items-center justify-end gap-1 shrink-0"
+                                                        className="flex items-center justify-end gap-0.5 shrink-0"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         {canReorderNow && queued.length > 1 ? (
@@ -2399,7 +2432,7 @@ export default function ClientRequestsPortal() {
                                                                         data-testid={`portal-move-top-${req.request_code}`}
                                                                         disabled={savingOrder}
                                                                         onClick={() => handleMoveQueueToTop(req.id)}
-                                                                        className="w-[26px] h-[26px] rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 disabled:opacity-30 flex items-center justify-center text-slate-500 hover:text-sky-700 transition-colors cursor-pointer"
+                                                                        className="w-7 h-7 rounded-lg hover:bg-sky-50 disabled:opacity-25 flex items-center justify-center text-slate-400 hover:text-sky-700 transition-colors cursor-pointer"
                                                                         title="Enviar al #1 (atender siguiente)"
                                                                     >
                                                                         <ArrowUpToLine className="w-3.5 h-3.5" />
@@ -2409,7 +2442,7 @@ export default function ClientRequestsPortal() {
                                                                     type="button"
                                                                     disabled={idx === 0 || savingOrder}
                                                                     onClick={() => handleMoveQueueItem(req.id, 'up')}
-                                                                    className="w-[26px] h-[26px] rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                                    className="w-7 h-7 rounded-lg hover:bg-slate-100 disabled:opacity-25 flex items-center justify-center text-slate-400 hover:text-slate-800 transition-colors cursor-pointer"
                                                                     title="Subir prioridad"
                                                                 >
                                                                     <ArrowUp className="w-3.5 h-3.5" />
@@ -2418,7 +2451,7 @@ export default function ClientRequestsPortal() {
                                                                     type="button"
                                                                     disabled={idx === queued.length - 1 || savingOrder}
                                                                     onClick={() => handleMoveQueueItem(req.id, 'down')}
-                                                                    className="w-[26px] h-[26px] rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                                    className="w-7 h-7 rounded-lg hover:bg-slate-100 disabled:opacity-25 flex items-center justify-center text-slate-400 hover:text-slate-800 transition-colors cursor-pointer"
                                                                     title="Bajar prioridad"
                                                                 >
                                                                     <ArrowDown className="w-3.5 h-3.5" />
@@ -2430,7 +2463,7 @@ export default function ClientRequestsPortal() {
                                                         <button
                                                             type="button"
                                                             onClick={() => setSelectedRequestId(req.id)}
-                                                            className="hidden md:inline-flex items-center justify-center w-5 h-6 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-slate-700 transition-all cursor-pointer"
+                                                            className="hidden md:inline-flex items-center justify-center w-5 h-7 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-slate-700 transition-all cursor-pointer"
                                                             title="Abrir detalle"
                                                         >
                                                             <ChevronRight className="w-3.5 h-3.5" />
@@ -2453,8 +2486,8 @@ export default function ClientRequestsPortal() {
                                 <p className="text-sm font-medium text-slate-500">Aún no hay solicitudes completadas.</p>
                             </div>
                         ) : (
-                            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                                <div className={`hidden ${PORTAL_GRID_COLS} px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400`}>
+                            <div className="bg-white border border-slate-200/75 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.025),0_4px_14px_rgba(15,23,42,0.02)]">
+                                <div className={`hidden ${PORTAL_GRID_COLS} px-5 py-2.5 bg-[#FAFBFD] border-b border-slate-100 text-[10.5px] font-medium uppercase tracking-[0.06em] text-slate-400`}>
                                     <span>Estado</span>
                                     <span>Solicitud</span>
                                     <span>Prioridad</span>
@@ -2463,7 +2496,7 @@ export default function ClientRequestsPortal() {
                                     <span>Entregada</span>
                                     <span className="text-right">Cierre</span>
                                 </div>
-                                <div className="divide-y divide-slate-100">
+                                <div className="divide-y divide-slate-100/90">
                                     {completed.map((req) => {
                                         const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
                                         const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
@@ -2471,65 +2504,75 @@ export default function ClientRequestsPortal() {
                                             <div
                                                 key={req.id}
                                                 onClick={() => setSelectedRequestId(req.id)}
-                                                className={`group px-4 py-2 ${PORTAL_GRID_COLS} flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer`}
+                                                className={`group px-5 py-2.5 ${PORTAL_GRID_COLS} flex flex-col gap-2 hover:bg-slate-50/75 transition-colors cursor-pointer`}
                                             >
                                                 <div className="flex items-center justify-between md:justify-start">
-                                                    <span className="w-7 h-7 rounded-lg bg-emerald-50/80 border border-emerald-200/70 text-emerald-600 flex items-center justify-center shrink-0">
+                                                    <span className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                                                         <CheckCircle2 className="w-4 h-4" />
                                                     </span>
-                                                    <span className="md:hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold bg-emerald-50/80 text-emerald-700 border-emerald-200/70">
+                                                    <span className="md:hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-medium bg-emerald-50 text-emerald-700">
                                                         Completado
                                                     </span>
                                                 </div>
                                                 <div className="min-w-0">
-                                                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                                                        <span className="font-mono text-[11px] font-semibold text-slate-400">
+                                                    <p className="text-[13.5px] font-medium text-slate-700 group-hover:text-slate-950 leading-[1.38] line-clamp-2 tracking-[-0.005em] transition-colors">
+                                                        {formatDisplayTitle(req.title)}
+                                                    </p>
+                                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11.5px] text-slate-400">
+                                                        <span className="font-mono text-[11px] text-slate-400">
                                                             {req.request_code}
                                                         </span>
-                                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${tp.badgeCls}`}>
+                                                        <span className="text-slate-300">·</span>
+                                                        <span className={`inline-flex items-center gap-1 font-medium ${tp.textCls}`}>
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${tp.dotCls}`} />
                                                             {tp.shortLabel}
                                                         </span>
                                                         {req.attachments?.length > 0 && (
-                                                            <span
-                                                                data-testid={`portal-att-badge-${req.request_code}`}
-                                                                title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
-                                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-slate-600 text-[10px] font-semibold"
-                                                            >
-                                                                <Paperclip className="w-2.5 h-2.5" />
-                                                                {req.attachments.length}
-                                                            </span>
+                                                            <>
+                                                                <span className="text-slate-300">·</span>
+                                                                <span
+                                                                    data-testid={`portal-att-badge-${req.request_code}`}
+                                                                    title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                    className="inline-flex items-center gap-1 text-slate-500 font-medium"
+                                                                >
+                                                                    <Paperclip className="w-3 h-3 text-slate-400" />
+                                                                    {req.attachments.length}
+                                                                </span>
+                                                            </>
                                                         )}
                                                         {req.approved_by_name && (
-                                                            <span className="text-[10px] text-emerald-700 font-medium">
-                                                                Aprobada por {req.approved_by_name}
-                                                            </span>
+                                                            <>
+                                                                <span className="text-slate-300">·</span>
+                                                                <span className="text-emerald-700">
+                                                                    Aprobada por {req.approved_by_name}
+                                                                </span>
+                                                            </>
                                                         )}
                                                     </div>
-                                                    <p className="text-[13px] font-medium text-slate-700 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">{req.title}</p>
                                                 </div>
                                                 <div>
-                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${urg.badgeCls}`}>
+                                                    <span className={`inline-flex items-center gap-1.5 text-[12px] ${urg.inlineCls}`}>
                                                         <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
                                                         {urg.label}
                                                     </span>
                                                 </div>
-                                                <div className="text-xs text-slate-500 font-medium truncate">{req.requester_name}</div>
-                                                <div className="text-xs whitespace-nowrap">
+                                                <div className="text-[12px] text-slate-500 truncate">{req.requester_name}</div>
+                                                <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                     {req.requested_at ? (
                                                         <span className="text-slate-500">{formatShortDate(req.requested_at)}</span>
                                                     ) : (
                                                         <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                     )}
                                                 </div>
-                                                <div className="text-xs whitespace-nowrap">
+                                                <div className="text-[12px] tabular-nums whitespace-nowrap">
                                                     {req.completed_at ? (
-                                                        <span className="text-emerald-700 font-semibold">{formatShortDate(req.completed_at)}</span>
+                                                        <span className="text-emerald-700 font-medium">{formatShortDate(req.completed_at)}</span>
                                                     ) : (
                                                         <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                     )}
                                                 </div>
                                                 <div className="hidden md:flex justify-end items-center gap-1">
-                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-medium bg-emerald-50/80 text-emerald-700 border-emerald-200/70">
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium bg-emerald-50/90 text-emerald-700">
                                                         <Check className="w-3 h-3" />
                                                         Completado
                                                     </span>
@@ -2829,8 +2872,8 @@ export default function ClientRequestsPortal() {
                                                 {CLIENT_REQUEST_STATUS_META[detailRequest.status].clientLabel}
                                             </span>
                                         </div>
-                                        <h2 className="text-base font-bold text-slate-900 leading-snug">
-                                            {detailRequest.title}
+                                        <h2 className="text-base font-semibold text-slate-900 leading-snug tracking-[-0.01em]">
+                                            {formatDisplayTitle(detailRequest.title)}
                                         </h2>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">

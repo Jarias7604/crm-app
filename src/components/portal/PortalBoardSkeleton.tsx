@@ -13,8 +13,8 @@ interface PortalBoardSkeletonProps {
  */
 export function PortalBoardSkeleton({ portalName, softwareName }: PortalBoardSkeletonProps) {
     return (
-        <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-            <header className="sticky top-0 z-30 bg-[#0F172A] text-white border-b border-slate-800/90 shadow-[0_2px_12px_rgba(15,23,42,0.12)]">
+        <div className="min-h-screen bg-[#F7F8FA] text-slate-900 antialiased">
+            <header className="sticky top-0 z-30 bg-[#0B1220] text-white border-b border-white/[0.08] shadow-[0_1px_12px_rgba(11,18,32,0.14)]">
                 <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
