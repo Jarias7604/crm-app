@@ -496,4 +496,23 @@ test('7. Executive UX & Security Polish invariants: zero native selects in Socia
   // SocialPlanning must preserve ?tab=analytics URL sync (switchTab) for accurate Sidebar highlighting
   const planningSrc = fs.readFileSync(path.resolve('src/pages/marketing/SocialPlanning.tsx'), 'utf8');
   assert.match(planningSrc, /const switchTab = useCallback/, 'SocialPlanning must use switchTab to sync URL ?tab= state');
+
+  // React Rules of Hooks guard: zero hooks after early `if (!open) return null;` in Social modals
+  for (const rel of [
+    'src/components/social/SocialAgencyAccessModal.tsx',
+    'src/components/social/MetaCampaignLauncherModal.tsx',
+    'src/components/social/MetaCapiModal.tsx',
+    'src/components/social/CampaignDetailSheet.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    const earlyReturnIdx = src.search(/if\s*\(\s*!(?:open|campaign)\s*\)\s*return\s+null/);
+    if (earlyReturnIdx !== -1) {
+      const afterEarlyReturn = src.slice(earlyReturnIdx);
+      assert.doesNotMatch(
+        afterEarlyReturn,
+        /\buse(?:Memo|Effect|State|Callback|Ref)\s*\(/,
+        `${rel} must not invoke React hooks after early return (prevents React #310)`,
+      );
+    }
+  }
 });

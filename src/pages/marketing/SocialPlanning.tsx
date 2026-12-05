@@ -1187,9 +1187,12 @@ export default function SocialPlanning() {
                             {/* Global Metricool-Style Brand & Connected Pages Switcher */}
                             <div className="relative">
                                 {(() => {
+                                    const publishableBrandGroups = brandGroups.filter(
+                                        (b) => b.publishableAccounts.length > 0,
+                                    );
                                     const singleBrandFallback =
-                                        !activeSingleAccount && !activeBrand && brandGroups.length === 1
-                                            ? brandGroups[0]
+                                        !activeSingleAccount && !activeBrand && publishableBrandGroups.length === 1
+                                            ? publishableBrandGroups[0]
                                             : null;
                                     const displayedBrand = activeBrand || singleBrandFallback;
                                     const activeAvatarUrl = displayedBrand

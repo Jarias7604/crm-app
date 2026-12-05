@@ -136,8 +136,6 @@ export function SocialAgencyAccessModal({
         };
     }, [open, companyId]);
 
-    if (!open) return null;
-
     const handleSelectUser = (userId: string) => {
         setSelectedUserId(userId);
         hydrateFormForUser(userId, rowByUserId);
@@ -308,6 +306,8 @@ export function SocialAgencyAccessModal({
         canPublish,
         publishRequiresApproval,
     ]);
+
+    if (!open) return null;
 
     return (
         <div
