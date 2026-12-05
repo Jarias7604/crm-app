@@ -655,7 +655,7 @@ export function MetaRecommendationsPanel({
                                 )}
                                 {metaNativeCount > 0 && (
                                     <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#1D4ED8] text-[10.5px] font-bold">
-                                        {metaNativeCount} recomendación{metaNativeCount === 1 ? '' : 'es'} de Meta
+                                        {metaNativeCount} {metaNativeCount === 1 ? 'recomendación' : 'recomendaciones'} de Meta
                                     </span>
                                 )}
                             </div>

@@ -849,7 +849,7 @@ export function MetaCampaignsView({
                                                 className="hover:bg-[#F8FAFC] cursor-pointer transition-colors"
                                             >
                                                 <td className="py-3 pl-4 pr-2">
-                                                    <div className="flex items-center gap-2.5 min-w-[180px] max-w-[235px]">
+                                                    <div className="flex items-center gap-2.5 min-w-[205px] max-w-[260px]">
                                                         <CampaignThumbnail
                                                             thumbnailUrl={c.thumbnail_url}
                                                             name={c.campaign_name}
@@ -910,12 +910,13 @@ export function MetaCampaignsView({
                                                                     }}
                                                                     title={campNativeRecs.map((r) => r.title).join(' · ')}
                                                                     data-testid="campaign-meta-native-rec-badge"
-                                                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 border border-blue-200/90 text-[#1D4ED8] text-[10px] font-bold cursor-pointer transition"
+                                                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 border border-blue-200/90 text-[#1D4ED8] text-[10px] font-semibold whitespace-nowrap cursor-pointer transition"
                                                                 >
                                                                     <Sparkles className="w-2.5 h-2.5 shrink-0" />
                                                                     <span>
-                                                                        {campNativeRecs.length} recomendación{campNativeRecs.length === 1 ? '' : 'es'} Meta
-                                                                        {campNativeLift > 0 ? ` (+${Math.round(campNativeLift)} pts)` : ''}
+                                                                        {campNativeRecs.length}{' '}
+                                                                        {campNativeRecs.length === 1 ? 'mejora' : 'mejoras'} Meta
+                                                                        {campNativeLift > 0 ? ` · +${Math.round(campNativeLift)} pts` : ''}
                                                                     </span>
                                                                 </button>
                                                             )}
