@@ -8,6 +8,7 @@ import {
     GripVertical,
     ArrowUp,
     ArrowDown,
+    ArrowUpToLine,
     CheckCircle2,
     AlertCircle,
     Sparkles,
@@ -28,14 +29,21 @@ import {
     Pencil,
     ChevronDown,
     Check,
+    ThumbsUp,
+    Star,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
     CLIENT_REQUEST_STATUS_META,
     CLIENT_REQUEST_TYPE_META,
     CLIENT_REQUEST_URGENCY_META,
+    CSAT_IMPROVE_TAGS,
+    CSAT_POSITIVE_TAGS,
+    EXECUTIVE_SURVEY_PILLARS,
     canClientEditRequest,
+    findSimilarClientRequests,
     getClientVisibleSteps,
+    moveQueueItemToTop,
     partitionClientRequests,
     resolvePortalViewState,
     resolvePortalVisibleSections,
@@ -78,6 +86,9 @@ export default function ClientRequestsPortal() {
         logo_url: string | null;
         accent_color: string;
         provider_name?: string;
+        last_reordered_by_name?: string | null;
+        last_reordered_at?: string | null;
+        survey_requested_at?: string | null;
     } | null>(null);
     const [portalError, setPortalError] = useState<string | null>(null);
     const [bootLoading, setBootLoading] = useState(true);
@@ -127,7 +138,12 @@ export default function ClientRequestsPortal() {
     const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
     const [sectionFilter, setSectionFilter] = useState<PortalSectionFilter>('all');
     const [typeFilter, setTypeFilter] = useState<'all' | ClientRequestType>('all');
+    const [moduleFilter, setModuleFilter] = useState<string>('all');
     const [searchTerm, setSearchTerm] = useState('');
+
+    // Teammate Upvotes (+1 También me afecta — prevents duplicates)
+    const [myUpvotedIds, setMyUpvotedIds] = useState<Set<string>>(() => new Set());
+    const [upvotingId, setUpvotingId] = useState<string | null>(null);
 
     // Drag & Drop (strictly En cola / queued ONLY)
     const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -156,10 +172,28 @@ export default function ClientRequestsPortal() {
     const [sendingComment, setSendingComment] = useState(false);
     const [showClarificationBox, setShowClarificationBox] = useState(false);
 
-    // Approval decision UI (when status === 'ready_for_approval')
+    // Approval decision & Micro-CSAT UI (when status === 'ready_for_approval' or unrated completed)
     const [showAdjustInput, setShowAdjustInput] = useState(false);
+    const [showApproveCsat, setShowApproveCsat] = useState(false);
     const [adjustNote, setAdjustNote] = useState('');
     const [submittingDecision, setSubmittingDecision] = useState(false);
+    const [csatRating, setCsatRating] = useState<number>(0);
+    const [csatTags, setCsatTags] = useState<string[]>([]);
+    const [csatComment, setCsatComment] = useState('');
+    const [submittingCsat, setSubmittingCsat] = useState(false);
+
+    // Executive 5-Question Satisfaction Survey Modal
+    const [showSurveyModal, setShowSurveyModal] = useState(false);
+    const [surveyBannerDismissed, setSurveyBannerDismissed] = useState(false);
+    const [surveyScores, setSurveyScores] = useState({
+        score_speed: 5,
+        score_quality: 5,
+        score_communication: 5,
+        score_portal_ux: 5,
+    });
+    const [surveyNps, setSurveyNps] = useState<number>(9);
+    const [surveyComment, setSurveyComment] = useState('');
+    const [submittingSurvey, setSubmittingSurvey] = useState(false);
 
     // Queued-only client editing (strictly disabled once status !== 'queued')
     const [urgencyPopoverReqId, setUrgencyPopoverReqId] = useState<string | null>(null);
@@ -236,6 +270,9 @@ export default function ClientRequestsPortal() {
                 setPortalInfo(prev => ({ ...(prev || {}), ...res.account }));
                 setTeammates(res.teammates || []);
                 setRequests(res.requests || []);
+                if (Array.isArray(res.my_upvoted_request_ids)) {
+                    setMyUpvotedIds(new Set(res.my_upvoted_request_ids));
+                }
             } catch (err: any) {
                 if (seq !== boardReqSeqRef.current) return;
                 if (err.status === 401 || err.code === 'SESSION_EXPIRED') {
@@ -292,6 +329,8 @@ export default function ClientRequestsPortal() {
             if (e.key !== 'Escape') return;
             if (lightboxUrl) {
                 setLightboxUrl(null);
+            } else if (showSurveyModal) {
+                setShowSurveyModal(false);
             } else if (urgencyPopoverReqId) {
                 setUrgencyPopoverReqId(null);
             } else if (isEditingDetail) {
@@ -306,7 +345,7 @@ export default function ClientRequestsPortal() {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [lightboxUrl, urgencyPopoverReqId, isEditingDetail, selectedRequestId, showNewModal, showTeammates, closeDetailDrawer]);
+    }, [lightboxUrl, showSurveyModal, urgencyPopoverReqId, isEditingDetail, selectedRequestId, showNewModal, showTeammates, closeDetailDrawer]);
 
     // Close inline priority menu on outside click
     useEffect(() => {
@@ -325,8 +364,12 @@ export default function ClientRequestsPortal() {
                 setLoadingDetail(true);
                 setIsEditingDetail(false);
                 setShowAdjustInput(false);
+                setShowApproveCsat(false);
                 setShowClarificationBox(false);
                 setAdjustNote('');
+                setCsatRating(0);
+                setCsatTags([]);
+                setCsatComment('');
             }
             try {
                 const res = await externalPortalService.getRequestDetail(sessionToken, requestId);
@@ -598,18 +641,36 @@ export default function ClientRequestsPortal() {
         }
     };
 
+    // Live Anti-Duplicate Radar while typing a new request title
+    const similarNewMatches = useMemo(
+        () => (showNewModal ? findSimilarClientRequests(newTitle, newModule || null, requests) : []),
+        [showNewModal, newTitle, newModule, requests]
+    );
+
+    const availableModules = useMemo(() => {
+        const set = new Set<string>();
+        (portalInfo?.modules || []).forEach((m) => {
+            if (m) set.add(m);
+        });
+        requests.forEach((r) => {
+            if (r.module_name) set.add(r.module_name);
+        });
+        return Array.from(set);
+    }, [portalInfo?.modules, requests]);
+
     // ─── Partition & Filter Requests ──────────────────────────────────────────
     const filteredRequests = useMemo(() => {
         const q = searchTerm.trim().toLowerCase();
         return requests.filter(r => {
             if (typeFilter !== 'all' && r.request_type !== typeFilter) return false;
+            if (moduleFilter !== 'all' && (r.module_name || '') !== moduleFilter) return false;
             if (q) {
                 const hay = `${r.request_code} ${r.title} ${r.description} ${r.requester_name} ${r.module_name || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
         });
-    }, [requests, typeFilter, searchTerm]);
+    }, [requests, typeFilter, moduleFilter, searchTerm]);
 
     const { activeLocked, queued, completed } = useMemo(
         () => partitionClientRequests(filteredRequests),
@@ -625,7 +686,7 @@ export default function ClientRequestsPortal() {
         [requests]
     );
 
-    const canReorderNow = typeFilter === 'all' && !searchTerm.trim();
+    const canReorderNow = typeFilter === 'all' && moduleFilter === 'all' && !searchTerm.trim();
 
     const commitQueueOrder = async (newOrderedIds: string[]) => {
         if (!sessionToken) return;
@@ -642,7 +703,18 @@ export default function ClientRequestsPortal() {
         );
         setSavingOrder(true);
         try {
-            await externalPortalService.reorderQueue(sessionToken, newOrderedIds);
+            const res = await externalPortalService.reorderQueue(sessionToken, newOrderedIds);
+            if (res.last_reordered_by_name) {
+                setPortalInfo(prev =>
+                    prev
+                        ? {
+                              ...prev,
+                              last_reordered_by_name: res.last_reordered_by_name,
+                              last_reordered_at: res.last_reordered_at || new Date().toISOString(),
+                          }
+                        : prev
+                );
+            }
             toast.success('Orden de prioridad guardado', { duration: 1800 });
         } catch (err: any) {
             setRequests(previousRequests);
@@ -661,6 +733,79 @@ export default function ClientRequestsPortal() {
         const next = [...ids];
         [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
         commitQueueOrder(next);
+    };
+
+    const handleMoveQueueToTop = (id: string) => {
+        const ids = allQueuedOrdered.map(r => r.id);
+        const next = moveQueueItemToTop(ids, id);
+        if (next === ids) return;
+        commitQueueOrder(next);
+    };
+
+    const handleToggleUpvote = async (requestId: string, requestCode?: string, closeModalOnSuccess = false) => {
+        if (!sessionToken || upvotingId) return;
+        const wasUpvoted = myUpvotedIds.has(requestId);
+        setUpvotingId(requestId);
+        setMyUpvotedIds(prev => {
+            const next = new Set(prev);
+            if (wasUpvoted) next.delete(requestId);
+            else next.add(requestId);
+            return next;
+        });
+        setRequests(prev =>
+            prev.map(r =>
+                r.id === requestId
+                    ? { ...r, upvote_count: Math.max(0, (r.upvote_count || 0) + (wasUpvoted ? -1 : 1)) }
+                    : r
+            )
+        );
+        if (detailRequest?.id === requestId) {
+            setDetailRequest(prev =>
+                prev
+                    ? { ...prev, upvote_count: Math.max(0, (prev.upvote_count || 0) + (wasUpvoted ? -1 : 1)) }
+                    : prev
+            );
+        }
+        try {
+            const res = await externalPortalService.toggleUpvote(sessionToken, requestId);
+            setMyUpvotedIds(prev => {
+                const next = new Set(prev);
+                if (res.upvoted) next.add(requestId);
+                else next.delete(requestId);
+                return next;
+            });
+            setRequests(prev =>
+                prev.map(r => (r.id === requestId ? { ...r, upvote_count: res.upvote_count } : r))
+            );
+            if (detailRequest?.id === requestId) {
+                setDetailRequest(prev => (prev ? { ...prev, upvote_count: res.upvote_count } : prev));
+            }
+            if (res.upvoted) {
+                toast.success(
+                    requestCode
+                        ? `¡Apoyo +1 sumado a ${requestCode}! Evitamos duplicado`
+                        : '¡Apoyo +1 registrado!',
+                    { duration: 2200 }
+                );
+            }
+            if (closeModalOnSuccess && res.upvoted) {
+                setShowNewModal(false);
+                setNewTitle('');
+                setNewDescription('');
+                setNewAttachments([]);
+            }
+        } catch (err: any) {
+            setMyUpvotedIds(prev => {
+                const next = new Set(prev);
+                if (wasUpvoted) next.add(requestId);
+                else next.delete(requestId);
+                return next;
+            });
+            toast.error(err.message || 'No se pudo registrar tu voto.');
+            void loadBoard(sessionToken, true);
+        } finally {
+            setUpvotingId(null);
+        }
     };
 
     const handleQueueDrop = (targetId: string) => {
@@ -810,7 +955,10 @@ export default function ClientRequestsPortal() {
         }
     };
 
-    const handleReviewDecision = async (decision: 'approve' | 'request_changes') => {
+    const handleReviewDecision = async (
+        decision: 'approve' | 'request_changes',
+        includeCsat = false
+    ) => {
         if (!sessionToken || !detailRequest) return;
         if (decision === 'request_changes' && !adjustNote.trim()) {
             toast.error('Escribe brevemente qué ajuste se necesita.');
@@ -822,23 +970,101 @@ export default function ClientRequestsPortal() {
                 sessionToken,
                 detailRequest.id,
                 decision,
-                adjustNote.trim() || undefined
+                adjustNote.trim() || undefined,
+                includeCsat && csatRating >= 1
+                    ? {
+                          rating: csatRating,
+                          tags: csatTags,
+                          comment: csatComment.trim() || undefined,
+                      }
+                    : undefined
             );
             toast.success(
                 decision === 'approve'
-                    ? '¡Aprobado y marcado como completado!'
+                    ? includeCsat && csatRating >= 1
+                        ? `¡Aprobado y calificado (${csatRating}/5★)! Gracias por tu opinión`
+                        : '¡Aprobado y marcado como completado!'
                     : 'Ajuste reportado — regresó a En progreso'
             );
             setShowAdjustInput(false);
+            setShowApproveCsat(false);
             setAdjustNote('');
+            setCsatRating(0);
+            setCsatTags([]);
+            setCsatComment('');
             setRequests(prev =>
-                prev.map(r => (r.id === detailRequest.id ? { ...r, status: res.status } : r))
+                prev.map(r =>
+                    r.id === detailRequest.id
+                        ? {
+                              ...r,
+                              status: res.status,
+                              ...(res.csat_rating ? { csat_rating: res.csat_rating } : {}),
+                          }
+                        : r
+                )
             );
             await loadDetail(detailRequest.id);
         } catch (err: any) {
             toast.error(err.message || 'No se pudo registrar tu decisión.');
         } finally {
             setSubmittingDecision(false);
+        }
+    };
+
+    const handleSubmitStandaloneCsat = async () => {
+        if (!sessionToken || !detailRequest || csatRating < 1) {
+            toast.error('Elige de 1 a 5 estrellas.');
+            return;
+        }
+        setSubmittingCsat(true);
+        try {
+            const res = await externalPortalService.submitDeliveryCsat(sessionToken, detailRequest.id, {
+                rating: csatRating,
+                tags: csatTags,
+                comment: csatComment.trim() || undefined,
+            });
+            setDetailRequest(prev =>
+                prev
+                    ? {
+                          ...prev,
+                          csat_rating: res.csat_rating,
+                          csat_tags: res.csat_tags,
+                          csat_comment: res.csat_comment,
+                          csat_rated_by: res.csat_rated_by,
+                          csat_rated_at: res.csat_rated_at,
+                      }
+                    : prev
+            );
+            setRequests(prev =>
+                prev.map(r => (r.id === detailRequest.id ? { ...r, csat_rating: res.csat_rating } : r))
+            );
+            toast.success(`¡Gracias! Calificación ${res.csat_rating}/5★ guardada`);
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo guardar la calificación.');
+        } finally {
+            setSubmittingCsat(false);
+        }
+    };
+
+    const handleSubmitExecutiveSurvey = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!sessionToken) return;
+        setSubmittingSurvey(true);
+        try {
+            await externalPortalService.submitExecutiveSurvey(sessionToken, {
+                ...surveyScores,
+                nps_score: surveyNps,
+                comment: surveyComment.trim() || undefined,
+            });
+            setPortalInfo(prev => (prev ? { ...prev, survey_requested_at: null } : prev));
+            setShowSurveyModal(false);
+            setSurveyBannerDismissed(true);
+            setSurveyComment('');
+            toast.success('¡Muchas gracias! Tu evaluación ayuda a mejorar cada entrega.');
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo enviar la evaluación.');
+        } finally {
+            setSubmittingSurvey(false);
         }
     };
 
@@ -1163,6 +1389,20 @@ export default function ClientRequestsPortal() {
 
                         <button
                             type="button"
+                            data-testid="portal-open-survey-btn"
+                            onClick={() => setShowSurveyModal(true)}
+                            title="Evaluar experiencia de servicio (5 preguntas rápidas)"
+                            className="relative inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-white/90 text-xs font-medium transition-colors cursor-pointer"
+                        >
+                            <Star className="w-3.5 h-3.5 text-amber-300" />
+                            <span className="hidden lg:inline">Evaluar servicio</span>
+                            {portalInfo.survey_requested_at && (
+                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#131C3A]" />
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
                             onClick={() => syncPortalNow(true)}
                             disabled={refreshingBoard}
                             title="Actualizar estado de solicitudes"
@@ -1195,6 +1435,41 @@ export default function ClientRequestsPortal() {
 
             {/* Main Container */}
             <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+                {/* Optional On-Demand 5-Question Survey Invite Banner (only when requested by provider) */}
+                {portalInfo.survey_requested_at && !surveyBannerDismissed && (
+                    <div
+                        data-testid="portal-survey-invite-banner"
+                        className="bg-gradient-to-r from-indigo-50 via-white to-violet-50 border border-indigo-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
+                    >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                                <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+                            </span>
+                            <p className="text-xs text-slate-700 leading-snug">
+                                <strong className="text-slate-900">¿Cómo vamos con tu servicio?</strong>{' '}
+                                Tu opinión en 5 preguntas rápidas (40 seg) nos ayuda a mejorar cada entrega para {portalInfo.name}.
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                            <button
+                                type="button"
+                                onClick={() => setShowSurveyModal(true)}
+                                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                                Responder ahora
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSurveyBannerDismissed(true)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                title="Después"
+                            >
+                                <X className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {/* Unified Elevated Command Bar: Greeting + Inline Counters + Filters (crisp depth, zero clutter) */}
                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
                     {/* Row 1: Guided Context + Inline Status Counters */}
@@ -1337,6 +1612,21 @@ export default function ClientRequestsPortal() {
                                     </button>
                                 ))}
                             </div>
+
+                            {availableModules.length >= 2 && (
+                                <div className="w-44" data-testid="portal-module-filter">
+                                    <CustomSelect
+                                        value={moduleFilter}
+                                        onChange={setModuleFilter}
+                                        searchable={availableModules.length >= 7}
+                                        buttonClassName="w-full h-8 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
+                                        options={[
+                                            { value: 'all', label: 'Todos los módulos' },
+                                            ...availableModules.map((mod) => ({ value: mod, label: mod })),
+                                        ]}
+                                    />
+                                </div>
+                            )}
 
                             <div className="relative flex-1 sm:w-56">
                                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1528,25 +1818,34 @@ export default function ClientRequestsPortal() {
                                     </h2>
                                     {savingOrder && <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin" />}
                                 </div>
-                                <span className="text-[11px] text-slate-500 self-start sm:self-auto">
-                                    {canReorderNow
-                                        ? 'Editable en cola · cambia prioridad en 1 clic, abre para editar o usa ⋮⋮ / ↑ ↓'
-                                        : 'Quita los filtros para cambiar el orden de prioridad'}
-                                </span>
+                                    <span className="text-[11px] text-slate-500 self-start sm:self-auto">
+                                        {canReorderNow ? (
+                                            <>
+                                                Editable en cola · cambia prioridad en 1 clic, sube a #1 con <code>⤒</code> o arrastra ⋮⋮
+                                                {portalInfo.last_reordered_by_name && (
+                                                    <span className="hidden xl:inline text-slate-400">
+                                                        {' '}· Último orden: {portalInfo.last_reordered_by_name}
+                                                    </span>
+                                                )}
+                                            </>
+                                        ) : (
+                                            'Quita los filtros para cambiar el orden de prioridad'
+                                        )}
+                                    </span>
                             </div>
 
                             {queued.length === 0 ? (
-                                (searchTerm.trim() || typeFilter !== 'all') ? (
+                                (searchTerm.trim() || typeFilter !== 'all' || moduleFilter !== 'all') ? (
                                     <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-7 text-center">
                                         <p className="text-sm font-bold text-slate-700">
                                             Sin solicitudes en cola que coincidan con tu filtro
                                         </p>
                                         <p className="text-xs text-slate-500 mt-1">
-                                            Prueba limpiando la búsqueda o el filtro de tipo para ver todas tus solicitudes.
+                                            Prueba limpiando la búsqueda, el módulo o el filtro de tipo para ver todas tus solicitudes.
                                         </p>
                                         <button
                                             type="button"
-                                            onClick={() => { setSearchTerm(''); setTypeFilter('all'); }}
+                                            onClick={() => { setSearchTerm(''); setTypeFilter('all'); setModuleFilter('all'); }}
                                             className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
                                         >
                                             Limpiar filtros
@@ -1589,7 +1888,7 @@ export default function ClientRequestsPortal() {
                             ) : (
                                 <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-visible shadow-xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
+                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_98px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -1627,7 +1926,7 @@ export default function ClientRequestsPortal() {
                                                         setDragOverId(null);
                                                     }}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_72px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer last:rounded-b-2xl ${
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_98px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer last:rounded-b-2xl ${
                                                         isUrgencyMenuOpen ? 'relative z-30' : ''
                                                     } ${
                                                         draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
@@ -1720,6 +2019,15 @@ export default function ClientRequestsPortal() {
                                                                     {req.attachments.length}
                                                                 </span>
                                                             )}
+                                                            {(req.upvote_count || 0) > 0 && (
+                                                                <span
+                                                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold"
+                                                                    title="Personas de tu equipo que también necesitan esta solicitud"
+                                                                >
+                                                                    <ThumbsUp className="w-2.5 h-2.5" />
+                                                                    +{req.upvote_count}
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
                                                             {req.title}
@@ -1805,13 +2113,25 @@ export default function ClientRequestsPortal() {
                                                         )}
                                                     </div>
 
-                                                    {/* Col 7: Up/Down Controls */}
+                                                    {/* Col 7: Send-to-#1 + Up/Down Controls */}
                                                     <div
                                                         className="flex items-center justify-end gap-1 shrink-0"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         {canReorderNow && queued.length > 1 ? (
                                                             <>
+                                                                {idx > 0 && (
+                                                                    <button
+                                                                        type="button"
+                                                                        data-testid={`portal-move-top-${req.request_code}`}
+                                                                        disabled={savingOrder}
+                                                                        onClick={() => handleMoveQueueToTop(req.id)}
+                                                                        className="w-7 h-7 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 disabled:opacity-30 flex items-center justify-center text-indigo-700 transition-colors cursor-pointer"
+                                                                        title="Enviar al #1 (atender siguiente)"
+                                                                    >
+                                                                        <ArrowUpToLine className="w-3.5 h-3.5" />
+                                                                    </button>
+                                                                )}
                                                                 <button
                                                                     type="button"
                                                                     disabled={idx === 0 || savingOrder}
@@ -1995,6 +2315,76 @@ export default function ClientRequestsPortal() {
                                     }
                                     className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                                 />
+                                {/* Live Anti-Duplicate Radar (prevents duplicate submissions across teammates) */}
+                                {similarNewMatches.length > 0 && (
+                                    <div
+                                        data-testid="portal-similar-radar"
+                                        className="mt-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-[11px] font-bold text-indigo-950">
+                                                ¿Ya existe una solicitud parecida en tu tablero?
+                                            </p>
+                                            <span className="text-[10px] text-indigo-600 font-semibold">
+                                                Evita duplicados
+                                            </span>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            {similarNewMatches.map(({ request: m }) => {
+                                                const st = CLIENT_REQUEST_STATUS_META[m.status];
+                                                const alreadyVoted = myUpvotedIds.has(m.id);
+                                                return (
+                                                    <div
+                                                        key={m.id}
+                                                        className="bg-white border border-indigo-100 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="font-mono text-[10px] font-bold text-indigo-600">
+                                                                    {m.request_code}
+                                                                </span>
+                                                                <span className={`px-1.5 py-0.5 rounded-full border text-[9px] font-semibold ${st.badgeCls}`}>
+                                                                    {st.clientLabel}
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-xs font-semibold text-slate-800 truncate mt-0.5">
+                                                                {m.title}
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            {m.status !== 'completed' && (
+                                                                <button
+                                                                    type="button"
+                                                                    data-testid={`portal-radar-upvote-${m.request_code}`}
+                                                                    disabled={upvotingId === m.id}
+                                                                    onClick={() => handleToggleUpvote(m.id, m.request_code, true)}
+                                                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                                                                        alreadyVoted
+                                                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                                            : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                                                    }`}
+                                                                >
+                                                                    <ThumbsUp className="w-3 h-3" />
+                                                                    {alreadyVoted ? 'Apoyada' : '+1 Apoyar'}
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setShowNewModal(false);
+                                                                    setSelectedRequestId(m.id);
+                                                                }}
+                                                                className="px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                                                            >
+                                                                Ver
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             {/* Module & Urgency (Modern Floating Dropdowns — zero native OS select) */}
@@ -2194,7 +2584,7 @@ export default function ClientRequestsPortal() {
                                         </div>
                                     </div>
 
-                                    {/* Approval CTA (Only when ready_for_approval) */}
+                                    {/* Approval CTA + Integrated 1-Click Micro-CSAT (Only when ready_for_approval) */}
                                     {detailRequest.status === 'ready_for_approval' && (
                                         <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 space-y-3">
                                             <div>
@@ -2205,15 +2595,114 @@ export default function ClientRequestsPortal() {
                                                     Pruébala y confirma si podemos cerrarla o si requiere algún ajuste.
                                                 </p>
                                             </div>
-                                            {!showAdjustInput ? (
+                                            {showApproveCsat ? (
+                                                <div
+                                                    data-testid="portal-csat-box"
+                                                    className="bg-white border border-teal-200 rounded-xl p-3.5 space-y-3"
+                                                >
+                                                    <div>
+                                                        <p className="text-xs font-bold text-slate-900">
+                                                            ¿Qué tan satisfecho quedaste con esta entrega?
+                                                        </p>
+                                                        <div className="flex items-center gap-1.5 mt-2">
+                                                            {[1, 2, 3, 4, 5].map((star) => (
+                                                                <button
+                                                                    key={star}
+                                                                    type="button"
+                                                                    data-testid={`portal-csat-star-${star}`}
+                                                                    onClick={() => {
+                                                                        setCsatRating(star);
+                                                                        setCsatTags([]);
+                                                                    }}
+                                                                    className="p-1 rounded-lg hover:bg-amber-50 transition-transform hover:scale-110 cursor-pointer"
+                                                                    title={`${star} estrella${star > 1 ? 's' : ''}`}
+                                                                >
+                                                                    <Star
+                                                                        className={`w-6 h-6 ${
+                                                                            star <= csatRating
+                                                                                ? 'fill-amber-400 text-amber-500'
+                                                                                : 'text-slate-300'
+                                                                        }`}
+                                                                    />
+                                                                </button>
+                                                            ))}
+                                                            {csatRating > 0 && (
+                                                                <span className="ml-1.5 text-xs font-bold text-slate-700">
+                                                                    {csatRating}/5
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {csatRating > 0 && (
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {(csatRating >= 4 ? CSAT_POSITIVE_TAGS : CSAT_IMPROVE_TAGS).map((tag) => {
+                                                                const active = csatTags.includes(tag);
+                                                                return (
+                                                                    <button
+                                                                        key={tag}
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            setCsatTags(prev =>
+                                                                                prev.includes(tag)
+                                                                                    ? prev.filter(t => t !== tag)
+                                                                                    : [...prev, tag]
+                                                                            )
+                                                                        }
+                                                                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                                                            active
+                                                                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-indigo-300'
+                                                                        }`}
+                                                                    >
+                                                                        {tag}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+
+                                                    <input
+                                                        type="text"
+                                                        value={csatComment}
+                                                        onChange={(e) => setCsatComment(e.target.value)}
+                                                        placeholder="Comentario opcional (ej. quedó exacto a lo que necesitábamos)..."
+                                                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-teal-500"
+                                                    />
+
+                                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                        <button
+                                                            type="button"
+                                                            data-testid="portal-csat-confirm-btn"
+                                                            disabled={submittingDecision}
+                                                            onClick={() => handleReviewDecision('approve', csatRating >= 1)}
+                                                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                                                        >
+                                                            {submittingDecision ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                                                            {csatRating >= 1 ? 'Confirmar y cerrar' : 'Aprobar sin calificar'}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowApproveCsat(false)}
+                                                            className="px-3 py-1.5 rounded-lg text-xs text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                                        >
+                                                            Volver
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : !showAdjustInput ? (
                                                 <div className="flex flex-wrap gap-2">
                                                     <button
                                                         type="button"
+                                                        data-testid="portal-approve-start-btn"
                                                         disabled={submittingDecision}
-                                                        onClick={() => handleReviewDecision('approve')}
+                                                        onClick={() => {
+                                                            setShowApproveCsat(true);
+                                                            setCsatRating(5);
+                                                        }}
                                                         className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                                                     >
-                                                        {submittingDecision ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                                                        <CheckCircle2 className="w-3.5 h-3.5" />
                                                         Aprobar y cerrar
                                                     </button>
                                                     <button
@@ -2256,6 +2745,111 @@ export default function ClientRequestsPortal() {
                                         </div>
                                     )}
 
+                                    {/* Delivery CSAT Card on Completed items (rated summary OR 1-click optional rating) */}
+                                    {detailRequest.status === 'completed' && !detailRequest.merged_into_request_id && (
+                                        detailRequest.csat_rating ? (
+                                            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-4 py-3 flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <div className="flex items-center gap-0.5">
+                                                        {[1, 2, 3, 4, 5].map((s) => (
+                                                            <Star
+                                                                key={s}
+                                                                className={`w-3.5 h-3.5 ${
+                                                                    s <= (detailRequest.csat_rating || 0)
+                                                                        ? 'fill-amber-400 text-amber-500'
+                                                                        : 'text-slate-300'
+                                                                }`}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                    <span className="text-xs font-bold text-emerald-900">
+                                                        Entrega calificada ({detailRequest.csat_rating}/5)
+                                                    </span>
+                                                </div>
+                                                {detailRequest.csat_rated_by && (
+                                                    <span className="text-[11px] text-emerald-700">
+                                                        Por {detailRequest.csat_rated_by}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <div className="bg-slate-50 border border-slate-200/90 rounded-xl p-3.5 space-y-2.5">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="text-xs font-bold text-slate-800">
+                                                        ¿Cómo calificas esta entrega?
+                                                    </p>
+                                                    <div className="flex items-center gap-1">
+                                                        {[1, 2, 3, 4, 5].map((star) => (
+                                                            <button
+                                                                key={star}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setCsatRating(star);
+                                                                    setCsatTags([]);
+                                                                }}
+                                                                className="p-0.5 hover:scale-110 transition-transform cursor-pointer"
+                                                            >
+                                                                <Star
+                                                                    className={`w-5 h-5 ${
+                                                                        star <= csatRating
+                                                                            ? 'fill-amber-400 text-amber-500'
+                                                                            : 'text-slate-300'
+                                                                    }`}
+                                                                />
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                                {csatRating > 0 && (
+                                                    <div className="space-y-2 pt-1">
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {(csatRating >= 4 ? CSAT_POSITIVE_TAGS : CSAT_IMPROVE_TAGS).map((tag) => {
+                                                                const active = csatTags.includes(tag);
+                                                                return (
+                                                                    <button
+                                                                        key={tag}
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            setCsatTags(prev =>
+                                                                                prev.includes(tag)
+                                                                                    ? prev.filter(t => t !== tag)
+                                                                                    : [...prev, tag]
+                                                                            )
+                                                                        }
+                                                                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                                                                            active
+                                                                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                                                                : 'bg-white border-slate-200 text-slate-600'
+                                                                        }`}
+                                                                    >
+                                                                        {tag}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="text"
+                                                                value={csatComment}
+                                                                onChange={(e) => setCsatComment(e.target.value)}
+                                                                placeholder="Comentario opcional..."
+                                                                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400"
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                disabled={submittingCsat}
+                                                                onClick={handleSubmitStandaloneCsat}
+                                                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                                                            >
+                                                                {submittingCsat ? 'Guardando...' : 'Enviar'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )
+                                    )}
+
                                     {/* Metadata Grid */}
                                     <div className="grid grid-cols-2 gap-2.5 text-xs">
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
@@ -2274,16 +2868,35 @@ export default function ClientRequestsPortal() {
                                         </div>
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                                             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Prioridad</p>
-                                            <p className="font-semibold text-slate-800 mt-0.5 flex items-center gap-1">
-                                                {detailRequest.status === 'queued' ? (
-                                                    <>#{detailRequest.client_priority_rank} en cola</>
-                                                ) : (
-                                                    <>
-                                                        <Lock className="w-3 h-3 text-slate-400" />
-                                                        Bloqueada (en curso)
-                                                    </>
+                                            <div className="flex items-center justify-between gap-2 mt-0.5">
+                                                <p className="font-semibold text-slate-800 flex items-center gap-1">
+                                                    {detailRequest.status === 'queued' ? (
+                                                        <>#{detailRequest.client_priority_rank} en cola</>
+                                                    ) : (
+                                                        <>
+                                                            <Lock className="w-3 h-3 text-slate-400" />
+                                                            Bloqueada (en curso)
+                                                        </>
+                                                    )}
+                                                </p>
+                                                {detailRequest.status !== 'completed' && !detailRequest.merged_into_request_id && (
+                                                    <button
+                                                        type="button"
+                                                        data-testid="portal-drawer-upvote-btn"
+                                                        disabled={upvotingId === detailRequest.id}
+                                                        onClick={() => handleToggleUpvote(detailRequest.id, detailRequest.request_code)}
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer ${
+                                                            myUpvotedIds.has(detailRequest.id)
+                                                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                                                : 'bg-white border-slate-200 hover:border-indigo-300 text-slate-600'
+                                                        }`}
+                                                        title="Sumar apoyo de tu equipo a esta solicitud"
+                                                    >
+                                                        <ThumbsUp className="w-2.5 h-2.5" />
+                                                        {(detailRequest.upvote_count || 0) > 0 ? `+${detailRequest.upvote_count}` : '+1'}
+                                                    </button>
                                                 )}
-                                            </p>
+                                            </div>
                                         </div>
                                     </div>
 
@@ -2706,6 +3319,147 @@ export default function ClientRequestsPortal() {
                                 )}
                             </>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* ─── EXECUTIVE 5-QUESTION SATISFACTION SURVEY MODAL ─────────────── */}
+            {showSurveyModal && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    onClick={() => setShowSurveyModal(false)}
+                >
+                    <div
+                        data-testid="portal-executive-survey-modal"
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+                    >
+                        <div className="h-1 w-full bg-gradient-to-r from-[#0B1120] via-indigo-600 to-violet-600 shrink-0" />
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-base font-extrabold text-slate-900">
+                                    Evaluar experiencia de servicio
+                                </h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    5 preguntas rápidas (40 seg) · Tu opinión guía nuestras mejoras para {portalInfo.name}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowSurveyModal(false)}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitExecutiveSurvey} className="p-6 space-y-4 overflow-y-auto">
+                            <div className="space-y-3">
+                                {EXECUTIVE_SURVEY_PILLARS.map((pillar) => {
+                                    const current = surveyScores[pillar.key];
+                                    return (
+                                        <div
+                                            key={pillar.key}
+                                            className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-bold text-slate-900">{pillar.label}</p>
+                                                <p className="text-[11px] text-slate-500">{pillar.question}</p>
+                                            </div>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                                {[1, 2, 3, 4, 5].map((star) => (
+                                                    <button
+                                                        key={star}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setSurveyScores(prev => ({ ...prev, [pillar.key]: star }))
+                                                        }
+                                                        className="p-0.5 hover:scale-110 transition-transform cursor-pointer"
+                                                    >
+                                                        <Star
+                                                            className={`w-5 h-5 ${
+                                                                star <= current
+                                                                    ? 'fill-amber-400 text-amber-500'
+                                                                    : 'text-slate-300'
+                                                            }`}
+                                                        />
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Question 5: Executive NPS (0-10) */}
+                            <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/70 space-y-2.5">
+                                <div>
+                                    <p className="text-xs font-bold text-indigo-950">
+                                        5. Recomendación general (NPS)
+                                    </p>
+                                    <p className="text-[11px] text-slate-600">
+                                        Del 0 al 10, ¿qué tan probable es que recomiendes nuestro servicio?
+                                    </p>
+                                </div>
+                                <div className="grid grid-cols-11 gap-1">
+                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                                        <button
+                                            key={n}
+                                            type="button"
+                                            data-testid={`portal-nps-${n}`}
+                                            onClick={() => setSurveyNps(n)}
+                                            className={`h-8 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                                                surveyNps === n
+                                                    ? n >= 9
+                                                        ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                                                        : n >= 7
+                                                            ? 'bg-amber-500 border-amber-500 text-white shadow-xs'
+                                                            : 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                                                    : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-400'
+                                            }`}
+                                        >
+                                            {n}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium">
+                                    <span>Nada probable</span>
+                                    <span>Totalmente probable</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    ¿Alguna sugerencia o comentario adicional? (opcional)
+                                </label>
+                                <textarea
+                                    rows={2}
+                                    value={surveyComment}
+                                    onChange={(e) => setSurveyComment(e.target.value)}
+                                    placeholder="Cuéntanos qué estamos haciendo bien o qué podemos mejorar..."
+                                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-none"
+                                />
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowSurveyModal(false)}
+                                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="submit"
+                                    data-testid="portal-survey-submit-btn"
+                                    disabled={submittingSurvey}
+                                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
+                                    {submittingSurvey && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    Enviar evaluación
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

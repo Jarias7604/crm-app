@@ -32,6 +32,10 @@ import {
     Link2,
     Presentation,
     RefreshCw,
+    GitMerge,
+    Star,
+    ThumbsUp,
+    ArrowLeftRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
@@ -41,9 +45,12 @@ import {
     CLIENT_REQUEST_STATUS_ORDER,
     CLIENT_REQUEST_TYPE_META,
     CLIENT_REQUEST_URGENCY_META,
+    computePortalSatisfactionSummary,
+    detectSimilarRequestPairs,
     isNewClientRequest,
     slugifyPortalName,
     type ClientPortalAccount,
+    type ClientPortalSurvey,
     type ClientPortalUser,
     type ClientRequestAttachment,
     type ClientRequestComment,
@@ -108,14 +115,23 @@ export default function ClientRequestsHub() {
     const [accounts, setAccounts] = useState<ClientPortalAccount[]>([]);
     const [portalUsers, setPortalUsers] = useState<ClientPortalUser[]>([]);
     const [requests, setRequests] = useState<ClientRequestItem[]>([]);
+    const [surveys, setSurveys] = useState<ClientPortalSurvey[]>([]);
     const [staffProfiles, setStaffProfiles] = useState<Array<{ id: string; full_name: string; email?: string | null }>>([]);
 
     // Request filters
     const [accountFilter, setAccountFilter] = useState<string>('all');
     const [statusFilter, setStatusFilter] = useState<string>('active');
     const [typeFilter, setTypeFilter] = useState<'all' | ClientRequestType>('all');
+    const [moduleFilter, setModuleFilter] = useState<string>('all');
     const [onlyMine, setOnlyMine] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+
+    // Duplicate consolidation & Satisfaction modals
+    const [showDuplicatesModal, setShowDuplicatesModal] = useState(false);
+    const [swappedPairs, setSwappedPairs] = useState<Record<string, boolean>>({});
+    const [mergingPairKey, setMergingPairKey] = useState<string | null>(null);
+    const [showSatisfactionModal, setShowSatisfactionModal] = useState(false);
+    const [requestingSurveyId, setRequestingSurveyId] = useState<string | null>(null);
 
     // Selected request drawer
     const [selectedReq, setSelectedReq] = useState<ClientRequestItem | null>(null);
@@ -168,6 +184,7 @@ export default function ClientRequestsHub() {
         accs: ClientPortalAccount[];
         users: ClientPortalUser[];
         reqs: ClientRequestItem[];
+        surveys: ClientPortalSurvey[];
         staff: Array<{ id: string; full_name: string; email?: string | null }>;
     };
 
@@ -180,10 +197,11 @@ export default function ClientRequestsHub() {
         refetchOnMount: 'always',
         refetchOnWindowFocus: true,
         queryFn: async () => {
-            const [accsRes, usersRes, reqsRes, staffRes] = await Promise.allSettled([
+            const [accsRes, usersRes, reqsRes, surveysRes, staffRes] = await Promise.allSettled([
                 clientRequestsAdminService.listPortalAccounts(companyId),
                 clientRequestsAdminService.listPortalUsers(companyId),
                 clientRequestsAdminService.listRequests(companyId),
+                clientRequestsAdminService.listSurveys(companyId),
                 supabase
                     .from('profiles')
                     .select('id, full_name, email')
@@ -204,6 +222,7 @@ export default function ClientRequestsHub() {
                 accs: accsRes.status === 'fulfilled' ? accsRes.value : [],
                 users: usersRes.status === 'fulfilled' ? usersRes.value : [],
                 reqs: reqsRes.status === 'fulfilled' ? reqsRes.value : [],
+                surveys: surveysRes.status === 'fulfilled' ? surveysRes.value : [],
                 staff: staffRes.status === 'fulfilled'
                     ? ((staffRes.value.data || []) as Array<{ id: string; full_name: string; email?: string | null }>)
                     : [],
@@ -221,13 +240,14 @@ export default function ClientRequestsHub() {
                         accs: accounts,
                         users: portalUsers,
                         reqs: requests,
+                        surveys,
                         staff: staffProfiles,
                     };
                     return updater(base);
                 }
             );
         },
-        [companyId, queryClient, accounts, portalUsers, requests, staffProfiles]
+        [companyId, queryClient, accounts, portalUsers, requests, surveys, staffProfiles]
     );
 
     // Sync ONLY when a genuinely newer server snapshot arrives (never overwrite optimistic edits on isFetching)
@@ -237,6 +257,7 @@ export default function ClientRequestsHub() {
             setAccounts(hubQuery.data.accs);
             setPortalUsers(hubQuery.data.users);
             setRequests(hubQuery.data.reqs);
+            setSurveys(hubQuery.data.surveys || []);
             setStaffProfiles(hubQuery.data.staff);
             setLoading(false);
         } else if (hubQuery.isError) {
@@ -319,20 +340,79 @@ export default function ClientRequestsHub() {
         [accounts, accountFilter]
     );
 
+    const scopedRequests = useMemo(
+        () =>
+            accountFilter === 'all'
+                ? requests
+                : requests.filter(r => r.portal_account_id === accountFilter),
+        [requests, accountFilter]
+    );
+
+    const scopedSurveys = useMemo(
+        () =>
+            accountFilter === 'all'
+                ? surveys
+                : surveys.filter(s => s.portal_account_id === accountFilter),
+        [surveys, accountFilter]
+    );
+
+    const hubModuleOptions = useMemo(() => {
+        const set = new Set<string>();
+        scopedRequests.forEach((r) => {
+            if (r.module_name) set.add(r.module_name);
+        });
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [scopedRequests]);
+
+    const duplicatePairs = useMemo(
+        () => detectSimilarRequestPairs(scopedRequests),
+        [scopedRequests]
+    );
+
+    const satisfactionSummary = useMemo(
+        () => computePortalSatisfactionSummary(scopedRequests, scopedSurveys),
+        [scopedRequests, scopedSurveys]
+    );
+
     const kpis = useMemo(() => {
-        const scoped = accountFilter === 'all'
-            ? requests
-            : requests.filter(r => r.portal_account_id === accountFilter);
         return {
-            nuevas: scoped.filter(r => isNewClientRequest(r)).length,
-            queued: scoped.filter(r => r.status === 'queued').length,
-            in_review: scoped.filter(r => r.status === 'in_review').length,
-            in_progress: scoped.filter(r => r.status === 'in_progress').length,
-            waiting: scoped.filter(r => r.status === 'waiting_client').length,
-            approval: scoped.filter(r => r.status === 'ready_for_approval').length,
-            completed: scoped.filter(r => r.status === 'completed').length,
+            nuevas: scopedRequests.filter(r => isNewClientRequest(r)).length,
+            queued: scopedRequests.filter(r => r.status === 'queued').length,
+            in_review: scopedRequests.filter(r => r.status === 'in_review').length,
+            in_progress: scopedRequests.filter(r => r.status === 'in_progress').length,
+            waiting: scopedRequests.filter(r => r.status === 'waiting_client').length,
+            approval: scopedRequests.filter(r => r.status === 'ready_for_approval').length,
+            completed: scopedRequests.filter(r => r.status === 'completed').length,
         };
-    }, [requests, accountFilter]);
+    }, [scopedRequests]);
+
+    const handleMergePair = async (duplicateId: string, primaryId: string, pairKey: string) => {
+        setMergingPairKey(pairKey);
+        try {
+            const res = await clientRequestsAdminService.mergeDuplicateRequest(duplicateId, primaryId);
+            toast.success(`${res.duplicate_code} consolidada dentro de ${res.primary_code}`);
+            await loadAll();
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo consolidar las solicitudes.');
+        } finally {
+            setMergingPairKey(null);
+        }
+    };
+
+    const handleRequestSurveyForAccount = async (acc: ClientPortalAccount) => {
+        setRequestingSurveyId(acc.id);
+        try {
+            const ts = await clientRequestsAdminService.requestClientSurvey(acc.id);
+            setAccounts(prev =>
+                prev.map(a => (a.id === acc.id ? { ...a, survey_requested_at: ts } : a))
+            );
+            toast.success(`Invitación a encuesta 5★ activada en el portal de ${acc.name}`);
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudo activar la invitación de encuesta.');
+        } finally {
+            setRequestingSurveyId(null);
+        }
+    };
 
     const filteredRequests = useMemo(() => {
         const q = searchTerm.trim().toLowerCase();
@@ -350,6 +430,7 @@ export default function ClientRequestsHub() {
                 if (accountFilter !== 'all' && r.portal_account_id !== accountFilter) return false;
                 if (onlyMine && profile?.id && r.assigned_to !== profile.id) return false;
                 if (typeFilter !== 'all' && r.request_type !== typeFilter) return false;
+                if (moduleFilter !== 'all' && (r.module_name || '') !== moduleFilter) return false;
                 if (statusFilter === 'new_incoming') {
                     if (!isNewClientRequest(r)) return false;
                 } else if (statusFilter === 'active') {
@@ -372,7 +453,7 @@ export default function ClientRequestsHub() {
                 }
                 return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
             });
-    }, [requests, accountFilter, onlyMine, profile?.id, statusFilter, typeFilter, searchTerm]);
+    }, [requests, accountFilter, onlyMine, profile?.id, statusFilter, typeFilter, moduleFilter, searchTerm]);
 
     // ─── Save Request Update + Optional Resend Email Notification ──────────────
     const handleSaveRequestUpdate = async () => {
@@ -810,22 +891,61 @@ export default function ClientRequestsHub() {
                                 })}
                             </div>
 
-                            {selectedAccount ? (
-                                <a
-                                    href={`/portal/solicitudes/${selectedAccount.slug}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition-colors shrink-0"
-                                    title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
-                                >
-                                    <Presentation className="w-3.5 h-3.5 text-indigo-300" />
-                                    Modo Reunión · {selectedAccount.name}
-                                </a>
-                            ) : (
-                                <span className="hidden lg:inline text-[11px] text-slate-400">
-                                    Tip: selecciona un cliente para activar <strong>Modo Reunión</strong>
-                                </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                {(satisfactionSummary.ratedDeliveries > 0 || satisfactionSummary.surveyCount > 0) && (
+                                    <button
+                                        type="button"
+                                        data-testid="hub-satisfaction-btn"
+                                        onClick={() => setShowSatisfactionModal(true)}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                            satisfactionSummary.lowRatingAlerts > 0
+                                                ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                                                : 'bg-amber-50/70 border-amber-200 text-amber-800 hover:bg-amber-100/70'
+                                        }`}
+                                        title="Ver calificaciones de entregas y encuestas 5 preguntas"
+                                    >
+                                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                                        {satisfactionSummary.avgDeliveryCsat !== null
+                                            ? `${satisfactionSummary.avgDeliveryCsat}★ CSAT`
+                                            : `${satisfactionSummary.avgSurveyStars}★ Servicio`}
+                                        {satisfactionSummary.npsScore !== null && (
+                                            <span className="px-1.5 py-0.2 rounded bg-white/80 text-[10px] font-extrabold text-slate-700">
+                                                NPS {satisfactionSummary.npsScore}
+                                            </span>
+                                        )}
+                                    </button>
+                                )}
+
+                                {selectedAccount ? (
+                                    <>
+                                        <button
+                                            type="button"
+                                            data-testid="hub-request-survey-btn"
+                                            disabled={requestingSurveyId === selectedAccount.id}
+                                            onClick={() => handleRequestSurveyForAccount(selectedAccount)}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors cursor-pointer"
+                                            title="Muestra una invitación amable en el portal del cliente para responder la encuesta de 5 preguntas"
+                                        >
+                                            <Star className="w-3.5 h-3.5 text-amber-500" />
+                                            {selectedAccount.survey_requested_at ? 'Encuesta activa' : 'Pedir encuesta 5★'}
+                                        </button>
+                                        <a
+                                            href={`/portal/solicitudes/${selectedAccount.slug}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition-colors shrink-0"
+                                            title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
+                                        >
+                                            <Presentation className="w-3.5 h-3.5 text-indigo-300" />
+                                            Modo Reunión · {selectedAccount.name}
+                                        </a>
+                                    </>
+                                ) : (
+                                    <span className="hidden lg:inline text-[11px] text-slate-400">
+                                        Tip: selecciona un cliente para activar <strong>Modo Reunión</strong>
+                                    </span>
+                                )}
+                            </div>
                         </div>
                     )}
 
@@ -883,6 +1003,22 @@ export default function ClientRequestsHub() {
                                 </button>
                             );
                         })}
+
+                        {duplicatePairs.length > 0 && (
+                            <button
+                                type="button"
+                                data-testid="hub-duplicates-btn"
+                                onClick={() => setShowDuplicatesModal(true)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all cursor-pointer ml-auto"
+                                title="Solicitudes similares detectadas para consolidar y evitar doble trabajo"
+                            >
+                                <GitMerge className="w-3.5 h-3.5 text-amber-600" />
+                                <span>Similares</span>
+                                <span className="px-1.5 py-0.2 rounded-md bg-amber-500 text-white text-[10px] font-extrabold tabular-nums">
+                                    {duplicatePairs.length}
+                                </span>
+                            </button>
+                        )}
                     </div>
 
                     {/* Filter Toolbar */}
@@ -931,6 +1067,20 @@ export default function ClientRequestsHub() {
                                 })),
                             ]}
                         />
+
+                        {hubModuleOptions.length >= 2 && (
+                            <CustomSelect
+                                value={moduleFilter}
+                                onChange={setModuleFilter}
+                                searchable={hubModuleOptions.length >= 7}
+                                className="min-w-[165px]"
+                                buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                options={[
+                                    { value: 'all', label: 'Todos los módulos' },
+                                    ...hubModuleOptions.map(mod => ({ value: mod, label: mod })),
+                                ]}
+                            />
+                        )}
 
                         <CustomSelect
                             value={typeFilter}
@@ -1077,6 +1227,28 @@ export default function ClientRequestsHub() {
                                                         <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
                                                             <Paperclip className="w-3 h-3" />
                                                             {req.attachments.length}
+                                                        </span>
+                                                    )}
+                                                    {(req.upvote_count || 0) > 0 && (
+                                                        <span
+                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold"
+                                                            title="Apoyos de otros usuarios del cliente (+1 También me afecta)"
+                                                        >
+                                                            <ThumbsUp className="w-2.5 h-2.5" />
+                                                            +{req.upvote_count}
+                                                        </span>
+                                                    )}
+                                                    {req.csat_rating && (
+                                                        <span
+                                                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
+                                                                req.csat_rating <= 3
+                                                                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                                                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                                                            }`}
+                                                            title={`Calificación del cliente: ${req.csat_rating}/5`}
+                                                        >
+                                                            <Star className="w-2.5 h-2.5 fill-current" />
+                                                            {req.csat_rating}/5
                                                         </span>
                                                     )}
                                                     {req.linked_ticket_id && (
@@ -1911,6 +2083,241 @@ export default function ClientRequestsHub() {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Duplicate Consolidation Modal (Admin Anti-Duplicate Radar) */}
+            {showDuplicatesModal && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    onClick={() => setShowDuplicatesModal(false)}
+                >
+                    <div
+                        data-testid="hub-duplicates-modal"
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+                    >
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                                    <GitMerge className="w-4 h-4 text-amber-600" />
+                                    Posibles solicitudes duplicadas ({duplicatePairs.length})
+                                </h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Consolida pares similares en 1 clic: une contexto, adjuntos y votos en la principal y cierra la secundaria limpiamente.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowDuplicatesModal(false)}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-3">
+                            {duplicatePairs.length === 0 ? (
+                                <div className="py-10 text-center text-sm text-slate-500">
+                                    No quedan solicitudes similares pendientes de consolidar.
+                                </div>
+                            ) : (
+                                duplicatePairs.map((pair) => {
+                                    const pairKey = `${pair.primary.id}:${pair.secondary.id}`;
+                                    const swapped = Boolean(swappedPairs[pairKey]);
+                                    const primary = swapped ? pair.secondary : pair.primary;
+                                    const secondary = swapped ? pair.primary : pair.secondary;
+                                    const busy = mergingPairKey === pairKey;
+                                    return (
+                                        <div
+                                            key={pairKey}
+                                            className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 space-y-3"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                                                    <span className="font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md">
+                                                        {Math.round(pair.score * 100)}% similitud
+                                                    </span>
+                                                    <span>Coincidencias: {pair.sharedTerms.join(', ')}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSwappedPairs(prev => ({ ...prev, [pairKey]: !prev[pairKey] }))
+                                                    }
+                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                                                >
+                                                    <ArrowLeftRight className="w-3 h-3" />
+                                                    Invertir principal
+                                                </button>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                <div className="p-3 rounded-xl bg-white border-2 border-indigo-300">
+                                                    <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold uppercase mb-1">
+                                                        Principal (se conserva)
+                                                    </span>
+                                                    <p className="font-mono text-[11px] font-bold text-indigo-600">
+                                                        {primary.request_code} · {primary.module_name || 'General'}
+                                                    </p>
+                                                    <p className="text-xs font-bold text-slate-900 mt-0.5 leading-snug">
+                                                        {primary.title}
+                                                    </p>
+                                                </div>
+                                                <div className="p-3 rounded-xl bg-white border border-slate-200">
+                                                    <span className="inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-bold uppercase mb-1">
+                                                        Duplicada (se consolida y cierra)
+                                                    </span>
+                                                    <p className="font-mono text-[11px] font-bold text-slate-500">
+                                                        {secondary.request_code} · {secondary.module_name || 'General'}
+                                                    </p>
+                                                    <p className="text-xs font-semibold text-slate-700 mt-0.5 leading-snug">
+                                                        {secondary.title}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex justify-end">
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => handleMergePair(secondary.id, primary.id, pairKey)}
+                                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+                                                >
+                                                    {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitMerge className="w-3.5 h-3.5" />}
+                                                    Consolidar {secondary.request_code} → {primary.request_code}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Client Satisfaction & 5-Question Surveys Pulse Modal */}
+            {showSatisfactionModal && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+                    onClick={() => setShowSatisfactionModal(false)}
+                >
+                    <div
+                        data-testid="hub-satisfaction-modal"
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+                    >
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                                    <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+                                    Pulso de Satisfacción del Cliente (CSAT &amp; NPS)
+                                </h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    Calificaciones por entrega y encuestas ejecutivas de 5 preguntas.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowSatisfactionModal(false)}
+                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-5">
+                            <div className="grid grid-cols-3 gap-3">
+                                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">CSAT Entregas</p>
+                                    <p className="text-xl font-black text-slate-900 mt-0.5">
+                                        {satisfactionSummary.avgDeliveryCsat !== null ? `${satisfactionSummary.avgDeliveryCsat} / 5★` : '—'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">{satisfactionSummary.ratedDeliveries} calificadas</p>
+                                </div>
+                                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Encuestas 5P</p>
+                                    <p className="text-xl font-black text-slate-900 mt-0.5">
+                                        {satisfactionSummary.avgSurveyStars !== null ? `${satisfactionSummary.avgSurveyStars} / 5★` : '—'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">{satisfactionSummary.surveyCount} respuestas</p>
+                                </div>
+                                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">NPS Global</p>
+                                    <p className="text-xl font-black text-slate-900 mt-0.5">
+                                        {satisfactionSummary.npsScore !== null ? satisfactionSummary.npsScore : '—'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                        {satisfactionSummary.lowRatingAlerts > 0
+                                            ? `⚠️ ${satisfactionSummary.lowRatingAlerts} alerta(s) ≤ 3★`
+                                            : 'Sin alertas bajas'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            {scopedSurveys.length > 0 && (
+                                <div className="space-y-2">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                        Encuestas ejecutivas (5 preguntas)
+                                    </p>
+                                    {scopedSurveys.map((sv) => (
+                                        <div key={sv.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+                                            <div className="flex items-center justify-between gap-2 text-xs">
+                                                <span className="font-bold text-slate-900">{sv.respondent_name}</span>
+                                                <span className="text-[11px] text-slate-400">{formatDateShort(sv.created_at)}</span>
+                                            </div>
+                                            <div className="flex flex-wrap gap-2 text-[11px]">
+                                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Velocidad: <strong>{sv.score_speed}★</strong></span>
+                                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Calidad: <strong>{sv.score_quality}★</strong></span>
+                                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Comunicación: <strong>{sv.score_communication}★</strong></span>
+                                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Portal: <strong>{sv.score_portal_ux}★</strong></span>
+                                                <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">NPS: <strong>{sv.nps_score}/10</strong></span>
+                                            </div>
+                                            {sv.comment && (
+                                                <p className="text-xs text-slate-600 italic">"{sv.comment}"</p>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {scopedRequests.some(r => r.csat_rating) && (
+                                <div className="space-y-2">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                        Calificaciones por entrega
+                                    </p>
+                                    {scopedRequests
+                                        .filter(r => r.csat_rating)
+                                        .map((r) => (
+                                            <div key={r.id} className="p-3 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-bold text-slate-900">
+                                                        <span className="font-mono text-indigo-600 mr-1.5">{r.request_code}</span>
+                                                        {r.title}
+                                                    </p>
+                                                    {r.csat_tags && r.csat_tags.length > 0 && (
+                                                        <p className="text-[11px] text-slate-500 mt-0.5">
+                                                            Etiquetas: {r.csat_tags.join(' · ')}
+                                                        </p>
+                                                    )}
+                                                    {r.csat_comment && (
+                                                        <p className="text-xs text-slate-600 italic mt-0.5">"{r.csat_comment}"</p>
+                                                    )}
+                                                </div>
+                                                <span className={`px-2 py-1 rounded-lg border text-xs font-extrabold shrink-0 ${
+                                                    (r.csat_rating || 0) <= 3
+                                                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                                                }`}>
+                                                    {r.csat_rating}/5★
+                                                </span>
+                                            </div>
+                                        ))}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}

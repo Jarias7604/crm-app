@@ -484,3 +484,134 @@ test('Client queued-only editing guardrail: strictly allows edits ONLY in queued
     assert.match(portalSrc, /portal-queued-urgency-btn-/);
     assert.equal(portalSrc.includes('<select'), false);
 });
+
+test('Portal Excellence Pack: similarity radar, duplicate pair detection (no false positive on disjoint project codes), #1 jump, and CSAT/NPS engine', () => {
+    const argozSample = [
+        {
+            id: 'r1',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-001',
+            title: 'Reporte de ventas personalizado muestra códigos 540 y 541 en lugar de 539',
+            module_name: 'Reportes / Hacienda',
+            status: 'ready_for_approval',
+            client_priority_rank: 0,
+            created_at: '2026-11-28T16:00:00Z',
+        },
+        {
+            id: 'r4',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-004',
+            title: 'Ajustar formato de Reporte de Sujetos Excluidos (Anexo 5 · Casilla #66) para Hacienda',
+            module_name: 'Reportes / Hacienda',
+            status: 'queued',
+            client_priority_rank: 1,
+            created_at: '2026-11-28T16:03:00Z',
+        },
+        {
+            id: 'r5',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-005',
+            title: 'Habilitar exportación CSV de reportes de ventas (Consumidor Final, Contribuyentes y Casilla #108)',
+            module_name: 'Reportes / Hacienda',
+            status: 'queued',
+            client_priority_rank: 2,
+            created_at: '2026-11-28T16:04:00Z',
+        },
+        {
+            id: 'r6',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-006',
+            title: 'Reporte de ventas personalizado muestra código 5256 en lugar de 5253',
+            module_name: 'Reportes / Hacienda',
+            status: 'queued',
+            client_priority_rank: 3,
+            created_at: '2026-11-28T16:05:00Z',
+        },
+        {
+            id: 'r13',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-013',
+            title: 'Mostrar siempre el código del proyecto en todas las búsquedas de proyectos',
+            module_name: 'Interfaz / Búsquedas',
+            status: 'queued',
+            client_priority_rank: 10,
+            created_at: '2026-11-28T16:12:00Z',
+        },
+        {
+            id: 'r29',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-029',
+            title: 'Agregar código de proyecto junto al nombre en el buscador de Reporte de Ventas',
+            module_name: 'Reportes / Hacienda',
+            status: 'queued',
+            client_priority_rank: 26,
+            created_at: '2026-11-28T16:28:00Z',
+        },
+        {
+            id: 'r31',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-031',
+            title: 'Habilitar reportes de archivos para declaraciones de ventas (Consumidor Final, Contribuyentes, Casillas 66, 108 y 163)',
+            module_name: 'Reportes / Hacienda',
+            status: 'queued',
+            client_priority_rank: 28,
+            created_at: '2026-11-28T16:30:00Z',
+        },
+    ];
+
+    // 1. Live client radar surfaces SOL-004 for Anexo 5 / Casilla 66 and SOL-005/SOL-031 for CSV Casilla 108
+    const mAnexo = mod.findSimilarClientRequests('Error en anexo 5 sujetos excluidos casilla 66', 'Reportes / Hacienda', argozSample);
+    assert.equal(mAnexo[0]?.request.request_code, 'SOL-004');
+
+    const mCsv = mod.findSimilarClientRequests('Exportar ventas consumidor final contribuyentes casilla 108', 'Reportes / Hacienda', argozSample);
+    const csvCodes = mCsv.map((m) => m.request.request_code);
+    assert(csvCodes.includes('SOL-005') && csvCodes.includes('SOL-031'), `Expected SOL-005 & SOL-031, got ${csvCodes}`);
+
+    // 2. Admin duplicate pair radar detects SOL-005 <-> SOL-031 and ignores disjoint project codes SOL-001 (539) vs SOL-006 (5253)
+    const pairs = mod.detectSimilarRequestPairs(argozSample);
+    assert(
+        pairs.some((p) => [p.primary.request_code, p.secondary.request_code].sort().join(':') === 'SOL-005:SOL-031'),
+        'Admin radar must catch SOL-005 <-> SOL-031'
+    );
+    assert(
+        !pairs.some((p) => [p.primary.request_code, p.secondary.request_code].sort().join(':') === 'SOL-001:SOL-006'),
+        'Admin radar must NOT false-positive distinct project code bugs (539 vs 5253)'
+    );
+
+    // 3. 1-click jump to #1 preserves relative order
+    assert.deepEqual(mod.moveQueueItemToTop(['a', 'b', 'c', 'd'], 'c'), ['c', 'a', 'b', 'd']);
+    assert.deepEqual(mod.moveQueueItemToTop(['a', 'b'], 'a'), ['a', 'b']);
+
+    // 4. CSAT + 5-Question Survey + NPS summary math
+    const summary = mod.computePortalSatisfactionSummary(
+        [{ csat_rating: 5 }, { csat_rating: 4 }, { csat_rating: 3 }, { csat_rating: null }],
+        [
+            { score_speed: 5, score_quality: 5, score_communication: 4, score_portal_ux: 5, nps_score: 10 },
+            { score_speed: 4, score_quality: 4, score_communication: 4, score_portal_ux: 5, nps_score: 8 },
+        ]
+    );
+    assert.equal(summary.ratedDeliveries, 3);
+    assert.equal(summary.avgDeliveryCsat, 4);
+    assert.equal(summary.lowRatingAlerts, 1);
+    assert.equal(summary.surveyCount, 2);
+    assert.equal(summary.avgSurveyStars, 4.5);
+    assert.equal(summary.npsScore, 50); // 1 promoter (10), 1 passive (8), 0 detractors -> 50
+
+    // 5. Static security & UX guards across Edge Function, Portal, Hub & Migration
+    const fnSrc = fs.readFileSync(path.resolve('supabase/functions/client-requests-portal/index.ts'), 'utf8');
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+    const hubSrc = fs.readFileSync(path.resolve('src/pages/support/ClientRequestsHub.tsx'), 'utf8');
+    const migSql = fs.readFileSync(path.resolve('supabase/migrations/20261205030000_portal_pilot_excellence_pack.sql'), 'utf8');
+
+    assert.match(fnSrc, /action === "toggle_upvote"/);
+    assert.match(fnSrc, /action === "submit_delivery_csat"/);
+    assert.match(fnSrc, /action === "submit_executive_survey"/);
+    assert.match(migSql, /merge_duplicate_client_request/);
+    assert.match(migSql, /TENANT_MISMATCH/);
+    assert.match(portalSrc, /data-testid="portal-similar-radar"/);
+    assert.match(portalSrc, /data-testid="portal-executive-survey-modal"/);
+    assert.match(portalSrc, /portal-move-top-/);
+    assert.equal(portalSrc.includes('<select'), false);
+    assert.match(hubSrc, /data-testid="hub-duplicates-btn"/);
+    assert.match(hubSrc, /data-testid="hub-request-survey-btn"/);
+});

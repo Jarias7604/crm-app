@@ -3,6 +3,7 @@ import {
     ALLOWED_REQUEST_MIME_TYPES,
     MAX_REQUEST_FILE_BYTES,
     type ClientPortalAccount,
+    type ClientPortalSurvey,
     type ClientPortalUser,
     type ClientRequestAttachment,
     type ClientRequestComment,
@@ -182,8 +183,13 @@ export const externalPortalService = {
                 modules: string[];
                 logo_url: string | null;
                 accent_color: string;
+                last_reordered_by_name?: string | null;
+                last_reordered_at?: string | null;
+                survey_requested_at?: string | null;
             };
             teammates: Array<{ id: string; full_name: string; email: string; role_label: string | null }>;
+            my_upvoted_request_ids?: string[];
+            last_survey_at?: string | null;
             requests: ClientRequestItem[];
         }>({ action: 'list_requests', session_token: sessionToken });
     },
@@ -255,10 +261,23 @@ export const externalPortalService = {
     },
 
     async reorderQueue(sessionToken: string, orderedIds: string[]) {
-        return callPortalEdge<{ success: boolean; ranks: Array<{ id: string; rank: number }> }>({
+        return callPortalEdge<{
+            success: boolean;
+            ranks: Array<{ id: string; rank: number }>;
+            last_reordered_by_name?: string | null;
+            last_reordered_at?: string | null;
+        }>({
             action: 'reorder_queue',
             session_token: sessionToken,
             ordered_ids: orderedIds,
+        });
+    },
+
+    async toggleUpvote(sessionToken: string, requestId: string) {
+        return callPortalEdge<{ upvoted: boolean; upvote_count: number }>({
+            action: 'toggle_upvote',
+            session_token: sessionToken,
+            request_id: requestId,
         });
     },
 
@@ -314,14 +333,66 @@ export const externalPortalService = {
         sessionToken: string,
         requestId: string,
         decision: 'approve' | 'request_changes',
-        note?: string
+        note?: string,
+        csat?: { rating?: number; tags?: string[]; comment?: string }
     ) {
-        return callPortalEdge<{ success: boolean; status: ClientRequestStatus }>({
+        return callPortalEdge<{
+            success: boolean;
+            status: ClientRequestStatus;
+            csat_rating?: number | null;
+        }>({
             action: 'client_review_decision',
             session_token: sessionToken,
             request_id: requestId,
             decision,
             note,
+            ...(csat?.rating
+                ? {
+                      csat_rating: csat.rating,
+                      csat_tags: csat.tags || [],
+                      csat_comment: csat.comment || null,
+                  }
+                : {}),
+        });
+    },
+
+    async submitDeliveryCsat(
+        sessionToken: string,
+        requestId: string,
+        payload: { rating: number; tags?: string[]; comment?: string }
+    ) {
+        return callPortalEdge<{
+            success: boolean;
+            csat_rating: number;
+            csat_tags: string[];
+            csat_comment: string | null;
+            csat_rated_by: string;
+            csat_rated_at: string;
+        }>({
+            action: 'submit_delivery_csat',
+            session_token: sessionToken,
+            request_id: requestId,
+            rating: payload.rating,
+            tags: payload.tags || [],
+            comment: payload.comment || null,
+        });
+    },
+
+    async submitExecutiveSurvey(
+        sessionToken: string,
+        payload: {
+            score_speed: number;
+            score_quality: number;
+            score_communication: number;
+            score_portal_ux: number;
+            nps_score: number;
+            comment?: string;
+        }
+    ) {
+        return callPortalEdge<{ success: boolean; survey: ClientPortalSurvey }>({
+            action: 'submit_executive_survey',
+            session_token: sessionToken,
+            ...payload,
         });
     },
 };
@@ -638,5 +709,43 @@ export const clientRequestsAdminService = {
         } catch {
             return null;
         }
+    },
+
+    async listSurveys(companyId: string): Promise<ClientPortalSurvey[]> {
+        const { data, error } = await supabase
+            .from('client_portal_surveys')
+            .select('*')
+            .eq('company_id', companyId)
+            .order('created_at', { ascending: false })
+            .limit(100);
+        if (error) throw error;
+        return (data || []) as unknown as ClientPortalSurvey[];
+    },
+
+    async requestClientSurvey(portalAccountId: string): Promise<string> {
+        const nowIso = new Date().toISOString();
+        const { error } = await supabase
+            .from('client_portal_accounts')
+            .update({ survey_requested_at: nowIso })
+            .eq('id', portalAccountId);
+        if (error) throw error;
+        return nowIso;
+    },
+
+    async mergeDuplicateRequest(duplicateId: string, primaryId: string): Promise<{
+        primary_id: string;
+        primary_code: string;
+        duplicate_id: string;
+        duplicate_code: string;
+        moved_comments: number;
+        moved_upvotes: number;
+        primary_upvote_count: number;
+    }> {
+        const { data, error } = await supabase.rpc('merge_duplicate_client_request', {
+            p_duplicate_id: duplicateId,
+            p_primary_id: primaryId,
+        });
+        if (error) throw error;
+        return data as any;
     },
 };

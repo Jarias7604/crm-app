@@ -46,6 +46,9 @@ export interface ClientPortalAccount {
     logo_url: string | null;
     accent_color: string;
     is_active: boolean;
+    last_reordered_by_name?: string | null;
+    last_reordered_at?: string | null;
+    survey_requested_at?: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -86,11 +89,34 @@ export interface ClientRequestItem {
     approved_at?: string | null;
     completed_at?: string | null;
     linked_ticket_id?: string | null;
+    upvote_count?: number;
+    csat_rating?: number | null;
+    csat_tags?: string[];
+    csat_comment?: string | null;
+    csat_rated_by?: string | null;
+    csat_rated_at?: string | null;
+    merged_into_request_id?: string | null;
     requested_at: string;
     created_at: string;
     updated_at: string;
     portal_account?: Pick<ClientPortalAccount, 'id' | 'name' | 'slug' | 'software_name'> | null;
     assigned_profile?: { id: string; full_name: string | null; avatar_url: string | null } | null;
+}
+
+export interface ClientPortalSurvey {
+    id: string;
+    company_id: string;
+    portal_account_id: string;
+    portal_user_id?: string | null;
+    respondent_name: string;
+    respondent_email?: string | null;
+    score_speed: number;
+    score_quality: number;
+    score_communication: number;
+    score_portal_ux: number;
+    nps_score: number;
+    comment?: string | null;
+    created_at: string;
 }
 
 export interface ClientRequestComment {
@@ -682,4 +708,345 @@ export function resolvePortalVisibleSections(
         return { showLocked: true, showQueued: false, showCompleted: false, onlyAttention: true };
     }
     return { showLocked: true, showQueued: true, showCompleted: false, onlyAttention: false };
+}
+
+/**
+ * Moves an existing queued request ID to position #1 cleanly.
+ */
+export function moveQueueItemToTop(orderedQueuedIds: string[], targetId: string): string[] {
+    if (!orderedQueuedIds.includes(targetId)) return orderedQueuedIds;
+    if (orderedQueuedIds[0] === targetId) return orderedQueuedIds;
+    return [targetId, ...orderedQueuedIds.filter((id) => id !== targetId)];
+}
+
+// ─── LIVE ANTI-DUPLICATE SIMILARITY RADAR (CLIENT + ADMIN) ───────────────────
+
+const SIMILARITY_STOP_WORDS = new Set([
+    'para', 'con', 'los', 'las', 'una', 'uno', 'unos', 'unas', 'del', 'que', 'como',
+    'por', 'este', 'esta', 'estos', 'estas', 'pero', 'todos', 'todas', 'donde', 'cuando',
+    'debe', 'deberia', 'sistema', 'error', 'mejora', 'solicitud', 'solicito', 'solicitamos',
+    'mostrar', 'muestra', 'agregar', 'crear', 'permitir', 'habilitar', 'necesita', 'necesitamos',
+    'actualmente', 'solo', 'solamente', 'mas', 'sin', 'sobre', 'desde', 'hasta', 'hacia',
+    'entre', 'dentro', 'fuera', 'cada', 'otro', 'otra', 'otros', 'otras', 'mismo', 'misma',
+    'tener', 'poder', 'hacer', 'realizar', 'generar', 'aplicar', 'revisar', 'corregir',
+    'ajustar', 'verificar', 'cambiar', 'cambio', 'apartado', 'ventana', 'pantalla', 'opcion',
+    'favor', 'ejemplo', 'puede', 'pueda', 'esta', 'estan', 'esto', 'estoy', 'aqui', 'junto',
+    'lugar', 'todas', 'todos', 'cual', 'cuales', 'porque', 'sean', 'esta', 'estos', 'datos',
+    'informacion', 'proceso', 'archivos', 'archivo', 'lista', 'listado', 'nuevo', 'nueva',
+]);
+
+const SHORT_DOMAIN_TOKENS = new Set(['dte', 'ccf', 'csv', 'pdf', 'cxc', 'dui', 'iva', 'erp', 'pos', 'api']);
+
+function normalizeSimilarityText(input: string): string {
+    return String(input || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function stemSpanishLite(word: string): string {
+    if (word.length <= 4) return word;
+    if (word.endsWith('ciones')) return word.slice(0, -2);
+    if (word.endsWith('es') && word.length >= 6) return word.slice(0, -2);
+    if (word.endsWith('s') && word.length >= 5) return word.slice(0, -1);
+    return word;
+}
+
+export function extractSimilarityTokens(text: string): { words: Set<string>; codes: Set<string> } {
+    const clean = normalizeSimilarityText(text);
+    const words = new Set<string>();
+    const codes = new Set<string>();
+    for (const raw of clean.split(' ')) {
+        if (!raw) continue;
+        if (/^\d{2,6}$/.test(raw)) {
+            codes.add(raw);
+            words.add(raw);
+            continue;
+        }
+        if (SHORT_DOMAIN_TOKENS.has(raw)) {
+            codes.add(raw);
+            words.add(raw);
+            continue;
+        }
+        if (raw.length < 4 || SIMILARITY_STOP_WORDS.has(raw)) continue;
+        const stemmed = stemSpanishLite(raw);
+        if (stemmed.length >= 3 && !SIMILARITY_STOP_WORDS.has(stemmed)) {
+            words.add(stemmed);
+        }
+    }
+    return { words, codes };
+}
+
+export interface SimilarRequestMatch<T> {
+    request: T;
+    score: number;
+    sharedTerms: string[];
+}
+
+export function scoreRequestSimilarity(
+    titleA: string,
+    moduleA: string | null | undefined,
+    titleB: string,
+    moduleB: string | null | undefined
+): { score: number; sharedTerms: string[] } {
+    const a = extractSimilarityTokens(titleA);
+    const b = extractSimilarityTokens(titleB);
+    if (a.words.size === 0 || b.words.size === 0) {
+        return { score: 0, sharedTerms: [] };
+    }
+
+    const sharedWords: string[] = [];
+    for (const w of a.words) {
+        if (b.words.has(w)) sharedWords.push(w);
+    }
+    const sharedCodes: string[] = [];
+    for (const c of a.codes) {
+        if (b.codes.has(c)) sharedCodes.push(c);
+    }
+
+    // Require at least 2 meaningful shared terms (or 1 numeric/domain code + 1 shared word)
+    if (sharedWords.length < 2) {
+        return { score: 0, sharedTerms: [] };
+    }
+
+    const minSize = Math.min(a.words.size, b.words.size);
+    const unionSize = a.words.size + b.words.size - sharedWords.length;
+    const jaccard = unionSize > 0 ? sharedWords.length / unionSize : 0;
+    const containment = minSize > 0 ? sharedWords.length / minSize : 0;
+    const codeBonus = Math.min(0.24, sharedCodes.length * 0.14);
+    const sameModule =
+        moduleA && moduleB && normalizeSimilarityText(moduleA) === normalizeSimilarityText(moduleB);
+    const moduleBonus = sameModule ? 0.08 : 0;
+
+    const score = Math.min(1, Number((jaccard * 0.55 + containment * 0.45 + codeBonus + moduleBonus).toFixed(3)));
+    return { score, sharedTerms: sharedWords.slice(0, 5) };
+}
+
+/**
+ * Real-time client-side similarity radar for "+ Nueva solicitud":
+ * Surfaces up to 3 closely related existing requests so teammates upvote (+1)
+ * instead of opening duplicate tickets.
+ */
+export function findSimilarClientRequests<
+    T extends {
+        id: string;
+        title: string;
+        description?: string;
+        module_name?: string | null;
+        status: ClientRequestStatus;
+        merged_into_request_id?: string | null;
+    }
+>(
+    queryTitle: string,
+    queryModule: string | null | undefined,
+    existingRequests: T[],
+    options: { excludeId?: string; minScore?: number; limit?: number } = {}
+): Array<SimilarRequestMatch<T>> {
+    const cleanQuery = queryTitle.trim();
+    if (cleanQuery.length < 5) return [];
+
+    const minScore = options.minScore ?? 0.34;
+    const limit = options.limit ?? 3;
+    const matches: Array<SimilarRequestMatch<T>> = [];
+
+    for (const req of existingRequests) {
+        if (options.excludeId && req.id === options.excludeId) continue;
+        if (req.merged_into_request_id) continue;
+
+        const res = scoreRequestSimilarity(cleanQuery, queryModule, req.title, req.module_name);
+        if (res.score >= minScore) {
+            matches.push({ request: req, score: res.score, sharedTerms: res.sharedTerms });
+        }
+    }
+
+    return matches
+        .sort((a, b) => {
+            // Prefer active items over completed on close ties
+            const aActive = a.request.status !== 'completed' ? 0.05 : 0;
+            const bActive = b.request.status !== 'completed' ? 0.05 : 0;
+            return b.score + bActive - (a.score + aActive);
+        })
+        .slice(0, limit);
+}
+
+export interface DuplicateRequestPair<T> {
+    primary: T;
+    secondary: T;
+    score: number;
+    sharedTerms: string[];
+}
+
+/**
+ * Admin-side Duplicate Radar for /support/solicitudes:
+ * Scans active requests within each client portal account and flags high-confidence
+ * overlapping pairs for 1-click atomic consolidation.
+ */
+export function detectSimilarRequestPairs<
+    T extends {
+        id: string;
+        portal_account_id: string;
+        request_code: string;
+        title: string;
+        module_name?: string | null;
+        status: ClientRequestStatus;
+        client_priority_rank: number;
+        upvote_count?: number;
+        merged_into_request_id?: string | null;
+        created_at: string;
+    }
+>(requests: T[], minScore = 0.44): Array<DuplicateRequestPair<T>> {
+    const active = requests.filter((r) => r.status !== 'completed' && !r.merged_into_request_id);
+    const byAccount = new Map<string, T[]>();
+    for (const r of active) {
+        const list = byAccount.get(r.portal_account_id) || [];
+        list.push(r);
+        byAccount.set(r.portal_account_id, list);
+    }
+
+    const pairs: Array<DuplicateRequestPair<T>> = [];
+    for (const group of byAccount.values()) {
+        for (let i = 0; i < group.length; i++) {
+            for (let j = i + 1; j < group.length; j++) {
+                const a = group[i];
+                const b = group[j];
+                const { score, sharedTerms } = scoreRequestSimilarity(
+                    a.title,
+                    a.module_name,
+                    b.title,
+                    b.module_name
+                );
+                // Avoid false positives on numbered sibling cases (e.g. "código 539" vs "código 5253")
+                const codesA = extractSimilarityTokens(a.title).codes;
+                const codesB = extractSimilarityTokens(b.title).codes;
+                const numA = Array.from(codesA).filter((c) => /^\d{3,6}$/.test(c));
+                const numB = Array.from(codesB).filter((c) => /^\d{3,6}$/.test(c));
+                const hasDisjointLargeCodes =
+                    numA.length > 0 && numB.length > 0 && !numA.some((c) => numB.includes(c));
+                if (hasDisjointLargeCodes) continue;
+
+                if (score >= minScore) {
+                    // Prefer non-queued / earlier / more upvoted item as suggested primary
+                    const aWeight =
+                        (a.status !== 'queued' ? 100 : 0) +
+                        (a.upvote_count || 0) * 5 -
+                        new Date(a.created_at).getTime() / 1e13;
+                    const bWeight =
+                        (b.status !== 'queued' ? 100 : 0) +
+                        (b.upvote_count || 0) * 5 -
+                        new Date(b.created_at).getTime() / 1e13;
+                    const [primary, secondary] = aWeight >= bWeight ? [a, b] : [b, a];
+                    pairs.push({ primary, secondary, score, sharedTerms });
+                }
+            }
+        }
+    }
+
+    return pairs.sort((a, b) => b.score - a.score);
+}
+
+// ─── 2-LEVEL SATISFACTION ENGINE (MICRO-CSAT + 5-QUESTION EXECUTIVE SURVEY) ──
+
+export const CSAT_POSITIVE_TAGS = [
+    'Rápido',
+    'Exacto a lo pedido',
+    'Buena comunicación',
+    'Fácil de usar',
+] as const;
+
+export const CSAT_IMPROVE_TAGS = [
+    'Demoró mucho',
+    'Faltó detalle',
+    'Faltó comunicación',
+    'Requirió ajustes',
+] as const;
+
+export const EXECUTIVE_SURVEY_PILLARS = [
+    {
+        key: 'score_speed' as const,
+        label: '1. Velocidad de atención',
+        question: '¿Qué tan rápido tomamos y atendimos tus solicitudes?',
+    },
+    {
+        key: 'score_quality' as const,
+        label: '2. Calidad de la solución',
+        question: '¿Las entregas quedaron bien resueltas a la primera?',
+    },
+    {
+        key: 'score_communication' as const,
+        label: '3. Comunicación y visibilidad',
+        question: '¿Sentiste claridad en los avances y fechas de entrega?',
+    },
+    {
+        key: 'score_portal_ux' as const,
+        label: '4. Experiencia del Portal',
+        question: '¿Te resulta más fácil y ordenado que Excel o WhatsApp?',
+    },
+] as const;
+
+export interface PortalSatisfactionSummary {
+    ratedDeliveries: number;
+    avgDeliveryCsat: number | null;
+    lowRatingAlerts: number;
+    surveyCount: number;
+    avgSurveyStars: number | null;
+    npsScore: number | null;
+}
+
+export function computePortalSatisfactionSummary(
+    requests: Array<{ csat_rating?: number | null }>,
+    surveys: Array<{
+        score_speed: number;
+        score_quality: number;
+        score_communication: number;
+        score_portal_ux: number;
+        nps_score: number;
+    }>
+): PortalSatisfactionSummary {
+    const ratings = requests
+        .map((r) => r.csat_rating)
+        .filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 5);
+    const ratedDeliveries = ratings.length;
+    const avgDeliveryCsat =
+        ratedDeliveries > 0
+            ? Number((ratings.reduce((acc, n) => acc + n, 0) / ratedDeliveries).toFixed(1))
+            : null;
+    const lowRatingAlerts = ratings.filter((n) => n <= 3).length;
+
+    const surveyCount = surveys.length;
+    const avgSurveyStars =
+        surveyCount > 0
+            ? Number(
+                  (
+                      surveys.reduce(
+                          (acc, s) =>
+                              acc +
+                              (s.score_speed +
+                                  s.score_quality +
+                                  s.score_communication +
+                                  s.score_portal_ux) /
+                                  4,
+                          0
+                      ) / surveyCount
+                  ).toFixed(1)
+              )
+            : null;
+
+    let npsScore: number | null = null;
+    if (surveyCount > 0) {
+        const promoters = surveys.filter((s) => s.nps_score >= 9).length;
+        const detractors = surveys.filter((s) => s.nps_score <= 6).length;
+        npsScore = Math.round(((promoters - detractors) / surveyCount) * 100);
+    }
+
+    return {
+        ratedDeliveries,
+        avgDeliveryCsat,
+        lowRatingAlerts,
+        surveyCount,
+        avgSurveyStars,
+        npsScore,
+    };
 }

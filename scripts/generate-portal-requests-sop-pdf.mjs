@@ -206,6 +206,8 @@ const sPortalOtp = loadShot('02_portal_otp.png');
 const sPortalTablero = loadShot('03_portal_tablero.png');
 const sInlinePriority = loadShot('07_portal_inline_priority.png');
 const sDrawerEdit = loadShot('08_portal_drawer_edit.png');
+const sAntiDupRadar = loadShot('09_portal_anti_duplicate_radar.png');
+const sFiveQSurvey = loadShot('10_portal_5q_survey.png');
 
 const sHubBandeja = loadShot('04_hub_bandeja_nueva.png', [
   { left: 30.1, top: 18.0, width: 3.7, height: 2.9, radius: 7 },  // Pill Argoz
@@ -420,13 +422,13 @@ const hdr = (code = 'SOP-COM-2026-09 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.2</span>
+    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.3</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
-const TOTAL = 8;
+const TOTAL = 9;
 
-const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.2)')}
+const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.3)')}
 
 <!-- PAGE 1: PORTADA Y CONTROL DOCUMENTAL -->
 <section class="page">
@@ -440,7 +442,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
       <div class="kicker" style="margin-top:18px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-09</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.2 · Edición Segura en Cola (Prioridad 1-clic + Editor <code>Ctrl + V</code>) + Alerta <strong>● NUEVA</strong> + Cadena Portal ⇄ Tickets</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.3 · Radar Anti-Duplicados (+1), Salto #1, Micro-CSAT, Encuesta 5 Preguntas (NPS) y Fusión Admin</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Actualización operativa 04 dic 2026)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (Arias CRM y cualquier software externo administrado para clientes)</td></tr>
         <tr><td class="kv-key">Módulos cubiertos</td><td class="kv-val">Portal Externo (<code>/portal/solicitudes/:slug</code>), Solicitudes de Clientes (<code>/support/solicitudes</code>), Tickets (<code>/support/tickets</code>) y Atrasados (<code>/support/atrasados</code>)</td></tr>
@@ -453,7 +455,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
         </thead>
         <tbody>
           <tr><td>Aprobación operativa y arquitectura</td><td>Jimmy Arias · Dirección General (Arias Group)</td></tr>
-          <tr><td>Implementación y validación técnica</td><td>Verificado en producción con 273 pruebas de regresión (0 fallos), 13 invariantes y QA visual en Chrome</td></tr>
+          <tr><td>Implementación y validación técnica</td><td>Verificado en producción con 274 pruebas de regresión (0 fallos), 13 invariantes y 19 aserciones Chrome QA</td></tr>
           <tr><td>Uso operativo diario</td><td>Dirección, Equipo Comercial (Modo Reunión), Coordinación de Soporte y Desarrollo</td></tr>
         </tbody>
       </table>
@@ -467,6 +469,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
           <tr><td><strong>1.0</strong></td><td>01 dic 2026</td><td>Lanzamiento inicial del Portal Externo OTP, cadena bidireccional con Tickets, Modo Reunión y controles anti-chat.</td></tr>
           <tr><td><strong>1.1</strong></td><td>02 dic 2026</td><td>Indicador verde <span class="badge-pill b-emerald">● NUEVA</span> + contador <code>+N NUEVAS</code> + filtro <strong>Nuevas</strong>; sincronización en vivo (Supabase Realtime + refresco automático en Portal cada 20 s y botón <strong>Actualizar</strong>); endurecimiento de seguridad multi-empresa y almacenamiento firmado.</td></tr>
           <tr><td><strong>1.2</strong></td><td>04 dic 2026</td><td><strong>Edición segura en cola (<code>En cola</code> únicamente):</strong> selector de nivel de prioridad en 1 clic por fila, editor completo en panel lateral (título, tipo, módulo, prioridad, detalle y adjuntos <code>Ctrl + V</code>), sincronización al ticket espejo, bitácora automática y bloqueo estricto HTTP <code>409</code> al pasar a ejecución.</td></tr>
+          <tr><td><strong>1.3</strong></td><td>04 dic 2026</td><td><strong>Pack de Excelencia Cliente &amp; Admin:</strong> radar anti-duplicados en tiempo real al escribir con apoyo <code>+1</code>, botón <code>⤒</code> salto directo a <code>#1</code>, filtro por módulo, atribución de último orden, fusión atómica de similares en Hub, Micro-CSAT al aprobar y <strong>Encuesta Ejecutiva de 5 preguntas (4 pilares ★ + NPS 0–10)</strong>.</td></tr>
         </tbody>
       </table>
 
@@ -911,11 +914,52 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
     <p class="body-p">Apenas el equipo mueve la solicitud a <strong>En revisión</strong>, <strong>En progreso</strong>, <strong>Esperando cliente</strong>, <strong>Listo para aprobar</strong> o <strong>Completado</strong>, el botón <strong>Editar</strong> desaparece, la vista vuelve a <em>Referencia fija</em> y la Edge Function <code>client-requests-portal</code> rechaza cualquier intento de edición con bloqueo de concurrencia optimista (<code>HTTP 409</code>).</p>
 
     <div class="privacy-box">
-      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
-      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.2). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+      <div class="privacy-title">SEGURIDAD EN COLA</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">El bloqueo optimista <code>.eq('status', 'queued')</code> impide cambios concurrentes justo cuando el técnico inicia la atención.</p>
     </div>
   </div>
   ${ftr(8, TOTAL)}
+</section>
+
+<!-- PAGE 9: 08 / RADAR ANTI-DUPLICADOS, SALTO #1, MICRO-CSAT Y ENCUESTA 5 PREGUNTAS -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">08 / RADAR ANTI-DUPLICADOS, DOMINIO DE COLA LARGA Y EXPERIENCIA CSAT / NPS</div>
+    <h1 class="sec-h1">Cero duplicados entre usuarios y medición real de satisfacción</h1>
+    <p class="lead-p">Evita reportes repetidos cuando varios usuarios de un mismo cliente usan el portal, acelera colas de +30 ítems y mide la calidad de cada entrega y del servicio global en 2 niveles.</p>
+
+    <div class="shot-frame compact-72">
+      <img src="${sAntiDupRadar}" alt="Radar anti-duplicados en tiempo real al escribir nueva solicitud con botón +1 Apoyar" />
+      <div class="callout-box" style="left:31.0%; top:36.6%; width:37.2%; height:12.4%;">
+        <span class="callout-tag">1. Radar vivo anti-duplicados + botón +1 Apoyar</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 9. Captura real (1440×900): al escribir en <strong>+ Nueva solicitud</strong>, el portal detecta casos similares y ofrece sumar <strong>+1 Apoyar</strong> o abrir la existente sin duplicar tickets.</div>
+
+    <div class="shot-frame compact-72">
+      <img src="${sFiveQSurvey}" alt="Encuesta ejecutiva de 5 preguntas (4 pilares de estrellas y NPS 0-10)" />
+      <div class="callout-box" style="left:33.6%; top:23.8%; width:32.8%; height:31.8%;">
+        <span class="callout-tag">2. 4 pilares clave (1–5★)</span>
+      </div>
+      <div class="callout-box" style="left:33.6%; top:56.2%; width:32.8%; height:14.5%;">
+        <span class="callout-tag bottom right">3. Pregunta 5 · NPS (0–10)</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 10. Encuesta ejecutiva de 5 preguntas (40 seg) accesible desde <strong>Evaluar servicio</strong> o invitada en 1 clic desde <code>/support/solicitudes</code>; al aprobar cada entrega también captura Micro-CSAT (1–5★).</div>
+
+    <div class="step-hdr"><span class="num">PASO 11.</span>Colas largas (+30 ítems), filtro por módulo y fusión atómica en Hub</div>
+    <p class="body-p">En el portal del cliente, el botón <code>⤒</code> mueve cualquier solicitud directo al <strong>#1</strong> en 1 clic (registrando <em>Último orden</em>) y el selector de <strong>Módulo</strong> filtra por área. En <code>/support/solicitudes</code>, la píldora <strong>Similares</strong> detecta pares traslapados y permite consolidarlos en 1 clic (<code>merge_duplicate_client_request</code>) preservando votos, comentarios y adjuntos.</p>
+
+    <div class="step-hdr"><span class="num">PASO 12.</span>Satisfacción en 2 niveles y alertas tempranas para Dirección</div>
+    <p class="body-p">Al pulsar <strong>Aprobar y cerrar</strong>, el cliente califica en 3 segundos (1–5★ + etiquetas rápidas); cualquier calificación <strong>≤ 3★</strong> genera alerta interna privada para Dirección. Además, desde <code>/support/solicitudes</code> se puede activar <strong>Pedir encuesta 5★</strong> y consultar el pulso consolidado <strong>CSAT &amp; NPS</strong> por empresa.</p>
+
+    <div class="privacy-box">
+      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.3). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+    </div>
+  </div>
+  ${ftr(9, TOTAL)}
 </section>
 
 </body>

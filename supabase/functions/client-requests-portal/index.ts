@@ -283,7 +283,7 @@ async function validatePortalSession(supabase: ReturnType<typeof createClient>, 
     .from("client_portal_sessions")
     .select(`
       id, portal_account_id, portal_user_id, expires_at, revoked_at,
-      account:client_portal_accounts(id, company_id, name, slug, software_name, modules, logo_url, accent_color, is_active),
+      account:client_portal_accounts(id, company_id, name, slug, software_name, modules, logo_url, accent_color, is_active, last_reordered_by_name, last_reordered_at, survey_requested_at),
       user:client_portal_users(id, company_id, portal_account_id, email, full_name, phone, role_label, is_active)
     `)
     .eq("token_hash", tokenHash)
@@ -952,9 +952,11 @@ serve(async (req: Request) => {
         id, portal_account_id, requester_user_id, requester_name, requester_email,
         request_code, request_type, title, description, module_name, status,
         client_priority_rank, urgency, due_date, attachments, approved_by_name,
-        approved_at, completed_at, requested_at, created_at, updated_at
+        approved_at, completed_at, upvote_count, csat_rating, csat_tags,
+        csat_comment, csat_rated_by, csat_rated_at, merged_into_request_id,
+        requested_at, created_at, updated_at
       `;
-      const [activeRes, completedRes, peersRes] = await Promise.all([
+      const [activeRes, completedRes, peersRes, myUpvotesRes, lastSurveyRes] = await Promise.all([
         supabase
           .from("client_requests")
           .select(reqCols)
@@ -979,6 +981,18 @@ serve(async (req: Request) => {
           .eq("company_id", account.company_id)
           .eq("is_active", true)
           .order("full_name"),
+        supabase
+          .from("client_request_upvotes")
+          .select("request_id")
+          .eq("portal_account_id", account.id)
+          .eq("portal_user_id", portalUser.id),
+        supabase
+          .from("client_portal_surveys")
+          .select("id, created_at")
+          .eq("portal_account_id", account.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
       ]);
 
       if (activeRes.error) throw activeRes.error;
@@ -1006,8 +1020,13 @@ serve(async (req: Request) => {
           modules: Array.isArray(account.modules) ? account.modules : [],
           logo_url: account.logo_url,
           accent_color: account.accent_color || "#0f172a",
+          last_reordered_by_name: account.last_reordered_by_name || null,
+          last_reordered_at: account.last_reordered_at || null,
+          survey_requested_at: account.survey_requested_at || null,
         },
         teammates: peersRes.data || [],
+        my_upvoted_request_ids: (myUpvotesRes.data || []).map((u: any) => u.request_id),
+        last_survey_at: lastSurveyRes.data?.created_at || null,
         requests: combined,
       });
     }
@@ -1020,7 +1039,9 @@ serve(async (req: Request) => {
           id, portal_account_id, requester_user_id, requester_name, requester_email,
           request_code, request_type, title, description, module_name, status,
           client_priority_rank, urgency, due_date, attachments, approved_by_name,
-          approved_at, completed_at, requested_at, created_at, updated_at
+          approved_at, completed_at, upvote_count, csat_rating, csat_tags,
+          csat_comment, csat_rated_by, csat_rated_at, merged_into_request_id,
+          requested_at, created_at, updated_at
         `)
         .eq("id", requestId)
         .eq("portal_account_id", account.id)
@@ -1264,6 +1285,9 @@ serve(async (req: Request) => {
         return cur && cur.client_priority_rank !== u.rank;
       });
 
+      let reorderedBy: string | null = account.last_reordered_by_name || null;
+      let reorderedAt: string | null = account.last_reordered_at || null;
+
       if (changed.length > 0) {
         const { error: reorderErr } = await supabase.rpc("reorder_client_request_queue", {
           p_portal_account_id: account.id,
@@ -1271,9 +1295,80 @@ serve(async (req: Request) => {
           p_ranks: changed.map((c) => c.rank),
         });
         if (reorderErr) throw reorderErr;
+
+        reorderedBy = portalUser.full_name;
+        reorderedAt = new Date().toISOString();
+        await supabase
+          .from("client_portal_accounts")
+          .update({
+            last_reordered_by_name: reorderedBy,
+            last_reordered_at: reorderedAt,
+          })
+          .eq("id", account.id)
+          .eq("company_id", account.company_id);
       }
 
-      return json({ success: true, ranks: updates });
+      return json({
+        success: true,
+        ranks: updates,
+        last_reordered_by_name: reorderedBy,
+        last_reordered_at: reorderedAt,
+      });
+    }
+
+    if (action === "toggle_upvote") {
+      const requestId = String(body?.request_id || "").trim();
+      if (!requestId) return json({ error: "request_id requerido" }, 400);
+
+      const { data: reqRow } = await supabase
+        .from("client_requests")
+        .select("id, company_id, portal_account_id, status, merged_into_request_id")
+        .eq("id", requestId)
+        .eq("portal_account_id", account.id)
+        .eq("company_id", account.company_id)
+        .maybeSingle();
+
+      if (!reqRow) return json({ error: "Solicitud no encontrada" }, 404);
+      if (reqRow.status === "completed" || reqRow.merged_into_request_id) {
+        return json({ error: "No se puede votar en una solicitud cerrada." }, 409);
+      }
+
+      const { data: existingVote } = await supabase
+        .from("client_request_upvotes")
+        .select("id")
+        .eq("request_id", reqRow.id)
+        .eq("portal_user_id", portalUser.id)
+        .maybeSingle();
+
+      let upvoted = false;
+      if (existingVote?.id) {
+        await supabase.from("client_request_upvotes").delete().eq("id", existingVote.id);
+        upvoted = false;
+      } else {
+        const { error: upErr } = await supabase.from("client_request_upvotes").insert({
+          company_id: account.company_id,
+          portal_account_id: account.id,
+          request_id: reqRow.id,
+          portal_user_id: portalUser.id,
+          voter_name: portalUser.full_name,
+        });
+        if (upErr && !String(upErr.message || "").includes("duplicate")) throw upErr;
+        upvoted = true;
+      }
+
+      const { count: nextCount } = await supabase
+        .from("client_request_upvotes")
+        .select("id", { count: "exact", head: true })
+        .eq("request_id", reqRow.id);
+
+      const finalCount = Number(nextCount || 0);
+      await supabase
+        .from("client_requests")
+        .update({ upvote_count: finalCount })
+        .eq("id", reqRow.id)
+        .eq("company_id", account.company_id);
+
+      return json({ upvoted, upvote_count: finalCount });
     }
 
     if (action === "update_queued_request") {
@@ -1573,16 +1668,33 @@ serve(async (req: Request) => {
 
       const nowIso = new Date().toISOString();
       if (decision === "approve") {
+        const rawRating = Number(body?.csat_rating);
+        const hasRating = Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5;
+        const cleanTags = Array.isArray(body?.csat_tags)
+          ? body.csat_tags.map((t: unknown) => String(t || "").trim().slice(0, 48)).filter(Boolean).slice(0, 4)
+          : [];
+        const cleanCsatComment = body?.csat_comment ? String(body.csat_comment).trim().slice(0, 600) : null;
+
+        const updatePayload: Record<string, unknown> = {
+          status: "completed",
+          approved_by_name: portalUser.full_name,
+          approved_at: nowIso,
+          completed_at: nowIso,
+        };
+        if (hasRating) {
+          updatePayload.csat_rating = rawRating;
+          updatePayload.csat_tags = cleanTags;
+          updatePayload.csat_comment = cleanCsatComment;
+          updatePayload.csat_rated_by = portalUser.full_name;
+          updatePayload.csat_rated_at = nowIso;
+        }
+
         await supabase
           .from("client_requests")
-          .update({
-            status: "completed",
-            approved_by_name: portalUser.full_name,
-            approved_at: nowIso,
-            completed_at: nowIso,
-          })
+          .update(updatePayload)
           .eq("id", reqRow.id);
 
+        const starSuffix = hasRating ? ` · Calificación: ${"★".repeat(rawRating)} (${rawRating}/5)` : "";
         await supabase.from("client_request_comments").insert({
           company_id: account.company_id,
           request_id: reqRow.id,
@@ -1591,11 +1703,26 @@ serve(async (req: Request) => {
           author_email: portalUser.email,
           is_internal: false,
           body: note
-            ? `✅ Aprobado y cerrado por ${portalUser.full_name}: "${note}"`
-            : `✅ Aprobado y cerrado por ${portalUser.full_name}.`,
+            ? `✅ Aprobado y cerrado por ${portalUser.full_name}: "${note}"${starSuffix}`
+            : `✅ Aprobado y cerrado por ${portalUser.full_name}.${starSuffix}`,
         });
 
-        return json({ success: true, status: "completed" });
+        if (hasRating && rawRating <= 3) {
+          await supabase.from("client_request_comments").insert({
+            company_id: account.company_id,
+            request_id: reqRow.id,
+            author_type: "system",
+            author_name: "Alerta CSAT",
+            is_internal: true,
+            body: `⚠️ Alerta de experiencia (${rawRating}/5★ por ${portalUser.full_name})${cleanTags.length ? ` · Motivos: ${cleanTags.join(", ")}` : ""}${cleanCsatComment ? ` · "${cleanCsatComment}"` : ""}`,
+          });
+        }
+
+        return json({
+          success: true,
+          status: "completed",
+          csat_rating: hasRating ? rawRating : null,
+        });
       } else {
         if (!note) {
           return json({ error: "Indica brevemente qué ajuste se requiere." }, 400);
@@ -1617,6 +1744,116 @@ serve(async (req: Request) => {
 
         return json({ success: true, status: "in_progress" });
       }
+    }
+
+    if (action === "submit_delivery_csat") {
+      const requestId = String(body?.request_id || "").trim();
+      const rating = Number(body?.rating);
+      if (!requestId) return json({ error: "request_id requerido" }, 400);
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        return json({ error: "Selecciona una calificación de 1 a 5 estrellas." }, 400);
+      }
+      const cleanTags = Array.isArray(body?.tags)
+        ? body.tags.map((t: unknown) => String(t || "").trim().slice(0, 48)).filter(Boolean).slice(0, 4)
+        : [];
+      const cleanComment = body?.comment ? String(body.comment).trim().slice(0, 600) : null;
+
+      const { data: reqRow } = await supabase
+        .from("client_requests")
+        .select("id, company_id, status")
+        .eq("id", requestId)
+        .eq("portal_account_id", account.id)
+        .eq("company_id", account.company_id)
+        .maybeSingle();
+
+      if (!reqRow) return json({ error: "Solicitud no encontrada" }, 404);
+      if (reqRow.status !== "completed" && reqRow.status !== "ready_for_approval") {
+        return json({ error: "Solo puedes calificar solicitudes entregadas o listas para aprobar." }, 409);
+      }
+
+      const nowIso = new Date().toISOString();
+      const { error: uErr } = await supabase
+        .from("client_requests")
+        .update({
+          csat_rating: rating,
+          csat_tags: cleanTags,
+          csat_comment: cleanComment,
+          csat_rated_by: portalUser.full_name,
+          csat_rated_at: nowIso,
+        })
+        .eq("id", reqRow.id)
+        .eq("company_id", account.company_id);
+      if (uErr) throw uErr;
+
+      if (rating <= 3) {
+        await supabase.from("client_request_comments").insert({
+          company_id: account.company_id,
+          request_id: reqRow.id,
+          author_type: "system",
+          author_name: "Alerta CSAT",
+          is_internal: true,
+          body: `⚠️ Alerta de experiencia (${rating}/5★ por ${portalUser.full_name})${cleanTags.length ? ` · Motivos: ${cleanTags.join(", ")}` : ""}${cleanComment ? ` · "${cleanComment}"` : ""}`,
+        });
+      }
+
+      return json({
+        success: true,
+        csat_rating: rating,
+        csat_tags: cleanTags,
+        csat_comment: cleanComment,
+        csat_rated_by: portalUser.full_name,
+        csat_rated_at: nowIso,
+      });
+    }
+
+    if (action === "submit_executive_survey") {
+      const scoreSpeed = Number(body?.score_speed);
+      const scoreQuality = Number(body?.score_quality);
+      const scoreCommunication = Number(body?.score_communication);
+      const scorePortalUx = Number(body?.score_portal_ux);
+      const npsScore = Number(body?.nps_score);
+      const comment = body?.comment ? String(body.comment).trim().slice(0, 1000) : null;
+
+      const validStar = (n: number) => Number.isInteger(n) && n >= 1 && n <= 5;
+      if (
+        !validStar(scoreSpeed) ||
+        !validStar(scoreQuality) ||
+        !validStar(scoreCommunication) ||
+        !validStar(scorePortalUx)
+      ) {
+        return json({ error: "Califica las 4 dimensiones del servicio de 1 a 5 estrellas." }, 400);
+      }
+      if (!Number.isInteger(npsScore) || npsScore < 0 || npsScore > 10) {
+        return json({ error: "Selecciona tu puntuación de recomendación de 0 a 10." }, 400);
+      }
+
+      const { data: survey, error: sErr } = await supabase
+        .from("client_portal_surveys")
+        .insert({
+          company_id: account.company_id,
+          portal_account_id: account.id,
+          portal_user_id: portalUser.id,
+          respondent_name: portalUser.full_name,
+          respondent_email: portalUser.email,
+          score_speed: scoreSpeed,
+          score_quality: scoreQuality,
+          score_communication: scoreCommunication,
+          score_portal_ux: scorePortalUx,
+          nps_score: npsScore,
+          comment,
+        })
+        .select("*")
+        .single();
+      if (sErr) throw sErr;
+
+      // Clear on-demand invite banner once answered
+      await supabase
+        .from("client_portal_accounts")
+        .update({ survey_requested_at: null })
+        .eq("id", account.id)
+        .eq("company_id", account.company_id);
+
+      return json({ success: true, survey });
     }
 
     return json({ error: `Acción no soportada: ${action}` }, 400);
