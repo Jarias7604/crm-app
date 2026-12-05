@@ -163,7 +163,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
             </button>
 
             {isPriorityFilterOpen && (
-                <div className="absolute left-0 mt-2 w-52 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 py-2 animate-in fade-in slide-in-from-top-2">
+                <div className="absolute left-0 mt-2 w-52 bg-white rounded-2xl shadow-xl border border-gray-100 z-[80] py-2 animate-in fade-in slide-in-from-top-2">
                     <button
                         onClick={() => {
                             setPriorityFilter('all');
@@ -219,7 +219,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
             </button>
 
             {isStatusFilterOpen && (
-                <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 py-2 animate-in fade-in slide-in-from-top-2">
+                <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 z-[80] py-2 animate-in fade-in slide-in-from-top-2">
                     <button
                         onClick={() => { setStatusFilter('all'); setIsStatusFilterOpen(false); }}
                         className={`w-full text-left px-4 py-2.5 text-xs font-semibold transition-colors ${statusFilter === 'all' ? 'bg-blue-50 text-blue-600' : 'text-gray-500 hover:bg-gray-50'}`}
@@ -264,7 +264,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                 </button>
 
                 {isProductFilterOpen && (
-                    <div className="absolute left-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 py-2 animate-in fade-in slide-in-from-top-2">
+                    <div className="absolute left-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 z-[80] py-2 animate-in fade-in slide-in-from-top-2">
                         <button
                             onClick={() => { setProductFilter('all'); setIsProductFilterOpen(false); }}
                             className={`w-full text-left px-4 py-2.5 text-xs font-semibold transition-colors flex items-center justify-between ${isAll ? 'bg-indigo-50 text-indigo-600' : 'text-gray-500 hover:bg-gray-50'}`}
@@ -614,7 +614,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
             {/* -- ROW 1: Lean Single-Line Command Header -- */}
                 <div
                     data-testid="leads-lean-header"
-                    className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5"
+                    className="relative z-[45] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5"
                 >
                     {/* Left: Title + Live Stats + Station Selector */}
                     <div className="flex items-center justify-between lg:justify-start gap-3 w-full lg:w-auto shrink-0">
@@ -683,7 +683,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                                         <button className="w-4 h-4 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors" type="button">
                                             <span className="text-[8px] font-black text-slate-400 leading-none">?</span>
                                         </button>
-                                        <div className="absolute left-0 top-full mt-1.5 w-56 bg-white rounded-xl shadow-xl border border-gray-100 p-3 opacity-0 invisible group-hover/legend:opacity-100 group-hover/legend:visible transition-all duration-200 z-50">
+                                        <div className="absolute left-0 top-full mt-1.5 w-56 bg-white rounded-xl shadow-xl border border-gray-100 p-3 opacity-0 invisible group-hover/legend:opacity-100 group-hover/legend:visible transition-all duration-200 z-[80]">
                                             <p className="text-[9px] font-black text-gray-500 uppercase tracking-widest mb-2">Indicadores</p>
                                             <div className="space-y-2">
                                                 <div className="flex items-start gap-2">
@@ -840,7 +840,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                             {isToolsMenuOpen && (
                                 <div
                                     data-testid="leads-tools-popover"
-                                    className="absolute right-0 mt-2 w-72 bg-white border border-slate-200/90 rounded-2xl shadow-2xl z-50 py-2 animate-in fade-in slide-in-from-top-2 duration-150"
+                                    className="absolute right-0 mt-2 w-72 bg-white border border-slate-200/90 rounded-2xl shadow-2xl z-[80] py-2 animate-in fade-in slide-in-from-top-2 duration-150"
                                 >
                                     {/* Section 1: Data & Batch I/O */}
                                     <div className="px-3.5 py-1.5 flex items-center justify-between">
@@ -1015,7 +1015,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                 {/* -- ROW 2: Lean Single-Line Daily Filter Bar -- */}
                 <div
                     data-testid="leads-lean-filters"
-                    className="hidden md:flex items-center gap-2 bg-white border border-slate-200/75 rounded-2xl px-3.5 py-2 shadow-2xs"
+                    className="relative z-[40] hidden md:flex items-center gap-2 bg-white border border-slate-200/75 rounded-2xl px-3.5 py-2 shadow-2xs"
                 >
                     <span className="text-[11px] font-bold text-slate-400 shrink-0">Filtros</span>
                     <div className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" />
@@ -1035,7 +1035,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                             <ChevronDown className={`h-3.5 w-3.5 opacity-40 shrink-0 transition-transform duration-300 ${isAssignedFilterOpen ? 'rotate-180' : ''}`} />
                         </button>
                         {isAssignedFilterOpen && (
-                            <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 py-2 animate-in fade-in slide-in-from-top-2">
+                            <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 z-[80] py-2 animate-in fade-in slide-in-from-top-2">
                                 <button onClick={() => { setAssignedFilter('all'); setIsAssignedFilterOpen(false); }} className={`w-full text-left px-4 py-2.5 text-xs font-semibold transition-colors ${assignedFilter === 'all' ? 'bg-indigo-50 text-indigo-600' : 'text-gray-500 hover:bg-gray-50'}`}>Todos los responsables</button>
                                 <button onClick={() => { setAssignedFilter('unassigned'); setIsAssignedFilterOpen(false); }} className={`w-full text-left px-4 py-2.5 text-xs font-semibold transition-colors flex items-center gap-2 ${assignedFilter === 'unassigned' ? 'bg-indigo-50 text-indigo-600' : 'text-gray-500 hover:bg-gray-50'}`}>
                                     <div className="w-5 h-5 rounded-full bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0"><User className="w-3 h-3 text-slate-400" /></div>
@@ -1081,7 +1081,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                         {isMoreFiltersOpen && (
                             <div
                                 data-testid="leads-more-filters-popover"
-                                className="absolute left-0 mt-2 w-[450px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 z-50 p-4 animate-in fade-in slide-in-from-top-2 duration-150 space-y-4"
+                                className="absolute left-0 mt-2 w-[450px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 z-[80] p-4 animate-in fade-in slide-in-from-top-2 duration-150 space-y-4"
                             >
                                 <div className="flex items-center justify-between">
                                     <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">
@@ -1269,7 +1269,11 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                         </button>
 
                         {isDateRangeOpen && (
-                            <div className="absolute right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 p-4 animate-in fade-in slide-in-from-top-2 duration-200" style={{ minWidth: '320px' }}>
+                            <div
+                                data-testid="leads-date-range-popover"
+                                className="absolute right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-gray-100 z-[80] p-4 animate-in fade-in slide-in-from-top-2 duration-150"
+                                style={{ minWidth: '320px' }}
+                            >
                                 {/* Header */}
                                 <div className="flex items-center justify-between mb-3">
                                     <span className="text-[11px] font-black text-gray-400 uppercase tracking-[0.15em]">Rango de fechas</span>

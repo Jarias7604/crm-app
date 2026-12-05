@@ -24,7 +24,7 @@ interface LeadGridProps {
     sortedLeads: Lead[];
 }
 
-export const LeadGrid: React.FC<LeadGridProps> = ({
+export const LeadGrid: React.FC<LeadGridProps> = React.memo(({
     paginatedLeads,
     teamMembers,
     openLeadDetail,
@@ -37,8 +37,16 @@ export const LeadGrid: React.FC<LeadGridProps> = ({
     ROWS_PER_PAGE,
     sortedLeads
 }) => {
+    const teamMemberById = React.useMemo(() => {
+        const map = new Map<string, any>();
+        for (const m of teamMembers) {
+            if (m?.id) map.set(m.id, m);
+        }
+        return map;
+    }, [teamMembers]);
+
     return (
-        <div className="hidden md:grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 animate-in fade-in duration-500">
+        <div className="hidden md:grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {paginatedLeads.map((lead) => (
                             <div
                                 key={lead.id}
@@ -130,7 +138,7 @@ export const LeadGrid: React.FC<LeadGridProps> = ({
 
                                         <div className="col-span-2 grid grid-cols-2 gap-4 pt-2 border-t border-gray-50 mt-2">
                                             {lead.assigned_to && (() => {
-                                                const owner = teamMembers.find(m => m.id === lead.assigned_to);
+                                                const owner = teamMemberById.get(lead.assigned_to);
                                                 return (
                                                     <div className="flex items-center gap-2">
                                                         {owner?.avatar_url ? (
@@ -149,7 +157,7 @@ export const LeadGrid: React.FC<LeadGridProps> = ({
                                             })()}
 
                                             {lead.next_followup_assignee && (() => {
-                                                const assignee = teamMembers.find(m => m.id === lead.next_followup_assignee);
+                                                const assignee = teamMemberById.get(lead.next_followup_assignee);
                                                 return (
                                                     <div className="flex items-center gap-2 border-l border-gray-100 pl-4">
                                                         {assignee?.avatar_url ? (
@@ -241,4 +249,4 @@ export const LeadGrid: React.FC<LeadGridProps> = ({
                         )}
                     </div>
     );
-};
+});

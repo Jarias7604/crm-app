@@ -43,7 +43,7 @@ interface LeadTableProps {
     companyTimezone?: string;
 }
 
-export const LeadTable: React.FC<LeadTableProps> = ({
+export const LeadTable: React.FC<LeadTableProps> = React.memo(({
     columnOrder,
     columnWidths,
     DEFAULT_COL_WIDTHS,
@@ -68,12 +68,48 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     intakeFields = [],
     companyTimezone = DEFAULT_TIMEZONE,
 }) => {
+    // O(1) lookup structures eliminate O(N*M) linear scans across 50 rows x 16 columns
+    const teamMemberById = React.useMemo(() => {
+        const map = new Map<string, any>();
+        for (const m of teamMembers) {
+            if (m?.id) map.set(m.id, m);
+        }
+        return map;
+    }, [teamMembers]);
+
+    const productById = React.useMemo(() => {
+        const map = new Map<string, LeadProduct>();
+        for (const p of products) {
+            if (p?.id) map.set(p.id, p);
+        }
+        return map;
+    }, [products]);
+
+    const intakeFieldByKey = React.useMemo(() => {
+        const map = new Map<string, IntakeFieldDefinition>();
+        for (const f of intakeFields) {
+            if (f?.key) map.set(f.key, f);
+        }
+        return map;
+    }, [intakeFields]);
+
+    const selectedIdSet = React.useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
+    const completedIdSet = React.useMemo(
+        () => (completedLeadIds ? new Set(completedLeadIds) : null),
+        [completedLeadIds]
+    );
+
+    const tableWidth = React.useMemo(
+        () => columnOrder.reduce((sum, id) => sum + (columnWidths[id] ?? DEFAULT_COL_WIDTHS[id] ?? 140), 48 + 160),
+        [columnOrder, columnWidths, DEFAULT_COL_WIDTHS]
+    );
+
     return (
         <table
                                         className="divide-y divide-gray-50"
                                         style={{
                                             tableLayout: 'fixed',
-                                            width: columnOrder.reduce((sum, id) => sum + (columnWidths[id] ?? DEFAULT_COL_WIDTHS[id] ?? 140), 48 + 160),
+                                            width: tableWidth,
                                         }}
                                     >
                                         <DragDropContext
@@ -311,7 +347,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
                                                                                 {colId.startsWith('intake:') && (() => {
                                                                                     const fieldKey = colId.slice(7);
-                                                                                    const def = intakeFields.find(f => f.key === fieldKey);
+                                                                                    const def = intakeFieldByKey.get(fieldKey);
                                                                                     const label = def?.shortLabel || fieldKey.replace(/^extra:/, '').replace(/_/g, ' ');
                                                                                     return (
                                                                                         <div
@@ -368,11 +404,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                         </DragDropContext>
                                         <tbody className="bg-white divide-y divide-slate-100/60">
                                             {paginatedLeads.map((lead) => {
-                                                const isSelected = selectedLeadIds.includes(lead.id);
+                                                const isSelected = selectedIdSet.has(lead.id);
                                                 return (
                                                     <tr
                                                         key={lead.id}
-                                                        className={`group transition-all duration-300 ease-out hover:shadow-lg hover:shadow-indigo-500/10 hover:-translate-y-[2px] relative z-0 hover:z-10 bg-white rounded-xl ${isSelected ? 'bg-indigo-50/50' : 'hover:bg-indigo-50/20'}`}
+                                                        className={`group transition-colors duration-150 hover:shadow-md hover:shadow-indigo-500/10 relative z-0 hover:z-10 bg-white rounded-xl ${isSelected ? 'bg-indigo-50/50' : 'hover:bg-indigo-50/20'}`}
                                                     >
                                                         <td className="px-6 py-4 whitespace-nowrap bg-inherit" onClick={(e) => e.stopPropagation()}>
                                                             <input
@@ -386,8 +422,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                                             <td key={colId} className="px-4 py-4 overflow-hidden">
                                                                 {colId === 'name' && (
                                                                     <div className="flex items-center gap-2 cursor-pointer min-w-0" onClick={() => openLeadDetail(lead)}>
-                                                                        {completedLeadIds && (
-                                                                            completedLeadIds.includes(lead.id) ? (
+                                                                        {completedIdSet && (
+                                                                            completedIdSet.has(lead.id) ? (
                                                                                 <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
                                                                             ) : (
                                                                                 <Target className="w-4 h-4 text-red-400 shrink-0" />
@@ -506,7 +542,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
                                                                 {colId === 'assigned_to' && (
                                                                     lead.assigned_to ? (() => {
-                                                                        const owner = teamMembers.find(m => m.id === lead.assigned_to);
+                                                                        const owner = teamMemberById.get(lead.assigned_to);
                                                                         return (
                                                                             <div className="flex items-center gap-2">
                                                                                 <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shadow-sm">
@@ -599,7 +635,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                                                 )}
 
                                                                 {colId === 'interested_product_id' && (() => {
-                                                                    const prod = products.find(p => p.id === lead.interested_product_id);
+                                                                    const prod = lead.interested_product_id ? productById.get(lead.interested_product_id) : undefined;
                                                                     return prod ? (
                                                                         <span className="text-[11px] font-bold text-slate-600 truncate max-w-[120px] inline-block" title={prod.name}>
                                                                             {prod.name}
@@ -714,4 +750,4 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                         </tbody>
                                     </table>
     );
-};
+});

@@ -336,9 +336,9 @@ export default function Cotizaciones() {
 
             {/* ── Desktop View (sm and above) ─────────────────── */}
             <div className="hidden sm:block">
-                <div className="w-full max-w-[1500px] mx-auto pb-6 space-y-8 animate-in fade-in duration-500">
+                <div className="w-full max-w-[1500px] mx-auto pb-6 space-y-8">
                     {/* Header - Global Standard */}
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div className="relative z-40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
                             <h1 className="text-2xl font-extrabold text-[#4449AA] tracking-tight">💰 Cotizaciones</h1>
                             <p className="text-[13px] text-gray-400 font-medium">Gestión de cotizaciones de facturación electrónica</p>
@@ -409,7 +409,11 @@ export default function Cotizaciones() {
                                 </button>
 
                                 {isDateRangeOpen && (
-                                    <div className="absolute right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 p-4 animate-in fade-in slide-in-from-top-2 duration-200" style={{ minWidth: '320px' }}>
+                                    <div
+                                        data-testid="cotizaciones-date-range-popover"
+                                        className="absolute right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-gray-100 z-[80] p-4 animate-in fade-in slide-in-from-top-2 duration-150"
+                                        style={{ minWidth: '320px' }}
+                                    >
                                         {/* Header */}
                                         <div className="flex items-center justify-between mb-3">
                                             <span className="text-[11px] font-black text-gray-400 uppercase tracking-[0.15em]">Rango de fechas</span>
@@ -503,11 +507,11 @@ export default function Cotizaciones() {
                     </div>
 
                     {/* Stats Cards - Compact Premium Redesign */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 group/cards">
+                    <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3 group/cards">
                         {/* Total Quotes Card */}
                         <div
                             onClick={() => setStatusFilter(null)}
-                            className={`group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:z-50 cursor-pointer overflow-hidden flex items-center gap-3 ${!statusFilter ? 'bg-white border-blue-400/50 ring-1 ring-blue-500/20 z-[101]' : 'bg-white border-slate-200/70 z-10'}`}
+                            className={`group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:z-20 cursor-pointer overflow-hidden flex items-center gap-3 ${!statusFilter ? 'bg-white border-blue-400/50 ring-1 ring-blue-500/20 z-20' : 'bg-white border-slate-200/70 z-10'}`}
                         >
                             <div className="absolute inset-0 pointer-events-none">
                                 <div className="absolute right-0 top-0 w-24 h-24 rounded-full blur-2xl opacity-0 group-hover:opacity-40 transition-opacity duration-500 bg-blue-100 -mr-8 -mt-8"></div>
@@ -526,7 +530,7 @@ export default function Cotizaciones() {
                         {/* Accepted Quotes Card */}
                         <div
                             onClick={() => setStatusFilter(statusFilter === 'aceptada' ? null : 'aceptada')}
-                            className={`group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:z-50 cursor-pointer overflow-hidden flex items-center gap-3 ${statusFilter === 'aceptada' ? 'bg-white border-emerald-400/50 ring-1 ring-emerald-500/20 z-[101]' : 'bg-white border-slate-200/70 z-10'}`}
+                            className={`group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:z-20 cursor-pointer overflow-hidden flex items-center gap-3 ${statusFilter === 'aceptada' ? 'bg-white border-emerald-400/50 ring-1 ring-emerald-500/20 z-20' : 'bg-white border-slate-200/70 z-10'}`}
                         >
                             <div className="absolute inset-0 pointer-events-none">
                                 <div className="absolute right-0 top-0 w-24 h-24 rounded-full blur-2xl opacity-0 group-hover:opacity-40 transition-opacity duration-500 bg-emerald-100 -mr-8 -mt-8"></div>
@@ -546,7 +550,7 @@ export default function Cotizaciones() {
                         </div>
 
                         {/* Total Value Card */}
-                        <div className="group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(243,214,210,0.8)] hover:border-[#e3b5af] hover:z-50 cursor-default overflow-hidden flex items-center gap-3 bg-white border-slate-200/70 z-10">
+                        <div className="group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(243,214,210,0.8)] hover:border-[#e3b5af] hover:z-20 cursor-default overflow-hidden flex items-center gap-3 bg-white border-slate-200/70 z-10">
                             <div className="absolute inset-0 pointer-events-none">
                                 <div className="absolute right-0 top-0 w-24 h-24 rounded-full blur-2xl opacity-0 group-hover:opacity-60 transition-opacity duration-500 bg-[#f3d6d2] -mr-8 -mt-8"></div>
                             </div>
@@ -564,7 +568,7 @@ export default function Cotizaciones() {
                         {/* Closed Value Card */}
                         <div
                             onClick={() => setStatusFilter(statusFilter === 'aceptada' ? null : 'aceptada')}
-                            className={`group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(233,247,207,0.8)] hover:z-50 cursor-pointer overflow-hidden flex items-center gap-3 ${statusFilter === 'aceptada' ? 'bg-white border-[#c6db9c] ring-1 ring-[#e9f7cf] z-[101]' : 'bg-white border-slate-200/70 hover:border-[#c6db9c] z-10'}`}
+                            className={`group relative rounded-[16px] p-3 shadow-[0_4px_20px_rgb(0,0,0,0.03)] border transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgb(233,247,207,0.8)] hover:z-20 cursor-pointer overflow-hidden flex items-center gap-3 ${statusFilter === 'aceptada' ? 'bg-white border-[#c6db9c] ring-1 ring-[#e9f7cf] z-20' : 'bg-white border-slate-200/70 hover:border-[#c6db9c] z-10'}`}
                         >
                             <div className="absolute inset-0 pointer-events-none">
                                 <div className="absolute right-0 top-0 w-24 h-24 rounded-full blur-2xl opacity-0 group-hover:opacity-60 transition-opacity duration-500 bg-[#e9f7cf] -mr-8 -mt-8"></div>

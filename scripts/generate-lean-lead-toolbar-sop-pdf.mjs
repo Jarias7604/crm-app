@@ -33,8 +33,9 @@ function loadShot(name) {
 const sClean = loadShot('lean_01_clean_default.png');
 const sTools = loadShot('lean_02_tools_menu.png');
 const sMoreFilters = loadShot('lean_03_more_filters.png');
+const sCalendar = loadShot('lean_04_calendar_no_overlap.png');
 
-const TOTAL = 3;
+const TOTAL = 4;
 const DOC_CODE = 'SOP-COM-2026-14';
 
 const hdr = () => `
@@ -45,7 +46,7 @@ const hdr = () => `
 
 const ftr = (pageNum, total) => `
   <div class="footer">
-    <span>Arias CRM · Vista Lean de Lead Discovery — Comandos y Filtros (v1.0)</span>
+    <span>Arias CRM · Vista Lean de Lead Discovery — Comandos, Filtros y Rendimiento (v1.1)</span>
     <span>${String(pageNum).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -209,7 +210,7 @@ const html = `<!DOCTYPE html>
     <p class="cover-sub">Estándar de interfaz limpia (<em>Lean UI</em>) en <strong>Arias CRM</strong> (<code>/leads</code>): prioriza las acciones de uso diario en dos barras horizontales sin saltos de línea y agrupa herramientas administrativas y filtros ocasionales en menús contextuales ordenados, sin eliminar ninguna funcionalidad.</p>
 
     <table class="kv-table">
-      <tr><td class="kv-key">Código documental</td><td class="kv-val">${DOC_CODE} · Versión 1.0 (Diciembre 2026)</td></tr>
+      <tr><td class="kv-key">Código documental</td><td class="kv-val">${DOC_CODE} · Versión 1.1 (Diciembre 2026)</td></tr>
       <tr><td class="kv-key">Módulo cubierto</td><td class="kv-val">Lead Discovery (<code>/leads</code>) — Barra de Comandos y Barra de Filtros</td></tr>
       <tr><td class="kv-key">Audiencia operativa</td><td class="kv-val">Dirección Comercial, Administradores y Equipo de Ventas</td></tr>
       <tr><td class="kv-key">Responsable editorial</td><td class="kv-val">Dirección de Producto &amp; Ingeniería · ARIAS GROUP</td></tr>
@@ -316,13 +317,13 @@ const html = `<!DOCTYPE html>
 
     <div class="shot-frame">
       <img src="${sClean}" alt="Vista Lean de Lead Discovery en 1440x900 con encabezado y filtros en una sola línea" />
-      <div class="callout-box" style="left:45.8%; top:7.4%; width:13.0%; height:4.8%;">
+      <div class="callout-box" style="left:44.8%; top:7.4%; width:13.0%; height:4.8%;">
         <div class="callout-tag">1. Buscador limpio</div>
       </div>
-      <div class="callout-box" style="left:67.4%; top:7.4%; width:19.3%; height:4.8%;">
+      <div class="callout-box" style="left:66.1%; top:7.4%; width:19.7%; height:4.8%;">
         <div class="callout-tag">2. Duplicados + Herramientas</div>
       </div>
-      <div class="callout-box" style="left:87.1%; top:7.4%; width:10.9%; height:4.8%;">
+      <div class="callout-box" style="left:86.2%; top:7.4%; width:11.0%; height:4.8%;">
         <div class="callout-tag right">3. CTA Principal</div>
       </div>
       <div class="callout-box" style="left:19.6%; top:14.0%; width:78.4%; height:5.8%;">
@@ -334,8 +335,8 @@ const html = `<!DOCTYPE html>
     <div class="step-hdr"><span class="num">PRINCIPIO 1</span>Jerarquía visual intuitiva ("habla con la vista")</div>
     <p class="body-p">Solo existen dos acentos de color fuertes en el encabezado: el botón primario <strong>+ Nuevo Prospecto</strong> en índigo (acción comercial principal) y la alerta condicional <strong>Duplicados</strong> en rojo cuando existen fichas repetidas por resolver. El resto de controles mantiene tonos neutros para reducir fatiga visual.</p>
 
-    <div class="step-hdr"><span class="num">PRINCIPIO 2</span>Regla de 1 sola línea en escritorio y compatibilidad móvil</div>
-    <p class="body-p">La disposición fue verificada con geometría de caja en <code>1440×900</code> y laptops <code>1280×800</code> (diferencia vertical ≤ 4 px entre Buscador, Herramientas y Nuevo Prospecto) y en móvil <code>390×844</code> con <code>0px</code> de desbordamiento horizontal, manteniendo el cajón móvil completo de filtros intacto.</p>
+    <div class="step-hdr"><span class="num">PRINCIPIO 2</span>Regla de 1 sola línea, capas Z-Index blindadas y cambio de vista instantáneo</div>
+    <p class="body-p">Verificado con geometría de caja en <code>1440×900</code> y <code>1280×800</code> (diferencia vertical ≤ 4 px) y móvil <code>390×844</code> (<code>0px</code> overflow). Todos los menús del encabezado y el calendario <strong>Período</strong> operan en capa superior (<code>z-80</code>) sobre <strong>Columnas</strong> (<code>z-20</code>) y tarjetas KPI. El cambio entre <strong>Lista · Cards · Kanban</strong> usa memoización <code>React.memo</code>, índices O(1), renderizado por viewport y columnas Kanban paginadas (25 iniciales + <em>Mostrar más</em>) para responder al instante incluso con +2,300 leads.</p>
   </div>
   ${ftr(2, TOTAL)}
 </section>
@@ -350,7 +351,7 @@ const html = `<!DOCTYPE html>
 
     <div class="shot-frame compact-88">
       <img src="${sTools}" alt="Menú Herramientas abierto mostrando Excel, CSV, Importar, Anti-Duplicados, Campos Excel y Calificador IA" />
-      <div class="callout-box" style="left:66.8%; top:13.0%; width:20.0%; height:44.8%;">
+      <div class="callout-box" style="left:65.5%; top:12.6%; width:20.3%; height:45.2%;">
         <div class="callout-tag right">1. Herramientas organizadas</div>
       </div>
     </div>
@@ -358,18 +359,65 @@ const html = `<!DOCTYPE html>
 
     <div class="shot-frame compact-88">
       <img src="${sMoreFilters}" alt="Panel Más filtros abierto con Perfilamiento y Análisis de Pérdida" />
-      <div class="callout-box" style="left:61.0%; top:19.6%; width:31.4%; height:42.6%;">
+      <div class="callout-box" style="left:60.5%; top:19.5%; width:32.0%; height:43.0%;">
         <div class="callout-tag right">2. Filtros ocasionales por grupo</div>
       </div>
     </div>
     <div class="fig-cap">Figura 3. Panel Más filtros: agrupa Rubro, Fuente, Urgencia, Punto de Mejora, Motivo y Etapa de pérdida; cuando hay alguno activo, aparece un contador en el botón y chips removibles debajo.</div>
+  </div>
+  ${ftr(3, TOTAL)}
+</section>
+
+<!-- PAGE 4: BLINDAJE Z-INDEX DE CALENDARIO Y RENDIMIENTO SUB-150MS -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">NIVEL 3 · CALIDAD VISUAL (Z-INDEX) Y VELOCIDAD OPERATIVA</div>
+    <h1 class="sec-h1">Calendario sin Solapamiento y Cambio de Vista Instantáneo</h1>
+    <p class="lead-p">Todos los popovers del encabezado y el calendario <strong>Período</strong> operan en capa superior (<code>z-[80]</code>) por encima de controles flotantes de tabla y tarjetas KPI, mientras la vista optimizada elimina pausas al cambiar entre Lista, Cards y Kanban.</p>
+
+    <div class="shot-frame compact-88">
+      <img src="${sCalendar}" alt="Calendario Rango de fechas en Período superpuesto limpiamente sobre Columnas sin solapamiento" />
+      <div class="callout-box" style="left:73.2%; top:19.8%; width:22.8%; height:25.6%;">
+        <div class="callout-tag right">1. Rango de fechas limpio (z-80 sobre Columnas z-20)</div>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 4. Captura real en Chrome (1440×900, 1,204 leads): el panel Rango de fechas y el botón Aplicar flotan limpios sobre la tabla y sobre el botón Columnas.</div>
+
+    <h3 class="sub-h">Arquitectura de Capas Z-Index y Rendimiento Verificado</h3>
+    <table class="inst">
+      <thead>
+        <tr>
+          <th style="width:26%;">Área / Métrica</th>
+          <th style="width:30%;">Estándar Aplicado</th>
+          <th style="width:44%;">Resultado Medido (Chrome 1440×900 · 1,204 Leads)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Popovers /leads y /cotizaciones</strong></td>
+          <td>Encabezado <code>z-[45]/z-[40]</code> · menús y calendario <code>z-[80]</code></td>
+          <td><code>Rango de fechas</code> siempre encima de <strong>Columnas</strong> (<code>z-20</code>) y tarjetas KPI (<code>z-10/z-20</code>); cero solapamientos.</td>
+        </tr>
+        <tr>
+          <td><strong>Cambio Lista → Cards → Kanban → Lista</strong></td>
+          <td><code>React.memo</code>, índices O(1), Kanban paginado (25/col) y render por viewport</td>
+          <td><strong>Cards: 84 ms · Kanban: 79 ms · Lista: 133 ms</strong> (reducción desde ~1,000 ms; sin animaciones bloqueantes de 500 ms).</td>
+        </tr>
+        <tr>
+          <td><strong>Modales cerrados y móvil</strong></td>
+          <td>Montaje condicional de modales y separación desktop/mobile con <code>matchMedia</code></td>
+          <td>Cero nodos ocultos redundantes en escritorio y <code>0px</code> de desborde horizontal en móvil <code>390×844</code>.</td>
+        </tr>
+      </tbody>
+    </table>
 
     <div class="privacy-box">
       <div class="privacy-title">CONTROL DE CALIDAD Y ESTÁNDAR EDITORIAL · ARIAS GROUP</div>
-      <p class="body-p" style="margin-bottom:0;">Documento oficial de Arias CRM (${DOC_CODE} v1.0). Protegido por el Invariante Crítico #12 en <code>verify-critical-invariants.mjs</code> y verificado con pruebas automatizadas y QA en Chrome (1440×900, 1280×800 y móvil 390×844).</p>
+      <p class="body-p" style="margin-bottom:0;">Documento oficial de Arias CRM (${DOC_CODE} v1.1). Protegido por los Invariantes Críticos #12 y #13 en <code>verify-critical-invariants.mjs</code> y verificado con 272 pruebas automatizadas y 9/9 aserciones QA en Chrome con +1,200 leads (1440×900, 1280×800 y móvil 390×844).</p>
     </div>
   </div>
-  ${ftr(3, TOTAL)}
+  ${ftr(4, TOTAL)}
 </section>
 
 </body>

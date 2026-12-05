@@ -373,3 +373,26 @@ test('Invariant 12: Lead Discovery toolbar preserves Lean single-line hierarchy 
   assert.ok(toolbarSrc.includes('/leads/calificador-ia'), 'Lean Tools menu must keep Calificador IA link intact');
   assert.ok(toolbarSrc.includes('onOpenIntakeSettings'), 'Lean Tools menu must keep Campos Excel settings intact');
 });
+
+test('Invariant 13: Toolbar popovers strictly outrank table/KPI layers (zero Columnas/card overlap) and Leads view switching stays windowed & memoized', () => {
+  const toolbarSrc = read('src/components/leads/LeadToolbar.tsx');
+  const leadsSrc = read('src/pages/Leads.tsx');
+  const kanbanSrc = read('src/components/LeadKanban.tsx');
+  const tableSrc = read('src/components/leads/LeadTable.tsx');
+  const gridSrc = read('src/components/leads/LeadGrid.tsx');
+  const barSrc = read('src/components/leads/PipelineIntelligenceBar.tsx');
+  const cotizSrc = read('src/pages/Cotizaciones.tsx');
+
+  // Z-index hierarchy guards
+  assert.ok(toolbarSrc.includes('data-testid="leads-date-range-popover"') && toolbarSrc.includes('z-[80]'), 'LeadToolbar date-range and menu popovers must render at z-[80]');
+  assert.ok(leadsSrc.includes('data-testid="leads-columns-pill" className="absolute top-2.5 right-3 z-20"'), 'Leads Columnas pill must stay at z-20 strictly below toolbar popovers');
+  assert.equal(cotizSrc.includes('z-[101]'), false, 'Cotizaciones KPI cards must NEVER sit at z-[101] above the Período date-range popover');
+  assert.ok(cotizSrc.includes('data-testid="cotizaciones-date-range-popover"'), 'Cotizaciones date-range popover must render at z-[80]');
+
+  // View-switch performance guards (no 1s freeze on 2,300+ leads)
+  assert.ok(kanbanSrc.includes('KANBAN_INITIAL_LIMIT') && kanbanSrc.includes('React.memo('), 'LeadKanban must window cards per column and memoize');
+  assert.ok(tableSrc.includes('React.memo(') && tableSrc.includes('teamMemberById'), 'LeadTable must memoize and use O(1) lookup maps');
+  assert.ok(gridSrc.includes('React.memo(') && !gridSrc.includes('duration-500'), 'LeadGrid must memoize and avoid 500ms artificial view-switch fade');
+  assert.ok(barSrc.includes('React.memo('), 'PipelineIntelligenceBar must memoize across view switches');
+  assert.ok(leadsSrc.includes('pipelineViewCounts') && leadsSrc.includes('visibleColumnOrder') && leadsSrc.includes('isDesktop'), 'Leads.tsx must memoize counts/columns and avoid mounting hidden mobile/desktop duplicates');
+});

@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { differenceInDays, differenceInHours } from 'date-fns';
 import { Clock, AlertTriangle, Zap, Users, TrendingUp, Settings2, X, ChevronDown, ChevronUp, Save, RotateCcw } from 'lucide-react';
 import type { Lead, LeadStatus } from '../../types';
@@ -127,7 +127,7 @@ export function applyPipelineFilter(leads: Lead[], filter: PipelineFilter, compa
   return filterLeads(leads, filter, s);
 }
 
-export function PipelineIntelligenceBar({ leads, activeFilter, onFilterChange, companyId = 'default', isAdmin = false }: Props) {
+export const PipelineIntelligenceBar = React.memo(function PipelineIntelligenceBar({ leads, activeFilter, onFilterChange, companyId = 'default', isAdmin = false }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<PipelineSettings>(() => loadSettings(companyId));
@@ -505,4 +505,4 @@ export function PipelineIntelligenceBar({ leads, activeFilter, onFilterChange, c
       )}
     </div>
   );
-}
+});

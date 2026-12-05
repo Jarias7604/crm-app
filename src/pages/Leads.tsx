@@ -1166,6 +1166,52 @@ export default function Leads() {
         return filteredLeads.reduce((sum, lead) => sum + (lead.value || 0), 0);
     }, [filteredLeads]);
 
+    // Viewport-aware flag: avoids mounting hidden 50-row mobile cards on desktop (and vice-versa)
+    const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+        typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+    );
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const mq = window.matchMedia('(min-width: 768px)');
+        const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+        setIsDesktop(mq.matches);
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+    }, []);
+
+    // Single O(N) memoized pass for Pipeline Activo / Pool de Campañas badges (replaces 2 inline 2,300+ scans per render)
+    const pipelineViewCounts = useMemo(() => {
+        let active = 0;
+        let pool = 0;
+        const bgSet = new Set<string>(BACKGROUND_STATUSES as readonly string[]);
+        const assignedSet = Array.isArray(assignedFilter) ? new Set(assignedFilter) : null;
+
+        for (const l of leads) {
+            if (!canViewAllLeads && l.assigned_to !== profile?.id) continue;
+            if (assignedFilter !== 'all') {
+                if (assignedSet) {
+                    if (!assignedSet.has(l.assigned_to ?? '')) continue;
+                } else if (assignedFilter === 'unassigned') {
+                    if (l.assigned_to) continue;
+                } else if (l.assigned_to !== assignedFilter) {
+                    continue;
+                }
+            }
+            if (bgSet.has(l.status)) {
+                pool++;
+            } else if (l.status !== 'Erróneo' && l.status !== 'Perdido') {
+                active++;
+            }
+        }
+        return { active, pool };
+    }, [leads, canViewAllLeads, profile?.id, assignedFilter]);
+
+    // Stable visible column order reference so React.memo(LeadTable) skips redundant re-renders
+    const visibleColumnOrder = useMemo(() => {
+        const visibleSet = new Set(visibleColumns);
+        return columnOrder.filter((c) => visibleSet.has(c));
+    }, [columnOrder, visibleColumns]);
+
     // Supabase Realtime — actualiza la lista cuando otro usuario crea/edita/elimina un lead
     useEffect(() => {
         const channel = supabase.channel('leads-live')
@@ -2495,15 +2541,7 @@ export default function Leads() {
                                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
                                         pipelineView === 'active' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600'
                                     }`}>
-                                        {leads.filter(l => {
-                                            if (!canViewAllLeads && l.assigned_to !== profile?.id) return false;
-                                            if (assignedFilter !== 'all') {
-                                                if (Array.isArray(assignedFilter)) { if (!assignedFilter.includes(l.assigned_to ?? '')) return false; }
-                                                else if (assignedFilter === 'unassigned') { if (l.assigned_to) return false; }
-                                                else if (l.assigned_to !== assignedFilter) return false;
-                                            }
-                                            return !(BACKGROUND_STATUSES as readonly string[]).includes(l.status) && l.status !== 'Erróneo' && l.status !== 'Perdido';
-                                        }).length}
+                                        {pipelineViewCounts.active}
                                     </span>
                                 </button>
                                 <button
@@ -2518,15 +2556,7 @@ export default function Leads() {
                                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
                                         pipelineView === 'pool' ? 'bg-white/20 text-white' : 'bg-amber-50 text-amber-700'
                                     }`}>
-                                        {leads.filter(l => {
-                                            if (!canViewAllLeads && l.assigned_to !== profile?.id) return false;
-                                            if (assignedFilter !== 'all') {
-                                                if (Array.isArray(assignedFilter)) { if (!assignedFilter.includes(l.assigned_to ?? '')) return false; }
-                                                else if (assignedFilter === 'unassigned') { if (l.assigned_to) return false; }
-                                                else if (l.assigned_to !== assignedFilter) return false;
-                                            }
-                                            return (BACKGROUND_STATUSES as readonly string[]).includes(l.status);
-                                        }).length}
+                                        {pipelineViewCounts.pool}
                                     </span>
                                 </button>
                                 <button
@@ -2634,8 +2664,8 @@ export default function Leads() {
                     )}
                 </div>
             )}
-{/* VIEW SELECTOR & MAIN CONTENT - Mobile Cards (only for Grid mode) */}
-                {viewMode === 'grid' && (
+{/* VIEW SELECTOR & MAIN CONTENT - Mobile Cards (only mounted on mobile viewports) */}
+                {!isDesktop && viewMode === 'grid' && (
                     <div className="space-y-4 md:hidden">
                         {loading ? (
                             <div className="space-y-4">
@@ -2831,24 +2861,27 @@ export default function Leads() {
                         ))}
                     </div>
                 ) : viewMode === 'grid' ? (
-                    /* Grid View */
-                    <LeadGrid 
-                        paginatedLeads={paginatedLeads}
-                        teamMembers={teamMembers}
-                        openLeadDetail={openLeadDetail}
-                        handleDeleteLead={handleDeleteLead}
-                        isAdmin={isAdmin}
-                        callTracker={callTracker}
-                        setCurrentPage={setCurrentPage}
-                        currentPage={currentPage}
-                        totalPages={totalPages}
-                        ROWS_PER_PAGE={ROWS_PER_PAGE}
-                        sortedLeads={sortedLeads}
-                    />
+                    /* Grid View — only mounted on desktop viewports */
+                    isDesktop ? (
+                        <LeadGrid 
+                            paginatedLeads={paginatedLeads}
+                            teamMembers={teamMembers}
+                            openLeadDetail={openLeadDetail}
+                            handleDeleteLead={handleDeleteLead}
+                            isAdmin={isAdmin}
+                            callTracker={callTracker}
+                            setCurrentPage={setCurrentPage}
+                            currentPage={currentPage}
+                            totalPages={totalPages}
+                            ROWS_PER_PAGE={ROWS_PER_PAGE}
+                            sortedLeads={sortedLeads}
+                        />
+                    ) : null
                      ) : viewMode === 'list' ? (
-                    /* List View - Modern Premium Redesign */
-                    <div className="relative animate-in fade-in duration-500">
-                        {/* Mobile List Cards */}
+                    /* List View - Snappy Zero-Delay Switch & Safe Z-Index Layer */
+                    <div className="relative z-10">
+                        {/* Mobile List Cards — only mounted on mobile viewports */}
+                        {!isDesktop && (
                         <div className="md:hidden space-y-2">
                             {filteredLeads.length === 0 ? (
                                 <div className="bg-white rounded-2xl p-10 text-center border border-gray-100">
@@ -2895,14 +2928,16 @@ export default function Leads() {
                                 ))
                             )}
                         </div>
-                        {/* Desktop Table */}
+                        )}
+                        {/* Desktop Table — only mounted on desktop viewports */}
+                        {isDesktop && (
                         <div className="relative hidden md:block">
-                            {/* Column visibility toggle — floats over top-right corner, always visible, never scrolls with table */}
-                            <div ref={columnModalRef} className="absolute top-2.5 right-3 z-50">
+                            {/* Column visibility toggle — z-20 stays above table headers (z-4) and STRICTLY below LeadToolbar popovers (z-40/z-80) */}
+                            <div ref={columnModalRef} data-testid="leads-columns-pill" className="absolute top-2.5 right-3 z-20">
                                 <button
                                     onClick={() => setShowColumnModal(!showColumnModal)}
                                     title="Configurar columnas"
-                                    className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[9px] font-black transition-all shadow-sm ${
+                                    className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[9px] font-black transition-all shadow-sm cursor-pointer ${
                                         showColumnModal ? 'bg-indigo-600 border-indigo-600 text-white shadow-indigo-200' : 'bg-white border-gray-200 text-gray-400 hover:text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50'
                                     }`}
                                 >
@@ -2911,7 +2946,7 @@ export default function Leads() {
                                     <span className={`px-1 py-0.5 rounded text-[8px] font-black ${ showColumnModal ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500' }`}>{visibleColumns.length}</span>
                                 </button>
                                 {showColumnModal && (
-                                    <div className="absolute right-0 top-full mt-1.5 w-52 bg-white rounded-2xl shadow-2xl border border-gray-100 z-[999] overflow-hidden">
+                                    <div className="absolute right-0 top-full mt-1.5 w-52 bg-white rounded-2xl shadow-2xl border border-gray-100 z-30 overflow-hidden">
                                         <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-50 bg-gray-50/60">
                                             <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Columnas</h3>
                                             <div className="flex items-center gap-2">
@@ -2973,7 +3008,7 @@ export default function Leads() {
                                 <div ref={leadsWrapperRef} className="arias-table-wrapper">
                                     <div ref={leadsTableRef} className="arias-table">
                                         <LeadTable 
-                                            columnOrder={columnOrder.filter(c => visibleColumns.includes(c))}
+                                            columnOrder={visibleColumnOrder}
                                             columnWidths={columnWidths}
                                             DEFAULT_COL_WIDTHS={DEFAULT_COL_WIDTHS}
                                             handleOnDragEnd={handleOnDragEnd}
@@ -3064,7 +3099,8 @@ export default function Leads() {
                                 </div>
                             )}
                             </div>{/* /bg-white card */}
-                        </div>{/* /relative hidden md:block */}
+                        </div>
+                        )}{/* /relative hidden md:block */}
 
                         {/* Floating Bulk Actions Bar */}
                         {selectedLeadIds.length > 0 && !isWaReactivationOpen && (
@@ -3263,37 +3299,39 @@ export default function Leads() {
                     </div>
                 )}
             </div>
-            {/* Create Lead Fullscreen */}
-            <CreateLeadFullscreen
-                isOpen={isModalOpen}
-                onClose={() => {
-                    setIsModalOpen(false);
-                    loadProducts();
-                }}
-                formData={formData}
-                setFormData={(data) => setFormData(prev => ({ ...prev, ...data }))}
-                teamMembers={teamMembers}
-                industries={industries}
-                onSubmit={handleSubmit}
-                followUpTime={followUpTime}
-                setFollowUpTime={setFollowUpTime}
-                products={products}
-                loadProducts={loadProducts}
-                companyId={activeCompanyId}
-                isAdmin={isAdmin}
-                isSubmitting={isSubmitting}
-                onOpenExistingLead={(leadId) => {
-                    const found = leads.find((l) => l.id === leadId);
-                    if (found) {
-                        openLeadDetail(found);
-                    } else {
-                        setFilteredLeadId(leadId);
-                    }
-                }}
-            />
+            {/* Create Lead Fullscreen (mounted only when open) */}
+            {isModalOpen && (
+                <CreateLeadFullscreen
+                    isOpen={isModalOpen}
+                    onClose={() => {
+                        setIsModalOpen(false);
+                        loadProducts();
+                    }}
+                    formData={formData}
+                    setFormData={(data) => setFormData(prev => ({ ...prev, ...data }))}
+                    teamMembers={teamMembers}
+                    industries={industries}
+                    onSubmit={handleSubmit}
+                    followUpTime={followUpTime}
+                    setFollowUpTime={setFollowUpTime}
+                    products={products}
+                    loadProducts={loadProducts}
+                    companyId={activeCompanyId}
+                    isAdmin={isAdmin}
+                    isSubmitting={isSubmitting}
+                    onOpenExistingLead={(leadId) => {
+                        const found = leads.find((l) => l.id === leadId);
+                        if (found) {
+                            openLeadDetail(found);
+                        } else {
+                            setFilteredLeadId(leadId);
+                        }
+                    }}
+                />
+            )}
 
-            {/* Pilar 3: Admin Duplicate Leads Detector & Atomic Merge Modal */}
-            {isAdmin && (
+            {/* Pilar 3: Admin Duplicate Leads Detector & Atomic Merge Modal (mounted only when open) */}
+            {isAdmin && isDuplicatesModalOpen && (
                 <DuplicateLeadsManagerModal
                     isOpen={isDuplicatesModalOpen}
                     onClose={() => setIsDuplicatesModalOpen(false)}
@@ -3310,14 +3348,15 @@ export default function Leads() {
                 />
             )}
 
-            {/* Lead Detail Slide-Over */}
+            {/* Lead Detail Slide-Over (mounted only when open) */}
+            {isDetailOpen && selectedLead && (
             <LeadDetailPanel
                 isOpen={isDetailOpen}
                 onClose={() => {
                     setIsDetailOpen(false);
                     loadProducts();
                 }}
-                lead={selectedLead!}
+                lead={selectedLead}
                 handleUpdateLead={handleUpdateLead}
                 lossReasons={lossReasons}
                 onLeadMutated={async () => {
@@ -3355,6 +3394,7 @@ export default function Leads() {
                 intakeSettings={intakeSettings}
                 onOpenIntakeSettings={() => setIsIntakeSettingsOpen(true)}
             />
+            )}
 
             {/* Won Modal */}
             {/* Won Modal — HubSpot-Grade Financial Agreement */}

@@ -265,7 +265,7 @@ export default function Facturas() {
     };
 
     return (
-        <div className="w-full max-w-[1500px] mx-auto pb-12 space-y-8 animate-in fade-in duration-500">
+        <div className="w-full max-w-[1500px] mx-auto pb-12 space-y-8">
             {/* Header */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>

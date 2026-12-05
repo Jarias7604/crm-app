@@ -5,7 +5,7 @@ import { SOURCE_CONFIG } from '../types';
 import {
     User
 } from 'lucide-react';
-import { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useMemo, useState } from 'react';
 
 interface LeadKanbanProps {
     leads: Lead[];
@@ -42,11 +42,14 @@ const COLUMN_COLORS: Record<LeadStatus, string> = {
 const SCROLL_ZONE = 120;
 // ─── Max scroll speed in px per frame
 const MAX_SPEED = 18;
+// ─── Initial cards rendered per Kanban column (prevents 1,000+ Draggable DOM freeze)
+const KANBAN_INITIAL_LIMIT = 25;
 
-export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }: LeadKanbanProps) {
+export const LeadKanban = React.memo(function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }: LeadKanbanProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const animFrameRef = useRef<number | null>(null);
     const mouseXRef = useRef<number>(0);
+    const [columnLimits, setColumnLimits] = useState<Partial<Record<LeadStatus, number>>>({});
 
     const onDragEnd = async (result: DropResult) => {
         const { destination, source, draggableId } = result;
@@ -58,13 +61,32 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
         await onUpdateStatus(draggableId, newStatus);
     };
 
-    const getLeadsByStatus = (status: LeadStatus) => {
-        return leads.filter(lead => lead.status === status);
-    };
+    // Single O(N) pass to bucket leads + sum column totals (eliminates 24x repeated full scans)
+    const { leadsByStatus, totalsByStatus } = useMemo(() => {
+        const grouped: Record<string, Lead[]> = {};
+        const totals: Record<string, number> = {};
+        for (const col of COLUMNS) {
+            grouped[col] = [];
+            totals[col] = 0;
+        }
+        for (const lead of leads) {
+            const bucket = grouped[lead.status];
+            if (bucket) {
+                bucket.push(lead);
+                totals[lead.status] += lead.value || 0;
+            }
+        }
+        return { leadsByStatus: grouped, totalsByStatus: totals };
+    }, [leads]);
 
-    const getColumnTotal = (status: LeadStatus) => {
-        return getLeadsByStatus(status).reduce((sum, lead) => sum + (lead.value || 0), 0);
-    };
+    // O(1) team member lookup map
+    const teamMemberById = useMemo(() => {
+        const map = new Map<string, any>();
+        for (const m of teamMembers) {
+            if (m?.id) map.set(m.id, m);
+        }
+        return map;
+    }, [teamMembers]);
 
     // ── Auto-scroll logic ──────────────────────────────────────────────────
     const autoScroll = useCallback(() => {
@@ -133,7 +155,14 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
                 className="flex gap-1 overflow-x-auto pb-6 -mx-4 px-4 min-h-[calc(100vh-250px)] scroll-smooth"
                 style={{ scrollbarWidth: 'thin', scrollbarColor: '#e2e8f0 transparent' }}
             >
-                {COLUMNS.map((status, idx) => (
+                {COLUMNS.map((status, idx) => {
+                    const columnLeads = leadsByStatus[status] || [];
+                    const columnTotal = totalsByStatus[status] || 0;
+                    const visibleLimit = columnLimits[status] ?? KANBAN_INITIAL_LIMIT;
+                    const visibleLeads = columnLeads.slice(0, visibleLimit);
+                    const remainingCount = columnLeads.length - visibleLeads.length;
+
+                    return (
                     <div key={status} className="flex-shrink-0 w-80 flex flex-col group">
                         {/* Column Header - Arrow Style */}
                         <div className="relative mb-6 pr-4">
@@ -150,7 +179,7 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
                                         </h3>
                                         <div className="flex items-center gap-1.5">
                                             <span className="text-lg font-black tracking-tighter">
-                                                {getLeadsByStatus(status).length}
+                                                {columnLeads.length}
                                             </span>
                                             <span className="text-[10px] font-bold opacity-60">LEADS</span>
                                         </div>
@@ -158,7 +187,7 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
                                     <div className="text-right">
                                         <p className="text-[9px] font-bold opacity-60 uppercase tracking-widest leading-none mb-1">Valor Total</p>
                                         <p className="text-sm font-black tracking-tight text-white/90">
-                                            ${getColumnTotal(status).toLocaleString()}
+                                            ${columnTotal.toLocaleString()}
                                         </p>
                                     </div>
                                 </div>
@@ -171,12 +200,12 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
                                 <div
                                     {...provided.droppableProps}
                                     ref={provided.innerRef}
-                                    className={`flex-1 rounded-2xl transition-all duration-300 ${snapshot.isDraggingOver
+                                    className={`flex-1 rounded-2xl transition-colors duration-150 ${snapshot.isDraggingOver
                                         ? 'bg-blue-50/50 ring-2 ring-blue-200 ring-inset'
                                         : 'bg-transparent'
                                         } p-2 space-y-2 min-h-[300px]`}
                                 >
-                                    {getLeadsByStatus(status).map((lead, index) => (
+                                    {visibleLeads.map((lead, index) => (
                                         <Draggable key={lead.id} draggableId={lead.id} index={index}>
                                             {(provided, snapshot) => (
                                                 <div
@@ -236,7 +265,7 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
                                                         </span>
 
                                                         {lead.assigned_to ? (() => {
-                                                            const assignee = teamMembers.find(m => m.id === lead.assigned_to);
+                                                            const assignee = teamMemberById.get(lead.assigned_to);
                                                             return assignee?.avatar_url ? (
                                                                 <img src={assignee.avatar_url} alt="" className="w-7 h-7 rounded-full object-cover border-2 border-white shadow-sm" />
                                                             ) : (
@@ -255,12 +284,27 @@ export function LeadKanban({ leads, teamMembers, onUpdateStatus, onOpenDetail }:
                                         </Draggable>
                                     ))}
                                     {provided.placeholder}
+                                    {remainingCount > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setColumnLimits((prev) => ({
+                                                    ...prev,
+                                                    [status]: (prev[status] ?? KANBAN_INITIAL_LIMIT) + KANBAN_INITIAL_LIMIT,
+                                                }))
+                                            }
+                                            className="w-full py-2.5 px-3 rounded-xl border border-dashed border-slate-300 bg-white/80 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 text-slate-600 text-xs font-bold transition-colors cursor-pointer"
+                                        >
+                                            Mostrar +{Math.min(KANBAN_INITIAL_LIMIT, remainingCount)} más ({remainingCount} restantes)
+                                        </button>
+                                    )}
                                 </div>
                             )}
                         </Droppable>
                     </div>
-                ))}
+                    );
+                })}
             </div>
         </DragDropContext>
     );
-}
+});
