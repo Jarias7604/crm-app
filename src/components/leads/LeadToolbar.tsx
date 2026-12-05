@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, LayoutGrid, List, Layout, Download, Upload, Loader2, Plus, SlidersHorizontal, ChevronDown, CheckCircle, Filter, Calendar, X, User, ArrowLeft, Building2, Check, Target, Flame, Bot } from 'lucide-react';
+import { Search, LayoutGrid, List, Layout, Download, Upload, Loader2, Plus, SlidersHorizontal, ChevronDown, CheckCircle, Filter, Calendar, X, User, ArrowLeft, Building2, Check, Target, Flame, Bot, GitMerge } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { CustomDatePicker } from '../ui/CustomDatePicker';
 import { PRIORITY_CONFIG, STATUS_CONFIG } from '../../types';
@@ -61,6 +61,8 @@ interface LeadToolbarProps {
     urgencyFilter?: 'all' | 'high' | 'medium' | 'low';
     setUrgencyFilter?: (v: 'all' | 'high' | 'medium' | 'low') => void;
     onOpenIntakeSettings?: () => void;
+    onOpenDuplicates?: () => void;
+    duplicateGroupsCount?: number;
     isAdmin?: boolean;
 
     // 🏢 Hierarchical Workspaces (HubSpot / Salesforce style)
@@ -96,6 +98,8 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
     painFilter = 'all', setPainFilter, painOptions = [],
     urgencyFilter = 'all', setUrgencyFilter,
     onOpenIntakeSettings,
+    onOpenDuplicates,
+    duplicateGroupsCount = 0,
     isAdmin = false,
     handleDownloadTemplate, handleImportCSV, isImporting, setIsModalOpen,
     navigate, cameFromRef, setMinContactCountFilter, csvHelper, workspaceProps
@@ -964,6 +968,32 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                                 >
                                     <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
                                     <span className="hidden sm:inline">Campos Excel</span>
+                                </Button>
+                            )}
+                            {isAdmin && onOpenDuplicates && (
+                                <Button
+                                    variant="outline"
+                                    type="button"
+                                    data-testid="open-duplicates-btn"
+                                    onClick={onOpenDuplicates}
+                                    title={
+                                        duplicateGroupsCount > 0
+                                            ? `Se detectaron ${duplicateGroupsCount} grupo(s) de prospectos duplicados listos para fusionar`
+                                            : 'Centro Anti-Duplicados y política de protección'
+                                    }
+                                    className={`flex items-center gap-1.5 h-9 px-3 text-xs font-semibold transition ${
+                                        duplicateGroupsCount > 0
+                                            ? 'border-rose-300 text-rose-700 bg-rose-50/80 hover:bg-rose-100/80 shadow-2xs'
+                                            : 'border-slate-200 text-slate-600 bg-white hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <GitMerge className={`w-3.5 h-3.5 ${duplicateGroupsCount > 0 ? 'text-rose-600' : 'text-slate-500'}`} />
+                                    <span className="hidden lg:inline">Duplicados</span>
+                                    {duplicateGroupsCount > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white leading-none">
+                                            {duplicateGroupsCount}
+                                        </span>
+                                    )}
                                 </Button>
                             )}
                             {isAdmin && (

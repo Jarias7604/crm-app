@@ -9,6 +9,14 @@ import { PriorityBadge } from '../components/leads/PriorityBadge';
 import { BulkAssignModal } from '../components/leads/BulkAssignModal';
 import { WhatsAppReactivationModal } from '../components/leads/WhatsAppReactivationModal';
 import { IntakeFieldSettingsModal } from '../components/leads/IntakeFieldSettingsModal';
+import { DuplicateLeadsManagerModal } from '../components/leads/DuplicateLeadsManagerModal';
+import { leadDedupeService } from '../services/leadDedupeService';
+import {
+    evaluateDuplicateGuard,
+    groupDuplicateLeads,
+    hasEnoughSignalForDuplicateCheck,
+    type BlindGlobalSearchMatch,
+} from '../utils/leadDedupe';
 import { supabase } from '../services/supabase';
 import toast from 'react-hot-toast';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -253,6 +261,20 @@ export default function Leads() {
         ...DEFAULT_INTAKE_DISPLAY_SETTINGS,
     }));
     const [isIntakeSettingsOpen, setIsIntakeSettingsOpen] = useState(false);
+    const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState(false);
+
+    // ── Pilar 2: Blind Global Search ("Existe en otra cartera") for restricted reps ──
+    const [blindSearchMatches, setBlindSearchMatches] = useState<BlindGlobalSearchMatch[]>([]);
+    const [isBlindSearching, setIsBlindSearching] = useState(false);
+    const [blindTransferSendingId, setBlindTransferSendingId] = useState<string | null>(null);
+    const [blindTransferSentIds, setBlindTransferSentIds] = useState<Record<string, boolean>>({});
+    const blindSearchSeqRef = useRef(0);
+
+    // ── Pilar 3: Live Duplicate Groups Counter for Admins ──
+    const duplicateGroupsCount = useMemo(
+        () => (isAdmin ? groupDuplicateLeads(leads).length : 0),
+        [isAdmin, leads]
+    );
 
     useEffect(() => {
         if (!activeCompanyId) return;
@@ -485,6 +507,33 @@ export default function Leads() {
 
     const [isImporting, setIsImporting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+
+    // ── Pilar 2: Debounced Blind Global Search ("Existe en otra cartera") ──
+    useEffect(() => {
+        const clean = searchTerm.trim();
+        if (canViewAllLeads || clean.length < 3 || !activeCompanyId) {
+            setBlindSearchMatches([]);
+            setIsBlindSearching(false);
+            return;
+        }
+        const seq = ++blindSearchSeqRef.current;
+        setIsBlindSearching(true);
+        const timer = window.setTimeout(async () => {
+            try {
+                const matches = await leadDedupeService.searchBlindGlobal(activeCompanyId, clean);
+                if (blindSearchSeqRef.current !== seq) return;
+                setBlindSearchMatches(matches);
+            } catch {
+                if (blindSearchSeqRef.current !== seq) return;
+                setBlindSearchMatches([]);
+            } finally {
+                if (blindSearchSeqRef.current === seq) {
+                    setIsBlindSearching(false);
+                }
+            }
+        }, 320);
+        return () => window.clearTimeout(timer);
+    }, [canViewAllLeads, searchTerm, activeCompanyId]);
     const [priorityFilter, setPriorityFilter] = useState<LeadPriority | 'all' | LeadPriority[]>('all');
     const [assignedFilter, setAssignedFilter] = useState<string | 'all' | string[]>('all');
     const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all' | LeadStatus[]>('all');
@@ -1465,11 +1514,42 @@ export default function Leads() {
         }
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
+    const handleSubmit = async (
+        e: React.FormEvent,
+        options?: { confirmedDistinct?: boolean }
+    ) => {
         e.preventDefault();
         if (isSubmitting) return; // Guard against double submit
         setIsSubmitting(true);
         try {
+            // Defense-in-depth Pilar 1 check before insert (prevents race condition on rapid submit)
+            if (hasEnoughSignalForDuplicateCheck(formData)) {
+                try {
+                    const dedupeRes = await leadDedupeService.checkDuplicatesGlobal({
+                        companyId: activeCompanyId || null,
+                        phone: formData.phone || null,
+                        email: formData.email || null,
+                        name: formData.name || null,
+                        companyName: formData.company_name || null,
+                    });
+                    const decision = evaluateDuplicateGuard(
+                        dedupeRes.matches,
+                        dedupeRes.policy,
+                        !!options?.confirmedDistinct
+                    );
+                    if (decision.action === 'block_exact') {
+                        toast.error('Duplicado exacto detectado: este prospecto ya existe en la empresa.');
+                        return;
+                    }
+                    if (decision.action === 'warn_confirm') {
+                        toast.error('Confirma en el aviso anti-duplicados que es una persona distinta.');
+                        return;
+                    }
+                } catch {
+                    // Non-blocking fallback if RPC is unavailable in offline/dev mode
+                }
+            }
+
             const effectiveFollowUpAssignee =
                 formData.next_followup_assignee || formData.assigned_to || profile?.id || null;
             // Clean data - convert empty strings to null for UUID fields
@@ -2223,9 +2303,116 @@ export default function Leads() {
                 urgencyFilter={urgencyFilter}
                 setUrgencyFilter={setUrgencyFilter}
                 onOpenIntakeSettings={() => setIsIntakeSettingsOpen(true)}
+                onOpenDuplicates={() => setIsDuplicatesModalOpen(true)}
+                duplicateGroupsCount={duplicateGroupsCount}
                 isAdmin={isAdmin}
                 workspaceProps={{ workspaces, canRollup, selectedWorkspace, setSelectedWorkspace }}
             />
+            {/* ── PILAR 2: Blind Global Search Banner ("Existe en otra cartera") ── */}
+            {!canViewAllLeads && searchTerm.trim().length >= 3 && (isBlindSearching || blindSearchMatches.length > 0) && (
+                <div
+                    data-testid="blind-global-search-banner"
+                    className="bg-gradient-to-r from-amber-50 via-white to-indigo-50/70 border-2 border-amber-200/90 rounded-2xl p-4 shadow-sm animate-in fade-in duration-200"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                                <Shield className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                                <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                                    Radar Global — Coincidencias en Otra Cartera
+                                </h3>
+                                <p className="text-[11px] font-medium text-slate-600">
+                                    {isBlindSearching && blindSearchMatches.length === 0
+                                        ? 'Buscando coincidencias globales en la empresa sin exponer datos privados...'
+                                        : `Encontramos ${blindSearchMatches.length} ${blindSearchMatches.length === 1 ? 'prospecto ya registrado' : 'prospectos ya registrados'} bajo otro asesor. Solicita transferencia en lugar de crear un duplicado.`}
+                                </p>
+                            </div>
+                        </div>
+                        {isBlindSearching && <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />}
+                    </div>
+
+                    {blindSearchMatches.length > 0 && (
+                        <div className="space-y-2">
+                            {blindSearchMatches.map((match) => {
+                                const isSent = !!blindTransferSentIds[match.lead_id];
+                                const isSending = blindTransferSendingId === match.lead_id;
+                                const lastActivity = match.last_follow_up_at || match.created_at;
+                                const formattedDate = (() => {
+                                    try {
+                                        return lastActivity ? format(new Date(lastActivity), 'dd MMM yyyy', { locale: es }) : 'Sin actividad';
+                                    } catch {
+                                        return '—';
+                                    }
+                                })();
+
+                                return (
+                                    <div
+                                        key={match.lead_id}
+                                        className="bg-white rounded-xl border border-amber-200/80 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="text-sm font-black text-slate-900 truncate">{match.name}</span>
+                                                {match.company_name && (
+                                                    <span className="text-xs font-semibold text-slate-500 truncate">· {match.company_name}</span>
+                                                )}
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                                    {match.status}
+                                                </span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] font-semibold text-slate-600">
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/80 text-amber-900">
+                                                    <User className="w-3 h-3" />
+                                                    Asignado a: {match.assigned_to_name}
+                                                </span>
+                                                <span className="text-slate-400">·</span>
+                                                <span className="text-slate-500">Última actividad: {formattedDate}</span>
+                                            </div>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            disabled={isSent || isSending}
+                                            onClick={async () => {
+                                                if (blindTransferSendingId || blindTransferSentIds[match.lead_id]) return;
+                                                setBlindTransferSendingId(match.lead_id);
+                                                try {
+                                                    await leadDedupeService.requestLeadTransfer(
+                                                        match.lead_id,
+                                                        `Buscó "${searchTerm.trim()}" desde Lead Discovery.`
+                                                    );
+                                                    setBlindTransferSentIds((prev) => ({ ...prev, [match.lead_id]: true }));
+                                                    toast.success(`Solicitud enviada a ${match.assigned_to_name} y administradores`);
+                                                } catch (err: any) {
+                                                    toast.error(err?.message || 'No se pudo enviar la solicitud');
+                                                } finally {
+                                                    setBlindTransferSendingId(null);
+                                                }
+                                            }}
+                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition shrink-0 cursor-pointer ${
+                                                isSent
+                                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                                                    : 'bg-slate-900 hover:bg-slate-800 text-white shadow-xs'
+                                            }`}
+                                        >
+                                            {isSending ? (
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : isSent ? (
+                                                <Check className="w-3.5 h-3.5" />
+                                            ) : (
+                                                <Send className="w-3.5 h-3.5" />
+                                            )}
+                                            {isSent ? 'Solicitud enviada' : 'Solicitar transferencia'}
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            )}
             {/* ── Marketing / Meta Ads Redirect Filter Banner ───────────────────────── */}
             {marketingFilterLabel && filteredLeadIds && !uncontactedOnly && (
                 <div className="flex flex-wrap items-center justify-between gap-2.5 bg-blue-50/90 border border-blue-200/80 rounded-2xl px-4 py-2.5 shadow-sm animate-in fade-in">
@@ -3092,7 +3279,35 @@ export default function Leads() {
                 setFollowUpTime={setFollowUpTime}
                 products={products}
                 loadProducts={loadProducts}
+                companyId={activeCompanyId}
+                isAdmin={isAdmin}
+                isSubmitting={isSubmitting}
+                onOpenExistingLead={(leadId) => {
+                    const found = leads.find((l) => l.id === leadId);
+                    if (found) {
+                        openLeadDetail(found);
+                    } else {
+                        setFilteredLeadId(leadId);
+                    }
+                }}
             />
+
+            {/* Pilar 3: Admin Duplicate Leads Detector & Atomic Merge Modal */}
+            {isAdmin && (
+                <DuplicateLeadsManagerModal
+                    isOpen={isDuplicatesModalOpen}
+                    onClose={() => setIsDuplicatesModalOpen(false)}
+                    companyId={activeCompanyId}
+                    leads={leads}
+                    teamMembers={teamMembers}
+                    onMerged={async () => {
+                        await queryClient.invalidateQueries({ queryKey: ['leads'] });
+                        await queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+                        loadLeads();
+                    }}
+                    onOpenLead={(lead) => openLeadDetail(lead)}
+                />
+            )}
 
             {/* Lead Detail Slide-Over */}
             <LeadDetailPanel

@@ -324,3 +324,34 @@ test('Invariant 10: Hidden financing breakdown consolidates penny-exact across a
   assert.ok(leadsSrc.includes('compareLeadFollowUpDates('), 'Leads.tsx must sort next_followup_date pushing empty/terminal rows to the bottom');
   assert.ok(tableSrc.includes('formatNextFollowUpDisplay('), 'LeadTable.tsx must render Próximo Seguimiento with timezone + terminal guards');
 });
+
+test('Invariant 11: Blind Anti-Duplicates Radar, Global Portfolio Search, and Atomic Admin Lead Merge remain enforced', () => {
+  const sql = read('supabase/migrations/20261205000000_lead_blind_dedupe_and_merge.sql');
+  const createModalSrc = read('src/components/CreateLeadFullscreen.tsx');
+  const leadsSrc = read('src/pages/Leads.tsx');
+  const toolbarSrc = read('src/components/leads/LeadToolbar.tsx');
+  const managerSrc = read('src/components/leads/DuplicateLeadsManagerModal.tsx');
+
+  // SQL RPCs + tenant isolation + dynamic FK merge
+  assert.ok(sql.includes('CREATE OR REPLACE FUNCTION public.check_lead_duplicates_global'), 'Missing check_lead_duplicates_global RPC');
+  assert.ok(sql.includes('CREATE OR REPLACE FUNCTION public.search_leads_blind_global'), 'Missing search_leads_blind_global RPC');
+  assert.ok(sql.includes('CREATE OR REPLACE FUNCTION public.request_lead_transfer'), 'Missing request_lead_transfer RPC');
+  assert.ok(sql.includes('CREATE OR REPLACE FUNCTION public.merge_duplicate_leads'), 'Missing merge_duplicate_leads RPC');
+  assert.ok(sql.includes('EXCEPTION WHEN unique_violation THEN'), 'merge_duplicate_leads must preserve unique-violation row-by-row fallback');
+  assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.merge_duplicate_leads(uuid, uuid, jsonb) FROM PUBLIC, anon'), 'merge_duplicate_leads must revoke PUBLIC/anon');
+
+  // Pilar 1: Create modal live radar + defense-in-depth submit guard
+  assert.ok(createModalSrc.includes('leadDedupeService.checkDuplicatesGlobal('), 'CreateLeadFullscreen must run real-time global dedupe radar');
+  assert.ok(createModalSrc.includes('evaluateDuplicateGuard('), 'CreateLeadFullscreen must evaluate duplicate guard policy');
+  assert.ok(createModalSrc.includes('leadDedupeService.requestLeadTransfer('), 'CreateLeadFullscreen must allow 1-click transfer request');
+  assert.ok(leadsSrc.includes('leadDedupeService.checkDuplicatesGlobal('), 'Leads.tsx handleSubmit must run defense-in-depth duplicate check');
+
+  // Pilar 2: Blind global search for restricted reps
+  assert.ok(leadsSrc.includes('leadDedupeService.searchBlindGlobal('), 'Leads.tsx must run blind global search when !canViewAllLeads');
+  assert.ok(leadsSrc.includes('blind-global-search-banner'), 'Leads.tsx must render "Existe en otra cartera" banner');
+
+  // Pilar 3: Admin Duplicate Detector & Atomic Merge modal
+  assert.ok(toolbarSrc.includes('onOpenDuplicates'), 'LeadToolbar must surface Admin Duplicados button');
+  assert.ok(managerSrc.includes('leadDedupeService.mergeDuplicateLeads('), 'DuplicateLeadsManagerModal must invoke atomic merge RPC');
+  assert.ok(managerSrc.includes('leadDedupeService.updateCompanyDuplicatePolicy('), 'DuplicateLeadsManagerModal must allow toggling SaaS duplicate_policy');
+});

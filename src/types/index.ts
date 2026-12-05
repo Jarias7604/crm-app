@@ -81,6 +81,7 @@ export interface Company {
     mfa_addon_enabled?: boolean;
     mfa_policy?: 'off' | 'optional' | 'required_admins' | 'required_all';
     session_timeout_minutes?: number;
+    duplicate_policy?: 'block_exact' | 'warn_only';
 }
 
 export interface PermissionDefinition {

@@ -1,12 +1,22 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Plus, Building2, Phone, MapPin, DollarSign, Globe, UserCheck, StickyNote, ChevronDown, CheckCircle, Mail, Clock, Box } from 'lucide-react';
+import { X, Plus, Building2, Phone, MapPin, DollarSign, Globe, UserCheck, StickyNote, ChevronDown, CheckCircle, Mail, Clock, Box, ShieldAlert, AlertTriangle, Send, ExternalLink, Loader2, Check } from 'lucide-react';
 import type { Lead, LeadStatus, LeadPriority, Profile, Industry, LeadProduct } from '../types';
 import { STATUS_CONFIG, SOURCE_CONFIG, PRIORITY_CONFIG } from '../types';
 import { CustomDatePicker } from './ui/CustomDatePicker';
 import { CustomTimePicker } from './ui/CustomTimePicker';
 import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import toast from 'react-hot-toast';
 import { ManageProductsModal } from './leads/ManageProductsModal';
+import { leadDedupeService } from '../services/leadDedupeService';
+import {
+    evaluateDuplicateGuard,
+    getMatchReasonLabel,
+    hasEnoughSignalForDuplicateCheck,
+    type DuplicatePolicy,
+    type GlobalDuplicateMatch,
+} from '../utils/leadDedupe';
 
 interface CreateLeadFullscreenProps {
     isOpen: boolean;
@@ -15,11 +25,15 @@ interface CreateLeadFullscreenProps {
     setFormData: (data: Partial<Lead>) => void;
     teamMembers: Profile[];
     industries?: Industry[];
-    onSubmit: (e: React.FormEvent) => void;
+    onSubmit: (e: React.FormEvent, options?: { confirmedDistinct?: boolean }) => void;
     followUpTime: string;
     setFollowUpTime: (time: string) => void;
     products: LeadProduct[];
     loadProducts: () => Promise<void>;
+    companyId?: string;
+    isAdmin?: boolean;
+    isSubmitting?: boolean;
+    onOpenExistingLead?: (leadId: string) => void;
 }
 
 /* ─── Premium Dropdown (Portal-based to prevent clipping) ─── */
@@ -151,8 +165,33 @@ function PremiumSelect({
     );
 }
 
-export function CreateLeadFullscreen({ isOpen, onClose, formData, setFormData, teamMembers, industries, onSubmit, followUpTime, setFollowUpTime, products, loadProducts }: CreateLeadFullscreenProps) {
+export function CreateLeadFullscreen({
+    isOpen,
+    onClose,
+    formData,
+    setFormData,
+    teamMembers,
+    industries,
+    onSubmit,
+    followUpTime,
+    setFollowUpTime,
+    products,
+    loadProducts,
+    companyId,
+    isAdmin = false,
+    isSubmitting = false,
+    onOpenExistingLead,
+}: CreateLeadFullscreenProps) {
     const [isManageModalOpen, setIsManageModalOpen] = useState(false);
+
+    // ── Pilar 1: Global Real-Time Anti-Duplicates Radar ──
+    const [duplicateMatches, setDuplicateMatches] = useState<GlobalDuplicateMatch[]>([]);
+    const [duplicatePolicy, setDuplicatePolicy] = useState<DuplicatePolicy>('block_exact');
+    const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
+    const [confirmedDistinct, setConfirmedDistinct] = useState(false);
+    const [requestingTransferId, setRequestingTransferId] = useState<string | null>(null);
+    const [requestedTransferIds, setRequestedTransferIds] = useState<Record<string, boolean>>({});
+    const checkSeqRef = useRef(0);
 
     useEffect(() => {
         window.dispatchEvent(new CustomEvent('arias:mobile-overlay-open', { detail: isOpen }));
@@ -160,6 +199,98 @@ export function CreateLeadFullscreen({ isOpen, onClose, formData, setFormData, t
             window.dispatchEvent(new CustomEvent('arias:mobile-overlay-open', { detail: false }));
         };
     }, [isOpen]);
+
+    // Reset radar state when modal closes
+    useEffect(() => {
+        if (!isOpen) {
+            setDuplicateMatches([]);
+            setConfirmedDistinct(false);
+            setIsCheckingDuplicates(false);
+            setRequestingTransferId(null);
+            setRequestedTransferIds({});
+        }
+    }, [isOpen]);
+
+    // Debounced live duplicate check across entire company (blind dedupe)
+    useEffect(() => {
+        if (!isOpen) return;
+        const payload = {
+            phone: formData.phone || '',
+            email: formData.email || '',
+            name: formData.name || '',
+            company_name: formData.company_name || '',
+        };
+
+        if (!hasEnoughSignalForDuplicateCheck(payload)) {
+            setDuplicateMatches([]);
+            setConfirmedDistinct(false);
+            setIsCheckingDuplicates(false);
+            return;
+        }
+
+        const seq = ++checkSeqRef.current;
+        setIsCheckingDuplicates(true);
+
+        const timer = window.setTimeout(async () => {
+            try {
+                const res = await leadDedupeService.checkDuplicatesGlobal({
+                    companyId: companyId || null,
+                    phone: payload.phone,
+                    email: payload.email,
+                    name: payload.name,
+                    companyName: payload.company_name,
+                });
+                if (checkSeqRef.current !== seq) return;
+                setDuplicateMatches(res.matches);
+                setDuplicatePolicy(res.policy);
+                setConfirmedDistinct(false);
+            } catch {
+                if (checkSeqRef.current !== seq) return;
+                setDuplicateMatches([]);
+            } finally {
+                if (checkSeqRef.current === seq) {
+                    setIsCheckingDuplicates(false);
+                }
+            }
+        }, 320);
+
+        return () => window.clearTimeout(timer);
+    }, [isOpen, companyId, formData.phone, formData.email, formData.name, formData.company_name]);
+
+    const guardDecision = useMemo(
+        () => evaluateDuplicateGuard(duplicateMatches, duplicatePolicy, confirmedDistinct),
+        [duplicateMatches, duplicatePolicy, confirmedDistinct]
+    );
+
+    const handleRequestTransfer = async (match: GlobalDuplicateMatch) => {
+        if (requestingTransferId || requestedTransferIds[match.lead_id]) return;
+        setRequestingTransferId(match.lead_id);
+        try {
+            await leadDedupeService.requestLeadTransfer(
+                match.lead_id,
+                `Intentó registrar al prospecto "${formData.name || match.name}" desde Nuevo Prospecto.`
+            );
+            setRequestedTransferIds((prev) => ({ ...prev, [match.lead_id]: true }));
+            toast.success(`Solicitud enviada a ${match.assigned_to_name} y administradores`);
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo enviar la solicitud');
+        } finally {
+            setRequestingTransferId(null);
+        }
+    };
+
+    const handleFormSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (guardDecision.action === 'block_exact') {
+            toast.error('Prospecto duplicado: solicita transferencia o abre la ficha existente.');
+            return;
+        }
+        if (guardDecision.action === 'warn_confirm') {
+            toast.error('Confirma primero que se trata de una persona distinta.');
+            return;
+        }
+        onSubmit(e, { confirmedDistinct });
+    };
 
     if (!isOpen) return null;
 
@@ -208,7 +339,7 @@ export function CreateLeadFullscreen({ isOpen, onClose, formData, setFormData, t
                     </button>
                 </div>
 
-                <form onSubmit={onSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <form onSubmit={handleFormSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
                     <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-28 md:pb-6">
 
                         {/* ═══════════════════════════════════════════ */}
@@ -293,6 +424,192 @@ export function CreateLeadFullscreen({ isOpen, onClose, formData, setFormData, t
                                     </div>
                                 </div>
                             </div>
+
+                            {/* ── PILAR 1: Radar Anti-Duplicados Global (Blind Dedupe) ── */}
+                            {isCheckingDuplicates && duplicateMatches.length === 0 && (
+                                <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-indigo-600 bg-indigo-50/70 border border-indigo-100 rounded-xl px-3.5 py-2">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                    <span>Verificando coincidencias en toda la empresa...</span>
+                                </div>
+                            )}
+
+                            {duplicateMatches.length > 0 && (
+                                <div
+                                    data-testid="duplicate-radar-banner"
+                                    className={`mt-4 rounded-2xl border-2 p-4 shadow-sm animate-in fade-in duration-200 ${
+                                        guardDecision.action === 'block_exact'
+                                            ? 'bg-rose-50/95 border-rose-300'
+                                            : 'bg-amber-50/95 border-amber-300'
+                                    }`}
+                                >
+                                    <div className="flex items-start gap-3">
+                                        <div
+                                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                                guardDecision.action === 'block_exact'
+                                                    ? 'bg-rose-600 text-white'
+                                                    : 'bg-amber-500 text-white'
+                                            }`}
+                                        >
+                                            {guardDecision.action === 'block_exact' ? (
+                                                <ShieldAlert className="w-5 h-5" />
+                                            ) : (
+                                                <AlertTriangle className="w-5 h-5" />
+                                            )}
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <h3
+                                                    className={`text-xs font-black uppercase tracking-wider ${
+                                                        guardDecision.action === 'block_exact'
+                                                            ? 'text-rose-900'
+                                                            : 'text-amber-900'
+                                                    }`}
+                                                >
+                                                    {guardDecision.action === 'block_exact'
+                                                        ? 'Duplicado Exacto Detectado — Creación Bloqueada'
+                                                        : 'Posible Prospecto Duplicado en la Empresa'}
+                                                </h3>
+                                                <span
+                                                    className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase ${
+                                                        guardDecision.action === 'block_exact'
+                                                            ? 'bg-rose-200/80 text-rose-800'
+                                                            : 'bg-amber-200/80 text-amber-900'
+                                                    }`}
+                                                >
+                                                    {duplicateMatches.length}{' '}
+                                                    {duplicateMatches.length === 1 ? 'coincidencia' : 'coincidencias'}
+                                                </span>
+                                            </div>
+                                            <p
+                                                className={`text-xs font-medium mt-1 ${
+                                                    guardDecision.action === 'block_exact'
+                                                        ? 'text-rose-800'
+                                                        : 'text-amber-800'
+                                                }`}
+                                            >
+                                                {guardDecision.message ||
+                                                    'Verifica las fichas existentes antes de continuar.'}
+                                            </p>
+
+                                            <div className="mt-3 space-y-2">
+                                                {duplicateMatches.map((match) => {
+                                                    const isSent = !!requestedTransferIds[match.lead_id];
+                                                    const isSending = requestingTransferId === match.lead_id;
+                                                    const canOpen = match.is_mine || isAdmin;
+                                                    const lastTouch = match.last_follow_up_at || match.created_at;
+                                                    const formattedDate = (() => {
+                                                        try {
+                                                            return lastTouch
+                                                                ? format(new Date(lastTouch), 'dd MMM yyyy', { locale: es })
+                                                                : 'Sin contacto';
+                                                        } catch {
+                                                            return '—';
+                                                        }
+                                                    })();
+
+                                                    return (
+                                                        <div
+                                                            key={match.lead_id}
+                                                            className="bg-white rounded-xl border border-slate-200/90 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="text-sm font-black text-slate-900 truncate">
+                                                                        {match.name}
+                                                                    </span>
+                                                                    {match.company_name && (
+                                                                        <span className="text-xs font-semibold text-slate-500 truncate">
+                                                                            · {match.company_name}
+                                                                        </span>
+                                                                    )}
+                                                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                                                        {match.status}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] font-semibold text-slate-600">
+                                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                                                                        <UserCheck className="w-3 h-3 text-indigo-500" />
+                                                                        {match.is_mine
+                                                                            ? 'En tu cartera'
+                                                                            : `Cartera de ${match.assigned_to_name}`}
+                                                                    </span>
+                                                                    <span className="text-slate-400">·</span>
+                                                                    <span className="text-slate-500">
+                                                                        Última actividad: {formattedDate}
+                                                                    </span>
+                                                                    {(match.match_reasons || []).map((reason) => (
+                                                                        <span
+                                                                            key={reason}
+                                                                            className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                                                                                reason === 'exact_phone' || reason === 'exact_email'
+                                                                                    ? 'bg-rose-100 text-rose-700'
+                                                                                    : 'bg-amber-100 text-amber-800'
+                                                                            }`}
+                                                                        >
+                                                                            {getMatchReasonLabel(reason)}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                                {canOpen && onOpenExistingLead && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            onClose();
+                                                                            onOpenExistingLead(match.lead_id);
+                                                                        }}
+                                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+                                                                    >
+                                                                        <ExternalLink className="w-3.5 h-3.5" />
+                                                                        Abrir ficha
+                                                                    </button>
+                                                                )}
+                                                                {!match.is_mine && (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={isSent || isSending}
+                                                                        onClick={() => handleRequestTransfer(match)}
+                                                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer ${
+                                                                            isSent
+                                                                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                                                                                : 'bg-slate-900 hover:bg-slate-800 text-white'
+                                                                        }`}
+                                                                    >
+                                                                        {isSending ? (
+                                                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                        ) : isSent ? (
+                                                                            <Check className="w-3.5 h-3.5" />
+                                                                        ) : (
+                                                                            <Send className="w-3.5 h-3.5" />
+                                                                        )}
+                                                                        {isSent ? 'Solicitud enviada' : 'Solicitar transferencia'}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {guardDecision.action !== 'block_exact' && (
+                                                <label className="mt-3 flex items-center gap-2.5 cursor-pointer select-none bg-white/80 border border-amber-200 rounded-xl px-3 py-2">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={confirmedDistinct}
+                                                        onChange={(e) => setConfirmedDistinct(e.target.checked)}
+                                                        className="w-4 h-4 rounded border-amber-400 text-indigo-600 focus:ring-indigo-500"
+                                                    />
+                                                    <span className="text-xs font-bold text-amber-950">
+                                                        Confirmo que es una persona/empresa distinta y deseo crear esta ficha igualmente.
+                                                    </span>
+                                                </label>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
                         {/* Divider */}
@@ -529,10 +846,40 @@ export function CreateLeadFullscreen({ isOpen, onClose, formData, setFormData, t
                             </button>
                             <button
                                 type="submit"
-                                className="flex-1 h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-sm uppercase tracking-widest shadow-lg shadow-indigo-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                                disabled={
+                                    isSubmitting ||
+                                    guardDecision.action === 'block_exact' ||
+                                    guardDecision.action === 'warn_confirm'
+                                }
+                                className={`flex-1 h-12 rounded-xl font-black text-sm uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${
+                                    guardDecision.action === 'block_exact'
+                                        ? 'bg-rose-200 text-rose-800 cursor-not-allowed'
+                                        : guardDecision.action === 'warn_confirm'
+                                        ? 'bg-amber-200 text-amber-900 cursor-not-allowed'
+                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/20 active:scale-[0.98]'
+                                }`}
                             >
-                                <Plus className="w-4 h-4" />
-                                CREAR PROSPECTO
+                                {isSubmitting ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        GUARDANDO...
+                                    </>
+                                ) : guardDecision.action === 'block_exact' ? (
+                                    <>
+                                        <ShieldAlert className="w-4 h-4" />
+                                        PROSPECTO DUPLICADO · BLOQUEADO
+                                    </>
+                                ) : guardDecision.action === 'warn_confirm' ? (
+                                    <>
+                                        <AlertTriangle className="w-4 h-4" />
+                                        CONFIRMA ARRIBA PARA CREAR
+                                    </>
+                                ) : (
+                                    <>
+                                        <Plus className="w-4 h-4" />
+                                        CREAR PROSPECTO
+                                    </>
+                                )}
                             </button>
                         </div>
                     </div>
