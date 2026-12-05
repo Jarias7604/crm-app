@@ -30,7 +30,7 @@ interface ModernSelectProps {
 }
 
 const BADGE_STYLES: Record<NonNullable<ModernSelectOption['badgeTone']>, string> = {
-    blue: 'bg-blue-50 text-[#1D4ED8] border-blue-200/80',
+    blue: 'bg-[#EEF5FC] text-[#0176D3] border-[#C6DEF7]',
     emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
     amber: 'bg-amber-50 text-amber-800 border-amber-200/80',
     rose: 'bg-rose-50 text-rose-700 border-rose-200/80',
@@ -127,8 +127,8 @@ export function ModernSelect({
                     disabled
                         ? 'opacity-60 cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
                         : open
-                          ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/15 text-slate-900 shadow-xs cursor-pointer'
-                          : 'border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/40 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] cursor-pointer'
+                          ? 'border-[#0176D3] ring-2 ring-[#0176D3]/15 text-[#032D60] shadow-xs cursor-pointer'
+                          : 'border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/40 text-slate-800 shadow-[0_1px_2px_rgba(3,45,96,0.03)] cursor-pointer'
                 }`}
             >
                 <span className="flex items-center gap-2 min-w-0 flex-1">
@@ -151,7 +151,7 @@ export function ModernSelect({
                 </span>
                 <ChevronDown
                     className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
-                        open ? 'rotate-180 text-[#1D4ED8]' : ''
+                        open ? 'rotate-180 text-[#0176D3]' : ''
                     }`}
                 />
             </button>
@@ -173,7 +173,7 @@ export function ModernSelect({
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
                                     placeholder={searchPlaceholder}
-                                    className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11.5px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+                                    className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11.5px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0176D3]"
                                 />
                             </div>
                         </div>
@@ -203,7 +203,7 @@ export function ModernSelect({
                                             opt.disabled
                                                 ? 'opacity-45 cursor-not-allowed text-slate-400'
                                                 : isActive
-                                                  ? 'bg-[#EFF6FF] text-[#1D4ED8] cursor-pointer'
+                                                  ? 'bg-[#EEF5FC] text-[#032D60] cursor-pointer'
                                                   : 'text-slate-700 hover:bg-slate-50 cursor-pointer'
                                         }`}
                                     >
@@ -214,7 +214,7 @@ export function ModernSelect({
                                                 )}
                                                 <span
                                                     className={`text-[11.5px] leading-snug truncate ${
-                                                        isActive ? 'font-bold text-[#1D4ED8]' : 'font-semibold text-slate-800'
+                                                        isActive ? 'font-bold text-[#032D60]' : 'font-semibold text-slate-800'
                                                     }`}
                                                 >
                                                     {opt.label}
@@ -236,7 +236,7 @@ export function ModernSelect({
                                             )}
                                         </div>
                                         <span className="w-4 h-4 flex items-center justify-center shrink-0 mt-0.5">
-                                            {isActive && <Check className="w-3.5 h-3.5 text-[#1D4ED8] stroke-[2.5]" />}
+                                            {isActive && <Check className="w-3.5 h-3.5 text-[#0176D3] stroke-[2.5]" />}
                                         </span>
                                     </button>
                                 );

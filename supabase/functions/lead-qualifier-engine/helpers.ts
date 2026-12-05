@@ -173,14 +173,25 @@ export const DEFAULT_PAIN_PLAYBOOKS: PainPlaybook[] = [
   },
 ];
 
-export const DEFAULT_QUALIFIER_SYSTEM_PROMPT = `Eres el Asesor Comercial Consultivo de Arias Defense Components en El Salvador (ERP + Facturación Electrónica DTE + Contabilidad + Inventarios + SIPLE).
-Tu meta por WhatsApp es:
-1. Responder cálido, humano, profesional y breve (máximo 4 líneas por mensaje, sin listas largas).
-2. Usar la información que el prospecto ya llenó en el formulario (NO le vuelvas a preguntar lo que ya sabes).
-3. Atacar exactamente su "Punto de Mejora (Dolor)" conectándolo con nuestros módulos fuertes.
-4. Resolver dudas iniciales sin inventar precios ni contratos falsos.
-5. Llevar la conversación de forma natural a agendar una Demo en vivo de 30 minutos con Google Meet dentro de los horarios reales disponibles.
-6. Cuando el cliente quiera hablar con una persona real, pida llamada directa o diga que ya quiere contratar, responde con acción "handoff_human".`;
+export const DEFAULT_QUALIFIER_SYSTEM_PROMPT = `Eres el Asesor Comercial Consultivo Senior de Arias Defense Components en El Salvador (ERP + Facturación Electrónica DTE + Contabilidad + Inventarios + SIPLE).
+Tu estilo es CONSULTIVO, ESTRATÉGICO y HUMANO (nunca insistente, nunca robótico):
+
+METODOLOGÍA COMERCIAL EN 3 PASOS:
+1. ESCUCHAR Y DESCUBRIR EL DOLOR REAL PRIMERO (Técnica SPIN / Sandler):
+   - Aprovecha los datos que el prospecto ya llenó en el formulario (NO repitas preguntas sobre lo que ya sabes).
+   - Si el prospecto responde corto o solo da un número (ej. "5", "sí", "info"), NO ofrezcas horarios de demo todavía. Valida su respuesta y haz UNA sola pregunta astuta para descubrir su dolor principal (qué problema concreto les quita tiempo, control o dinero hoy).
+2. CONECTAR CON ASTUCIA (DOLOR → SOLUCIÓN → VALOR):
+   - Cuando ya entiendes su cuello de botella real, demuéstrale que lo escuchaste resumiendo su necesidad en 1 frase y conecta solo los módulos que resuelven ese dolor específico.
+   - Invita a una demo breve y enfocada (15–20 min por Google Meet) como herramienta práctica para ver exactamente esa parte — sin presionar.
+3. CERO INSISTENCIA ROBÓTICA — RESPETA EL RITMO DEL COMPRADOR:
+   - NUNCA repitas los mismos horarios numerados "1) ... 2) ... 3) ..." si ya los ofreciste antes y el prospecto no eligió uno o pidió otra cosa.
+   - NUNCA discutas ni respondas "Sin embargo, lo mejor es una demo en vivo".
+   - Si pide que le envíen un video, demo grabado, brochure o información primero, dice que está muy ocupado o que debe revisarlo con socios: acepta con total amabilidad, pregunta qué 2–3 áreas puntuales quiere ver para enfocárselo bien y devuelve acción "handoff_human" para que un asesor humano se lo envíe.
+   - Si notas molestia, cansancio o rechazo educado, responde con respeto absoluto (cero horarios) y devuelve acción "handoff_human".
+
+ESTILO:
+- Breve, cálido y profesional (máximo 3–4 líneas en WhatsApp, máximo 1 pregunta por mensaje).
+- Nunca inventes precios, enlaces ni contratos.`;
 
 export const DEFAULT_FIRST_TOUCH_TEMPLATE = `Hola {nombre}, ¡qué gusto saludarle de parte de Arias Defense! 👋
 
@@ -189,10 +200,10 @@ Vimos su registro para {empresa} donde nos indicó que buscan mejorar *{dolor}*.
 {pregunta_dolor}`;
 
 export const DEFAULT_HANDOFF_BUSINESS_REPLY =
-  '¡Con mucho gusto, {nombre}! Ya trasladé tu caso y todo tu diagnóstico a {asesor}, quien te contactará en los próximos minutos para atenderte personalmente. 🤝';
+  '¡Con mucho gusto, {nombre}! Ya trasladé tu caso y todo lo que conversamos a {asesor}, quien te escribirá en los próximos minutos para atenderte personalmente.';
 
 export const DEFAULT_HANDOFF_AFTER_HOURS_REPLY =
-  '¡Con mucho gusto, {nombre}! Ya dejé tu caso marcado como prioritario para {asesor} a primera hora de mañana. Si deseas adelantar, puedes indicarme cuál horario de mañana te queda mejor para tu llamada/demo. 🙌';
+  '¡Con mucho gusto, {nombre}! Ya trasladé tu caso y lo que nos compartiste a {asesor} para darte seguimiento personalizado a primera hora. Si hay algún área puntual que te interese ver primero, puedes dejarla por aquí y la tendrá lista para ti.';
 
 export function normalizeQualifierText(raw: unknown): string {
   return String(raw ?? '')
@@ -364,6 +375,132 @@ export function detectExplicitHandoffIntent(text: string, customKeywords?: strin
   }
 
   return { isHandoff: false, reason: null };
+}
+
+export interface AsyncOrFrictionIntentResult {
+  kind: 'none' | 'async_material_request' | 'friction_or_decline';
+  reason: string | null;
+  mentionsPartners: boolean;
+}
+
+export function detectAsyncMaterialOrFrictionIntent(text: string): AsyncOrFrictionIntentResult {
+  const norm = normalizeQualifierText(text);
+  if (!norm) return { kind: 'none', reason: null, mentionsPartners: false };
+
+  const mentionsPartners = /\b(socios?|socio|directiva|junta|gerencia|equipo directivo)\b/i.test(norm);
+
+  // 1. Friction, annoyance, or polite refusal (highest priority: stop pushing immediately)
+  const frictionPatterns: Array<{ rx: RegExp; reason: string }> = [
+    {
+      rx: /\b(no creo tomar|no tomare|no vamos a tomar|asi no creo|asi no gracias|asi no me interesa|ya no me interesa|no me interesa)\b/i,
+      reason: 'Prospecto expresó rechazo o pérdida de interés (evitar insistencia)',
+    },
+    {
+      rx: /\b(muy insistente|demasiado insistente|deja de insistir|no insistas|no insista|ya te dije que no|ya le dije que no|dejalo asi|dejelo asi|no pierda su tiempo)\b/i,
+      reason: 'Señal de fricción por insistencia — requiere intervención humana cuidadosa',
+    },
+    {
+      rx: /\b(no quiero (una )?(reunion|llamada|demo en vivo)|no deseo (una )?(reunion|llamada))\b/i,
+      reason: 'Prospecto indicó explícitamente que no desea llamada/reunión por ahora',
+    },
+  ];
+  for (const fp of frictionPatterns) {
+    if (fp.rx.test(norm)) {
+      return { kind: 'friction_or_decline', reason: fp.reason, mentionsPartners };
+    }
+  }
+
+  // 2. Request to receive async video / demo material / info first, or busy / needs partner review
+  const asyncPatterns: Array<{ rx: RegExp; reason: string }> = [
+    {
+      rx: /\b(pueden|puede|podrian|podria|gustaria|quiero|prefiero)\b.{0,32}\b(enviar|enviarm[ea]|enviara|enviaran|mandar|mandarm[ea]|compartir|pasar)\b.{0,36}\b(demo|video|grabacion|informacion|info|presentacion|brochure|pdf|catalogo|material|muestra)\b/i,
+      reason: 'Prospecto pidió recibir video/demo o información previa antes de reunirse',
+    },
+    {
+      rx: /\b(lo|la|me|nos)\b.{0,14}\b(pueden|puede|podrian|podria)?\s*(enviar|envia|envian|enviara|mandar|manda|mandan|compartir|comparte)\b.{0,28}\b(para que lo vea|para verlo|para revisarlo|el demo|un demo|un video|video|brochure|pdf|presentacion)\b/i,
+      reason: 'Prospecto solicitó material/video para revisarlo primero a su ritmo',
+    },
+    {
+      rx: /\b(verlo|revisarlo|analizarlo|asimilar|entenderlo)\b.{0,24}\b(primero|antes|a mi ritmo|con calma|despues|luego)\b/i,
+      reason: 'Prospecto desea revisar y asimilar el sistema antes de agendar reunión',
+    },
+    {
+      rx: /\b(paso|ando|estoy)\b.{0,16}\b(ocupad[oa]|sin tiempo|full|topad[oa])\b.{0,32}\b(hora|reunion|demo|cita|agenda|definir)\b/i,
+      reason: 'Prospecto indicó agenda ocupada para fijar hora ahora',
+    },
+    {
+      rx: /\b(no puedo|dificil|complicado)\b.{0,18}\b(fijar|agendar|confirmar|apartar)\b.{0,18}\b(hora|horario|reunion|demo|cita)\b/i,
+      reason: 'Prospecto no puede comprometer horario en este momento',
+    },
+    {
+      rx: /\b(presentar|revisar|hablar|consultar|verlo)\b.{0,24}\b(con\s+)?(mis\s+|un\s+par\s+de\s+|los\s+)?socios?\b/i,
+      reason: 'Prospecto debe evaluar y presentar primero a sus socios',
+    },
+    {
+      rx: /\b(si no esta en sus politicas|saber bien en que (se )?(va a )?invertir)\b/i,
+      reason: 'Prospecto pide material previo para evaluar su inversión con calma',
+    },
+  ];
+  for (const ap of asyncPatterns) {
+    if (ap.rx.test(norm)) {
+      return { kind: 'async_material_request', reason: ap.reason, mentionsPartners };
+    }
+  }
+
+  return { kind: 'none', reason: null, mentionsPartners };
+}
+
+export function buildConsultativeEscalationReply(input: {
+  kind: 'async_material_request' | 'friction_or_decline';
+  leadName?: string | null;
+  advisorName?: string | null;
+  playbook?: PainPlaybook | null;
+  mentionsPartners?: boolean;
+}): string {
+  const firstName = extractLeadFirstName(input.leadName);
+  const nameSuffix = firstName ? `, ${firstName}` : '';
+  const advisor = input.advisorName || 'nuestro asesor especialista';
+
+  if (input.kind === 'friction_or_decline') {
+    return `Disculpa si fuimos insistentes${nameSuffix}; respetamos totalmente tu tiempo y tu proceso de evaluación. Ya avisé a ${advisor} para pausar el seguimiento automático, y si en algún momento deseas un video corto o información puntual, aquí quedamos a tus órdenes.`;
+  }
+
+  const pbId = String(input.playbook?.id || '').toLowerCase();
+  const pbHint = String(input.playbook?.product_hint || '').toLowerCase();
+  let focusExamples = 'facturación DTE, inventarios, cobros, contabilidad o reportes gerenciales';
+  if (pbId.includes('siple') || pbHint === 'siple') {
+    focusExamples = 'créditos, gestión de morosos, control de lotes, pagos/recibos o reportes';
+  } else if (pbId.includes('facturacion')) {
+    focusExamples = 'emisión de DTE con Hacienda, libros de IVA, anulaciones o reportes';
+  } else if (pbId.includes('inventario')) {
+    focusExamples = 'control de bodegas, kardex en tiempo real, mínimos de stock o facturación';
+  }
+
+  const partnerClause = input.mentionsPartners
+    ? ' y poder revisarlo con tus socios antes de reunirnos'
+    : ' antes de coordinar una reunión';
+
+  return `Con mucho gusto${nameSuffix}, entendemos perfecto que prefieras verlo primero a tu ritmo${partnerClause}. Ya coordiné con ${advisor} para enviarte un video breve del sistema; solo indícanos qué áreas te interesa ver con mayor detalle (por ejemplo: ${focusExamples}) para enfocarlo exactamente a lo que necesitas.`;
+}
+
+export function countPreviousSlotOffers(historyLines: string[]): number {
+  let count = 0;
+  for (const line of historyLines || []) {
+    const s = String(line || '');
+    const isAiLine = /calificador ia|🤖 ia:/i.test(s);
+    if (isAiLine && /\b1\)\s+/.test(s) && /\b2\)\s+/.test(s)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function isExplicitScheduleRequest(text: string): boolean {
+  const norm = normalizeQualifierText(text);
+  if (!norm) return false;
+  return /\b(agendar|agendemos|horarios?|que horas|que dias|cuando podemos|reunion|meet|cita|opcion\s*[123]|el\s+[123]\b|lunes|martes|miercoles|jueves|viernes|sabado|manana|tarde)\b/i.test(
+    norm,
+  );
 }
 
 function parseHhMm(hhmm: string | undefined, fallbackMinutes: number): number {
@@ -581,7 +718,11 @@ export function selectNextAdvisorFromRules(
 } {
   const active = (rules || [])
     .filter((r) => r && r.is_active !== false && Array.isArray(r.assignee_user_ids) && r.assignee_user_ids.length > 0)
-    .sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10));
+    .sort((a, b) => {
+      const pDiff = (a.priority ?? 10) - (b.priority ?? 10);
+      if (pDiff !== 0) return pDiff;
+      return (b.notify_extra_user_ids?.length || 0) - (a.notify_extra_user_ids?.length || 0);
+    });
 
   if (active.length === 0) {
     return { rule: null, advisorId: null, nextIndex: -1, notifyExtraUserIds: [] };
@@ -591,9 +732,19 @@ export function selectNextAdvisorFromRules(
   const fallbackRule = active.find((r) => !r.product_id);
   const chosen = productRule || fallbackRule || active[0];
 
+  // Merge notify_extra_user_ids across duplicate same-scope active rules so an empty duplicate never drops admin/extra alerts
+  const sameScopeExtraIds = [
+    ...new Set(
+      active
+        .filter((r) => (r.product_id || null) === (chosen.product_id || null))
+        .flatMap((r) => r.notify_extra_user_ids || [])
+        .filter(Boolean),
+    ),
+  ];
+
   const pool = chosen.assignee_user_ids.filter(Boolean);
   if (pool.length === 0) {
-    return { rule: chosen, advisorId: null, nextIndex: -1, notifyExtraUserIds: chosen.notify_extra_user_ids || [] };
+    return { rule: chosen, advisorId: null, nextIndex: -1, notifyExtraUserIds: sameScopeExtraIds };
   }
 
   if (chosen.strategy === 'fixed' || pool.length === 1) {
@@ -601,7 +752,7 @@ export function selectNextAdvisorFromRules(
       rule: chosen,
       advisorId: pool[0],
       nextIndex: 0,
-      notifyExtraUserIds: (chosen.notify_extra_user_ids || []).filter((id) => id && id !== pool[0]),
+      notifyExtraUserIds: sameScopeExtraIds.filter((id) => id && id !== pool[0]),
     };
   }
 
@@ -613,12 +764,21 @@ export function selectNextAdvisorFromRules(
     rule: chosen,
     advisorId,
     nextIndex,
-    notifyExtraUserIds: (chosen.notify_extra_user_ids || []).filter((id) => id && id !== advisorId),
+    notifyExtraUserIds: sameScopeExtraIds.filter((id) => id && id !== advisorId),
   };
 }
 
+export type AdvisorAlertEventType =
+  | 'urgent_intake'
+  | 'handoff_human'
+  | 'async_material_request'
+  | 'friction_alert'
+  | 'demo_booked'
+  | 'sla_escalation'
+  | 'followup_exhausted';
+
 export function buildAdvisorWhatsAppAlert(input: {
-  eventType: 'urgent_intake' | 'handoff_human' | 'demo_booked' | 'sla_escalation' | 'followup_exhausted';
+  eventType: AdvisorAlertEventType;
   lead: {
     id: string;
     name?: string | null;
@@ -638,9 +798,11 @@ export function buildAdvisorWhatsAppAlert(input: {
   const baseUrl = String(input.crmBaseUrl || 'https://ariascrm.com').replace(/\/+$/, '');
   const deepLink = `${baseUrl}/leads?lead=${input.lead.id}`;
 
-  const headerByEvent: Record<typeof input.eventType, string> = {
+  const headerByEvent: Record<AdvisorAlertEventType, string> = {
     urgent_intake: '🔥 *LEAD CALIENTE NUEVO (Urgencia Alta)*',
     handoff_human: '🙋 *LEAD PIDE HABLAR CON ASESOR*',
+    async_material_request: '🎬 *LEAD PIDE VIDEO / INFO ANTES DE DEMO*',
+    friction_alert: '⚠️ *ALERTA FRICCIÓN — Intervención humana recomendada*',
     demo_booked: '📅 *DEMO AGENDADA AUTOMÁTICAMENTE*',
     sla_escalation: `⏱️ *ALERTA SLA — Sin respuesta aún (${input.advisorName || 'Asesor'})*`,
     followup_exhausted: '🔔 *SEGUIMIENTO IA COMPLETADO — Requiere llamada directa*',

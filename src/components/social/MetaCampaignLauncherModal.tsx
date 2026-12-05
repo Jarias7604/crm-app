@@ -988,7 +988,7 @@ export function MetaCampaignLauncherModal({
                                     onClick={() => handleStepTabClick(s.id)}
                                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition cursor-pointer ${
                                         isActive
-                                            ? 'bg-[#EFF6FF] text-[#1D4ED8] font-bold'
+                                            ? 'bg-[#EEF5FC] text-[#0176D3] font-bold'
                                             : isDone
                                             ? 'bg-emerald-50/80 text-emerald-700 font-semibold hover:bg-emerald-100/70'
                                             : 'text-slate-500 hover:text-slate-800 font-medium'
@@ -999,7 +999,7 @@ export function MetaCampaignLauncherModal({
                                             isActive
                                                 ? isDone
                                                     ? 'bg-emerald-600 text-white'
-                                                    : 'bg-[#1D4ED8] text-white'
+                                                    : 'bg-[#0176D3] text-white'
                                                 : isDone
                                                 ? 'bg-emerald-600 text-white'
                                                 : 'bg-slate-200 text-slate-600'
@@ -1118,7 +1118,7 @@ export function MetaCampaignLauncherModal({
                     {proposal?.recommended_angle && (
                         <div className="rounded-xl bg-[#F4F7FC] border border-blue-100 px-4 py-3 text-[11.5px] text-slate-700 space-y-1">
                             <div>
-                                <span className="font-bold text-[#1D4ED8]">
+                                <span className="font-bold text-[#0176D3]">
                                     Recomendación IA
                                     {proposal.analysis_summary?.page_name
                                         ? ` (${proposal.analysis_summary.page_name})`
@@ -1165,8 +1165,8 @@ export function MetaCampaignLauncherModal({
                                                 onClick={() => setLaunchMode('new_campaign')}
                                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                                                     launchMode === 'new_campaign'
-                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
-                                                        : 'text-slate-500 hover:text-slate-800'
+                                                        ? 'bg-white text-[#0176D3] shadow-2xs'
+                                                        : 'text-slate-500 hover:text-[#032D60]'
                                                 }`}
                                             >
                                                 <span>Campaña nueva</span>
@@ -1181,8 +1181,8 @@ export function MetaCampaignLauncherModal({
                                                 }}
                                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                                                     launchMode === 'new_adset_in_campaign'
-                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
-                                                        : 'text-slate-500 hover:text-slate-800'
+                                                        ? 'bg-white text-[#0176D3] shadow-2xs'
+                                                        : 'text-slate-500 hover:text-[#032D60]'
                                                 }`}
                                             >
                                                 <span>Nuevo conjunto (hijo)</span>
@@ -1222,7 +1222,7 @@ export function MetaCampaignLauncherModal({
                                     <span
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
                                             launchMode === 'new_campaign'
-                                                ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/80'
+                                                ? 'bg-[#EEF5FC] text-[#0176D3] border border-[#C6DEF7]'
                                                 : 'bg-white text-slate-500 border border-slate-200'
                                         }`}
                                     >
@@ -1232,14 +1232,14 @@ export function MetaCampaignLauncherModal({
                                     <span
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
                                             launchMode === 'new_campaign' || launchMode === 'new_adset_in_campaign'
-                                                ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/80'
+                                                ? 'bg-[#EEF5FC] text-[#0176D3] border border-[#C6DEF7]'
                                                 : 'bg-white text-slate-500 border border-slate-200'
                                         }`}
                                     >
                                         {launchMode === 'existing_budget' ? 'Conjunto existente' : '+ Conjunto (audiencia)'}
                                     </span>
                                     <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/80">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-[#EEF5FC] text-[#0176D3] border border-[#C6DEF7]">
                                         + Anuncio nuevo
                                     </span>
                                 </div>
@@ -1350,7 +1350,7 @@ export function MetaCampaignLauncherModal({
                                                 <button
                                                     type="button"
                                                     onClick={() => setLaunchMode('new_campaign')}
-                                                    className="px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-bold cursor-pointer"
+                                                    className="px-2.5 py-1 rounded-lg bg-[#0176D3] text-white font-bold cursor-pointer"
                                                 >
                                                     Cambiar a Campaña nueva ($5/día)
                                                 </button>
@@ -1361,7 +1361,7 @@ export function MetaCampaignLauncherModal({
                                     <div className="space-y-3">
                                         {launchMode === 'new_adset_in_campaign' && existingCampaigns.length > 0 && (
                                             <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 p-3 space-y-1.5">
-                                                <label className="block text-[11px] font-bold text-[#1D4ED8]">
+                                                <label className="block text-[11px] font-bold text-[#0176D3]">
                                                     Campaña padre donde se creará este nuevo conjunto (hijo)
                                                 </label>
                                                 <ModernSelect
@@ -1412,7 +1412,7 @@ export function MetaCampaignLauncherModal({
                                                             onClick={() => setObjective(o.id)}
                                                             className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
                                                                 objective === o.id
-                                                                    ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                                    ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
                                                                     : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                                                             }`}
                                                         >
@@ -1436,7 +1436,7 @@ export function MetaCampaignLauncherModal({
                                                         onClick={() => setStrategyMode('always_on')}
                                                         className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
                                                             strategyMode === 'always_on'
-                                                                ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                                ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
                                                                 : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                                                         }`}
                                                     >
@@ -1447,7 +1447,7 @@ export function MetaCampaignLauncherModal({
                                                         onClick={() => setStrategyMode('scheduled_relay')}
                                                         className={`px-3 py-2 rounded-xl border text-left font-semibold transition cursor-pointer ${
                                                             strategyMode === 'scheduled_relay'
-                                                                ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                                ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
                                                                 : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                                                         }`}
                                                     >
@@ -1509,7 +1509,7 @@ export function MetaCampaignLauncherModal({
                                                             onClick={() => setDailyBudgetUsd(presetUsd)}
                                                             className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition ${
                                                                 String(dailyBudgetUsd) === presetUsd
-                                                                    ? 'bg-[#1D4ED8] text-white'
+                                                                    ? 'bg-[#0176D3] text-white'
                                                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                                             }`}
                                                         >
@@ -1689,7 +1689,7 @@ export function MetaCampaignLauncherModal({
                                         <button
                                             type="button"
                                             onClick={() => setFormBuilderOpen(true)}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] text-[11px] font-semibold cursor-pointer"
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EEF5FC] hover:bg-blue-100 text-[#0176D3] text-[11px] font-semibold cursor-pointer"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             Crear formulario a medida
@@ -1735,7 +1735,7 @@ export function MetaCampaignLauncherModal({
                                                     <span
                                                         className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                                                             selectedLeadForm.origin === 'crm_created'
-                                                                ? 'bg-[#EFF6FF] border-blue-200 text-[#1D4ED8]'
+                                                                ? 'bg-[#EEF5FC] border-blue-200 text-[#0176D3]'
                                                                 : 'bg-white border-slate-200 text-slate-700'
                                                         }`}
                                                     >
@@ -1789,7 +1789,7 @@ export function MetaCampaignLauncherModal({
                                                                                 {q.options.length} opc.
                                                                             </span>
                                                                         )}
-                                                                        <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[9.5px] font-semibold">
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#EEF5FC] text-[#0176D3] text-[9.5px] font-semibold">
                                                                             → {q.crm_target}
                                                                         </span>
                                                                     </div>
@@ -1867,7 +1867,7 @@ export function MetaCampaignLauncherModal({
                                                     }}
                                                     className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer transition ${
                                                         selectedVariationIdx === idx
-                                                            ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                                            ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
                                                             : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                                                     }`}
                                                 >
@@ -1876,7 +1876,7 @@ export function MetaCampaignLauncherModal({
                                             ))}
                                         </div>
                                         {activeWhyItWorks && (
-                                            <p className="text-[11px] text-[#1D4ED8] bg-[#F4F7FC] border border-blue-100 rounded-lg px-2.5 py-1.5">
+                                            <p className="text-[11px] text-[#0176D3] bg-[#F4F7FC] border border-blue-100 rounded-lg px-2.5 py-1.5">
                                                 <strong>Por qué funciona:</strong> {activeWhyItWorks}
                                             </p>
                                         )}
@@ -1944,7 +1944,7 @@ export function MetaCampaignLauncherModal({
                                         className="w-full px-3.5 py-2.5 flex items-center justify-between text-left font-semibold text-slate-800 cursor-pointer"
                                     >
                                         <span className="inline-flex items-center gap-1.5">
-                                            <Video className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                                            <Video className="w-3.5 h-3.5 text-[#0176D3]" />
                                             Guión listo para video en HeyGen / ChatGPT (25s)
                                             <InfoHint
                                                 align="left"
@@ -2001,7 +2001,7 @@ export function MetaCampaignLauncherModal({
                                                 onClick={() => setCreativeMode('carousel')}
                                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                                                     creativeMode === 'carousel'
-                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
+                                                        ? 'bg-white text-[#0176D3] shadow-2xs'
                                                         : 'text-slate-500 hover:text-slate-800'
                                                 }`}
                                             >
@@ -2011,7 +2011,7 @@ export function MetaCampaignLauncherModal({
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] font-semibold text-[11px] cursor-pointer">
+                                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EEF5FC] hover:bg-blue-100 text-[#0176D3] font-semibold text-[11px] cursor-pointer">
                                             {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                                             Subir video (.mp4) o imagen
                                             <input
@@ -2076,7 +2076,7 @@ export function MetaCampaignLauncherModal({
                                                         className="relative w-20 h-20 rounded-xl overflow-hidden border border-blue-300 bg-white shrink-0"
                                                     >
                                                         <img src={item.url} alt={item.label} className="w-full h-full object-contain" />
-                                                        <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[#1D4ED8] text-white text-[9.5px] font-bold flex items-center justify-center">
+                                                        <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[#0176D3] text-white text-[9.5px] font-bold flex items-center justify-center">
                                                             {idx + 1}
                                                         </span>
                                                         <button
@@ -2144,7 +2144,7 @@ export function MetaCampaignLauncherModal({
                                             <span className="text-[11px] font-medium text-slate-500 inline-flex items-center gap-1.5">
                                                 <ImageIcon className="w-3.5 h-3.5" />
                                                 <span>Biblioteca de {selectedPageName}:</span>
-                                                <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-bold">
+                                                <span className="px-1.5 py-0.5 rounded bg-[#EEF5FC] text-[#0176D3] text-[10px] font-bold">
                                                     Solo {selectedPageName}
                                                 </span>
                                             </span>
@@ -2192,7 +2192,7 @@ export function MetaCampaignLauncherModal({
                                                         title={f.label}
                                                         className={`group relative rounded-xl overflow-hidden border cursor-pointer transition flex flex-col bg-white ${
                                                             active
-                                                                ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/30'
+                                                                ? 'border-[#0176D3] ring-2 ring-[#0176D3]/30'
                                                                 : 'border-slate-200 hover:border-slate-400'
                                                         }`}
                                                     >
@@ -2233,7 +2233,7 @@ export function MetaCampaignLauncherModal({
                                                                 <Eye className="w-2.5 h-2.5" /> Ver
                                                             </button>
                                                             {active && (
-                                                                <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#1D4ED8] text-white text-[10px] font-bold flex items-center justify-center shadow">
+                                                                <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#0176D3] text-white text-[10px] font-bold flex items-center justify-center shadow">
                                                                     {creativeMode === 'carousel' ? carouselIdx + 1 : <Check className="w-3 h-3 stroke-[3]" />}
                                                                 </span>
                                                             )}
@@ -2292,7 +2292,7 @@ export function MetaCampaignLauncherModal({
                                     </div>
                                     <div>
                                         <span className="text-[10.5px] text-slate-500">Presupuesto estricto</span>
-                                        <p className="font-bold text-[#1D4ED8] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst.toLocaleString()}/mes)</p>
+                                        <p className="font-bold text-[#0176D3] mt-0.5">${dailyBudgetUsd}/día (~${monthlyEst.toLocaleString()}/mes)</p>
                                         <p className="text-[10px] font-semibold text-emerald-700 mt-0.5">
                                             Verificado en Meta + Monitor 15m
                                         </p>
@@ -2334,7 +2334,7 @@ export function MetaCampaignLauncherModal({
                                                 <span
                                                     className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
                                                         selectedLeadForm.origin === 'crm_created'
-                                                            ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                                            ? 'bg-[#EEF5FC] text-[#0176D3]'
                                                             : 'bg-slate-200/70 text-slate-700'
                                                     }`}
                                                 >
@@ -2403,7 +2403,7 @@ export function MetaCampaignLauncherModal({
                                                                 type="button"
                                                                 onClick={() => setCarouselPreviewIdx(idx)}
                                                                 className={`h-2 rounded-full transition cursor-pointer ${
-                                                                    safeCarouselIdx === idx ? 'w-5 bg-[#1D4ED8]' : 'w-2 bg-slate-300'
+                                                                    safeCarouselIdx === idx ? 'w-5 bg-[#0176D3]' : 'w-2 bg-slate-300'
                                                                 }`}
                                                                 aria-label={`Ver slide ${idx + 1}`}
                                                             />
@@ -2451,7 +2451,7 @@ export function MetaCampaignLauncherModal({
                                         onClick={() => setPublishStatus('PAUSED')}
                                         className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                                             publishStatus === 'PAUSED'
-                                                ? 'border-[#1D4ED8] bg-[#EFF6FF]'
+                                                ? 'border-[#0176D3] bg-[#EEF5FC]'
                                                 : 'border-slate-200 hover:bg-slate-50'
                                         }`}
                                     >
@@ -2499,7 +2499,7 @@ export function MetaCampaignLauncherModal({
                         <button
                             type="button"
                             onClick={handleNextStep}
-                            className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold cursor-pointer"
                         >
                             Siguiente <ChevronRight className="w-3.5 h-3.5" />
                         </button>
@@ -2508,7 +2508,7 @@ export function MetaCampaignLauncherModal({
                             type="button"
                             onClick={handleLaunch}
                             disabled={creating}
-                            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                         >
                             {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                             {launchMode === 'existing_budget'
@@ -2581,7 +2581,7 @@ export function MetaCampaignLauncherModal({
                                     });
                                     setZoomMedia(null);
                                 }}
-                                className="px-4 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
+                                className="px-4 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold cursor-pointer"
                             >
                                 Usar este creativo
                             </button>

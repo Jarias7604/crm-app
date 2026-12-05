@@ -73,9 +73,9 @@ type CalendarMode = 'hourly' | 'cards';
 const STATUS_META: Record<string, { label: string; dot: string; borderLeft: string; pillCls: string }> = {
     scheduled: {
         label: 'Programado',
-        dot: 'bg-indigo-500',
+        dot: 'bg-[#0176D3]',
         borderLeft: 'border-l-indigo-500',
-        pillCls: 'text-indigo-700 bg-indigo-50 border-indigo-200',
+        pillCls: 'text-[#032D60] bg-[#EEF5FC] border-[#C6DEF7]',
     },
     published: {
         label: 'Publicado',
@@ -1099,7 +1099,7 @@ export default function SocialPlanning() {
                     </p>
                     <Link
                         to="/marketing/social"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-semibold"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#032D60] hover:bg-[#022249] text-white text-xs font-semibold transition"
                     >
                         <ArrowLeft className="w-3.5 h-3.5" /> Volver a Social Media Hub
                     </Link>
@@ -1156,8 +1156,8 @@ export default function SocialPlanning() {
                                         onClick={() => switchTab(t.id)}
                                         className={`relative pb-3 px-1 text-[13px] whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${
                                             isActive
-                                                ? 'text-slate-900 font-semibold border-b-2 border-zinc-900'
-                                                : 'text-slate-500 font-medium hover:text-slate-800 border-b-2 border-transparent'
+                                                ? 'text-[#032D60] font-semibold border-b-2 border-[#0176D3]'
+                                                : 'text-slate-500 font-medium hover:text-[#032D60] border-b-2 border-transparent'
                                         }`}
                                     >
                                         <span>{t.label}</span>
@@ -1165,7 +1165,7 @@ export default function SocialPlanning() {
                                             <span
                                                 className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
                                                     isActive
-                                                        ? 'bg-zinc-900 text-white'
+                                                        ? 'bg-[#032D60] text-white'
                                                         : 'bg-slate-100 text-slate-600'
                                                 }`}
                                             >
@@ -1227,7 +1227,7 @@ export default function SocialPlanning() {
                                                 showBrandMenu
                                                     ? 'border-slate-400 ring-2 ring-slate-900/5'
                                                     : activeBrand || activeSingleAccount
-                                                    ? 'border-indigo-200/90 bg-indigo-50/40 hover:bg-indigo-50/70'
+                                                    ? 'border-[#C6DEF7] bg-[#EEF5FC]/60 hover:bg-[#EEF5FC]'
                                                     : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                                             }`}
                                             title="Cambiar marca o filtrar por página conectada"
@@ -1327,9 +1327,9 @@ export default function SocialPlanning() {
                                                             setShowBrandMenu(false);
                                                             setShowConnectionsModal(true);
                                                         }}
-                                                        className="w-full flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-indigo-50/60 hover:border-indigo-200 transition text-left cursor-pointer group"
+                                                        className="w-full flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-[#EEF5FC]/70 hover:border-[#C6DEF7] transition text-left cursor-pointer group"
                                                     >
-                                                        <div className="w-9 h-9 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                                        <div className="w-9 h-9 rounded-full bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                                             <Plus className="w-4 h-4" />
                                                         </div>
                                                         <div className="flex-1 min-w-0">
@@ -1340,7 +1340,7 @@ export default function SocialPlanning() {
                                                                 {publishableAccounts.length} red(es) activas · {metaAdsAccounts.length} Meta Ads
                                                             </div>
                                                         </div>
-                                                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+                                                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0176D3] shrink-0" />
                                                     </button>
                                                 </div>
                                             )}
@@ -1524,10 +1524,10 @@ export default function SocialPlanning() {
                                     type="button"
                                     data-testid="open-agency-access-btn"
                                     onClick={() => setShowAgencyAccessModal(true)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100 text-xs font-semibold text-indigo-800 shadow-2xs transition cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#C6DEF7] bg-[#EEF5FC] hover:bg-[#E1EFFB] text-xs font-semibold text-[#032D60] shadow-2xs transition cursor-pointer"
                                     title="Configurar acceso aislado para agencias de marketing (Planning, Publicación y Meta Ads)"
                                 >
-                                    <Users className="w-3.5 h-3.5" />
+                                    <Users className="w-3.5 h-3.5 text-[#0176D3]" />
                                     <span>Acceso Agencias</span>
                                 </button>
                             )}
@@ -1715,7 +1715,7 @@ export default function SocialPlanning() {
                                     onClick={() => setShowFiltersPopover((v) => !v)}
                                     className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium shadow-2xs transition cursor-pointer ${
                                         activeFiltersCount > 0
-                                            ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                                            ? 'bg-[#EEF5FC] border-[#C6DEF7] text-[#032D60]'
                                             : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                                     }`}
                                     title="Filtrar por línea editorial o página"
@@ -1723,7 +1723,7 @@ export default function SocialPlanning() {
                                     <Filter className="w-3.5 h-3.5" />
                                     <span className="hidden md:inline">Filtros</span>
                                     {activeFiltersCount > 0 && (
-                                        <span className="w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
+                                        <span className="w-4 h-4 rounded-full bg-[#0176D3] text-white text-[10px] font-bold flex items-center justify-center">
                                             {activeFiltersCount}
                                         </span>
                                     )}
@@ -1751,7 +1751,7 @@ export default function SocialPlanning() {
                                                             setAccountFilter('all');
                                                             setSelectedBrandId('all');
                                                         }}
-                                                        className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                                                        className="text-[11px] font-semibold text-[#0176D3] hover:underline cursor-pointer"
                                                     >
                                                         Limpiar
                                                     </button>
@@ -1886,7 +1886,7 @@ export default function SocialPlanning() {
                             <button
                                 type="button"
                                 onClick={() => openCreateModal()}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#032D60] hover:bg-[#022249] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
                             >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Crear Post</span>
@@ -1967,7 +1967,7 @@ export default function SocialPlanning() {
                                         setAnalyticsInitialSubTab('campaigns');
                                         switchTab('analytics');
                                     }}
-                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8] hover:underline shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0176D3] hover:underline shrink-0 cursor-pointer"
                                 >
                                     Ver campañas / Crear relevo
                                     <ChevronRight className="w-3.5 h-3.5" />
@@ -2031,7 +2031,7 @@ export default function SocialPlanning() {
                                                         heat === 2
                                                             ? 'bg-[#dbeafe]/75 hover:bg-[#bfdbfe]/60'
                                                             : heat === 1
-                                                            ? 'bg-[#eff6ff]/85 hover:bg-[#dbeafe]/55'
+                                                            ? 'bg-[#EEF5FC]/85 hover:bg-[#D8EAFA]/65'
                                                             : isToday
                                                             ? 'bg-slate-50/50 hover:bg-slate-100/70'
                                                             : 'bg-white hover:bg-slate-50';
@@ -2057,8 +2057,8 @@ export default function SocialPlanning() {
                                                                             top: `${(currentHourFloat - hour) * 100}%`,
                                                                         }}
                                                                     >
-                                                                        <span className="w-2 h-2 rounded-full bg-zinc-900 -ml-1" />
-                                                                        <div className="flex-1 h-[1.5px] bg-zinc-900" />
+                                                                        <span className="w-2 h-2 rounded-full bg-[#0176D3] -ml-1" />
+                                                                        <div className="flex-1 h-[1.5px] bg-[#0176D3]" />
                                                                     </div>
                                                                 )}
 
@@ -2160,7 +2160,7 @@ export default function SocialPlanning() {
                                                 <div
                                                     className={`px-3 py-2 border-b flex items-center justify-between text-xs font-semibold rounded-t-xl ${
                                                         isToday
-                                                            ? 'bg-zinc-900 text-white border-zinc-900'
+                                                            ? 'bg-[#032D60] text-white border-[#032D60]'
                                                             : 'bg-white text-slate-700 border-slate-200'
                                                     }`}
                                                 >
@@ -2283,7 +2283,7 @@ export default function SocialPlanning() {
                                     onClick={() => setStatusFilter(s.k)}
                                     className={`px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
                                         statusFilter === s.k
-                                            ? 'bg-zinc-900 border-zinc-900 text-white'
+                                            ? 'bg-[#032D60] border-[#032D60] text-white'
                                             : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                                     }`}
                                 >
@@ -2337,7 +2337,7 @@ export default function SocialPlanning() {
                                                     <tr
                                                         key={p.id}
                                                         className={`hover:bg-slate-50/80 transition ${
-                                                            isChecked ? 'bg-indigo-50/30' : ''
+                                                            isChecked ? 'bg-[#EEF5FC]/60' : ''
                                                         }`}
                                                     >
                                                         <td className="py-3.5 pl-4 pr-2 align-middle">
@@ -2697,7 +2697,7 @@ export default function SocialPlanning() {
                                                     <span
                                                         className={`w-4 h-4 rounded-full flex items-center justify-center border shrink-0 ${
                                                             selected
-                                                                ? 'bg-zinc-900 border-zinc-900 text-white'
+                                                                ? 'bg-[#032D60] border-[#032D60] text-white'
                                                                 : 'border-slate-300 bg-white'
                                                         }`}
                                                     >
@@ -2870,7 +2870,7 @@ export default function SocialPlanning() {
                                                         onClick={() => setFormMode(m.id as any)}
                                                         className={`py-2 px-3 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                                                             formMode === m.id
-                                                                ? 'bg-zinc-900 border-zinc-900 text-white shadow-2xs'
+                                                                ? 'bg-[#032D60] border-[#032D60] text-white shadow-2xs'
                                                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                                                         }`}
                                                     >
@@ -2993,7 +2993,7 @@ export default function SocialPlanning() {
                             <button
                                 type="button"
                                 onClick={() => setShowBridgeModal(false)}
-                                className="w-8 h-8 rounded-full bg-zinc-900 text-white flex items-center justify-center hover:bg-zinc-800 cursor-pointer"
+                                className="w-8 h-8 rounded-full bg-[#032D60] text-white flex items-center justify-center hover:bg-[#022249] cursor-pointer"
                             >
                                 <X className="w-4 h-4" />
                             </button>

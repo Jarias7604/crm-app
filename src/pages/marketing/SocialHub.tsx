@@ -184,7 +184,7 @@ function ModernAccountDropdown({
         onClick={() => setOpen((o) => !o)}
         className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border bg-white text-left transition-all cursor-pointer ${
           open
-            ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/15 shadow-xs'
+            ? 'border-[#0176D3] ring-2 ring-[#0176D3]/15 shadow-xs'
             : selected
               ? 'border-slate-200/90 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
               : 'border-dashed border-slate-300 hover:border-slate-400 bg-slate-50/40'
@@ -207,7 +207,7 @@ function ModernAccountDropdown({
         <div className="flex items-center gap-1.5 shrink-0">
           {selected?.is_default && <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />}
           <ChevronDown
-            className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${open ? 'rotate-180 text-[#1D4ED8]' : ''}`}
+            className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${open ? 'rotate-180 text-[#0176D3]' : ''}`}
           />
         </div>
       </button>
@@ -238,7 +238,7 @@ function ModernAccountDropdown({
                   setOpen(false);
                 }}
                 className={`w-full px-3 py-2 rounded-lg text-left transition cursor-pointer flex items-center justify-between gap-2.5 ${
-                  active ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'hover:bg-slate-50 text-slate-800'
+                  active ? 'bg-[#EEF5FC] text-[#0176D3]' : 'hover:bg-slate-50 text-slate-800'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -248,7 +248,7 @@ function ModernAccountDropdown({
                     <div className="text-[10px] text-slate-400 font-mono truncate">ID {a.account_id}</div>
                   </div>
                 </div>
-                {active && <Check className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />}
+                {active && <Check className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />}
               </button>
             );
           })}
@@ -663,7 +663,7 @@ export default function SocialHub() {
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-tight">
+            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#032D60] leading-tight">
               Panel de Publicación
             </h1>
             <p className="text-[11.5px] text-slate-500">
@@ -695,7 +695,7 @@ export default function SocialHub() {
             <button
               type="button"
               onClick={() => navigate('/company/social-accounts')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#1D4ED8] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#C6DEF7] bg-[#EEF5FC] hover:bg-[#E1EFFB] text-xs font-semibold text-[#032D60] transition cursor-pointer"
             >
               Gestionar cuentas
             </button>
@@ -727,12 +727,12 @@ export default function SocialHub() {
               className={`rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 ${
                 contentUrl
                   ? 'border-emerald-300 bg-emerald-50/40'
-                  : 'border-slate-200 hover:border-[#1D4ED8]/50 bg-slate-50/60 hover:bg-blue-50/20'
+                  : 'border-slate-200 hover:border-[#0176D3]/50 bg-slate-50/60 hover:bg-blue-50/20'
               }`}
             >
               {uploading ? (
                 <>
-                  <Loader2 className="w-6 h-6 text-[#1D4ED8] animate-spin" />
+                  <Loader2 className="w-6 h-6 text-[#0176D3] animate-spin" />
                   <span className="text-xs font-semibold text-slate-600">Subiendo archivo…</span>
                 </>
               ) : contentUrl ? (
@@ -749,7 +749,7 @@ export default function SocialHub() {
                       <span className="text-xs font-bold">Video listo para publicar</span>
                     </div>
                   )}
-                  <span className="text-[11px] font-semibold text-[#1D4ED8] mt-1">Cambiar archivo</span>
+                  <span className="text-[11px] font-semibold text-[#0176D3] mt-1">Cambiar archivo</span>
                 </>
               ) : (
                 <>
@@ -777,7 +777,7 @@ export default function SocialHub() {
                 onClick={() => navigate('/marketing/flyers')}
                 className="w-full py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <Sparkles className="w-3.5 h-3.5 text-[#0176D3]" />
                 Importar desde Flyer Studio
               </button>
             )}
@@ -796,7 +796,7 @@ export default function SocialHub() {
                     onClick={() => setSelectedTone(t)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                       active
-                        ? 'bg-slate-900 border-slate-900 text-white'
+                        ? 'bg-[#032D60] border-[#032D60] text-white'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -819,7 +819,7 @@ export default function SocialHub() {
                     p.status === 'published'
                       ? { dot: 'bg-emerald-500', text: 'Publicado', cls: 'text-emerald-700' }
                       : p.status === 'scheduled'
-                        ? { dot: 'bg-indigo-500', text: 'Programado', cls: 'text-indigo-700' }
+                        ? { dot: 'bg-[#0176D3]', text: 'Programado', cls: 'text-[#0176D3]' }
                         : p.status === 'failed'
                           ? { dot: 'bg-rose-500', text: 'Error', cls: 'text-rose-700' }
                           : { dot: 'bg-amber-500', text: 'Borrador', cls: 'text-amber-700' };
@@ -919,7 +919,7 @@ export default function SocialHub() {
                     <button
                       type="button"
                       onClick={() => navigate('/company/social-accounts')}
-                      className="font-bold underline text-[#1D4ED8] cursor-pointer"
+                      className="font-bold underline text-[#0176D3] cursor-pointer"
                     >
                       Conectar ahora
                     </button>
@@ -930,7 +930,7 @@ export default function SocialHub() {
           </div>
 
           {/* Caption Composer Card */}
-          <div className="rounded-xl border border-slate-200/90 focus-within:border-[#1D4ED8] focus-within:ring-2 focus-within:ring-[#1D4ED8]/10 transition overflow-hidden bg-white">
+          <div className="rounded-xl border border-slate-200/90 focus-within:border-[#0176D3] focus-within:ring-2 focus-within:ring-[#0176D3]/10 transition overflow-hidden bg-white">
             <div className="px-3.5 py-2 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Texto del post</span>
               <div className="flex items-center gap-1.5">
@@ -947,7 +947,7 @@ export default function SocialHub() {
                   type="button"
                   onClick={() => handleAICaption(previewPlatform)}
                   disabled={generatingCaption === previewPlatform}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 border border-blue-200/80 text-[11px] font-bold text-[#1D4ED8] transition cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EEF5FC] hover:bg-[#E1EFFB] border border-[#C6DEF7] text-[11px] font-bold text-[#0176D3] transition cursor-pointer disabled:opacity-60"
                 >
                   {generatingCaption === previewPlatform ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -973,7 +973,7 @@ export default function SocialHub() {
                   {suggestedHashtags.map((tag, i) => (
                     <span
                       key={i}
-                      className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-[#1D4ED8] text-[11px] font-semibold"
+                      className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-[#0176D3] text-[11px] font-semibold"
                     >
                       {tag}
                     </span>
@@ -982,7 +982,7 @@ export default function SocialHub() {
                 <button
                   type="button"
                   onClick={applyHashtags}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white text-[11px] font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0176D3] text-white text-[11px] font-bold cursor-pointer"
                 >
                   <Check className="w-3 h-3" /> Insertar
                 </button>
@@ -1022,7 +1022,7 @@ export default function SocialHub() {
               <button
                 type="button"
                 onClick={() => setShowMetaTips((v) => !v)}
-                className="text-[11px] font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="text-[11px] font-semibold text-[#0176D3] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 {showMetaTips ? 'Ocultar guía' : 'Ver guía Meta'}
                 <ChevronDown className={`w-3 h-3 transition-transform ${showMetaTips ? 'rotate-180' : ''}`} />
@@ -1072,7 +1072,7 @@ export default function SocialHub() {
               <button
                 type="button"
                 onClick={() => setIsPreviewModalOpen(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:underline cursor-pointer"
               >
                 <Eye className="w-3.5 h-3.5" /> Ampliar
               </button>
@@ -1081,7 +1081,7 @@ export default function SocialHub() {
             {/* Clean Live Feed Card */}
             <div className="rounded-xl border border-slate-200/90 bg-white overflow-hidden">
               <div className="px-3 py-2.5 flex items-center gap-2.5 border-b border-slate-100">
-                <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-full bg-[#032D60] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
                   {activeAccountLabel.slice(0, 1).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1108,7 +1108,7 @@ export default function SocialHub() {
                     <img src={contentUrl} alt="Preview" className="w-full h-full object-cover" />
                   ) : (
                     <div className="flex flex-col items-center gap-1.5 text-slate-600">
-                      <Video className="w-8 h-8 text-[#1D4ED8]" />
+                      <Video className="w-8 h-8 text-[#0176D3]" />
                       <span className="text-xs font-semibold">Video listo</span>
                     </div>
                   )
@@ -1153,7 +1153,11 @@ export default function SocialHub() {
                 type="button"
                 onClick={handlePublish}
                 disabled={publishing || !contentUrl || selectedCount === 0}
-                className="w-full py-3 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed shadow-xs"
+                className={`w-full py-3 px-4 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed shadow-xs ${
+                  requiresApproval
+                    ? 'bg-[#032D60] hover:bg-[#022249]'
+                    : 'bg-[#0176D3] hover:bg-[#0160AC]'
+                }`}
               >
                 {publishing ? (
                   <>
@@ -1193,7 +1197,7 @@ export default function SocialHub() {
             >
               <div>
                 <div className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <Clock className="w-3.5 h-3.5 text-[#0176D3]" />
                   {isAgencyScoped ? 'Calendario Planning y Meta Ads' : 'Programar en Planning'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
@@ -1220,7 +1224,7 @@ export default function SocialHub() {
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">Vista previa completa</span>
-                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#1D4ED8] text-[10.5px] font-bold capitalize">
+                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0176D3] text-[10.5px] font-bold capitalize">
                   {previewPlatform}
                 </span>
               </div>
@@ -1254,7 +1258,7 @@ export default function SocialHub() {
                       <img src={contentUrl} alt="" className="w-full max-h-96 object-contain" />
                     ) : (
                       <div className="py-16 flex flex-col items-center gap-2 text-slate-600">
-                        <Video className="w-10 h-10 text-[#1D4ED8]" />
+                        <Video className="w-10 h-10 text-[#0176D3]" />
                         <span className="text-xs font-bold">Video adjunto</span>
                       </div>
                     )}

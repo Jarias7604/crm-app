@@ -99,7 +99,7 @@ function InlineDailyBudgetEditor({
                         value={val}
                         onChange={(e) => setVal(e.target.value)}
                         aria-label="Nuevo presupuesto diario USD"
-                        className="w-full pl-5 pr-2 py-1 rounded-lg border border-blue-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                        className="w-full pl-5 pr-2 py-1 rounded-lg border border-blue-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:border-[#0176D3]"
                     />
                 </div>
                 <div className="flex items-center gap-1">
@@ -110,7 +110,7 @@ function InlineDailyBudgetEditor({
                             onClick={() => setVal(String(p))}
                             className={`px-2 py-1 rounded-md text-[10.5px] font-bold cursor-pointer transition ${
                                 Number(val) === p
-                                    ? 'bg-[#1D4ED8] text-white'
+                                    ? 'bg-[#0176D3] text-white'
                                     : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                             }`}
                         >
@@ -123,7 +123,7 @@ function InlineDailyBudgetEditor({
                         type="button"
                         disabled={!valid || saving}
                         onClick={() => valid && onSave(Number(num.toFixed(2)))}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0176D3] hover:bg-[#0160AC] text-white text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
                     >
                         {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
                         Guardar
@@ -629,7 +629,7 @@ export function CampaignDetailSheet({
                             className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 ${
                                 campaign.performance_badge === 'attention'
                                     ? 'bg-amber-50 text-amber-900 border border-amber-200/80'
-                                    : 'bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/70'
+                                    : 'bg-[#EEF5FC] text-[#0176D3] border border-blue-200/70'
                             }`}
                         >
                             <MetaAdsIcon className="w-4 h-4 shrink-0" />
@@ -665,7 +665,7 @@ export function CampaignDetailSheet({
                                                 )
                                             }
                                             data-testid="edit-campaign-budget-btn"
-                                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0176D3] hover:underline cursor-pointer"
                                         >
                                             <Pencil className="w-2.5 h-2.5" /> Editar
                                         </button>
@@ -693,7 +693,7 @@ export function CampaignDetailSheet({
                             </div>
                             <div>
                                 <div className="text-[11px] font-medium text-slate-500 truncate">{costPerResultLabel}</div>
-                                <div className="text-lg font-black text-[#1D4ED8] mt-0.5 tabular-nums">
+                                <div className="text-lg font-black text-[#0176D3] mt-0.5 tabular-nums">
                                     {resultsCount > 0 ? fmtUsd(costPerResult) : '—'}
                                 </div>
                                 <div className="text-[10.5px] font-medium text-slate-500">
@@ -778,7 +778,7 @@ export function CampaignDetailSheet({
                         >
                             <div className="px-4 py-2.5 border-b border-blue-100 flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
-                                    <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                                    <Sparkles className="w-3.5 h-3.5 text-[#0176D3]" />
                                     <h4 className="text-xs font-bold text-slate-900">
                                         Recomendaciones para esta campaña ({recommendations.length})
                                     </h4>
@@ -841,7 +841,7 @@ export function CampaignDetailSheet({
                                             type="button"
                                             data-testid="btn-add-child-adset"
                                             onClick={() => setAdSetCreatorOpen((v) => !v)}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[10.5px] font-bold transition cursor-pointer"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0176D3] hover:bg-[#0160AC] text-white text-[10.5px] font-bold transition cursor-pointer"
                                         >
                                             <Plus className="w-3 h-3" />
                                             {adSetCreatorOpen ? 'Cerrar' : 'Nuevo conjunto'}
@@ -871,7 +871,7 @@ export function CampaignDetailSheet({
                                                     setAdSetCreatorOpen(false);
                                                     onAddAdSetWithAd(campaign);
                                                 }}
-                                                className="text-[10.5px] font-bold text-[#1D4ED8] hover:underline shrink-0 cursor-pointer"
+                                                className="text-[10.5px] font-bold text-[#0176D3] hover:underline shrink-0 cursor-pointer"
                                             >
                                                 Crear conjunto + primer anuncio →
                                             </button>
@@ -1023,7 +1023,7 @@ export function CampaignDetailSheet({
                                                 type="button"
                                                 disabled={creatingAdSet}
                                                 onClick={handleCreateAdSet}
-                                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#032D60] hover:bg-[#022249] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                                             >
                                                 {creatingAdSet ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
                                                 Guardar conjunto en Meta
@@ -1081,7 +1081,7 @@ export function CampaignDetailSheet({
                                                                     type="button"
                                                                     onClick={() => setEditingBudgetKey(isEditing ? null : editKey)}
                                                                     data-testid={`edit-adset-budget-${as.id}`}
-                                                                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                                                                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0176D3] hover:underline cursor-pointer"
                                                                 >
                                                                     <Pencil className="w-2.5 h-2.5" /> Editar $/día
                                                                 </button>
@@ -1095,7 +1095,7 @@ export function CampaignDetailSheet({
                                                                 type="button"
                                                                 onClick={() => onAddAdToCampaign(campaign, as.id)}
                                                                 title="Agregar un anuncio creativo dentro de este conjunto"
-                                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100/80 text-[#1D4ED8] text-[10px] font-bold cursor-pointer"
+                                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100/80 text-[#0176D3] text-[10px] font-bold cursor-pointer"
                                                             >
                                                                 <Plus className="w-2.5 h-2.5" /> Anuncio
                                                             </button>
@@ -1135,7 +1135,7 @@ export function CampaignDetailSheet({
                                                     </div>
                                                     <div>
                                                         <span className="text-slate-400 block text-[9.5px]">Costo / res.</span>
-                                                        <span className="font-bold text-[#1D4ED8]">
+                                                        <span className="font-bold text-[#0176D3]">
                                                             {as.results > 0 ? fmtUsd(as.cost_per_result) : '—'}
                                                         </span>
                                                     </div>
@@ -1349,7 +1349,7 @@ export function CampaignDetailSheet({
                                                     </div>
                                                     <div>
                                                         <span className="text-slate-400 block text-[9.5px]">{ad.result_label}</span>
-                                                        <span className="font-bold text-[#1D4ED8]">
+                                                        <span className="font-bold text-[#0176D3]">
                                                             {ad.results > 0 ? `${fmtCompactMetric(ad.results)} · ${fmtUsd(ad.cost_per_result)}` : '0'}
                                                         </span>
                                                     </div>
@@ -1403,7 +1403,7 @@ export function CampaignDetailSheet({
                                     {resultLabel}
                                 </span>
                                 <span className="inline-flex items-center gap-1.5">
-                                    <span className="w-3 h-0.5 bg-[#1D4ED8]" />
+                                    <span className="w-3 h-0.5 bg-[#0176D3]" />
                                     Gasto ($)
                                 </span>
                             </div>
@@ -1423,8 +1423,8 @@ export function CampaignDetailSheet({
                                     <ComposedChart data={daily} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
                                         <defs>
                                             <linearGradient id="campDetailSpendGrad" x1="0" y1="0" x2="0" y2="1">
-                                                <stop offset="5%" stopColor="#1D4ED8" stopOpacity={0.18} />
-                                                <stop offset="95%" stopColor="#1D4ED8" stopOpacity={0} />
+                                                <stop offset="5%" stopColor="#0176D3" stopOpacity={0.18} />
+                                                <stop offset="95%" stopColor="#0176D3" stopOpacity={0} />
                                             </linearGradient>
                                         </defs>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -1464,7 +1464,7 @@ export function CampaignDetailSheet({
                                             type="monotone"
                                             dataKey="spend"
                                             name="Gasto ($)"
-                                            stroke="#1D4ED8"
+                                            stroke="#0176D3"
                                             fill="url(#campDetailSpendGrad)"
                                             strokeWidth={2}
                                         />
@@ -1484,7 +1484,7 @@ export function CampaignDetailSheet({
                                     <span
                                         className={`absolute -left-5 w-3.5 h-3.5 rounded-full border-2 bg-white ${
                                             step.active
-                                                ? 'border-[#1D4ED8] bg-[#1D4ED8]'
+                                                ? 'border-[#0176D3] bg-[#0176D3]'
                                                 : step.tone === 'rose'
                                                   ? 'border-rose-500 bg-rose-500'
                                                   : 'border-slate-300'
@@ -1493,7 +1493,7 @@ export function CampaignDetailSheet({
                                     <span
                                         className={
                                             step.active
-                                                ? 'font-bold text-[#1D4ED8]'
+                                                ? 'font-bold text-[#0176D3]'
                                                 : step.tone === 'rose'
                                                   ? 'font-semibold text-rose-700'
                                                   : 'text-slate-600 font-medium'
@@ -1504,7 +1504,7 @@ export function CampaignDetailSheet({
                                     <span
                                         className={`tabular-nums font-bold ${
                                             step.active
-                                                ? 'text-[#1D4ED8]'
+                                                ? 'text-[#0176D3]'
                                                 : step.tone === 'rose'
                                                   ? 'text-rose-700'
                                                   : 'text-slate-900'
@@ -1529,7 +1529,7 @@ export function CampaignDetailSheet({
                                 <div className="h-2 w-full rounded-full overflow-hidden bg-slate-100 flex">
                                     {[
                                         { count: crmWonDeals, color: 'bg-emerald-500', label: 'Ganados' },
-                                        { count: crmActivePipeline, color: 'bg-[#1D4ED8]', label: 'En gestión' },
+                                        { count: crmActivePipeline, color: 'bg-[#0176D3]', label: 'En gestión' },
                                         { count: crmUncontacted, color: 'bg-amber-400', label: 'Sin contactar' },
                                         { count: crmLostLeads, color: 'bg-slate-400', label: 'Perdidos' },
                                         { count: crmErroneousLeads, color: 'bg-rose-500', label: 'Erróneos' },
@@ -1588,7 +1588,7 @@ export function CampaignDetailSheet({
                     {/* Attributed CRM Leads & Sales (hidden PII in Agency Mode) */}
                     {agencyScoped ? (
                         <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 px-4 py-3.5 flex items-start gap-2.5">
-                            <ShieldCheck className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+                            <ShieldCheck className="w-4 h-4 text-[#0176D3] shrink-0 mt-0.5" />
                             <div className="text-[11px] text-slate-600 leading-relaxed">
                                 <strong className="text-slate-900">Privacidad de clientes (Modo Agencia):</strong>{' '}
                                 Ves el conteo agregado ({crmLeadsCount} leads en CRM · {crmValidLeads} válidos · {crmErroneousLeads} erróneos) para optimizar tus anuncios. Los nombres, teléfonos y montos de venta son visibles únicamente para el Administrador de la empresa.
@@ -1656,7 +1656,7 @@ export function CampaignDetailSheet({
                                             : lead.stage_bucket === 'erroneous'
                                               ? 'bg-rose-50 text-rose-700'
                                               : lead.stage_bucket === 'active_pipeline'
-                                                ? 'bg-blue-50 text-[#1D4ED8]'
+                                                ? 'bg-blue-50 text-[#0176D3]'
                                                 : lead.stage_bucket === 'uncontacted'
                                                   ? 'bg-amber-50 text-amber-800'
                                                   : 'bg-slate-100 text-slate-600';
@@ -1685,7 +1685,7 @@ export function CampaignDetailSheet({
                                                     {lead.status}
                                                     {lead.amount > 0 ? ` · ${fmtUsd(lead.amount)}` : ''}
                                                 </span>
-                                                <ExternalLink className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                                                <ExternalLink className="w-3.5 h-3.5 text-[#0176D3]" />
                                             </div>
                                         </button>
                                     );

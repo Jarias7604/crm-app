@@ -257,11 +257,28 @@ export const leadQualifierService = {
         companyId: string,
         rule: Partial<LeadDemoRoutingRule> & { name: string },
     ): Promise<LeadDemoRoutingRule> {
+        let resolvedId = rule.id || undefined;
+        const cleanName = rule.name.trim();
+        const productId = rule.product_id || null;
+
+        // Prevent creating duplicate routing rules for the exact same (company, product, name)
+        if (!resolvedId) {
+            let matchQ = supabase
+                .from('lead_demo_routing_rules')
+                .select('id')
+                .eq('company_id', companyId)
+                .eq('name', cleanName)
+                .limit(1);
+            matchQ = productId ? matchQ.eq('product_id', productId) : matchQ.is('product_id', null);
+            const { data: existingMatch } = await matchQ.maybeSingle();
+            if (existingMatch?.id) resolvedId = existingMatch.id;
+        }
+
         const payload: Record<string, any> = {
-            ...(rule.id ? { id: rule.id } : {}),
+            ...(resolvedId ? { id: resolvedId } : {}),
             company_id: companyId,
-            name: rule.name.trim(),
-            product_id: rule.product_id || null,
+            name: cleanName,
+            product_id: productId,
             strategy: rule.strategy === 'fixed' ? 'fixed' : 'round_robin',
             assignee_user_ids: rule.assignee_user_ids || [],
             notify_extra_user_ids: rule.notify_extra_user_ids || [],

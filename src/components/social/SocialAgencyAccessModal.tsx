@@ -316,14 +316,15 @@ export function SocialAgencyAccessModal({
         >
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
                 {/* Executive Light Header */}
-                <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-4">
+                <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-4 relative overflow-hidden">
+                    <div className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#032D60] via-[#0176D3] to-[#0176D3]/30" />
                     <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200/80 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-9 h-9 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] flex items-center justify-center shrink-0 mt-0.5">
                             <ShieldCheck className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="text-[15px] font-bold tracking-tight text-slate-900">
+                                <h3 className="text-[15px] font-bold tracking-tight text-[#032D60]">
                                     Acceso Agencias
                                 </h3>
                                 <span className="text-[11px] font-medium text-slate-400">·</span>
@@ -364,7 +365,7 @@ export function SocialAgencyAccessModal({
                                 <Link
                                     to="/company/team"
                                     onClick={onClose}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:text-[#0160AC] hover:underline"
                                 >
                                     + Invitar <ExternalLink className="w-3 h-3" />
                                 </Link>
@@ -377,7 +378,7 @@ export function SocialAgencyAccessModal({
                                         value={collabQuery}
                                         onChange={(e) => setCollabQuery(e.target.value)}
                                         placeholder="Buscar por nombre o correo…"
-                                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11.5px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+                                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11.5px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0176D3]"
                                     />
                                 </div>
                             )}
@@ -411,7 +412,7 @@ export function SocialAgencyAccessModal({
                                             onClick={() => handleSelectUser(c.id)}
                                             className={`w-full px-4 py-2.5 text-left transition cursor-pointer flex items-center justify-between gap-2 ${
                                                 selected
-                                                    ? 'bg-white border-l-[3px] border-l-indigo-600 shadow-[inset_0_1px_0_rgba(15,23,42,0.03)]'
+                                                    ? 'bg-white border-l-[3px] border-l-[#0176D3] shadow-[inset_0_1px_0_rgba(3,45,96,0.03)]'
                                                     : 'border-l-[3px] border-l-transparent hover:bg-white/75'
                                             }`}
                                         >
@@ -461,7 +462,7 @@ export function SocialAgencyAccessModal({
                                             onChange={(e) => setEnabled(e.target.checked)}
                                             className="sr-only peer"
                                         />
-                                        <span className="w-10 h-5.5 rounded-full bg-slate-300 peer-checked:bg-indigo-600 transition-colors flex items-center px-0.5">
+                                        <span className="w-10 h-5.5 rounded-full bg-slate-300 peer-checked:bg-[#0176D3] transition-colors flex items-center px-0.5">
                                             <span
                                                 className={`w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-transform ${
                                                     enabled ? 'translate-x-4.5' : 'translate-x-0'
@@ -490,7 +491,7 @@ export function SocialAgencyAccessModal({
                                                         onClick={() => applyPreset(p.id)}
                                                         className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
                                                             activePreset === p.id
-                                                                ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                                                                ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60]'
                                                                 : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                                                         }`}
                                                     >
@@ -540,19 +541,19 @@ export function SocialAgencyAccessModal({
                                                             onClick={mod.toggle}
                                                             className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                                                                 mod.checked
-                                                                    ? 'border-indigo-500/80 bg-indigo-50/50'
+                                                                    ? 'border-[#0176D3]/80 bg-[#EEF5FC]/70'
                                                                     : 'border-slate-200 bg-white hover:bg-slate-50'
                                                             }`}
                                                         >
                                                             <div className="flex items-center justify-between gap-2">
-                                                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 text-[11.5px]">
-                                                                    <Icon className={`w-3.5 h-3.5 ${mod.checked ? 'text-indigo-600' : 'text-slate-400'}`} />
+                                                                <span className="inline-flex items-center gap-1.5 font-semibold text-[#032D60] text-[11.5px]">
+                                                                    <Icon className={`w-3.5 h-3.5 ${mod.checked ? 'text-[#0176D3]' : 'text-slate-400'}`} />
                                                                     {mod.label}
                                                                 </span>
                                                                 <span
                                                                     className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
                                                                         mod.checked
-                                                                            ? 'bg-indigo-600 text-white'
+                                                                            ? 'bg-[#0176D3] text-white'
                                                                             : 'border border-slate-300 bg-white'
                                                                     }`}
                                                                 >
@@ -582,7 +583,7 @@ export function SocialAgencyAccessModal({
                                                             onChange={(e) => setPublishRequiresApproval(e.target.checked)}
                                                             className="sr-only peer"
                                                         />
-                                                        <span className="w-8.5 h-4.5 rounded-full bg-slate-300 peer-checked:bg-indigo-600 transition-colors flex items-center px-0.5">
+                                                        <span className="w-8.5 h-4.5 rounded-full bg-slate-300 peer-checked:bg-[#0176D3] transition-colors flex items-center px-0.5">
                                                             <span
                                                                 className={`w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-transform ${
                                                                     publishRequiresApproval ? 'translate-x-4' : 'translate-x-0'
@@ -663,7 +664,7 @@ export function SocialAgencyAccessModal({
                                                         onClick={() => setCampaignScope('own_and_assigned')}
                                                         className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                                                             campaignScope === 'own_and_assigned'
-                                                                ? 'border-indigo-500 bg-white shadow-2xs'
+                                                                ? 'border-[#0176D3] bg-white shadow-2xs'
                                                                 : 'border-slate-200 bg-white/60 text-slate-500 hover:bg-white'
                                                         }`}
                                                     >
@@ -679,7 +680,7 @@ export function SocialAgencyAccessModal({
                                                         onClick={() => setCampaignScope('all_account')}
                                                         className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                                                             campaignScope === 'all_account'
-                                                                ? 'border-indigo-500 bg-white shadow-2xs'
+                                                                ? 'border-[#0176D3] bg-white shadow-2xs'
                                                                 : 'border-slate-200 bg-white/60 text-slate-500 hover:bg-white'
                                                         }`}
                                                     >
@@ -717,7 +718,7 @@ export function SocialAgencyAccessModal({
                                                                             type="checkbox"
                                                                             checked={picked}
                                                                             onChange={() => toggleCampaignAssign(camp.campaign_id)}
-                                                                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                                                            className="h-4 w-4 rounded border-slate-300 text-[#0176D3] focus:ring-[#0176D3]"
                                                                         />
                                                                     </label>
                                                                 );
@@ -741,7 +742,7 @@ export function SocialAgencyAccessModal({
                                                                 value={maxDailyBudgetUsd}
                                                                 onChange={(e) => setMaxDailyBudgetUsd(e.target.value)}
                                                                 placeholder="Sin tope (máx. $500)"
-                                                                className="w-full pl-6 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-400"
+                                                                className="w-full pl-6 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:border-[#0176D3]"
                                                             />
                                                         </div>
                                                     </div>
@@ -754,7 +755,7 @@ export function SocialAgencyAccessModal({
                                                             value={notes}
                                                             onChange={(e) => setNotes(e.target.value)}
                                                             placeholder="Ej. Agencia externa · Solo ERP/SIPLE"
-                                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
+                                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0176D3]"
                                                         />
                                                     </div>
                                                 </div>
@@ -807,7 +808,7 @@ export function SocialAgencyAccessModal({
                             disabled={saving || !selectedUserId}
                             onClick={handleSave}
                             data-testid="btn-save-agency-access"
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition shadow-2xs"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#032D60] hover:bg-[#022249] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition shadow-2xs"
                         >
                             {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                             Guardar configuración

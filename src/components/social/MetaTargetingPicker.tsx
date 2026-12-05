@@ -113,7 +113,7 @@ export function MetaTargetingPicker({
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <Users className="w-3.5 h-3.5 text-[#0176D3]" />
                         Segmentación de Audiencia (Conjunto)
                     </div>
                     <p className="text-[10.5px] text-slate-500">
@@ -134,7 +134,7 @@ export function MetaTargetingPicker({
                         }
                         className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                             value.mode === 'open'
-                                ? 'bg-slate-900 text-white'
+                                ? 'bg-[#032D60] text-white'
                                 : 'text-slate-600 hover:text-slate-900'
                         }`}
                     >
@@ -145,7 +145,7 @@ export function MetaTargetingPicker({
                         onClick={() => onChange({ ...value, mode: 'b2b' })}
                         className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                             value.mode === 'b2b'
-                                ? 'bg-[#1D4ED8] text-white'
+                                ? 'bg-[#0176D3] text-white'
                                 : 'text-slate-600 hover:text-slate-900'
                         }`}
                     >
@@ -167,7 +167,7 @@ export function MetaTargetingPicker({
                                 type="button"
                                 onClick={() => applyPreset(preset.id)}
                                 title={preset.description}
-                                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[10.5px] font-semibold text-slate-700 transition cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#0176D3] hover:text-[#0176D3] text-[10.5px] font-semibold text-slate-700 transition cursor-pointer"
                             >
                                 + {preset.label}
                             </button>
@@ -198,7 +198,7 @@ export function MetaTargetingPicker({
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder="Buscar interés o cargo en Meta (ej. Gerente, Contabilidad, Construcción, Restaurante)..."
-                            className="w-full pl-8 pr-8 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+                            className="w-full pl-8 pr-8 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0176D3]"
                         />
                         {searching && (
                             <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
@@ -234,7 +234,7 @@ export function MetaTargetingPicker({
                                             className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
                                                 opt.type === 'work_position'
                                                     ? 'bg-amber-50 text-amber-800'
-                                                    : 'bg-sky-50 text-[#1D4ED8]'
+                                                    : 'bg-[#EEF5FC] text-[#0176D3]'
                                             }`}
                                         >
                                             {opt.type === 'work_position' ? (
@@ -259,7 +259,7 @@ export function MetaTargetingPicker({
                             {value.interests.map((item) => (
                                 <span
                                     key={`int-${item.id}`}
-                                    className="inline-flex items-center gap-1 pl-2 pr-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#1D4ED8] text-[10.5px] font-semibold"
+                                    className="inline-flex items-center gap-1 pl-2 pr-1.5 py-0.5 rounded-full bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] text-[10.5px] font-semibold"
                                 >
                                     <Tag className="w-2.5 h-2.5" />
                                     {item.name}
@@ -316,7 +316,7 @@ export function MetaTargetingPicker({
             <label className="flex items-start justify-between gap-3 pt-1.5 border-t border-slate-200/80 cursor-pointer">
                 <div className="min-w-0">
                     <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-[#1D4ED8]" />
+                        <Sparkles className="w-3 h-3 text-[#0176D3]" />
                         Advantage+ Audience (expansión inteligente de Meta)
                     </div>
                     <p className="text-[10px] text-slate-500">
@@ -329,7 +329,7 @@ export function MetaTargetingPicker({
                     type="checkbox"
                     checked={value.advantageAudience}
                     onChange={(e) => onChange({ ...value, advantageAudience: e.target.checked })}
-                    className="mt-1 h-4 w-4 rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                    className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0176D3] focus:ring-[#0176D3]"
                 />
             </label>
         </div>

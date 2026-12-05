@@ -71,7 +71,7 @@ function ToggleSwitch({
             aria-label={label}
             onClick={() => onChange(!checked)}
             className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                checked ? 'bg-[#1D4ED8]' : 'bg-slate-200'
+                checked ? 'bg-[#0176D3]' : 'bg-slate-200'
             }`}
         >
             <span
@@ -141,7 +141,7 @@ function extractSheetPainLabel(lead: PendingSheetLead): string {
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
     draft_pending: { label: 'Borrador', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-    active: { label: 'Activo', cls: 'bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]' },
+    active: { label: 'Activo', cls: 'bg-[#EEF5FC] text-[#0176D3] border-[#C6DEF7]' },
     paused: { label: 'Pausado', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
     handed_off: { label: 'En asesor', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
     demo_booked: { label: 'Demo agendada', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -683,7 +683,7 @@ export default function LeadQualifierConfig() {
         return (
             <div className="p-8 flex items-center justify-center min-h-[420px]">
                 <div className="flex items-center gap-3 text-slate-500 text-sm font-medium">
-                    <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+                    <Loader2 className="w-5 h-5 animate-spin text-[#0176D3]" />
                     <span>Cargando…</span>
                 </div>
             </div>
@@ -744,7 +744,7 @@ export default function LeadQualifierConfig() {
                 <div className="space-y-1">
                     <Link
                         to="/leads"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#1D4ED8] transition"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#0176D3] transition"
                     >
                         <ArrowLeft className="w-3.5 h-3.5" /> Prospectos
                     </Link>
@@ -779,7 +779,7 @@ export default function LeadQualifierConfig() {
                         type="button"
                         onClick={handleSaveConfig}
                         disabled={saving}
-                        className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold px-4 h-9 rounded-xl shadow-xs"
+                        className="bg-[#032D60] hover:bg-[#022249] text-white text-xs font-semibold px-4 h-9 rounded-xl shadow-xs"
                     >
                         {saving ? (
                             <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
@@ -802,8 +802,8 @@ export default function LeadQualifierConfig() {
                             onClick={() => setActiveTab(tab.id)}
                             className={`pb-3 text-sm whitespace-nowrap border-b-2 transition inline-flex items-center gap-1.5 ${
                                 active
-                                    ? 'border-[#1D4ED8] text-slate-900 font-semibold'
-                                    : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'
+                                    ? 'border-[#0176D3] text-[#032D60] font-semibold'
+                                    : 'border-transparent text-slate-500 hover:text-[#032D60] font-medium'
                             }`}
                         >
                             <span>{tab.label}</span>
@@ -862,7 +862,7 @@ export default function LeadQualifierConfig() {
                                     onClick={() => setConfig({ ...config, mode: 'auto' })}
                                     className={`px-3 py-1.5 rounded-lg font-medium transition ${
                                         config.mode === 'auto'
-                                            ? 'bg-white text-[#1D4ED8] shadow-xs font-semibold'
+                                            ? 'bg-white text-[#0176D3] shadow-xs font-semibold'
                                             : 'text-slate-500 hover:text-slate-800'
                                     }`}
                                 >
@@ -903,7 +903,7 @@ export default function LeadQualifierConfig() {
                                     <button
                                         type="button"
                                         onClick={() => setActiveTab('followups')}
-                                        className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                                        className="text-[11px] font-medium text-[#0176D3] hover:underline"
                                     >
                                         Configurar ›
                                     </button>
@@ -959,7 +959,7 @@ export default function LeadQualifierConfig() {
                                                         },
                                                     })
                                                 }
-                                                className="accent-[#1D4ED8]"
+                                                className="accent-[#0176D3]"
                                             />
                                             Incluir sábados
                                         </label>
@@ -1133,7 +1133,7 @@ export default function LeadQualifierConfig() {
                                                         onClick={() => handleToggleSource(item.key)}
                                                         className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition ${
                                                             checked
-                                                                ? 'bg-[#EEF2FF] border-[#C7D2FE] text-[#1D4ED8]'
+                                                                ? 'bg-[#EEF5FC] border-[#C6DEF7] text-[#0176D3]'
                                                                 : 'bg-white border-slate-200 text-slate-500'
                                                         }`}
                                                     >
@@ -1196,13 +1196,13 @@ export default function LeadQualifierConfig() {
                                                 className={`w-2.5 h-2.5 rounded-full border shrink-0 relative z-10 ${dotCls}`}
                                             />
                                             <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-slate-900 group-hover:text-[#1D4ED8] transition">
+                                                <p className="text-xs font-semibold text-slate-900 group-hover:text-[#0176D3] transition">
                                                     {step.title}
                                                 </p>
                                                 <p className="text-[11px] text-slate-500 truncate">{step.detail}</p>
                                             </div>
                                         </div>
-                                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#1D4ED8] shrink-0 transition" />
+                                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#0176D3] shrink-0 transition" />
                                     </button>
                                 );
                             })}
@@ -1266,7 +1266,7 @@ export default function LeadQualifierConfig() {
                                         <button
                                             type="button"
                                             onClick={openScheduleEditor}
-                                            className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                                            className="text-[11px] font-medium text-[#0176D3] hover:underline"
                                         >
                                             Cambiar
                                         </button>
@@ -1299,7 +1299,7 @@ export default function LeadQualifierConfig() {
                                         <button
                                             type="button"
                                             onClick={openScheduleEditor}
-                                            className="text-[11px] font-medium text-[#1D4ED8] hover:underline"
+                                            className="text-[11px] font-medium text-[#0176D3] hover:underline"
                                         >
                                             Cambiar
                                         </button>
@@ -1404,7 +1404,7 @@ export default function LeadQualifierConfig() {
                                 <button
                                     type="button"
                                     onClick={() => setConfig({ ...config, followup_prompt: DEFAULT_FOLLOWUP_PROMPT })}
-                                    className="text-xs font-medium text-[#1D4ED8] hover:underline"
+                                    className="text-xs font-medium text-[#0176D3] hover:underline"
                                 >
                                     Restaurar
                                 </button>
@@ -1413,7 +1413,7 @@ export default function LeadQualifierConfig() {
                                 rows={6}
                                 value={config.followup_prompt}
                                 onChange={(e) => setConfig({ ...config, followup_prompt: e.target.value })}
-                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#1D4ED8]/15 focus:border-[#1D4ED8] outline-none"
+                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
                             />
                         </div>
                     </div>
@@ -1464,7 +1464,7 @@ export default function LeadQualifierConfig() {
                                 type="button"
                                 onClick={handleSimulateFollowup}
                                 disabled={fuSimLoading}
-                                className="w-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-9 rounded-xl"
+                                className="w-full bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold h-9 rounded-xl"
                             >
                                 {fuSimLoading ? (
                                     <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
@@ -1476,7 +1476,7 @@ export default function LeadQualifierConfig() {
 
                             {fuSimResult && (
                                 <div className="space-y-2">
-                                    <div className="p-3.5 rounded-xl bg-[#F5F8FD] border border-[#C7D2FE]/80 text-xs text-slate-900 whitespace-pre-wrap leading-relaxed">
+                                    <div className="p-3.5 rounded-xl bg-[#F5F8FD] border border-[#C6DEF7]/80 text-xs text-slate-900 whitespace-pre-wrap leading-relaxed">
                                         {fuSimResult.reply}
                                     </div>
                                     <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -1589,7 +1589,7 @@ export default function LeadQualifierConfig() {
                             <Button
                                 type="button"
                                 onClick={handleAddPlaybook}
-                                className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold px-3.5 h-8 rounded-xl"
+                                className="bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold px-3.5 h-8 rounded-xl"
                             >
                                 <Plus className="w-4 h-4 mr-1" /> Agregar argumento
                             </Button>
@@ -1609,7 +1609,7 @@ export default function LeadQualifierConfig() {
                                     rows={5}
                                     value={config.first_touch_template}
                                     onChange={(e) => setConfig({ ...config, first_touch_template: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#1D4ED8]/15 focus:border-[#1D4ED8] outline-none"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
                                 />
                                 <div className="rounded-xl bg-[#F5F8FD] border border-slate-200/80 p-3.5 space-y-1">
                                     <div className="text-[11px] font-medium text-slate-500">Vista previa</div>
@@ -1625,7 +1625,7 @@ export default function LeadQualifierConfig() {
                                     rows={12}
                                     value={config.system_prompt}
                                     onChange={(e) => setConfig({ ...config, system_prompt: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#1D4ED8]/15 focus:border-[#1D4ED8] outline-none"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
                                 />
                             </div>
                         </div>
@@ -1708,7 +1708,7 @@ export default function LeadQualifierConfig() {
                                                 value={pb.product_hint}
                                                 onChange={(e) => handleUpdatePlaybook(idx, { product_hint: e.target.value })}
                                                 placeholder="ERP / SIPLE"
-                                                className="w-20 text-center font-semibold text-[11px] text-[#1D4ED8] bg-[#EEF2FF] border border-[#C7D2FE] rounded-lg px-2 py-1.5"
+                                                className="w-20 text-center font-semibold text-[11px] text-[#0176D3] bg-[#EEF5FC] border border-[#C6DEF7] rounded-lg px-2 py-1.5"
                                             />
                                         </div>
                                         <button
@@ -1803,14 +1803,14 @@ export default function LeadQualifierConfig() {
                                             is_active: true,
                                         })
                                     }
-                                    className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-8 px-3.5 rounded-xl"
+                                    className="bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold h-8 px-3.5 rounded-xl"
                                 >
                                     <Plus className="w-4 h-4 mr-1" /> Nueva regla
                                 </Button>
                             </div>
 
                             {editingRule && (
-                                <div className="border border-[#C7D2FE] bg-[#F5F8FD] rounded-2xl p-4 space-y-3">
+                                <div className="border border-[#C6DEF7] bg-[#F5F8FD] rounded-2xl p-4 space-y-3">
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                         <div>
                                             <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -1887,7 +1887,7 @@ export default function LeadQualifierConfig() {
                                                                             : [...cur, m.id];
                                                                         setEditingRule({ ...editingRule, assignee_user_ids: next });
                                                                     }}
-                                                                    className="accent-[#1D4ED8]"
+                                                                    className="accent-[#0176D3]"
                                                                 />
                                                                 <span className="font-medium text-slate-800">
                                                                     {m.full_name || m.email}
@@ -1925,7 +1925,7 @@ export default function LeadQualifierConfig() {
                                                                             : [...cur, m.id];
                                                                         setEditingRule({ ...editingRule, notify_extra_user_ids: next });
                                                                     }}
-                                                                    className="accent-[#1D4ED8]"
+                                                                    className="accent-[#0176D3]"
                                                                 />
                                                                 <span className="font-medium text-slate-800">
                                                                     {m.full_name || m.email}
@@ -1954,7 +1954,7 @@ export default function LeadQualifierConfig() {
                                             type="button"
                                             onClick={handleSaveRule}
                                             disabled={savingRule}
-                                            className="bg-[#1D4ED8] text-white text-xs font-semibold h-8 px-4 rounded-xl"
+                                            className="bg-[#0176D3] text-white text-xs font-semibold h-8 px-4 rounded-xl"
                                         >
                                             {savingRule ? 'Guardando...' : 'Guardar'}
                                         </Button>
@@ -1984,7 +1984,7 @@ export default function LeadQualifierConfig() {
                                                 <div className="space-y-1">
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                         <span className="text-xs font-semibold text-slate-900">{r.name}</span>
-                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#EEF2FF] text-[#1D4ED8]">
+                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#EEF5FC] text-[#0176D3]">
                                                             {prod ? prod.name : 'Todos'}
                                                         </span>
                                                         <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">
@@ -2022,7 +2022,7 @@ export default function LeadQualifierConfig() {
                         <div className="bg-white border border-slate-200/75 rounded-2xl p-6 space-y-3">
                             <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                                    <Calendar className="w-4 h-4 text-[#1D4ED8]" />
+                                    <Calendar className="w-4 h-4 text-[#0176D3]" />
                                     <span>Calendario y prioridad</span>
                                     <InfoHint
                                         align="left"
@@ -2061,12 +2061,16 @@ export default function LeadQualifierConfig() {
                     <div className="lg:col-span-5 bg-white border border-slate-200/75 rounded-2xl divide-y divide-slate-100">
                         <div className="p-6 space-y-3">
                             <div className="flex items-center gap-2">
-                                <Bell className="w-4 h-4 text-[#1D4ED8]" />
+                                <Bell className="w-4 h-4 text-[#0176D3]" />
                                 <h2 className="text-sm font-semibold text-slate-900">Alertas al equipo</h2>
                                 <InfoHint
                                     align="right"
-                                    text="Avisa por WhatsApp privado del asesor y campana del CRM cuando se agenda una demo o un prospecto pide hablar con una persona."
+                                    text="Avisa por WhatsApp privado del asesor y campana del CRM cuando se agenda una demo, un prospecto pide video/información o solicita hablar con una persona. Los escalamientos siempre incluyen copia a los administradores activos."
                                 />
+                            </div>
+
+                            <div className="rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] px-3 py-2 text-[11px] text-[#032D60] leading-snug">
+                                <span className="font-semibold">Escalamiento protegido:</span> pedidos de video/material y alertas de fricción pausan la IA y notifican al asesor, al respaldo SLA y a todos los administradores activos (sin duplicar WhatsApp).
                             </div>
 
                             <div className="space-y-2.5 text-xs">
@@ -2098,7 +2102,7 @@ export default function LeadQualifierConfig() {
                                                 notify_channels: { ...config.notify_channels, whatsapp: e.target.checked },
                                             })
                                         }
-                                        className="accent-[#1D4ED8]"
+                                        className="accent-[#0176D3]"
                                     />
                                     WhatsApp
                                 </label>
@@ -2112,7 +2116,7 @@ export default function LeadQualifierConfig() {
                                                 notify_channels: { ...config.notify_channels, crm_alert: e.target.checked },
                                             })
                                         }
-                                        className="accent-[#1D4ED8]"
+                                        className="accent-[#0176D3]"
                                     />
                                     Campana CRM
                                 </label>
@@ -2145,7 +2149,7 @@ export default function LeadQualifierConfig() {
                                                     setQuickPhone(selectedTestAdvisor.phone || '');
                                                     setEditingPhone(true);
                                                 }}
-                                                className="font-medium text-[#1D4ED8] hover:underline"
+                                                className="font-medium text-[#0176D3] hover:underline"
                                             >
                                                 Editar
                                             </button>
@@ -2192,7 +2196,7 @@ export default function LeadQualifierConfig() {
                                                 type="button"
                                                 onClick={handleSaveQuickPhone}
                                                 disabled={savingPhone || !quickPhone.trim()}
-                                                className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-7 px-3 rounded-lg shrink-0"
+                                                className="bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold h-7 px-3 rounded-lg shrink-0"
                                             >
                                                 {savingPhone ? (
                                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2233,7 +2237,7 @@ export default function LeadQualifierConfig() {
 
                                 <p className="text-[11px] text-slate-400">
                                     ¿Cambiar el nombre de un asesor?{' '}
-                                    <Link to="/company/team" className="text-[#1D4ED8] hover:underline font-medium">
+                                    <Link to="/company/team" className="text-[#0176D3] hover:underline font-medium">
                                         Ir a Equipo
                                     </Link>
                                 </p>
@@ -2345,7 +2349,7 @@ export default function LeadQualifierConfig() {
                                         <button
                                             type="button"
                                             onClick={handleSelectAllFilteredSheetLeads}
-                                            className="font-medium text-[#1D4ED8] hover:underline"
+                                            className="font-medium text-[#0176D3] hover:underline"
                                         >
                                             {selectableFilteredIds.length > 0 &&
                                             selectableFilteredIds.every((id) => selectedSheetLeadIds.includes(id))
@@ -2366,7 +2370,7 @@ export default function LeadQualifierConfig() {
                                                         !hasPhone
                                                             ? 'opacity-55 bg-slate-50 border-slate-200 cursor-not-allowed'
                                                             : checked
-                                                            ? 'bg-[#EEF2FF]/60 border-[#1D4ED8]/40 cursor-pointer'
+                                                            ? 'bg-[#EEF5FC]/60 border-[#0176D3]/40 cursor-pointer'
                                                             : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
                                                     }`}
                                                 >
@@ -2375,7 +2379,7 @@ export default function LeadQualifierConfig() {
                                                         disabled={!hasPhone}
                                                         checked={checked}
                                                         onChange={() => handleToggleSelectSheetLead(lead.id)}
-                                                        className="mt-0.5 w-3.5 h-3.5 accent-[#1D4ED8]"
+                                                        className="mt-0.5 w-3.5 h-3.5 accent-[#0176D3]"
                                                     />
                                                     <div className="flex-1 min-w-0">
                                                         <div className="flex items-center justify-between gap-1.5">
@@ -2478,7 +2482,7 @@ export default function LeadQualifierConfig() {
                                                             </span>
                                                         )}
                                                         {(Number(s.followup_count) || 0) > 0 && (
-                                                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-medium bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]">
+                                                            <span className="px-2 py-0.5 rounded-full border text-[10px] font-medium bg-[#EEF5FC] text-[#0176D3] border-[#C6DEF7]">
                                                                 Seg. {s.followup_count}/{config.followup_max_attempts}
                                                             </span>
                                                         )}
@@ -2494,7 +2498,7 @@ export default function LeadQualifierConfig() {
                                                         </span>
                                                         <Link
                                                             to={`/leads?lead=${s.lead_id}`}
-                                                            className="p-1 rounded-lg border border-slate-200 text-slate-500 hover:text-[#1D4ED8]"
+                                                            className="p-1 rounded-lg border border-slate-200 text-slate-500 hover:text-[#0176D3]"
                                                             title="Abrir ficha"
                                                         >
                                                             <ExternalLink className="w-3.5 h-3.5" />
@@ -2638,7 +2642,7 @@ export default function LeadQualifierConfig() {
                                     onClick={() => setSimTimeMode('night')}
                                     className={`px-2.5 py-1 rounded-lg font-medium transition ${
                                         simTimeMode === 'night'
-                                            ? 'bg-[#EEF2FF] text-[#1D4ED8] font-semibold'
+                                            ? 'bg-[#EEF5FC] text-[#0176D3] font-semibold'
                                             : 'text-slate-500'
                                     }`}
                                 >
@@ -2697,7 +2701,7 @@ export default function LeadQualifierConfig() {
                                 type="button"
                                 onClick={() => handleRunSimulation()}
                                 disabled={simRunning}
-                                className="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold h-8 px-3.5 rounded-xl"
+                                className="bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold h-8 px-3.5 rounded-xl"
                             >
                                 {simRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Probar'}
                             </Button>
@@ -2715,7 +2719,7 @@ export default function LeadQualifierConfig() {
                                         className={`p-2.5 rounded-xl whitespace-pre-wrap ${
                                             line.startsWith('Prospecto:')
                                                 ? 'bg-white border border-slate-200 text-slate-800 ml-6'
-                                                : 'bg-[#EEF2FF] border border-[#C7D2FE] text-slate-900 mr-6'
+                                                : 'bg-[#EEF5FC] border border-[#C6DEF7] text-slate-900 mr-6'
                                         }`}
                                     >
                                         {line}

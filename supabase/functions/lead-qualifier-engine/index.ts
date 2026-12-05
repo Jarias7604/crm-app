@@ -12,7 +12,10 @@ import {
   DEFAULT_TZ,
   SILENT_FOLLOWUP_MAX_PER_RUN,
   buildAdvisorWhatsAppAlert,
+  buildConsultativeEscalationReply,
   calculateOpenAiCostUsd,
+  countPreviousSlotOffers,
+  detectAsyncMaterialOrFrictionIntent,
   detectExplicitHandoffIntent,
   evaluateFollowupAntiBanGate,
   evaluateSilentFollowupEligibility,
@@ -20,6 +23,7 @@ import {
   filterPersonalBusyGoogleEvents,
   generateAvailableDemoSlots,
   getZonedParts,
+  isExplicitScheduleRequest,
   isGoogleSheetsLead,
   isWithinBusinessHours,
   matchPainPlaybook,
@@ -29,6 +33,7 @@ import {
   renderFirstTouchMessage,
   resolveWaSessionStateFromBridge,
   selectNextAdvisorFromRules,
+  type AdvisorAlertEventType,
   type BusinessHoursConfig,
   type DemoSlot,
   type PainPlaybook,
@@ -649,7 +654,7 @@ async function notifyAdvisors(
   supabase: any,
   cfg: NormalizedConfig,
   input: {
-    eventType: 'urgent_intake' | 'handoff_human' | 'demo_booked' | 'sla_escalation' | 'followup_exhausted';
+    eventType: AdvisorAlertEventType;
     lead: any;
     diagnostic: ReturnType<typeof extractLeadDiagnostic>;
     recipientIds: string[];
@@ -674,7 +679,9 @@ async function notifyAdvisors(
     (cfg.notify_advisors_24_7 ||
       withinHours ||
       input.eventType === 'sla_escalation' ||
-      input.eventType === 'followup_exhausted');
+      input.eventType === 'followup_exhausted' ||
+      input.eventType === 'friction_alert' ||
+      input.eventType === 'async_material_request');
 
   const waText = buildAdvisorWhatsAppAlert({
     eventType: input.eventType,
@@ -695,9 +702,11 @@ async function notifyAdvisors(
     crmBaseUrl: cfg.crm_base_url,
   });
 
-  const titleByEvent = {
+  const titleByEvent: Record<AdvisorAlertEventType, string> = {
     urgent_intake: `🔥 Lead caliente: ${input.lead.name}`,
     handoff_human: `🙋 Lead pide asesor humano: ${input.lead.name}`,
+    async_material_request: `🎬 Lead pide video/info antes de demo: ${input.lead.name}`,
+    friction_alert: `⚠️ Alerta fricción — atender lead: ${input.lead.name}`,
     demo_booked: `📅 Demo agendada (${input.demoSlotLabel || 'Meet'}): ${input.lead.name}`,
     sla_escalation: `⏱️ SLA sin respuesta (${input.advisorName || 'Asesor'}): ${input.lead.name}`,
     followup_exhausted: `🔔 Seguimiento IA completado (${input.lead.name}): requiere llamada`,
@@ -705,6 +714,7 @@ async function notifyAdvisors(
 
   let whatsappCount = 0;
   let crmCount = 0;
+  const sentWaPhones = new Set<string>();
 
   for (const prof of profiles || []) {
     if (prof.is_active === false) continue;
@@ -732,8 +742,12 @@ async function notifyAdvisors(
     }
 
     if (allowWhatsApp && prof.phone) {
-      const res = await enqueueDirectAdvisorWhatsApp(supabase, cfg.company_id, prof.phone, waText, input.actorUserId);
-      if (res.sent) whatsappCount++;
+      const digits = normalizeWaDigits(prof.phone);
+      if (digits && !sentWaPhones.has(digits)) {
+        sentWaPhones.add(digits);
+        const res = await enqueueDirectAdvisorWhatsApp(supabase, cfg.company_id, prof.phone, waText, input.actorUserId);
+        if (res.sent) whatsappCount++;
+      }
     }
   }
 
@@ -1024,6 +1038,11 @@ async function callQualifierOpenAi(input: {
       ].join('\n')
     : '';
 
+  const prevSlotsOfferedCount = countPreviousSlotOffers(input.historyLines);
+  const userExplicitlyAskedSchedule = isExplicitScheduleRequest(input.incomingMessage);
+  const shortNumericOrMinimalReply =
+    input.incomingMessage.trim().length <= 18 && !userExplicitlyAskedSchedule;
+
   const systemContent = [
     input.cfg.system_prompt,
     '',
@@ -1035,14 +1054,21 @@ async function callQualifierOpenAi(input: {
     'HORARIOS REALES DISPONIBLES PARA DEMO POR GOOGLE MEET:',
     slotsText || 'Sin horarios automáticos disponibles (ofrece pasar a asesor humano).',
     '',
-    'REGLAS ESTRICTAS DE RESPUESTA:',
+    'REGLAS ESTRICTAS DE PSICOLOGÍA CONSULTIVA Y CERO INSISTENCIA:',
     '- Responde SIEMPRE en JSON válido con exactamente estas claves:',
     '  {"reply": string, "action": "continue"|"offer_slots"|"book_demo"|"handoff_human"|"close_not_interested", "selected_slot_index": number|null, "detected_pain": string|null, "detected_volume": string|null, "summary_for_advisor": string}',
-    '- Usa "offer_slots" e incluye las opciones numeradas 1, 2, 3 tal cual aparecen arriba cuando el lead ya esté interesado en ver el sistema.',
+    `- ESTADO DE HORARIOS YA OFRECIDOS EN ESTE CHAT: ${prevSlotsOfferedCount} vez/veces.`,
+    prevSlotsOfferedCount >= 1 && !userExplicitlyAskedSchedule
+      ? '- PROHIBICIÓN ABSOLUTA: Ya ofreciste horarios antes en esta conversación. NO vuelvas a pegar opciones "1) ... 2) ... 3) ..." ni uses "offer_slots". Escucha lo que pidió el prospecto; si quiere material/video o duda de agendar, valida con empatía y usa "handoff_human".'
+      : '- Usa "offer_slots" e incluye las opciones numeradas 1, 2, 3 SOLO cuando ya entendiste el dolor real del prospecto Y él mostró disposición para ver una demo en vivo (o pidió horarios explícitamente).',
+    shortNumericOrMinimalReply && prevSlotsOfferedCount === 0
+      ? '- DESCUBRIMIENTO ANTES DE VENDER: El prospecto acaba de responder muy breve (ej. una cantidad). NO lances demo ni horarios todavía. Usa "continue", valida su dato y haz UNA sola pregunta astuta y cercana para descubrir qué dolor o reto operativo quieren resolver primero.'
+      : '- Antes de proponer demo, demuestra que escuchaste su dolor real conectándolo en 1 frase con cómo nuestro sistema le quita ese problema.',
+    '- NUNCA discutas con "Sin embargo, lo mejor es una demo en vivo". Si pide video/info/brochure primero, dice estar muy ocupado o debe revisarlo con socios: acepta con amabilidad, pregunta qué 2–3 áreas puntuales quiere ver para enfocar el material y usa "handoff_human".',
     '- Usa "book_demo" y coloca selected_slot_index (1, 2 o 3) SOLO cuando el prospecto haya elegido o confirmado uno de los horarios ofrecidos.',
-    '- Usa "handoff_human" si pide hablar con una persona, pide llamada inmediata, pide contrato o muestra frustración.',
-    '- Si el mensaje parece un saludo automático de WhatsApp Business (ej. "Gracias por comunicarte con... ¿Cómo podemos ayudarte?"), responde breve en 1–2 líneas reiterando que le escribes por su registro reciente en Arias Defense sobre su punto de mejora y pregunta con quién coordinar la demo.',
-    '- Mensaje breve, humano, máximo 4 líneas en WhatsApp.',
+    '- Usa "handoff_human" si pide hablar con una persona, pide llamada inmediata, pide video/material previo, pide contrato o muestra cualquier señal de fricción/molestia.',
+    '- Si el mensaje parece un saludo automático de WhatsApp Business (ej. "Gracias por comunicarte con... ¿Cómo podemos ayudarte?"), responde breve en 1–2 líneas reiterando que le escribes por su registro reciente en Arias Defense sobre su punto de mejora y pregunta qué reto puntual les gustaría resolver primero.',
+    '- Mensaje breve, cálido, humano, máximo 4 líneas en WhatsApp y máximo 1 pregunta por mensaje.',
   ].join('\n');
 
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -1335,18 +1361,21 @@ async function executeHandoff(
     turnCount: number;
     sendWhatsAppReply: boolean;
     waMessageId?: string | null;
+    customReply?: string | null;
+    eventType?: AdvisorAlertEventType;
   },
 ) {
   const picked = await pickAdvisorForLead(supabase, cfg.company_id, input.lead, true);
   const firstName = extractLeadFirstName(input.lead.name) || '';
   const withinHours = isWithinBusinessHours(new Date(), cfg.business_hours, cfg.timezone);
   const replyTemplate = withinHours ? cfg.handoff_reply_business_hours : cfg.handoff_reply_after_hours;
-  const replyMsg = replyTemplate
+  const fallbackReply = replyTemplate
     .replace(/\{nombre\}/gi, firstName)
     .replace(/\{asesor\}/gi, picked.advisorName || 'un asesor comercial')
     .replace(/\s+,/g, ',')
     .replace(/\s{2,}/g, ' ')
     .trim();
+  const replyMsg = (input.customReply && input.customReply.trim()) ? input.customReply.trim() : fallbackReply;
 
   let metaPatch: Record<string, any> = {
     ai_qualifier_active: false,
@@ -1371,6 +1400,13 @@ async function executeHandoff(
 
   const now = new Date();
   const deadline = new Date(now.getTime() + cfg.sla_escalation_minutes * 60_000);
+  const alertEvent: AdvisorAlertEventType = input.eventType || 'handoff_human';
+  const notePrefix =
+    alertEvent === 'async_material_request'
+      ? '🎬 Pide video/info previa'
+      : alertEvent === 'friction_alert'
+        ? '⚠️ Alerta fricción'
+        : '🙋 Pide asesor';
 
   if (picked.advisorId) {
     await supabase
@@ -1378,7 +1414,7 @@ async function executeHandoff(
       .update({
         assigned_to: picked.advisorId,
         assigned_at: now.toISOString(),
-        next_action_notes: `🙋 Pide asesor (${picked.advisorName}): ${input.summary || input.reason}`,
+        next_action_notes: `${notePrefix} (${picked.advisorName}): ${input.summary || input.reason}`,
       })
       .eq('id', input.lead.id);
   }
@@ -1403,9 +1439,22 @@ async function executeHandoff(
   );
 
   if (cfg.notify_on_handoff) {
-    const targets = [picked.advisorId, ...picked.extraIds].filter(Boolean) as string[];
+    // Always include assigned advisor, rule extra recipients, SLA backup, and active company_admins
+    const { data: companyAdmins } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('company_id', cfg.company_id)
+      .eq('is_active', true)
+      .eq('role', 'company_admin');
+    const adminIds = (companyAdmins || []).map((a: any) => String(a.id)).filter(Boolean);
+    const targets = [
+      picked.advisorId,
+      ...picked.extraIds,
+      cfg.sla_backup_user_id,
+      ...adminIds,
+    ].filter(Boolean) as string[];
     await notifyAdvisors(supabase, cfg, {
-      eventType: 'handoff_human',
+      eventType: alertEvent,
       lead: input.lead,
       diagnostic: input.diagnostic,
       recipientIds: targets,
@@ -1879,7 +1928,7 @@ Deno.serve(async (req: Request) => {
       let q = supabase
         .from('lead_qualifier_sessions')
         .select('*, leads(*)')
-        .eq('status', 'handed_off')
+        .in('status', ['handed_off', 'max_turns'])
         .is('sla_escalated_at', null)
         .lte('sla_deadline_at', nowIso)
         .limit(30);
@@ -2353,11 +2402,30 @@ async function enrollSingleLead(
       }
 
       const handoffCheck = detectExplicitHandoffIntent(incoming, cfg.handoff_keywords);
-      if (handoffCheck.isHandoff) {
+      const asyncOrFrictionSim = detectAsyncMaterialOrFrictionIntent(incoming);
+      if (handoffCheck.isHandoff || asyncOrFrictionSim.kind !== 'none') {
         const picked = await pickAdvisorForLead(supabase, companyId, simLead);
         const firstName = extractLeadFirstName(simLead.name);
         const tpl = withinHours ? cfg.handoff_reply_business_hours : cfg.handoff_reply_after_hours;
-        const reply = tpl.replace(/\{nombre\}/gi, firstName).replace(/\{asesor\}/gi, picked.advisorName || 'nuestro asesor').replace(/\s+,/g, ',');
+        const reply =
+          asyncOrFrictionSim.kind !== 'none'
+            ? buildConsultativeEscalationReply({
+                kind: asyncOrFrictionSim.kind,
+                leadName: simLead.name,
+                advisorName: picked.advisorName,
+                playbook: pb,
+                mentionsPartners: asyncOrFrictionSim.mentionsPartners,
+              })
+            : tpl
+                .replace(/\{nombre\}/gi, firstName)
+                .replace(/\{asesor\}/gi, picked.advisorName || 'nuestro asesor')
+                .replace(/\s+,/g, ',');
+        const simEventType: AdvisorAlertEventType =
+          asyncOrFrictionSim.kind === 'friction_or_decline'
+            ? 'friction_alert'
+            : asyncOrFrictionSim.kind === 'async_material_request'
+              ? 'async_material_request'
+              : 'handoff_human';
         return json({
           ok: true,
           simulation: {
@@ -2367,15 +2435,15 @@ async function enrollSingleLead(
             matched_playbook: pb?.label || null,
             reply,
             action: 'handoff_human',
-            handoff_reason: handoffCheck.reason,
+            handoff_reason: asyncOrFrictionSim.reason || handoffCheck.reason,
             assigned_advisor: picked.advisorName,
             advisor_alert_preview: buildAdvisorWhatsAppAlert({
-              eventType: 'handoff_human',
+              eventType: simEventType,
               lead: simLead,
               painText: diag.painText,
               urgencyText: diag.urgencyText,
               roleTitle: diag.roleTitle,
-              summary: handoffCheck.reason,
+              summary: asyncOrFrictionSim.reason || handoffCheck.reason,
               crmBaseUrl: cfg.crm_base_url,
             }),
             offered_slots: [],
@@ -2643,7 +2711,38 @@ async function enrollSingleLead(
         });
       }
 
-      // 1. Check explicit handoff keywords FIRST (deterministic zero-delay escalation)
+      // 1. Check explicit handoff keywords OR async-video/friction signals FIRST (zero-insistence deterministic escalation)
+      const asyncOrFriction = detectAsyncMaterialOrFrictionIntent(incomingText);
+      if (asyncOrFriction.kind !== 'none') {
+        const pickedPreview = await pickAdvisorForLead(supabase, companyId, lead, false);
+        const consultativeReply = buildConsultativeEscalationReply({
+          kind: asyncOrFriction.kind,
+          leadName: lead.name,
+          advisorName: pickedPreview.advisorName,
+          playbook,
+          mentionsPartners: asyncOrFriction.mentionsPartners,
+        });
+        const handoff = await executeHandoff(supabase, cfg, {
+          lead,
+          ticketId,
+          diagnostic,
+          reason: asyncOrFriction.reason || 'Requiere atención personalizada',
+          summary: `${asyncOrFriction.reason || 'Escalado'}. Mensaje del lead: "${incomingText.slice(0, 180)}"`,
+          turnCount: currentTurns + 1,
+          sendWhatsAppReply: true,
+          waMessageId,
+          customReply: consultativeReply,
+          eventType: asyncOrFriction.kind === 'friction_or_decline' ? 'friction_alert' : 'async_material_request',
+        });
+        return json({
+          ok: true,
+          handled: true,
+          action: 'handoff_human',
+          reply_text: handoff.replyMsg,
+          ticket_meta_patch: handoff.metaPatch,
+        });
+      }
+
       const handoffIntent = detectExplicitHandoffIntent(incomingText, cfg.handoff_keywords);
       if (handoffIntent.isHandoff) {
         const handoff = await executeHandoff(supabase, cfg, {
@@ -2733,11 +2832,12 @@ async function enrollSingleLead(
           lead,
           ticketId,
           diagnostic,
-          reason: 'IA detectó intención de hablar con humano / cierre',
+          reason: 'IA detectó intención de hablar con humano / material personalizado',
           summary: aiOut.summary_for_advisor || incomingText.slice(0, 160),
           turnCount: currentTurns + 1,
           sendWhatsAppReply: true,
           waMessageId,
+          customReply: aiOut.reply && aiOut.reply.length >= 25 ? aiOut.reply : null,
         });
         return json({
           ok: true,
@@ -2913,6 +3013,42 @@ async function enrollSingleLead(
           action: 'close_not_interested',
           reply_text: replyMsg,
           ticket_meta_patch: sent.metaPatch,
+        });
+      }
+
+      // Post-LLM anti-slot-spam circuit breaker: NEVER repeat numbered slots twice in a row when the lead did not ask to schedule
+      const prevSlotOffersInChat = countPreviousSlotOffers(historyLines);
+      const looksLikeSlotSpam =
+        prevSlotOffersInChat >= 1 &&
+        !isExplicitScheduleRequest(incomingText) &&
+        (aiOut.action === 'offer_slots' || (/\b1\)\s+/.test(aiOut.reply) && /\b2\)\s+/.test(aiOut.reply)));
+      if (looksLikeSlotSpam) {
+        const pickedPreview = await pickAdvisorForLead(supabase, companyId, lead, false);
+        const safeReply = buildConsultativeEscalationReply({
+          kind: 'async_material_request',
+          leadName: lead.name,
+          advisorName: pickedPreview.advisorName,
+          playbook,
+          mentionsPartners: /\bsocios?\b/i.test(incomingText),
+        });
+        const handoff = await executeHandoff(supabase, cfg, {
+          lead,
+          ticketId,
+          diagnostic,
+          reason: 'Anti-insistencia: evitó repetir horarios y escaló a asesor para atención personalizada',
+          summary: aiOut.summary_for_advisor || `Último mensaje del lead: "${incomingText.slice(0, 160)}"`,
+          turnCount: currentTurns + 1,
+          sendWhatsAppReply: true,
+          waMessageId,
+          customReply: safeReply,
+          eventType: 'async_material_request',
+        });
+        return json({
+          ok: true,
+          handled: true,
+          action: 'handoff_human',
+          reply_text: handoff.replyMsg,
+          ticket_meta_patch: handoff.metaPatch,
         });
       }
 

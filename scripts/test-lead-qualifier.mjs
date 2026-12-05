@@ -583,3 +583,154 @@ test('17. evaluateSilentFollowupEligibility skips when last_message_from is clie
   assert.equal(replied.eligible, false);
   assert.equal(replied.reason, 'awaiting_inbound_reply_handling');
 });
+
+test('18. Detects David Mendez async video/partner requests & friction with zero false positives', () => {
+  // Exact real David Mendez transcript messages (including typos!)
+  const m1 = mod.detectAsyncMaterialOrFrictionIntent(
+    'Lo pueden enviar para que lo vea y luego los reunimos virtualmente para hablar sobre el sistema, asi me dan tiempo de asimilar el sistema y ver si es lo que necesito',
+  );
+  assert.equal(m1.kind, 'async_material_request');
+
+  const m2 = mod.detectAsyncMaterialOrFrictionIntent(
+    'Le comprendo pero como vera paso super ocupado para fijar una hora y querer en es ahora definir, yo manejo un lar de socios y habría que yo entenderlo primero para poder presentar a ellos y tomar una decisión',
+  );
+  assert.equal(m2.kind, 'async_material_request');
+  assert.equal(m2.mentionsPartners, true);
+
+  const m3 = mod.detectAsyncMaterialOrFrictionIntent(
+    'Me gustaria me.enviara el demo, si no esta en sus políticas hacerlo de esa manera, no hay pena, pero para invertir en un sistema necesito saber buen en que se invertir, le agradezco su tiempo',
+  );
+  assert.equal(m3.kind, 'async_material_request');
+
+  // Friction / refusal -> highest priority
+  const m4 = mod.detectAsyncMaterialOrFrictionIntent(
+    'Muy amable, asi no creo tomar sus servicio, gracias',
+  );
+  assert.equal(m4.kind, 'friction_or_decline');
+
+  // Normal discovery / initial interest -> MUST NOT falsely trigger handoff
+  assert.equal(mod.detectAsyncMaterialOrFrictionIntent('5').kind, 'none');
+  assert.equal(
+    mod.detectAsyncMaterialOrFrictionIntent('Quiero ver un demonio oara ver que ofrecen').kind,
+    'none',
+  );
+  assert.equal(
+    mod.detectAsyncMaterialOrFrictionIntent('Lunes a las 9am me queda perfecto').kind,
+    'none',
+  );
+});
+
+test('19. Builds warm consultative SIPLE escalation replies without slot spam or pushy phrases', () => {
+  const siplePb = mod.matchPainPlaybook(mod.DEFAULT_PAIN_PLAYBOOKS, {
+    productLabel: 'SIPLE',
+    painText: 'Lotificadoras y Cobros de Lotes',
+  });
+
+  const videoReply = mod.buildConsultativeEscalationReply({
+    kind: 'async_material_request',
+    leadName: 'David Roberto Méndez Sierra',
+    advisorName: 'Patricia Martínez',
+    playbook: siplePb,
+    mentionsPartners: true,
+  });
+  assert.ok(videoReply.includes('David'));
+  assert.ok(videoReply.includes('socios'));
+  assert.ok(videoReply.includes('video'));
+  assert.ok(videoReply.includes('lotes') || videoReply.includes('morosos'));
+  assert.ok(!/1\)|2\)|3\)|Sin embargo|demo en vivo/i.test(videoReply));
+
+  const frictionReply = mod.buildConsultativeEscalationReply({
+    kind: 'friction_or_decline',
+    leadName: 'David Méndez',
+    advisorName: 'Patricia Martínez',
+    playbook: siplePb,
+  });
+  assert.ok(frictionReply.includes('Disculpa'));
+  assert.ok(!/1\)|2\)|3\)|horario|agendar/i.test(frictionReply));
+
+  // Verify default handoff templates no longer push demo schedules
+  assert.ok(!/horario de mañana|agendar/i.test(mod.DEFAULT_HANDOFF_AFTER_HOURS_REPLY));
+  assert.ok(!/horario|agendar/i.test(mod.DEFAULT_HANDOFF_BUSINESS_REPLY));
+});
+
+test('20. Merges notify_extra_user_ids across duplicate same-scope routing rules (anti-shadowing)', () => {
+  const duplicateRules = [
+    {
+      id: 'dup-empty-rule',
+      name: 'Regla comercial principal',
+      product_id: null,
+      strategy: 'fixed',
+      assignee_user_ids: ['patricia-id'],
+      last_assigned_index: -1,
+      notify_extra_user_ids: [],
+      priority: 10,
+      is_active: true,
+    },
+    {
+      id: 'rich-rule',
+      name: 'Regla comercial principal',
+      product_id: null,
+      strategy: 'fixed',
+      assignee_user_ids: ['patricia-id'],
+      last_assigned_index: -1,
+      notify_extra_user_ids: ['jimmy-admin-id', 'jimmy-wa-id', 'grecia-id'],
+      priority: 10,
+      is_active: true,
+    },
+  ];
+  const pick = mod.selectNextAdvisorFromRules(duplicateRules, 'siple-uuid');
+  assert.equal(pick.advisorId, 'patricia-id');
+  assert.equal(pick.rule.id, 'rich-rule');
+  assert.ok(pick.notifyExtraUserIds.includes('jimmy-admin-id'));
+  assert.ok(pick.notifyExtraUserIds.includes('jimmy-wa-id'));
+  assert.ok(pick.notifyExtraUserIds.includes('grecia-id'));
+});
+
+test('21. Counts prior numbered slot offers and formats async/friction WhatsApp advisor alerts', () => {
+  const history = [
+    '🤖 IA: Hola David, ¿cuántos proyectos manejan?',
+    '👤 Lead: 5',
+    '🤖 IA: ¿Te gustaría agendar? 1) Lunes 9am 2) Lunes 11am 3) Martes 8am',
+    '👤 Lead: Prefiero un video',
+  ];
+  assert.equal(mod.countPreviousSlotOffers(history), 1);
+  assert.equal(mod.isExplicitScheduleRequest('Prefiero un video'), false);
+  assert.equal(mod.isExplicitScheduleRequest('Sí, agendemos el lunes'), true);
+
+  const asyncAlert = mod.buildAdvisorWhatsAppAlert({
+    eventType: 'async_material_request',
+    lead: { id: 'lead-1', name: 'David Méndez', company_name: 'Sierra & Ortega', phone: '+50370001111' },
+    summary: 'Pide video de SIPLE antes de reunirse con socios',
+  });
+  assert.ok(asyncAlert.includes('VIDEO / INFO'));
+
+  const frictionAlert = mod.buildAdvisorWhatsAppAlert({
+    eventType: 'friction_alert',
+    lead: { id: 'lead-1', name: 'David Méndez', company_name: 'Sierra & Ortega', phone: '+50370001111' },
+    summary: 'Se molestó por insistencia; requiere atención humana',
+  });
+  assert.ok(frictionAlert.includes('ALERTA FRICCIÓN'));
+});
+
+test('22. Static invariants: index.ts copies company_admins, deduplicates WA phones, checks max_turns SLA, and blocks slot spam', () => {
+  const idxSrc = fs.readFileSync(
+    path.resolve('supabase/functions/lead-qualifier-engine/index.ts'),
+    'utf8',
+  );
+  assert.ok(
+    idxSrc.includes("eq('role', 'company_admin')"),
+    'executeHandoff must fetch active company_admin users so admins always receive escalation alerts',
+  );
+  assert.ok(
+    idxSrc.includes('sentWaPhones'),
+    'notifyAdvisors must deduplicate WhatsApp sends by normalized phone number',
+  );
+  assert.ok(
+    idxSrc.includes(".in('status', ['handed_off', 'max_turns'])"),
+    'check_sla_escalations must monitor both handed_off and max_turns sessions',
+  );
+  assert.ok(
+    idxSrc.includes('countPreviousSlotOffers'),
+    'inbound processor must enforce anti-slot-spam circuit breaker',
+  );
+});

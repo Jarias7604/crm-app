@@ -257,12 +257,13 @@ export function MetaCampaignsView({
 
     return (
         <div className="space-y-4">
-            {/* 1. FRANJA DE RESUMEN LIMPIA ESTILO FOTO 4 */}
-            <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 p-4 sm:p-5">
+            {/* 1. FRANJA DE RESUMEN LIMPIA — ARIAS CRM BRAND MINIMALIST */}
+            <div className="rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(3,45,96,0.04)] p-4 sm:p-5 relative overflow-hidden">
+                <div className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#032D60] via-[#0176D3] to-[#0176D3]/30" />
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
                     <div className="lg:pr-5">
                         <div className="text-[11px] font-semibold text-slate-500">Inversión Meta Ads</div>
-                        <div className="text-2xl sm:text-[26px] font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                        <div className="text-2xl sm:text-[26px] font-black text-[#032D60] mt-1 tracking-tight tabular-nums">
                             {loading ? '…' : fmtUsd(summary.spend)}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
@@ -284,7 +285,7 @@ export function MetaCampaignsView({
                                     statusCounts.active > 0 ? 'bg-emerald-500' : 'bg-amber-500'
                                 }`}
                             />
-                            <span className="text-2xl sm:text-[26px] font-black text-slate-900 tracking-tight tabular-nums">
+                            <span className="text-2xl sm:text-[26px] font-black text-[#032D60] tracking-tight tabular-nums">
                                 {loading ? '…' : statusCounts.active}
                             </span>
                         </div>
@@ -301,7 +302,7 @@ export function MetaCampaignsView({
                                 text="Cantidad total de formularios llenados en tus anuncios. Abajo ves los clics recibidos y el CTR (% que hizo clic tras ver el anuncio)."
                             />
                         </div>
-                        <div className="text-2xl sm:text-[26px] font-black text-slate-900 mt-1 tracking-tight tabular-nums">
+                        <div className="text-2xl sm:text-[26px] font-black text-[#032D60] mt-1 tracking-tight tabular-nums">
                             {loading ? '…' : summary.meta_leads.toLocaleString('en-US')}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
@@ -318,7 +319,7 @@ export function MetaCampaignsView({
                             />
                         </div>
                         <div className="flex flex-wrap items-baseline gap-2 mt-1">
-                            <span className="text-2xl sm:text-[26px] font-black text-[#1D4ED8] tracking-tight tabular-nums">
+                            <span className="text-2xl sm:text-[26px] font-black text-[#0176D3] tracking-tight tabular-nums">
                                 {loading ? '…' : summary.meta_leads > 0 ? fmtUsd(leadCpl) : '—'}
                             </span>
                             {!loading && cplDeltaPill && (
@@ -406,7 +407,7 @@ export function MetaCampaignsView({
                                         isPauseAction
                                             ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                             : isCrit
-                                              ? 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
+                                              ? 'bg-[#0176D3] hover:bg-[#0160AC] text-white'
                                               : 'bg-white hover:bg-amber-100/70 border border-amber-300 text-amber-950'
                                     }`}
                                 >
@@ -446,7 +447,7 @@ export function MetaCampaignsView({
                                 }`}
                             >
                                 {pill.label}{' '}
-                                <span className={`text-[10.5px] ${active ? 'text-[#1D4ED8] font-bold' : 'text-slate-400'}`}>
+                                <span className={`text-[10.5px] ${active ? 'text-[#0176D3] font-bold' : 'text-slate-400'}`}>
                                     {pill.count}
                                 </span>
                             </button>
@@ -462,7 +463,7 @@ export function MetaCampaignsView({
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Buscar campaña…"
-                            className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200/90 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 transition"
+                            className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200/90 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0176D3] focus:ring-2 focus:ring-[#0176D3]/15 transition"
                         />
                     </div>
 
@@ -507,7 +508,7 @@ export function MetaCampaignsView({
                                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer shrink-0 transition ${
                                         capiStatus?.enabled
                                             ? 'border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800'
-                                            : 'border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-800'
+                                            : 'border-[#C6DEF7] bg-[#EEF5FC]/80 hover:bg-[#D8EAFA] text-[#032D60]'
                                     }`}
                                 >
                                     <Radio className="w-3.5 h-3.5" />
@@ -537,7 +538,7 @@ export function MetaCampaignsView({
                                     setLauncherTarget(null);
                                     setLauncherOpen(true);
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer shrink-0 transition shadow-2xs"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-semibold cursor-pointer shrink-0 transition shadow-2xs"
                             >
                                 <Plus className="w-3.5 h-3.5" />
                                 Nueva campaña
@@ -612,7 +613,7 @@ export function MetaCampaignsView({
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 {budgetSummary.primary !== '—' && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 text-[#1D4ED8]">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#EEF5FC] text-[#0176D3]">
                                                         {budgetSummary.primary}
                                                     </span>
                                                 )}
@@ -641,7 +642,7 @@ export function MetaCampaignsView({
                                                             }
                                                         }}
                                                         data-testid="campaign-meta-native-rec-badge-mobile"
-                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-blue-50 border border-blue-200 text-[#1D4ED8]"
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3]"
                                                     >
                                                         <Sparkles className="w-2.5 h-2.5 shrink-0" />
                                                         {campNativeRecs.length} rec. Meta
@@ -733,7 +734,7 @@ export function MetaCampaignsView({
                                             )}
                                         </div>
                                     ) : (c.crm_leads || 0) > 0 ? (
-                                        <div className="rounded-xl bg-[#EFF6FF] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#1D4ED8]">
+                                        <div className="rounded-xl bg-[#EEF5FC] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#032D60]">
                                             <span>
                                                 {c.crm_leads} lead(s) CRM
                                                 {(c.crm_erroneous_leads || 0) > 0 ? ` · ${c.crm_erroneous_leads} erróneos` : ''}
@@ -746,7 +747,7 @@ export function MetaCampaignsView({
                                             className={`rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold ${
                                                 c.performance_badge === 'attention'
                                                     ? 'bg-amber-50 text-amber-800'
-                                                    : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                                    : 'bg-[#EEF5FC] text-[#0176D3]'
                                             }`}
                                         >
                                             <span className="truncate">{c.insight_note}</span>
@@ -910,7 +911,7 @@ export function MetaCampaignsView({
                                                                     }}
                                                                     title={campNativeRecs.map((r) => r.title).join(' · ')}
                                                                     data-testid="campaign-meta-native-rec-badge"
-                                                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 border border-blue-200/90 text-[#1D4ED8] text-[10px] font-semibold whitespace-nowrap cursor-pointer transition"
+                                                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF5FC] hover:bg-[#E1EFFB] border border-[#C6DEF7] text-[#0176D3] text-[10px] font-semibold whitespace-nowrap cursor-pointer transition"
                                                                 >
                                                                     <Sparkles className="w-2.5 h-2.5 shrink-0" />
                                                                     <span>
@@ -954,7 +955,7 @@ export function MetaCampaignsView({
                                                     <div className="text-[10px] text-slate-400">{resultLabel}</div>
                                                 </td>
                                                 <td className="py-3 px-2 text-right whitespace-nowrap">
-                                                    <div className="font-bold text-[#1D4ED8] tabular-nums">
+                                                    <div className="font-bold text-[#0176D3] tabular-nums">
                                                         {resultsCount > 0 ? fmtUsd(costVal) : '—'}
                                                     </div>
                                                     <div className="text-[10px] text-slate-400">{costLabel}</div>
@@ -1051,7 +1052,7 @@ export function MetaCampaignsView({
                                                                 )}
                                                             </button>
                                                         )}
-                                                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#1D4ED8]">
+                                                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0176D3]">
                                                             Ver <ArrowUpRight className="w-3.5 h-3.5" />
                                                         </span>
                                                     </div>
@@ -1068,7 +1069,7 @@ export function MetaCampaignsView({
                                         <td className="py-3 px-2 text-right text-slate-800 whitespace-nowrap">
                                             {summary.meta_leads.toLocaleString('en-US')} form.
                                         </td>
-                                        <td className="py-3 px-2 text-right text-[#1D4ED8] whitespace-nowrap">
+                                        <td className="py-3 px-2 text-right text-[#0176D3] whitespace-nowrap">
                                             {summary.meta_leads > 0 ? (
                                                 <div>
                                                     <div>{fmtUsd(leadCpl)}/lead</div>
