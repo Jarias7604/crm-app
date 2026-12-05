@@ -30,7 +30,7 @@ import {
 } from '../../services/social/metaAdsService';
 import { InfoHint } from '../InfoHint';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
-import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
+import { MetaCampaignLauncherModal, type MetaLauncherInitialTarget } from './MetaCampaignLauncherModal';
 import {
     buildToggleResultMessage,
     computeCampaignHealthAlerts,
@@ -63,7 +63,7 @@ interface MetaCampaignsViewProps {
     selectedAdAccountId?: string;
     preferredPageId?: string;
     onOpenConnect: () => void;
-    onOpenLead: (leadId: string) => void;
+    onOpenLead?: (leadId: string) => void;
     onRefresh?: () => void;
     guardrailRule?: MetaAdsGuardrailRule | null;
     onOpenGuardrails?: () => void;
@@ -71,6 +71,8 @@ interface MetaCampaignsViewProps {
     onOpenCapi?: () => void;
     onOpenRecommendations?: () => void;
     canManageMetaAds?: boolean;
+    agencyScoped?: boolean;
+    maxDailyBudgetUsd?: number | null;
     recommendations?: MetaRecommendationItem[];
 }
 
@@ -100,6 +102,8 @@ export function MetaCampaignsView({
     onOpenCapi,
     onOpenRecommendations,
     canManageMetaAds = true,
+    agencyScoped = false,
+    maxDailyBudgetUsd = null,
     recommendations = [],
 }: MetaCampaignsViewProps) {
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -107,6 +111,7 @@ export function MetaCampaignsView({
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCampaign, setSelectedCampaign] = useState<MetaAdsCampaignPoint | null>(null);
     const [launcherOpen, setLauncherOpen] = useState(false);
+    const [launcherTarget, setLauncherTarget] = useState<MetaLauncherInitialTarget | null>(null);
     const [relaySource, setRelaySource] = useState<MetaAdsCampaignPoint | null>(null);
     const [togglingId, setTogglingId] = useState<string | null>(null);
     const [syncingDirect, setSyncingDirect] = useState(false);
@@ -471,13 +476,13 @@ export function MetaCampaignsView({
                             <option value="spend">Mayor gasto</option>
                             <option value="cost">Mejor costo</option>
                             <option value="results">Más resultados</option>
-                            <option value="sales">Más ventas CRM</option>
+                            {!agencyScoped && <option value="sales">Más ventas CRM</option>}
                         </select>
                     </div>
 
                     {connected && (
                         <>
-                            {onOpenGuardrails && (
+                            {!agencyScoped && onOpenGuardrails && (
                                 <button
                                     type="button"
                                     onClick={onOpenGuardrails}
@@ -491,7 +496,7 @@ export function MetaCampaignsView({
                                     Protección
                                 </button>
                             )}
-                            {onOpenCapi && (
+                            {!agencyScoped && onOpenCapi && (
                                 <button
                                     type="button"
                                     onClick={onOpenCapi}
@@ -507,7 +512,7 @@ export function MetaCampaignsView({
                                     {capiStatus?.enabled ? 'CAPI Activo' : 'CAPI CRM'}
                                 </button>
                             )}
-                            {crmDirectIds.size > 0 && (
+                            {!agencyScoped && crmDirectIds.size > 0 && (
                                 <button
                                     type="button"
                                     onClick={handleSyncDirectLeads}
@@ -527,6 +532,7 @@ export function MetaCampaignsView({
                                 type="button"
                                 onClick={() => {
                                     setRelaySource(null);
+                                    setLauncherTarget(null);
                                     setLauncherOpen(true);
                                 }}
                                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer shrink-0 transition shadow-2xs"
@@ -544,12 +550,16 @@ export function MetaCampaignsView({
                 <div className="bg-white border border-slate-200/80 rounded-2xl px-6 py-12 text-center space-y-3">
                     <p className="text-sm font-semibold text-slate-700">
                         {!connected
-                            ? 'Conecta tu cuenta Meta Ads para consultar tus campañas'
+                            ? agencyScoped
+                                ? 'El administrador aún no ha conectado la cuenta publicitaria de Meta Ads'
+                                : 'Conecta tu cuenta Meta Ads para consultar tus campañas'
                             : campaigns.length === 0
-                              ? 'No hubo campañas con gasto en este rango de fechas'
+                              ? agencyScoped
+                                  ? 'No tienes campañas asignadas o creadas en este rango de fechas'
+                                  : 'No hubo campañas con gasto en este rango de fechas'
                               : 'Ninguna campaña coincide con el filtro actual'}
                     </p>
-                    {!connected && (
+                    {!connected && !agencyScoped && (
                         <button
                             type="button"
                             onClick={onOpenConnect}
@@ -707,7 +717,7 @@ export function MetaCampaignsView({
                                     </div>
 
                                     {/* CRM Attribution Strip */}
-                                    {(c.crm_won_deals || 0) > 0 ? (
+                                    {!agencyScoped && (c.crm_won_deals || 0) > 0 ? (
                                         <div className="rounded-xl bg-emerald-50/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-emerald-800">
                                             <span>
                                                 {c.crm_leads || 0} CRM
@@ -725,7 +735,7 @@ export function MetaCampaignsView({
                                             <span>
                                                 {c.crm_leads} lead(s) CRM
                                                 {(c.crm_erroneous_leads || 0) > 0 ? ` · ${c.crm_erroneous_leads} erróneos` : ''}
-                                                {' · 0 cierres'}
+                                                {!agencyScoped ? ' · 0 cierres' : ''}
                                             </span>
                                             <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                                         </div>
@@ -791,10 +801,14 @@ export function MetaCampaignsView({
                                         </th>
                                         <th className="py-3 px-4 text-right">
                                             <span className="inline-flex items-center justify-end gap-1">
-                                                CRM (Leads · Cierres)
+                                                {agencyScoped ? 'Leads CRM' : 'CRM (Leads · Cierres)'}
                                                 <InfoHint
                                                     align="right"
-                                                    text="Cuántos leads reales entraron a tu CRM desde esa campaña, cuántos llegaron con número erróneo y cuántas ventas ($ USD) se cerraron."
+                                                    text={
+                                                        agencyScoped
+                                                            ? 'Conteo agregado de leads que entraron al CRM desde esta campaña y cuántos llegaron con datos erróneos (sin exponer datos personales ni montos de venta).'
+                                                            : 'Cuántos leads reales entraron a tu CRM desde esa campaña, cuántos llegaron con número erróneo y cuántas ventas ($ USD) se cerraron.'
+                                                    }
                                                 />
                                             </span>
                                         </th>
@@ -974,7 +988,7 @@ export function MetaCampaignsView({
                                                     </div>
                                                 </td>
                                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                                    {(c.crm_won_deals || 0) > 0 ? (
+                                                    {!agencyScoped && (c.crm_won_deals || 0) > 0 ? (
                                                         <div>
                                                             <span className="font-bold text-emerald-700 tabular-nums">
                                                                 {c.crm_won_deals} cierre{c.crm_won_deals === 1 ? '' : 's'} · {fmtUsd(c.crm_won_amount)}
@@ -999,10 +1013,10 @@ export function MetaCampaignsView({
                                                             <div className="text-[10.5px] text-slate-400">
                                                                 {(c.crm_erroneous_leads || 0) > 0 ? (
                                                                     <span className="text-rose-600 font-semibold">
-                                                                        {c.crm_erroneous_leads} erróneos ·{' '}
+                                                                        {c.crm_erroneous_leads} erróneos{!agencyScoped ? ' · ' : ''}
                                                                     </span>
                                                                 ) : null}
-                                                                0 cierres
+                                                                {!agencyScoped ? '0 cierres' : (c.crm_erroneous_leads || 0) === 0 ? 'Válidos' : ''}
                                                             </div>
                                                         </div>
                                                     ) : (
@@ -1072,7 +1086,20 @@ export function MetaCampaignsView({
                                             <div className="text-[10px] font-medium text-slate-400">Alcance cuenta</div>
                                         </td>
                                         <td className="py-3 px-4 text-right">
-                                            {totalCrmLeadsAttributed > 0 || totalCrmWonDealsAttributed > 0 ? (
+                                            {agencyScoped ? (
+                                                totalCrmLeadsAttributed > 0 ? (
+                                                    <div>
+                                                        <span className="text-slate-800">{totalCrmLeadsAttributed} CRM</span>
+                                                        {totalCrmErroneousAttributed > 0 && (
+                                                            <div className="text-[10.5px] font-semibold text-rose-600">
+                                                                {totalCrmErroneousAttributed} erróneos
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-slate-400">—</span>
+                                                )
+                                            ) : totalCrmLeadsAttributed > 0 || totalCrmWonDealsAttributed > 0 ? (
                                                 <div>
                                                     <span className="text-emerald-700">
                                                         {totalCrmWonDealsAttributed} cierre{totalCrmWonDealsAttributed === 1 ? '' : 's'}
@@ -1102,7 +1129,7 @@ export function MetaCampaignsView({
             )}
 
             {/* Footnote for CRM leads/sales without campaign_label */}
-            {unattributedCrm && (unattributedCrm.leads > 0 || unattributedCrm.won_deals > 0) && (
+            {!agencyScoped && unattributedCrm && (unattributedCrm.leads > 0 || unattributedCrm.won_deals > 0) && (
                 <p className="text-[11px] text-slate-500 px-1">
                     <strong>Sin campaña en Sheet/Meta:</strong> {unattributedCrm.leads} lead(s) y{' '}
                     {unattributedCrm.won_deals} venta(s) ({fmtUsd(unattributedCrm.won_amount)}) de origen Meta/Redes no
@@ -1117,7 +1144,10 @@ export function MetaCampaignsView({
                 since={since}
                 until={until}
                 selectedAdAccountId={selectedAdAccountId}
+                preferredPageId={preferredPageId}
                 canManageMetaAds={canManageMetaAds}
+                agencyScoped={agencyScoped}
+                maxDailyBudgetUsd={maxDailyBudgetUsd}
                 recommendations={
                     selectedCampaign
                         ? recommendations.filter((r) => !r.dismissed && r.campaign_id === selectedCampaign.campaign_id)
@@ -1127,6 +1157,27 @@ export function MetaCampaignsView({
                 onOpenLead={onOpenLead}
                 onCampaignMutated={onRefresh}
                 onOpenConnect={onOpenConnect}
+                onAddAdToCampaign={(camp, adSetId) => {
+                    setSelectedCampaign(null);
+                    setRelaySource(null);
+                    setLauncherTarget({
+                        mode: 'existing_budget',
+                        campaignId: camp.campaign_id,
+                        campaignName: camp.campaign_name,
+                        adSetId,
+                    });
+                    setLauncherOpen(true);
+                }}
+                onAddAdSetWithAd={(camp) => {
+                    setSelectedCampaign(null);
+                    setRelaySource(null);
+                    setLauncherTarget({
+                        mode: 'new_adset_in_campaign',
+                        campaignId: camp.campaign_id,
+                        campaignName: camp.campaign_name,
+                    });
+                    setLauncherOpen(true);
+                }}
             />
 
             {/* Minimalist SaaS 3-Step Meta Campaign Launcher */}
@@ -1136,10 +1187,14 @@ export function MetaCampaignsView({
                 selectedAdAccountId={selectedAdAccountId}
                 preferredPageId={preferredPageId}
                 relaySourceCampaign={relaySource}
+                initialTarget={launcherTarget}
+                agencyScoped={agencyScoped}
+                maxDailyBudgetUsd={maxDailyBudgetUsd}
                 historicalCpl={leadCpl > 0 ? leadCpl : null}
                 onClose={() => {
                     setLauncherOpen(false);
                     setRelaySource(null);
+                    setLauncherTarget(null);
                 }}
                 onCreated={() => onRefresh?.()}
                 onOpenConnect={onOpenConnect}

@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LayoutDashboard, Users, Calendar, Plus, MessageSquare, FileText, UserPlus, X } from 'lucide-react';
+import { LayoutDashboard, Users, Calendar, Plus, MessageSquare, FileText, UserPlus, X, Megaphone } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useSocialAgencyAccess } from '../hooks/useSocialAgencyAccess';
 
 export default function MobileNav() {
     const location = useLocation();
     const navigate = useNavigate();
     const { t } = useTranslation();
+    const { policy: agencyPolicy, isAgencyScoped } = useSocialAgencyAccess();
     const [showActionSheet, setShowActionSheet] = useState(false);
     const [mobileChatOpen, setMobileChatOpen] = useState(false);
     const [mobileOverlayOpen, setMobileOverlayOpen] = useState(false);
@@ -45,18 +47,55 @@ export default function MobileNav() {
         return null;
     }
 
-    const tabs = [
-        { name: 'Inicio', href: '/dashboard', icon: LayoutDashboard, current: location.pathname === '/dashboard' },
-        { name: t('sidebar.leads'), href: '/leads', icon: Users, current: location.pathname.startsWith('/leads') },
-        { name: 'Chat', href: '/support/chat', icon: MessageSquare, current: location.pathname.startsWith('/support/chat') },
-        { name: t('sidebar.calendar'), href: '/calendar', icon: Calendar, current: location.pathname.startsWith('/calendar') },
-        {
-            name: 'Nuevo',
-            isCreate: true,
-            icon: Plus,
-            current: false
-        }
-    ];
+    const tabs = isAgencyScoped
+        ? [
+              ...(agencyPolicy.canPlanning
+                  ? [
+                        {
+                            name: 'Planning',
+                            href: '/marketing/planning',
+                            icon: Calendar,
+                            current:
+                                location.pathname === '/marketing/planning' &&
+                                !location.search.includes('tab=analytics'),
+                        },
+                    ]
+                  : []),
+              ...(agencyPolicy.canMetaAds
+                  ? [
+                        {
+                            name: 'Meta Ads',
+                            href: '/marketing/planning?tab=analytics',
+                            icon: Megaphone,
+                            current:
+                                location.pathname === '/marketing/planning' &&
+                                (location.search.includes('tab=analytics') || !agencyPolicy.canPlanning),
+                        },
+                    ]
+                  : []),
+              ...(agencyPolicy.canPublish
+                  ? [
+                        {
+                            name: 'Publicar',
+                            href: '/marketing/social',
+                            icon: LayoutDashboard,
+                            current: location.pathname.startsWith('/marketing/social'),
+                        },
+                    ]
+                  : []),
+          ]
+        : [
+              { name: 'Inicio', href: '/dashboard', icon: LayoutDashboard, current: location.pathname === '/dashboard' },
+              { name: t('sidebar.leads'), href: '/leads', icon: Users, current: location.pathname.startsWith('/leads') },
+              { name: 'Chat', href: '/support/chat', icon: MessageSquare, current: location.pathname.startsWith('/support/chat') },
+              { name: t('sidebar.calendar'), href: '/calendar', icon: Calendar, current: location.pathname.startsWith('/calendar') },
+              {
+                  name: 'Nuevo',
+                  isCreate: true,
+                  icon: Plus,
+                  current: false
+              }
+          ];
 
     const handleNewQuote = () => {
         setShowActionSheet(false);

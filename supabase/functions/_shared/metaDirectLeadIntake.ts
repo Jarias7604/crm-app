@@ -495,24 +495,58 @@ export function normalizeMetaDirectLead(
 }
 
 /**
+ * Returns true when a registered CRM-Direct record owns an exclusive Arias CRM
+ * Instant Form (either explicitly marked `match_scope === 'form'` or named with
+ * "Directo CRM" / "CRM Direct"). Such forms are never legacy agency Google Sheet
+ * forms, so any lead submitted through them is safely ingested into Arias CRM
+ * even when an agency attaches that form to an external Meta campaign.
+ */
+export function isExclusiveCrmDirectForm(record: any): boolean {
+  if (!record || record.intake_mode !== 'crm_direct') return false;
+  const formId = String(record.form_id || '').trim();
+  if (!formId) return false;
+  if (String(record.match_scope || '').trim() === 'form') return true;
+  const formName = String(record.form_name || '').trim();
+  return /directo\s*crm|crm[\s_-]*direct/i.test(formName);
+}
+
+/**
  * Strictly matches ONLY records registered with `intake_mode === 'crm_direct'`.
- * - Shared-budget ads (`match_scope === 'ad_only'`) match ONLY by exact `ad_id`
- *   so external agency ads in the same Meta campaign stay isolated on Google Sheets.
+ * - Explicit `external_sheet` exclusions always reject first.
+ * - Shared-budget ads (`match_scope === 'ad_only'`) match by exact `ad_id`
+ *   so external agency ads using legacy forms stay isolated on Google Sheets.
  * - Standalone CRM campaigns (`match_scope === 'campaign'` or null) match by `ad_id`
  *   or `campaign_id`.
- * - NEVER falls back to `form_id` when `campaign_id` or `ad_id` was supplied.
+ * - Exclusive CRM-Direct forms (`isExclusiveCrmDirectForm`) also match by `form_id`
+ *   across hybrid campaigns so leads never fall through the cracks when an agency
+ *   attaches a CRM-created form to an external campaign (always attributed to the
+ *   lead's real Meta campaign_id / campaign_name / ad_id).
+ * - Legacy/unnamed forms NEVER fall back to `form_id` when `campaign_id` or `ad_id`
+ *   was supplied.
  */
 export function matchesCrmDirectCampaign(
   crmCampaigns: any[],
   incoming: DirectMetaCampaignMatchInput,
 ): any | null {
   if (!Array.isArray(crmCampaigns) || crmCampaigns.length === 0) return null;
-  const directRows = crmCampaigns.filter((c) => c && c.intake_mode === 'crm_direct');
-  if (directRows.length === 0) return null;
 
   const incCampId = String(incoming?.campaign_id || '').trim();
   const incAdId = String(incoming?.ad_id || '').trim();
   const incFormId = String(incoming?.form_id || '').trim();
+
+  // 0. Explicit external_sheet rows block direct ingestion for that ad/campaign
+  const explicitExcluded = crmCampaigns.some((c) => {
+    if (!c || c.intake_mode !== 'external_sheet') return false;
+    const cAd = String(c.ad_id || '').trim();
+    const cCamp = String(c.campaign_id || '').trim();
+    if (incAdId && cAd && cAd === incAdId) return true;
+    if (incCampId && cCamp && cCamp === incCampId && (!cAd || cAd === incAdId)) return true;
+    return false;
+  });
+  if (explicitExcluded) return null;
+
+  const directRows = crmCampaigns.filter((c) => c && c.intake_mode === 'crm_direct');
+  if (directRows.length === 0) return null;
 
   // 1. Exact ad_id match always wins (works for both 'campaign' and shared 'ad_only')
   if (incAdId) {
@@ -528,7 +562,17 @@ export function matchesCrmDirectCampaign(
     if (campHit) return campHit;
   }
 
-  // 3. Only allow form_id fallback when Meta did not supply campaign_id or ad_id at all
+  // 3. Exclusive CRM-Direct form match (hybrid Direct + Sheet coexistence):
+  // Any ad using an exclusive Arias CRM Direct form (e.g. "Arias Group — Directo CRM")
+  // ingests directly into the CRM without losing leads on agency campaigns.
+  if (incFormId) {
+    const exclusiveFormHit = directRows.find(
+      (c) => String(c.form_id || '').trim() === incFormId && isExclusiveCrmDirectForm(c),
+    );
+    if (exclusiveFormHit) return exclusiveFormHit;
+  }
+
+  // 4. Only allow generic form_id fallback when Meta did not supply campaign_id or ad_id at all
   if (!incCampId && !incAdId && incFormId) {
     const formHit = directRows.find(
       (c) => String(c.match_scope || 'campaign') !== 'ad_only' && String(c.form_id || '').trim() === incFormId,

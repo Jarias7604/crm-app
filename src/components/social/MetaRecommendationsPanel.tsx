@@ -50,8 +50,8 @@ interface MetaRecommendationsPanelProps {
     onMutated: () => void;
     onOpenCampaignDetail: (campaign: MetaAdsCampaignPoint) => void;
     onLaunchRelay: (sourceCampaign: MetaAdsCampaignPoint | null) => void;
-    onOpenErroneousLeads: () => void;
-    onOpenUncontactedLeads: () => void;
+    onOpenErroneousLeads?: () => void;
+    onOpenUncontactedLeads?: () => void;
     onOpenCapi?: () => void;
     onOpenAllTab?: () => void;
     onOpenConnect: () => void;
@@ -215,11 +215,13 @@ export function MetaRecommendationsPanel({
             return;
         }
         if (rec.action_type === 'open_leads_erroneous') {
-            onOpenErroneousLeads();
+            if (onOpenErroneousLeads) onOpenErroneousLeads();
+            else toast('Los datos personales de leads CRM están restringidos en Modo Agencia.');
             return;
         }
         if (rec.action_type === 'open_leads_uncontacted') {
-            onOpenUncontactedLeads();
+            if (onOpenUncontactedLeads) onOpenUncontactedLeads();
+            else toast('Los datos personales de leads CRM están restringidos en Modo Agencia.');
         }
     };
 

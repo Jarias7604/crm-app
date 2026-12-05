@@ -681,9 +681,84 @@ export interface MetaAdsAccountSummary {
     connection_mode: string;
 }
 
+export interface MetaTargetingItem {
+    id: string;
+    name: string;
+}
+
+export interface MetaTargetingSearchOption extends MetaTargetingItem {
+    type: 'interest' | 'work_position';
+    topic?: string | null;
+    audience_size_lower_bound?: number | null;
+    audience_size_upper_bound?: number | null;
+}
+
+export interface MetaB2bTargetingPreset {
+    id: string;
+    label: string;
+    description: string;
+    advantage_audience: boolean;
+    interests: MetaTargetingItem[];
+    work_positions: MetaTargetingItem[];
+    behaviors: MetaTargetingItem[];
+}
+
+export const META_B2B_TARGETING_PRESETS: MetaB2bTargetingPreset[] = [
+    {
+        id: 'b2b_pymes',
+        label: 'PyMEs y Dueños B2B',
+        description: 'Dueños, Gerentes generales, Comerciantes y PyMEs (ERP / B2B)',
+        advantage_audience: true,
+        interests: [
+            { id: '6003136069408', name: 'Pequeñas y medianas empresas (negocios y finanzas)' },
+            { id: '6003207638812', name: 'Empresario (historia)' },
+            { id: '6014483580000', name: 'Negocios Y Emprendimientos' },
+        ],
+        work_positions: [
+            { id: '110722838955052', name: 'Dueño' },
+            { id: '112506898760777', name: 'Comerciante' },
+            { id: '131462966897408', name: 'Gerente Propietario' },
+            { id: '210836798933397', name: 'Gerente general' },
+        ],
+        behaviors: [
+            { id: '6002714898572', name: 'Small business owners' },
+        ],
+    },
+    {
+        id: 'b2b_real_estate',
+        label: 'Bienes Raíces y Construcción',
+        description: 'Inmobiliarias, lotificadoras, arquitectura, construcción y gerencia',
+        advantage_audience: true,
+        interests: [
+            { id: '6002986908368', name: 'Casa (bienes raíces)' },
+            { id: '6003395414271', name: 'Construcción (sector)' },
+            { id: '6004140335706', name: 'Arquitectura (arquitectura)' },
+            { id: '6003136069408', name: 'Pequeñas y medianas empresas (negocios y finanzas)' },
+            { id: '6014483580000', name: 'Negocios Y Emprendimientos' },
+        ],
+        work_positions: [
+            { id: '110722838955052', name: 'Dueño' },
+            { id: '131462966897408', name: 'Gerente Propietario' },
+            { id: '210836798933397', name: 'Gerente general' },
+        ],
+        behaviors: [
+            { id: '6002714898572', name: 'Small business owners' },
+        ],
+    },
+];
+
 export interface MetaAdsInsightsResponse {
     ok: boolean;
     connected: boolean;
+    agency_scoped?: boolean;
+    agency_scope?: {
+        can_planning: boolean;
+        can_publish: boolean;
+        can_meta_ads: boolean;
+        campaign_scope: 'own_and_assigned' | 'all_account';
+        max_daily_budget_usd: number | null;
+        allowed_page_ids: string[];
+    };
     since: string;
     until: string;
     active_account: MetaAdsAccountSummary | null;
@@ -1110,17 +1185,23 @@ export const metaAdsService = {
         companyId: string,
         payload: {
             ad_account_id?: string | null;
-            launch_mode?: 'existing_budget' | 'new_campaign';
+            launch_mode?: 'existing_budget' | 'new_adset_in_campaign' | 'new_campaign';
             existing_campaign_id?: string;
             existing_adset_id?: string;
             existing_campaign_name?: string;
             page_id: string;
             campaign_name: string;
+            adset_name?: string;
+            ad_name?: string;
             objective: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT';
             daily_budget_usd?: number;
             countries: string[];
             age_min: number;
             age_max: number;
+            advantage_audience?: boolean;
+            targeting_interests?: MetaTargetingItem[];
+            targeting_work_positions?: MetaTargetingItem[];
+            targeting_behaviors?: MetaTargetingItem[];
             strategy_mode: 'always_on' | 'scheduled_relay';
             start_time?: string;
             stop_time?: string;
@@ -1150,6 +1231,57 @@ export const metaAdsService = {
     }> {
         return this.invoke({
             action: 'create_meta_campaign',
+            company_id: companyId,
+            ...payload,
+        });
+    },
+
+    async searchTargeting(
+        companyId: string,
+        query: string,
+        adAccountId?: string | null,
+    ): Promise<{ ok: boolean; items: MetaTargetingSearchOption[] }> {
+        return this.invoke({
+            action: 'search_targeting',
+            company_id: companyId,
+            query,
+            ...(adAccountId ? { ad_account_id: adAccountId } : {}),
+        });
+    },
+
+    async createMetaAdSet(
+        companyId: string,
+        payload: {
+            ad_account_id?: string | null;
+            campaign_id: string;
+            adset_name: string;
+            page_id: string;
+            daily_budget_usd?: number;
+            countries?: string[];
+            age_min?: number;
+            age_max?: number;
+            advantage_audience?: boolean;
+            targeting_interests?: MetaTargetingItem[];
+            targeting_work_positions?: MetaTargetingItem[];
+            targeting_behaviors?: MetaTargetingItem[];
+            start_time?: string;
+            stop_time?: string;
+            publish_status?: 'PAUSED' | 'ACTIVE';
+            objective?: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT';
+        },
+    ): Promise<{
+        ok: boolean;
+        adset: {
+            id: string;
+            name: string;
+            campaign_id: string;
+            daily_budget_usd: number | null;
+            inherits_cbo: boolean;
+            status: 'PAUSED' | 'ACTIVE';
+        };
+    }> {
+        return this.invoke({
+            action: 'create_meta_adset',
             company_id: companyId,
             ...payload,
         });

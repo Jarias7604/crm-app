@@ -34,8 +34,16 @@ import {
 import { socialPlanningService } from '../../services/social/socialPlanningService';
 import { InfoHint } from '../InfoHint';
 import { MetaLeadFormBuilderModal } from './MetaLeadFormBuilderModal';
+import { MetaTargetingPicker, type MetaTargetingSelection } from './MetaTargetingPicker';
 import { initiateMetaAdsOAuth } from './SocialBrandKit';
 import { buildStandardizedCampaignName } from './campaignDisplayUtils';
+
+export interface MetaLauncherInitialTarget {
+    mode: 'existing_budget' | 'new_adset_in_campaign';
+    campaignId: string;
+    campaignName: string;
+    adSetId?: string;
+}
 
 interface MetaCampaignLauncherModalProps {
     open: boolean;
@@ -43,6 +51,9 @@ interface MetaCampaignLauncherModalProps {
     selectedAdAccountId?: string;
     preferredPageId?: string;
     relaySourceCampaign?: MetaAdsCampaignPoint | null;
+    initialTarget?: MetaLauncherInitialTarget | null;
+    agencyScoped?: boolean;
+    maxDailyBudgetUsd?: number | null;
     historicalCpl?: number | null;
     onClose: () => void;
     onCreated: () => void;
@@ -73,6 +84,9 @@ export function MetaCampaignLauncherModal({
     selectedAdAccountId,
     preferredPageId,
     relaySourceCampaign,
+    initialTarget = null,
+    agencyScoped = false,
+    maxDailyBudgetUsd = null,
     historicalCpl,
     onClose,
     onCreated,
@@ -89,17 +103,26 @@ export function MetaCampaignLauncherModal({
     const [formBuilderOpen, setFormBuilderOpen] = useState(false);
 
     // Step 1: Strategy & Budget
-    const [launchMode, setLaunchMode] = useState<'existing_budget' | 'new_campaign'>('existing_budget');
+    const [launchMode, setLaunchMode] = useState<'existing_budget' | 'new_adset_in_campaign' | 'new_campaign'>('new_campaign');
     const [existingCampaigns, setExistingCampaigns] = useState<MetaExistingCampaignOption[]>([]);
     const [existingCampaignId, setExistingCampaignId] = useState('');
     const [existingAdSetId, setExistingAdSetId] = useState('');
     const [objective, setObjective] = useState<'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT'>('OUTCOME_LEADS');
     const [strategyMode, setStrategyMode] = useState<'always_on' | 'scheduled_relay'>('always_on');
     const [campaignName, setCampaignName] = useState('CRM_LEADS_ALWAYS_ON_SV');
+    const [adSetName, setAdSetName] = useState('');
+    const [adName, setAdName] = useState('');
     const [dailyBudgetUsd, setDailyBudgetUsd] = useState('5');
     const [countryCode, setCountryCode] = useState('SV');
-    const [ageMin, setAgeMin] = useState(24);
-    const [ageMax, setAgeMax] = useState(60);
+    const [ageMin, setAgeMin] = useState(25);
+    const [ageMax, setAgeMax] = useState(65);
+    const [targeting, setTargeting] = useState<MetaTargetingSelection>({
+        mode: 'open',
+        advantageAudience: true,
+        interests: [],
+        workPositions: [],
+        behaviors: [],
+    });
     const [pageId, setPageId] = useState('');
     const [leadFormId, setLeadFormId] = useState('');
     const [startDate, setStartDate] = useState('');
@@ -182,7 +205,15 @@ export function MetaCampaignLauncherModal({
         let restoredExtCampId = '';
         let restoredExtAdSetId = '';
 
-        if (relaySourceCampaign) {
+        if (initialTarget) {
+            setStep(1);
+            setLaunchMode(initialTarget.mode);
+            setExistingCampaignId(initialTarget.campaignId);
+            setExistingAdSetId(initialTarget.adSetId || '');
+            setCampaignName(initialTarget.campaignName);
+            setAdSetName('');
+            setAdName('');
+        } else if (relaySourceCampaign) {
             setStep(1);
             setLaunchMode('new_campaign');
             const isEng = String(relaySourceCampaign.objective || '').includes('ENGAGEMENT');
@@ -327,7 +358,23 @@ export function MetaCampaignLauncherModal({
 
                 const extCamps = res.existing_campaigns || [];
                 setExistingCampaigns(extCamps);
-                if (!relaySourceCampaign) {
+                if (initialTarget) {
+                    const matchedTarget = extCamps.find((c) => c.id === initialTarget.campaignId);
+                    setLaunchMode(initialTarget.mode);
+                    setExistingCampaignId(initialTarget.campaignId);
+                    if (matchedTarget) {
+                        if (matchedTarget.objective === 'OUTCOME_ENGAGEMENT' || matchedTarget.objective === 'OUTCOME_LEADS') {
+                            setObjective(matchedTarget.objective);
+                        }
+                        if (initialTarget.mode === 'existing_budget') {
+                            const asHit =
+                                (initialTarget.adSetId && matchedTarget.adsets.find((a) => a.id === initialTarget.adSetId)) ||
+                                matchedTarget.adsets.find((a) => a.status === 'ACTIVE') ||
+                                matchedTarget.adsets[0];
+                            setExistingAdSetId(asHit?.id || initialTarget.adSetId || '');
+                        }
+                    }
+                } else if (!relaySourceCampaign) {
                     const safeExtCamps = extCamps.filter((c) => !c.is_risky_shared && c.effective_status === 'ACTIVE');
                     if (safeExtCamps.length === 0) {
                         setLaunchMode('new_campaign');
@@ -392,7 +439,7 @@ export function MetaCampaignLauncherModal({
             }
         };
         load();
-    }, [open, companyId, selectedAdAccountId, relaySourceCampaign, preferredPageId]);
+    }, [open, companyId, selectedAdAccountId, relaySourceCampaign, initialTarget, preferredPageId]);
 
     // Auto-save draft (debounced 500ms) so typing never blocks the main thread
     useEffect(() => {
@@ -628,6 +675,20 @@ export function MetaCampaignLauncherModal({
                     );
                     return false;
                 }
+            } else if (launchMode === 'new_adset_in_campaign') {
+                if (!existingCampaignId) {
+                    toast.error('Selecciona la campaña donde quieres crear este nuevo conjunto');
+                    return false;
+                }
+                const parsedBudget = Number(dailyBudgetUsd);
+                if (!Number.isFinite(parsedBudget) || parsedBudget < 2 || parsedBudget > 500) {
+                    toast.error('El presupuesto diario debe estar entre $2 y $500 USD');
+                    return false;
+                }
+                if (maxDailyBudgetUsd && parsedBudget > maxDailyBudgetUsd) {
+                    toast.error(`Tu tope diario de Agencia es de $${maxDailyBudgetUsd.toFixed(2)} USD/día`);
+                    return false;
+                }
             } else {
                 if (!campaignName.trim()) {
                     toast.error('Escribe el nombre de la campaña');
@@ -636,6 +697,10 @@ export function MetaCampaignLauncherModal({
                 const parsedBudget = Number(dailyBudgetUsd);
                 if (!Number.isFinite(parsedBudget) || parsedBudget < 2 || parsedBudget > 500) {
                     toast.error('El presupuesto diario debe estar entre $2 y $500 USD');
+                    return false;
+                }
+                if (maxDailyBudgetUsd && parsedBudget > maxDailyBudgetUsd) {
+                    toast.error(`Tu tope diario de Agencia es de $${maxDailyBudgetUsd.toFixed(2)} USD/día`);
                     return false;
                 }
             }
@@ -712,9 +777,16 @@ export function MetaCampaignLauncherModal({
                           existing_adset_id: existingAdSetId,
                           existing_campaign_name: selectedExisting?.name || campaignName.trim(),
                       }
-                    : {}),
+                    : launchMode === 'new_adset_in_campaign'
+                      ? {
+                            existing_campaign_id: existingCampaignId,
+                            existing_campaign_name: selectedExisting?.name || campaignName.trim(),
+                        }
+                      : {}),
                 page_id: pageId,
                 campaign_name: campaignName.trim() || headline.trim(),
+                ...(adSetName.trim() ? { adset_name: adSetName.trim() } : {}),
+                ...(adName.trim() ? { ad_name: adName.trim() } : {}),
                 objective,
                 ...(launchMode === 'existing_budget'
                     ? {}
@@ -722,6 +794,14 @@ export function MetaCampaignLauncherModal({
                 countries: [countryCode],
                 age_min: ageMin,
                 age_max: ageMax,
+                advantage_audience: targeting.advantageAudience,
+                ...(targeting.mode === 'b2b'
+                    ? {
+                          targeting_interests: targeting.interests,
+                          targeting_work_positions: targeting.workPositions,
+                          targeting_behaviors: targeting.behaviors,
+                      }
+                    : {}),
                 strategy_mode: strategyMode,
                 ...(strategyMode === 'scheduled_relay' && startDate
                     ? { start_time: `${startDate}T06:00:00-06:00` }
@@ -1078,20 +1158,33 @@ export function MetaCampaignLauncherModal({
                                         />
                                     </div>
                                     {existingCampaigns.length > 0 && (
-                                        <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200/60">
+                                        <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-0.5 border border-slate-200/60">
                                             <button
                                                 type="button"
                                                 onClick={() => setLaunchMode('new_campaign')}
-                                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                                                     launchMode === 'new_campaign'
                                                         ? 'bg-white text-[#1D4ED8] shadow-2xs'
                                                         : 'text-slate-500 hover:text-slate-800'
                                                 }`}
                                             >
-                                                <span>Campaña nueva ($/día exacto)</span>
-                                                <span className="px-1.5 py-0.2 rounded bg-blue-100 text-[#1D4ED8] text-[9.5px] font-bold">
-                                                    Segura
-                                                </span>
+                                                <span>Campaña nueva</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setLaunchMode('new_adset_in_campaign');
+                                                    if (!existingCampaignId && existingCampaigns[0]) {
+                                                        setExistingCampaignId(existingCampaigns[0].id);
+                                                    }
+                                                }}
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                                    launchMode === 'new_adset_in_campaign'
+                                                        ? 'bg-white text-[#1D4ED8] shadow-2xs'
+                                                        : 'text-slate-500 hover:text-slate-800'
+                                                }`}
+                                            >
+                                                <span>Nuevo conjunto (hijo)</span>
                                             </button>
                                             <button
                                                 type="button"
@@ -1110,13 +1203,13 @@ export function MetaCampaignLauncherModal({
                                                         setExistingAdSetId(as?.id || '');
                                                     }
                                                 }}
-                                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                                                     launchMode === 'existing_budget'
                                                         ? 'bg-white text-slate-900 shadow-2xs'
                                                         : 'text-slate-500 hover:text-slate-800'
                                                 }`}
                                             >
-                                                <span>Mismo presupuesto ($0 extra)</span>
+                                                <span>Agregar anuncio ($0 extra)</span>
                                             </button>
                                         </div>
                                     )}
@@ -1231,6 +1324,38 @@ export function MetaCampaignLauncherModal({
                                     </div>
                                 ) : (
                                     <div className="space-y-3">
+                                        {launchMode === 'new_adset_in_campaign' && existingCampaigns.length > 0 && (
+                                            <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 p-3 space-y-1.5">
+                                                <label className="block text-[11px] font-bold text-[#1D4ED8]">
+                                                    Campaña padre donde se creará este nuevo conjunto (hijo)
+                                                </label>
+                                                <select
+                                                    value={existingCampaignId}
+                                                    onChange={(e) => {
+                                                        setExistingCampaignId(e.target.value);
+                                                        const hit = existingCampaigns.find((c) => c.id === e.target.value);
+                                                        if (hit) {
+                                                            setCampaignName(hit.name);
+                                                            if (hit.objective === 'OUTCOME_ENGAGEMENT' || hit.objective === 'OUTCOME_LEADS') {
+                                                                setObjective(hit.objective);
+                                                            }
+                                                        }
+                                                    }}
+                                                    className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800"
+                                                >
+                                                    {existingCampaigns.map((c) => (
+                                                        <option key={c.id} value={c.id}>
+                                                            {c.name} ({c.adsets.length} conj.)
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+                                        {agencyScoped && maxDailyBudgetUsd && (
+                                            <div className="rounded-xl bg-amber-50/80 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+                                                <strong>Límite diario de Agencia:</strong> máximo <strong>${maxDailyBudgetUsd.toFixed(2)} USD/día</strong> por conjunto.
+                                            </div>
+                                        )}
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             <div>
                                                 <div className="flex items-center gap-1 mb-1.5">
@@ -1414,6 +1539,13 @@ export function MetaCampaignLauncherModal({
                                                 </div>
                                             </div>
                                         </div>
+
+                                        <MetaTargetingPicker
+                                            companyId={companyId}
+                                            adAccountId={selectedAdAccountId}
+                                            value={targeting}
+                                            onChange={setTargeting}
+                                        />
                                     </div>
                                 )}
                             </div>
@@ -1428,23 +1560,61 @@ export function MetaCampaignLauncherModal({
                                     />
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <div className="flex items-center gap-1 mb-1">
-                                            <label className="font-semibold text-slate-700">
-                                                {launchMode === 'existing_budget' ? 'Nombre de tu anuncio' : 'Nombre de campaña en Meta y CRM'}
-                                            </label>
-                                            <InfoHint
-                                                align="left"
-                                                text="Sirve para identificar este anuncio exacto y cruzar cada lead y venta en Rendimiento comercial."
+                                    {launchMode !== 'new_adset_in_campaign' && (
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">
+                                                    {launchMode === 'existing_budget' ? 'Nombre de tu anuncio' : 'Nombre de campaña en Meta y CRM'}
+                                                </label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Sirve para identificar este anuncio exacto y cruzar cada lead en Rendimiento comercial."
+                                                />
+                                            </div>
+                                            <input
+                                                type="text"
+                                                value={launchMode === 'existing_budget' ? (adName || campaignName) : campaignName}
+                                                onChange={(e) => {
+                                                    if (launchMode === 'existing_budget') setAdName(e.target.value);
+                                                    else setCampaignName(e.target.value);
+                                                }}
+                                                placeholder={launchMode === 'existing_budget' ? 'Ej. Estatico ERP - Comisiones claras' : 'Ej. CAMPAÑA CLIENTES POTENCIALES'}
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-800"
                                             />
                                         </div>
-                                        <input
-                                            type="text"
-                                            value={campaignName}
-                                            onChange={(e) => setCampaignName(e.target.value)}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-800"
-                                        />
-                                    </div>
+                                    )}
+                                    {launchMode !== 'existing_budget' && (
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Nombre del conjunto (audiencia)</label>
+                                                <InfoHint
+                                                    align="left"
+                                                    text="Identifica el segmento o producto de este conjunto hijo (ej. ERP | audiencia intereses B2B)."
+                                                />
+                                            </div>
+                                            <input
+                                                type="text"
+                                                value={adSetName}
+                                                onChange={(e) => setAdSetName(e.target.value)}
+                                                placeholder="Ej. ERP | Clientes potenciales | audiencia B2B"
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-800"
+                                            />
+                                        </div>
+                                    )}
+                                    {launchMode !== 'existing_budget' && (
+                                        <div>
+                                            <div className="flex items-center gap-1 mb-1">
+                                                <label className="font-semibold text-slate-700">Nombre del anuncio (opcional)</label>
+                                            </div>
+                                            <input
+                                                type="text"
+                                                value={adName}
+                                                onChange={(e) => setAdName(e.target.value)}
+                                                placeholder="Ej. Estatico ERP - Comisiones claras"
+                                                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-medium text-slate-800"
+                                            />
+                                        </div>
+                                    )}
                                     <div>
                                         <div className="flex items-center gap-1 mb-1">
                                             <label className="font-semibold text-slate-700">Página que anuncia</label>

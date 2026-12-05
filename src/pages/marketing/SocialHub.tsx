@@ -6,6 +6,8 @@ import { useAuth } from '../../auth/AuthProvider';
 import { socialPublishService, type SocialAccount, type SocialPost } from '../../services/social/socialPublishService';
 import { flyerService, type FlyerAsset } from '../../services/flyerService';
 import { supabase } from '../../services/supabase';
+import { useSocialAgencyAccess } from '../../hooks/useSocialAgencyAccess';
+import { filterAccountsForAgency } from '../../services/social/socialAgencyService';
 
 // ── BRAND SVG ICONS ─────────────────────────────────────────────────────────
 
@@ -237,10 +239,33 @@ export default function SocialHub() {
   const [searchParams] = useSearchParams();
   const flyerUrl = searchParams.get('flyerUrl') || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { access: agencyAccess, policy: agencyPolicy, isAgencyScoped } = useSocialAgencyAccess();
 
-  const [accounts, setAccounts] = useState<SocialAccount[]>([]);
-  const [recentPosts, setRecentPosts] = useState<SocialPost[]>([]);
+  const [rawAccounts, setRawAccounts] = useState<SocialAccount[]>([]);
+  const [rawRecentPosts, setRawRecentPosts] = useState<SocialPost[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const accounts = useMemo(
+    () => (isAgencyScoped ? filterAccountsForAgency(rawAccounts, agencyAccess) : rawAccounts),
+    [rawAccounts, isAgencyScoped, agencyAccess],
+  );
+  const recentPosts = useMemo(() => {
+    if (!isAgencyScoped) return rawRecentPosts;
+    const allowedIds = new Set<string>();
+    for (const a of accounts) {
+      if (a.platform === 'meta_ads') continue;
+      if (a.id) allowedIds.add(String(a.id));
+      if (a.account_id) allowedIds.add(String(a.account_id));
+      const pId = (a.metadata as any)?.page_id;
+      if (pId) allowedIds.add(String(pId));
+    }
+    if (allowedIds.size === 0) return [];
+    return rawRecentPosts.filter((p: any) => {
+      const targets = Array.isArray(p.target_account_ids) ? p.target_account_ids : [];
+      if (targets.length === 0) return false;
+      return targets.some((t: any) => allowedIds.has(String(t?.account_id || '')));
+    });
+  }, [rawRecentPosts, isAgencyScoped, accounts]);
 
   const [contentUrl, setContentUrl] = useState(flyerUrl);
   const [contentType, setContentType] = useState<'image' | 'video'>('image');
@@ -384,20 +409,21 @@ export default function SocialHub() {
         socialPublishService.getAccounts(),
         socialPublishService.getPosts(),
       ]);
-      setAccounts(accs);
-      setRecentPosts(posts);
-      // Auto-select defaults
-      const grouped = groupByPlatform(accs);
-      const autoSelect: Record<string, SocialAccount | null> = {};
-      for (const [plat, list] of Object.entries(grouped)) {
-        autoSelect[plat] = list.find(a => a.is_default) || list[0] || null;
-      }
-      setSelectedAccounts(autoSelect);
+      setRawAccounts(accs);
+      setRawRecentPosts(posts);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   }
 
-  const grouped = groupByPlatform(accounts);
+  const grouped = useMemo(() => groupByPlatform(accounts), [accounts]);
+
+  useEffect(() => {
+    const autoSelect: Record<string, SocialAccount | null> = {};
+    for (const [plat, list] of Object.entries(grouped)) {
+      autoSelect[plat] = list.find(a => a.is_default) || list[0] || null;
+    }
+    setSelectedAccounts(autoSelect);
+  }, [grouped]);
 
   // ── Virality Score (reactive, no API call) ──────────────────────────────────
   const viralityResult = useMemo(() =>
@@ -504,7 +530,8 @@ export default function SocialHub() {
     if (!toPublish.length) { toast.error('Selecciona al menos una cuenta'); return; }
 
     setPublishing(true);
-    const tid = toast.loading('Publicando...');
+    const requiresApproval = isAgencyScoped && agencyPolicy.publishRequiresApproval;
+    const tid = toast.loading(requiresApproval ? 'Guardando borrador...' : 'Publicando...');
     try {
       const post = await socialPublishService.createPost({
         company_id: profile!.company_id!,
@@ -513,7 +540,18 @@ export default function SocialHub() {
         captions,
         platforms: toPublish.map(([p]) => p),
         status: 'draft',
-      });
+        target_account_ids: toPublish.map(([p, a]) => ({
+          platform: p,
+          account_id: a!.account_id!,
+          account_name: a!.display_name || a!.account_name,
+        })),
+      } as any);
+      if (requiresApproval) {
+        toast.dismiss(tid);
+        toast.success('✅ Guardado como borrador para aprobación del Administrador');
+        loadData();
+        return;
+      }
       const results = await socialPublishService.publish(
         post.id,
         toPublish.map(([p, a]) => ({ platform: p, account_id: a!.account_id! }))
@@ -548,48 +586,67 @@ export default function SocialHub() {
         boxShadow: '0 2px 4px rgba(0,0,0,0.03)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button
-            onClick={() => navigate('/marketing')}
-            style={{
-              background: '#fff',
-              border: '1px solid #d8dde6',
-              borderRadius: 8,
-              padding: 8,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-            }}
-          >
-            <ArrowLeft size={15} color="#54698d" strokeWidth={2.5} />
-          </button>
+          {(!isAgencyScoped || agencyPolicy.canPlanning || agencyPolicy.canMetaAds) && (
+            <button
+              onClick={() => navigate(isAgencyScoped ? agencyPolicy.defaultPath : '/marketing')}
+              style={{
+                background: '#fff',
+                border: '1px solid #d8dde6',
+                borderRadius: 8,
+                padding: 8,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+              }}
+            >
+              <ArrowLeft size={15} color="#54698d" strokeWidth={2.5} />
+            </button>
+          )}
           <div>
-            <div style={{ fontSize: 9, fontWeight: 900, color: '#D4AF37', letterSpacing: '0.12em' }}>ARIAS CRM · MARKETING</div>
+            <div style={{ fontSize: 9, fontWeight: 900, color: '#D4AF37', letterSpacing: '0.12em' }}>
+              {isAgencyScoped ? 'ARIAS CRM · MODO AGENCIA' : 'ARIAS CRM · MARKETING'}
+            </div>
             <div style={{ fontSize: 17, fontWeight: 800, color: '#081c3b', display: 'flex', alignItems: 'center', gap: 6 }}>
-              🌐 Social Media Hub
+              🌐 Panel de Publicación
             </div>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            onClick={() => navigate('/company/social-accounts')}
-            style={{
-              background: '#ffffff',
-              border: '1px solid #d8dde6',
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {isAgencyScoped && agencyPolicy.publishRequiresApproval && (
+            <span style={{
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
               borderRadius: 8,
-              padding: '8px 16px',
-              fontSize: 12,
+              padding: '6px 12px',
+              fontSize: 11,
               fontWeight: 700,
-              color: '#0070d2',
-              cursor: 'pointer',
-              transition: 'background 0.15s',
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = '#f4f6f9'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
-          >
-            Gestionar Cuentas
-          </button>
+              color: '#92400e',
+            }}>
+              Requiere aprobación del Admin (solo borradores)
+            </span>
+          )}
+          {!isAgencyScoped && (
+            <button
+              onClick={() => navigate('/company/social-accounts')}
+              style={{
+                background: '#ffffff',
+                border: '1px solid #d8dde6',
+                borderRadius: 8,
+                padding: '8px 16px',
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#0070d2',
+                cursor: 'pointer',
+                transition: 'background 0.15s',
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = '#f4f6f9'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+            >
+              Gestionar Cuentas
+            </button>
+          )}
         </div>
       </header>
 
@@ -645,27 +702,29 @@ export default function SocialHub() {
             </div>
             <input ref={fileInputRef} type="file" accept="image/*,video/*" onChange={handleUpload} style={{ display: 'none' }} />
 
-            <button
-              onClick={() => navigate('/marketing/flyers')}
-              style={{
-                width: '100%',
-                background: '#ffffff',
-                border: '1px solid #d8dde6',
-                borderRadius: 8,
-                padding: '9px 12px',
-                color: '#0070d2',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                justifyContent: 'center',
-                marginTop: 12
-              }}
-            >
-              <Sparkles size={12} color="#D4AF37" fill="#D4AF37" /> Desde Flyer Studio
-            </button>
+            {!isAgencyScoped && (
+              <button
+                onClick={() => navigate('/marketing/flyers')}
+                style={{
+                  width: '100%',
+                  background: '#ffffff',
+                  border: '1px solid #d8dde6',
+                  borderRadius: 8,
+                  padding: '9px 12px',
+                  color: '#0070d2',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  justifyContent: 'center',
+                  marginTop: 12
+                }}
+              >
+                <Sparkles size={12} color="#D4AF37" fill="#D4AF37" /> Desde Flyer Studio
+              </button>
+            )}
           </div>
 
           {/* Brand Tone Card */}
@@ -790,7 +849,14 @@ export default function SocialHub() {
               />
               {(grouped[previewPlatform] || []).length === 0 && (
                 <div style={{ fontSize: 11, color: '#c23934', padding: '6px 8px', marginTop: 4, background: '#fdf6f6', border: '1px solid #fcd2d2', borderRadius: 4 }}>
-                  No hay cuentas conectadas de {PLATFORM_META[previewPlatform]?.label}. <button onClick={() => navigate('/company/social-accounts')} style={{ color: '#0070d2', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, padding: 0, fontWeight: 'bold' }}>Conectar</button>
+                  {isAgencyScoped
+                    ? `No tienes páginas asignadas de ${PLATFORM_META[previewPlatform]?.label}. Pide al administrador que te asigne la marca.`
+                    : (
+                      <>
+                        No hay cuentas conectadas de {PLATFORM_META[previewPlatform]?.label}.{' '}
+                        <button onClick={() => navigate('/company/social-accounts')} style={{ color: '#0070d2', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, padding: 0, fontWeight: 'bold' }}>Conectar</button>
+                      </>
+                    )}
                 </div>
               )}
             </div>
@@ -1043,34 +1109,44 @@ export default function SocialHub() {
           </div>
 
 
-          {/* Planning Hub Shortcut (Calendario, YouTube y ChatGPT) */}
-          <button
-            type="button"
-            onClick={() => navigate('/marketing/planning')}
-            style={{
-              width: '100%',
-              textAlign: 'left',
-              background: '#f8fafc',
-              borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              padding: '12px 14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: '#0f172a', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Clock size={12} color="#18181B" /> PLANNING &amp; YOUTUBE
+          {/* Planning Hub Shortcut */}
+          {(!isAgencyScoped || agencyPolicy.canPlanning || agencyPolicy.canMetaAds) && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  isAgencyScoped && !agencyPolicy.canPlanning && agencyPolicy.canMetaAds
+                    ? '/marketing/planning?tab=analytics'
+                    : '/marketing/planning',
+                )
+              }
+              style={{
+                width: '100%',
+                textAlign: 'left',
+                background: '#f8fafc',
+                borderRadius: 8,
+                border: '1px solid #cbd5e1',
+                padding: '12px 14px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 10, fontWeight: 800, color: '#0f172a', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Clock size={12} color="#18181B" /> {isAgencyScoped ? 'PLANNING & META ADS' : 'PLANNING & YOUTUBE'}
+                </div>
+                <div style={{ fontSize: 11, color: '#475569', marginTop: 3 }}>
+                  {isAgencyScoped
+                    ? 'Ir al Calendario de Planning y Campañas Meta →'
+                    : 'Programar por horas, conectar YouTube y enviar desde ChatGPT →'}
+                </div>
               </div>
-              <div style={{ fontSize: 11, color: '#475569', marginTop: 3 }}>
-                Programar por horas, conectar YouTube y enviar desde ChatGPT →
-              </div>
-            </div>
-            <YouTubeIcon size={18} />
-          </button>
+              {!isAgencyScoped && <YouTubeIcon size={18} />}
+            </button>
+          )}
 
           {/* Action Publish Button */}
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1098,13 +1174,17 @@ export default function SocialHub() {
               }}
             >
               {publishing ? (
-                <><Loader2 size={15} className="animate-spin" /> Publicando...</>
+                <><Loader2 size={15} className="animate-spin" /> {isAgencyScoped && agencyPolicy.publishRequiresApproval ? 'Guardando borrador...' : 'Publicando...'}</>
               ) : (
-                <><Send size={15} /> Publicar Ahora</>
+                <><Send size={15} /> {isAgencyScoped && agencyPolicy.publishRequiresApproval ? 'Guardar Borrador (Aprobación)' : 'Publicar Ahora'}</>
               )}
             </button>
             <p style={{ fontSize: 11, color: '#54698d', textAlign: 'center', margin: 0, fontWeight: 600 }}>
-              {selectedCount > 0 ? `Publicará en ${selectedCount} cuenta(s)` : 'Selecciona al menos una cuenta'}
+              {selectedCount > 0
+                ? isAgencyScoped && agencyPolicy.publishRequiresApproval
+                  ? `Guardará borrador para ${selectedCount} cuenta(s)`
+                  : `Publicará en ${selectedCount} cuenta(s)`
+                : 'Selecciona al menos una cuenta'}
             </p>
           </div>
         </div>

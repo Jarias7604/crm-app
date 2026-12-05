@@ -69,6 +69,9 @@ interface PlanningAnalyticsTabProps {
     selectedAdAccountId?: string;
     preferredPageId?: string;
     initialSubTab?: AnalyticsSubTab;
+    agencyScoped?: boolean;
+    maxDailyBudgetUsd?: number | null;
+    onCampaignsLoaded?: (campaigns: MetaAdsCampaignPoint[]) => void;
     onOpenConnect: () => void;
 }
 
@@ -181,6 +184,9 @@ export function PlanningAnalyticsTab({
     selectedAdAccountId,
     preferredPageId,
     initialSubTab,
+    agencyScoped = false,
+    maxDailyBudgetUsd = null,
+    onCampaignsLoaded,
     onOpenConnect,
 }: PlanningAnalyticsTabProps) {
     const navigate = useNavigate();
@@ -188,11 +194,25 @@ export function PlanningAnalyticsTab({
     const queryClient = useQueryClient();
     const initialRange = useMemo(() => getMetaAdsPresetRange('mtd'), []);
 
-    const [subTab, setSubTab] = useState<AnalyticsSubTab>(initialSubTab || 'overview');
+    const [subTab, setSubTab] = useState<AnalyticsSubTab>(
+        agencyScoped
+            ? initialSubTab === 'recommendations'
+                ? 'recommendations'
+                : 'campaigns'
+            : initialSubTab || 'overview',
+    );
 
     useEffect(() => {
+        if (agencyScoped) {
+            if (initialSubTab === 'recommendations' || initialSubTab === 'campaigns') {
+                setSubTab(initialSubTab);
+            } else {
+                setSubTab('campaigns');
+            }
+            return;
+        }
         if (initialSubTab) setSubTab(initialSubTab);
-    }, [initialSubTab]);
+    }, [initialSubTab, agencyScoped]);
     const [preset, setPreset] = useState<MetaAdsDatePreset>('mtd');
     const [since, setSince] = useState(initialRange.since);
     const [until, setUntil] = useState(initialRange.until);
@@ -375,6 +395,23 @@ export function PlanningAnalyticsTab({
     const campaigns = data?.campaigns || [];
     const connected = Boolean(data?.connected || metaAdsAccounts.length > 0);
     const allWonItems = crm.won_items || [];
+    const effectiveAgencyScoped = Boolean(agencyScoped || data?.agency_scoped);
+    const effectiveMaxDailyBudgetUsd =
+        typeof data?.agency_scope?.max_daily_budget_usd === 'number'
+            ? data.agency_scope.max_daily_budget_usd
+            : maxDailyBudgetUsd;
+
+    useEffect(() => {
+        if (effectiveAgencyScoped && (subTab === 'overview' || subTab === 'sales')) {
+            setSubTab('campaigns');
+        }
+    }, [effectiveAgencyScoped, subTab]);
+
+    useEffect(() => {
+        if (onCampaignsLoaded && campaigns.length > 0) {
+            onCampaignsLoaded(campaigns);
+        }
+    }, [campaigns, onCampaignsLoaded]);
 
     const cohortSummary = useMemo(() => {
         if (crm.cohort_summary) return crm.cohort_summary;
@@ -694,9 +731,20 @@ export function PlanningAnalyticsTab({
             {/* TOP FOTO-4 HEADER: RENDIMIENTO COMERCIAL + DATE POPOVER */}
             <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="text-xl sm:text-[22px] font-black tracking-tight text-slate-900">
-                        Rendimiento comercial
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-xl sm:text-[22px] font-black tracking-tight text-slate-900">
+                            {effectiveAgencyScoped ? 'Campañas Meta Ads' : 'Rendimiento comercial'}
+                        </h2>
+                        {effectiveAgencyScoped && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                Modo Agencia
+                                {typeof effectiveMaxDailyBudgetUsd === 'number'
+                                    ? ` · Tope $${effectiveMaxDailyBudgetUsd}/día`
+                                    : ''}
+                            </span>
+                        )}
+                    </div>
 
                     <div className="flex flex-wrap items-center gap-2 relative" ref={dateMenuRef}>
                         {connected && typeof recsData?.summary?.opportunity_score === 'number' && (
@@ -722,7 +770,7 @@ export function PlanningAnalyticsTab({
                                 )}
                             </button>
                         )}
-                        {connected && (
+                        {!effectiveAgencyScoped && connected && (
                             <button
                                 type="button"
                                 onClick={() => setCapiModalOpen(true)}
@@ -744,7 +792,7 @@ export function PlanningAnalyticsTab({
                                 </span>
                             </button>
                         )}
-                        {connected && (
+                        {!effectiveAgencyScoped && connected && (
                             <button
                                 type="button"
                                 onClick={() => setGuardrailModalOpen(true)}
@@ -772,7 +820,7 @@ export function PlanningAnalyticsTab({
                                 )}
                             </button>
                         )}
-                        {connected && guardrailRule?.enabled !== false && (
+                        {!effectiveAgencyScoped && connected && guardrailRule?.enabled !== false && (
                             <button
                                 type="button"
                                 onClick={() => setGuardrailModalOpen(true)}
@@ -892,7 +940,9 @@ export function PlanningAnalyticsTab({
                 {/* CLEAN FOTO-4 SUB-TAB BAR */}
                 <div className="border-b border-slate-200/80 flex items-center gap-7 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {[
-                        { id: 'overview' as AnalyticsSubTab, label: 'Resumen y ROI' },
+                        ...(!effectiveAgencyScoped
+                            ? [{ id: 'overview' as AnalyticsSubTab, label: 'Resumen y ROI' }]
+                            : []),
                         { id: 'campaigns' as AnalyticsSubTab, label: 'Campañas Meta', count: campaigns.length },
                         {
                             id: 'recommendations' as AnalyticsSubTab,
@@ -900,7 +950,9 @@ export function PlanningAnalyticsTab({
                             count: recsData?.summary?.active_count || 0,
                             urgent: (recsData?.summary?.critical_count || 0) > 0,
                         },
-                        { id: 'sales' as AnalyticsSubTab, label: 'Ventas y cohortes', count: crm.won_deals },
+                        ...(!effectiveAgencyScoped
+                            ? [{ id: 'sales' as AnalyticsSubTab, label: 'Ventas y cohortes', count: crm.won_deals }]
+                            : []),
                     ].map((tab) => {
                         const active = subTab === tab.id;
                         return (
@@ -949,14 +1001,16 @@ export function PlanningAnalyticsTab({
                             </p>
                         </div>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onOpenConnect}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0081FB] hover:bg-[#006FE0] text-white text-xs font-semibold cursor-pointer shrink-0"
-                    >
-                        <Plus className="w-3.5 h-3.5" />
-                        Conectar Meta Ads
-                    </button>
+                    {!effectiveAgencyScoped && (
+                        <button
+                            type="button"
+                            onClick={onOpenConnect}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0081FB] hover:bg-[#006FE0] text-white text-xs font-semibold cursor-pointer shrink-0"
+                        >
+                            <Plus className="w-3.5 h-3.5" />
+                            Conectar Meta Ads
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -969,18 +1023,20 @@ export function PlanningAnalyticsTab({
                             <strong>Meta API:</strong> {data.meta_error}
                         </span>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onOpenConnect}
-                        className="text-xs font-bold underline hover:text-amber-950 shrink-0"
-                    >
-                        Reconectar
-                    </button>
+                    {!effectiveAgencyScoped && (
+                        <button
+                            type="button"
+                            onClick={onOpenConnect}
+                            className="text-xs font-bold underline hover:text-amber-950 shrink-0"
+                        >
+                            Reconectar
+                        </button>
+                    )}
                 </div>
             )}
 
             {/* ══ SUB-VIEW 1: RESUMEN Y ROI (EXACT FOTO 4) ═══════════════════════════ */}
-            {subTab === 'overview' && (
+            {!effectiveAgencyScoped && subTab === 'overview' && (
                 <div className="space-y-4">
                     {/* GUARDRAIL & BUDGET SPIKE ALERTS RIGHT INSIDE RESUMEN Y ROI */}
                     {!loading && (overviewHealthAlerts.length > 0 || unackedGuardrailEvents.length > 0) && (
@@ -2422,9 +2478,9 @@ export function PlanningAnalyticsTab({
                     campaigns={campaigns}
                     summary={summary}
                     winner={data?.campaign_winner}
-                    unattributedCrm={data?.unattributed_crm}
+                    unattributedCrm={effectiveAgencyScoped ? undefined : data?.unattributed_crm}
                     crmDirectCampaigns={data?.crm_direct_campaigns}
-                    wonItems={allWonItems}
+                    wonItems={effectiveAgencyScoped ? [] : allWonItems}
                     metaQuality={metaQuality}
                     comparison={comp}
                     connected={connected}
@@ -2435,14 +2491,16 @@ export function PlanningAnalyticsTab({
                     selectedAdAccountId={selectedAdAccountId}
                     preferredPageId={preferredPageId}
                     onOpenConnect={onOpenConnect}
-                    onOpenLead={openLeadInCrm}
+                    onOpenLead={effectiveAgencyScoped ? undefined : openLeadInCrm}
                     onRefresh={refreshAll}
-                    guardrailRule={guardrailRule}
-                    onOpenGuardrails={() => setGuardrailModalOpen(true)}
-                    capiStatus={data?.capi_status || null}
-                    onOpenCapi={() => setCapiModalOpen(true)}
+                    guardrailRule={effectiveAgencyScoped ? null : guardrailRule}
+                    onOpenGuardrails={effectiveAgencyScoped ? undefined : () => setGuardrailModalOpen(true)}
+                    capiStatus={effectiveAgencyScoped ? null : data?.capi_status || null}
+                    onOpenCapi={effectiveAgencyScoped ? undefined : () => setCapiModalOpen(true)}
                     onOpenRecommendations={() => setSubTab('recommendations')}
                     canManageMetaAds={canManageMetaAds}
+                    agencyScoped={effectiveAgencyScoped}
+                    maxDailyBudgetUsd={effectiveMaxDailyBudgetUsd}
                     recommendations={recsData?.recommendations || []}
                 />
             )}
@@ -2461,30 +2519,36 @@ export function PlanningAnalyticsTab({
                     capiEnabled={Boolean(data?.capi_status?.enabled)}
                     onRefresh={loadRecommendations}
                     onMutated={refreshAll}
-                    onOpenCapi={() => setCapiModalOpen(true)}
+                    onOpenCapi={effectiveAgencyScoped ? undefined : () => setCapiModalOpen(true)}
                     onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
                     onLaunchRelay={(src) => {
                         setRelaySourceCampaign(src);
                         setRelayModalOpen(true);
                     }}
-                    onOpenErroneousLeads={() =>
-                        openLeadBucketInCrm(
-                            metaQuality.bucket_lead_ids?.erroneous,
-                            'Meta Ads · Erróneos (llegaron mal)',
-                        )
+                    onOpenErroneousLeads={
+                        effectiveAgencyScoped
+                            ? undefined
+                            : () =>
+                                  openLeadBucketInCrm(
+                                      metaQuality.bucket_lead_ids?.erroneous,
+                                      'Meta Ads · Erróneos (llegaron mal)',
+                                  )
                     }
-                    onOpenUncontactedLeads={() =>
-                        openLeadBucketInCrm(
-                            metaQuality.bucket_lead_ids?.uncontacted,
-                            'Meta Ads · Sin contactar',
-                        )
+                    onOpenUncontactedLeads={
+                        effectiveAgencyScoped
+                            ? undefined
+                            : () =>
+                                  openLeadBucketInCrm(
+                                      metaQuality.bucket_lead_ids?.uncontacted,
+                                      'Meta Ads · Sin contactar',
+                                  )
                     }
                     onOpenConnect={onOpenConnect}
                 />
             )}
 
             {/* ══ SUB-VIEW 3: VENTAS Y COHORTES CRM ════════════════════════════════ */}
-            {subTab === 'sales' && (
+            {!effectiveAgencyScoped && subTab === 'sales' && (
                 <div className="space-y-5">
                     {/* UNIFIED SOFT FOTO-4 COHORT STRIP */}
                     <div className="rounded-2xl bg-[#F4F7FC] border border-slate-200/70 px-5 sm:px-6 py-5">
@@ -2721,7 +2785,10 @@ export function PlanningAnalyticsTab({
                 since={since}
                 until={until}
                 selectedAdAccountId={selectedAdAccountId}
+                preferredPageId={preferredPageId}
                 canManageMetaAds={canManageMetaAds}
+                agencyScoped={effectiveAgencyScoped}
+                maxDailyBudgetUsd={effectiveMaxDailyBudgetUsd}
                 recommendations={
                     overviewSelectedCampaign
                         ? (recsData?.recommendations || []).filter(
@@ -2730,7 +2797,7 @@ export function PlanningAnalyticsTab({
                         : []
                 }
                 onClose={() => setOverviewSelectedCampaign(null)}
-                onOpenLead={openLeadInCrm}
+                onOpenLead={effectiveAgencyScoped ? undefined : openLeadInCrm}
                 onCampaignMutated={refreshAll}
                 onOpenConnect={onOpenConnect}
             />
@@ -2741,6 +2808,8 @@ export function PlanningAnalyticsTab({
                 selectedAdAccountId={selectedAdAccountId}
                 preferredPageId={preferredPageId}
                 relaySourceCampaign={relaySourceCampaign}
+                agencyScoped={effectiveAgencyScoped}
+                maxDailyBudgetUsd={effectiveMaxDailyBudgetUsd}
                 historicalCpl={leadCpl > 0 ? leadCpl : null}
                 onClose={() => {
                     setRelayModalOpen(false);
@@ -2754,26 +2823,30 @@ export function PlanningAnalyticsTab({
                 onOpenConnect={onOpenConnect}
             />
 
-            <MetaGuardrailModal
-                open={guardrailModalOpen}
-                companyId={companyId}
-                selectedAdAccountId={selectedAdAccountId}
-                initialRule={guardrailRule}
-                initialEvents={guardrailEvents}
-                initialHeartbeat={data?.monitor_heartbeat || null}
-                canManage={canManageMetaAds}
-                onClose={() => setGuardrailModalOpen(false)}
-                onUpdated={refreshAll}
-            />
+            {!effectiveAgencyScoped && (
+                <>
+                    <MetaGuardrailModal
+                        open={guardrailModalOpen}
+                        companyId={companyId}
+                        selectedAdAccountId={selectedAdAccountId}
+                        initialRule={guardrailRule}
+                        initialEvents={guardrailEvents}
+                        initialHeartbeat={data?.monitor_heartbeat || null}
+                        canManage={canManageMetaAds}
+                        onClose={() => setGuardrailModalOpen(false)}
+                        onUpdated={refreshAll}
+                    />
 
-            <MetaCapiModal
-                open={capiModalOpen}
-                companyId={companyId}
-                selectedAdAccountId={selectedAdAccountId}
-                canManage={canManageMetaAds}
-                onClose={() => setCapiModalOpen(false)}
-                onUpdated={refreshAll}
-            />
+                    <MetaCapiModal
+                        open={capiModalOpen}
+                        companyId={companyId}
+                        selectedAdAccountId={selectedAdAccountId}
+                        canManage={canManageMetaAds}
+                        onClose={() => setCapiModalOpen(false)}
+                        onUpdated={refreshAll}
+                    />
+                </>
+            )}
         </div>
     );
 }

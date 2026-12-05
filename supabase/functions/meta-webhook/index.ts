@@ -108,11 +108,11 @@ async function processLeadAd(entry: any, explicitCompanyId: string | null) {
                 supabase
                     .from('meta_crm_campaigns')
                     .select('*')
-                    .eq('company_id', companyId)
-                    .eq('intake_mode', 'crm_direct'),
+                    .eq('company_id', companyId),
             ]);
 
-            if (!crmCampaigns || crmCampaigns.length === 0) {
+            const hasDirectCampaigns = Array.isArray(crmCampaigns) && crmCampaigns.some((c: any) => c?.intake_mode === 'crm_direct');
+            if (!hasDirectCampaigns) {
                 console.log(`[meta-webhook] Ignored external campaign lead (no CRM-direct campaigns for company ${companyId})`);
                 continue;
             }

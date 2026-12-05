@@ -9,12 +9,15 @@ import { useAuth } from '../auth/AuthProvider';
 import { useTranslation } from 'react-i18next';
 import { UserCircle } from 'lucide-react';
 import { useSessionTimeout } from '../hooks/useSessionTimeout';
+import { useSocialAgencyAccess } from '../hooks/useSocialAgencyAccess';
+import { isPathAllowedForAgency } from '../services/social/socialAgencyService';
 
 export default function DashboardLayout() {
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [profileOpen, setProfileOpen] = useState(false);
     const [mobileChatFullscreen, setMobileChatFullscreen] = useState(false);
     const { profile } = useAuth();
+    const { access: agencyAccess, isAgencyScoped, isAdmin: isAgencyAdmin, loading: agencyLoading } = useSocialAgencyAccess();
     const { t, i18n } = useTranslation();
     const location = useLocation();
 
@@ -95,7 +98,11 @@ export default function DashboardLayout() {
                             </div>
                             {/* Role badge + Notification Bell + Profile */}
                             <div className="flex items-center gap-2">
-                                {profile?.role && (
+                                {isAgencyScoped ? (
+                                    <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                        Agencia
+                                    </span>
+                                ) : profile?.role ? (
                                     <span className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
                                         profile.role === 'super_admin'
                                             ? 'bg-purple-100 text-purple-700 border border-purple-200'
@@ -107,8 +114,8 @@ export default function DashboardLayout() {
                                             : profile.role === 'company_admin' ? 'Administrador'
                                             : 'Agente'}
                                     </span>
-                                )}
-                                <NotificationBell />
+                                ) : null}
+                                {!isAgencyScoped && <NotificationBell />}
                                 <button
                                     onClick={() => setProfileOpen(v => !v)}
                                     className="flex items-center justify-center w-9 h-9 rounded-xl hover:bg-gray-100 text-gray-500 hover:text-[#4449AA] transition-all"
@@ -132,7 +139,14 @@ export default function DashboardLayout() {
                             ? "flex-1 pb-6 w-full px-2 md:px-4"
                             : "flex-1 pb-8 max-w-[1580px] mx-auto px-2 sm:px-4 md:px-8"
                 )}>
-                    <Outlet />
+                    {(!isAgencyAdmin && agencyLoading) ||
+                    (isAgencyScoped && !isPathAllowedForAgency(location.pathname, agencyAccess)) ? (
+                        <div className="flex items-center justify-center min-h-[60vh]">
+                            <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-600" />
+                        </div>
+                    ) : (
+                        <Outlet />
+                    )}
                 </main>
             </div>
         </div>

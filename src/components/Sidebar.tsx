@@ -10,6 +10,7 @@ import { supabase } from '../services/supabase';
 import type { Company } from '../types';
 import toast from 'react-hot-toast';
 import { getWaViewerScopes } from '../lib/whatsappScopes';
+import { useSocialAgencyAccess } from '../hooks/useSocialAgencyAccess';
 
 
 interface SidebarTheme {
@@ -183,6 +184,7 @@ const THEMES: Record<string, SidebarTheme> = {
 
 export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolean, onToggle: () => void }) {
     const { profile, signOut, setSimulatedCompanyId, setSimulatedRole, simulatedCompanyId, revertSimulation } = useAuth();
+    const { policy: agencyPolicy, isAgencyScoped } = useSocialAgencyAccess();
     const location = useLocation();
     const navigate = useNavigate();
     const { t } = useTranslation();
@@ -304,7 +306,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
 
     // Defer hot leads polling to run in background after main page is visible
     useEffect(() => {
-        if (!profile?.company_id) return;
+        if (!profile?.company_id || isAgencyScoped) return;
         const fetchHotLeads = async () => {
             try {
                 const { count } = await supabase
@@ -411,11 +413,53 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
 
     const isSuperOrAdmin = profile?.role === 'super_admin' || profile?.role === 'company_admin';
 
-    const navigation: NavItem[] = [
-        { name: t('sidebar.dashboard'), href: '/dashboard', icon: LayoutDashboard, current: location.pathname === '/' || location.pathname === '/dashboard' }
-    ];
+    const navigation: NavItem[] = isAgencyScoped
+        ? [
+              ...(agencyPolicy.canPlanning
+                  ? [
+                        {
+                            name: 'Planning',
+                            href: '/marketing/planning',
+                            icon: Calendar,
+                            current:
+                                location.pathname === '/marketing/planning' &&
+                                !location.search.includes('tab=analytics'),
+                        },
+                    ]
+                  : []),
+              ...(agencyPolicy.canMetaAds
+                  ? [
+                        {
+                            name: 'Campañas Meta',
+                            href: '/marketing/planning?tab=analytics',
+                            icon: Megaphone,
+                            current:
+                                location.pathname === '/marketing/planning' &&
+                                (location.search.includes('tab=analytics') || !agencyPolicy.canPlanning),
+                        },
+                    ]
+                  : []),
+              ...(agencyPolicy.canPublish
+                  ? [
+                        {
+                            name: t('sidebar.socialDashboard') || 'Panel de Publicación',
+                            href: '/marketing/social',
+                            icon: LayoutDashboard,
+                            current: location.pathname.startsWith('/marketing/social'),
+                        },
+                    ]
+                  : []),
+          ]
+        : [
+              {
+                  name: t('sidebar.dashboard'),
+                  href: '/dashboard',
+                  icon: LayoutDashboard,
+                  current: location.pathname === '/' || location.pathname === '/dashboard',
+              },
+          ];
 
-    if (canAccess('leads') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('leads') || profile?.role === 'super_admin')) {
         navigation.push({
             id: 'leads',
             name: t('sidebar.leads'),
@@ -438,38 +482,40 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
         });
     }
 
-    if (canAccess('clientes') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('clientes') || profile?.role === 'super_admin')) {
         navigation.push({ name: t('sidebar.clients'), href: '/clientes', icon: UserCheck, current: location.pathname.startsWith('/clientes') });
     }
 
-    if (canAccess('proyectos') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('proyectos') || profile?.role === 'super_admin')) {
         navigation.push({ name: t('sidebar.projects'), href: '/proyectos', icon: Layers, current: location.pathname.startsWith('/proyectos') });
     }
 
-    navigation.push({
-        name: 'Mi Jornada',
-        href: '/mi-jornada',
-        icon: Clock,
-        current: location.pathname === '/mi-jornada'
-    });
+    if (!isAgencyScoped) {
+        navigation.push({
+            name: 'Mi Jornada',
+            href: '/mi-jornada',
+            icon: Clock,
+            current: location.pathname === '/mi-jornada'
+        });
+    }
 
-    if (canAccess('quotes') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('quotes') || profile?.role === 'super_admin')) {
         navigation.push({ name: t('sidebar.quotes'), href: '/cotizaciones', icon: FileText, current: location.pathname === '/cotizaciones' });
     }
 
-    if (canAccess('invoices') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('invoices') || profile?.role === 'super_admin')) {
         navigation.push({ name: 'Facturas', href: '/facturas', icon: FileText, current: location.pathname.startsWith('/facturas') });
     }
 
-    if (profile?.role === 'super_admin' || profile?.role === 'company_admin') {
+    if (!isAgencyScoped && (profile?.role === 'super_admin' || profile?.role === 'company_admin')) {
         navigation.push({ name: t('sidebar.billing'), href: '/company/billing', icon: CreditCard, current: location.pathname.startsWith('/company/billing') });
     }
 
-    if (canAccess('finanzas') || profile?.role === 'super_admin') { 
+    if (!isAgencyScoped && (canAccess('finanzas') || profile?.role === 'super_admin')) { 
         navigation.push({ name: t('sidebar.finances'), href: '/finanzas', icon: CreditCard, current: location.pathname.startsWith('/finanzas') });
     }
 
-    if (canAccess('calendar') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('calendar') || profile?.role === 'super_admin')) {
         const calendarSubItems: any[] = [
             { name: t('sidebar.calendar'), href: '/calendar', icon: Calendar },
         ];
@@ -486,20 +532,22 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
         });
     }
 
-    if (canAccess('dashboard_full') || canAccess('reports') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('dashboard_full') || canAccess('reports') || profile?.role === 'super_admin')) {
         navigation.push({ name: t('sidebar.reportsBi'), href: '/reports', icon: BarChart3, current: location.pathname.startsWith('/reports') });
     }
 
     // Academia & Training (Módulo visible directamente para Administradores y Agentes)
-    navigation.push({
-        name: 'Academia & Training',
-        href: isSuperOrAdmin ? '/company/training' : '/training',
-        icon: GraduationCap,
-        current: location.pathname.startsWith('/company/training') || location.pathname.startsWith('/training')
-    });
+    if (!isAgencyScoped) {
+        navigation.push({
+            name: 'Academia & Training',
+            href: isSuperOrAdmin ? '/company/training' : '/training',
+            icon: GraduationCap,
+            current: location.pathname.startsWith('/company/training') || location.pathname.startsWith('/training')
+        });
+    }
 
     const waScopes = getWaViewerScopes(profile);
-    if (canAccess('tickets') || profile?.role === 'super_admin') {
+    if (!isAgencyScoped && (canAccess('tickets') || profile?.role === 'super_admin')) {
         // Support Platform
         navigation.push({
             id: 'service_hub',
@@ -516,7 +564,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
                 { name: t('sidebar.manualCrm'), href: '/support/manual', icon: BookOpen },
             ]
         });
-    } else if (waScopes.any || canAccess('chat')) {
+    } else if (!isAgencyScoped && (waScopes.any || canAccess('chat'))) {
         // Sales users without Service Hub: only the WhatsApp chat (their leads + unclassified numbers).
         navigation.push({
             name: 'Chat WhatsApp',
@@ -526,7 +574,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
         });
     }
 
-    if (canAccess('marketing')) {
+    if (!isAgencyScoped && canAccess('marketing')) {
         navigation.push({
             id: 'marketing',
             name: t('sidebar.marketingHub'),
@@ -575,15 +623,17 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
     ];
 
 
-    const configSubItems = configSubItemsRaw.filter(item => {
-        // Ocultar m├│dulos devOnly en producci├│n
-        if ((item as any).devOnly && !isCallBotEnabled) return false;
-        // Ocultar m├│dulos proOnly para empresas en trial
-        if ((item as any).proOnly && trialDaysLeft !== null && profile?.role !== 'super_admin') return false;
-        // Branding siempre visible para company_admin (necesitan cambiar nombre/logo)
-        if (item.permissionKey === 'branding' && (profile?.role === 'company_admin' || profile?.role === 'super_admin')) return true;
-        return canAccess(item.permissionKey!) || (isSuperOrAdmin && item.permissionKey === 'pipeline.admin');
-    });
+    const configSubItems = isAgencyScoped
+        ? []
+        : configSubItemsRaw.filter(item => {
+              // Ocultar módulos devOnly en producción
+              if ((item as any).devOnly && !isCallBotEnabled) return false;
+              // Ocultar módulos proOnly para empresas en trial
+              if ((item as any).proOnly && trialDaysLeft !== null && profile?.role !== 'super_admin') return false;
+              // Branding siempre visible para company_admin (necesitan cambiar nombre/logo)
+              if (item.permissionKey === 'branding' && (profile?.role === 'company_admin' || profile?.role === 'super_admin')) return true;
+              return canAccess(item.permissionKey!) || (isSuperOrAdmin && item.permissionKey === 'pipeline.admin');
+          });
 
 
     if (profile?.role === 'super_admin') {
@@ -613,6 +663,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
     }
 
     const getRoleTitle = () => {
+        if (isAgencyScoped) return 'Agencia Social Media';
         if (profile?.role === 'super_admin') return t('roles.superAdmin');
         if (profile?.role === 'company_admin') return t('roles.companyAdmin');
         if (profile?.role === 'collaborator') return t('roles.collaborator');
@@ -804,7 +855,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
             </div>
 
             {/* Workspace Switcher */}
-            {!isCollapsed && workspaces.length > 1 && (
+            {!isAgencyScoped && !isCollapsed && workspaces.length > 1 && (
                 <div className={cn("px-4 py-3 border-b bg-black/10", theme.border)}>
                     <label className="block text-[8px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
                         Workspace Activo

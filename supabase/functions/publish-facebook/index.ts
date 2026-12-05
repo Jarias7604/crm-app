@@ -61,6 +61,48 @@ Deno.serve(async (req) => {
             return new Response(JSON.stringify({ error: 'Facebook not connected' }), { status: 400, headers: cors });
         }
 
+        // 2b. Agency Mode server-side guard (fail-closed if caller is a scoped agency user)
+        const authHeader = req.headers.get('Authorization') || req.headers.get('authorization') || '';
+        const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
+        if (bearer && bearer !== SUPABASE_KEY && !bearer.startsWith('sb_publishable_')) {
+            const { data: callerData } = await supabase.auth.getUser(bearer).catch(() => ({ data: null }));
+            const callerId = callerData?.user?.id;
+            if (callerId) {
+                const effCompanyId = company_id || post.company_id;
+                const [{ data: prof }, { data: agencyRow }] = await Promise.all([
+                    supabase.from('profiles').select('role, is_platform_owner').eq('id', callerId).maybeSingle(),
+                    supabase
+                        .from('social_agency_access')
+                        .select('enabled, can_publish, publish_requires_approval, allowed_account_ids, allowed_page_ids')
+                        .eq('company_id', effCompanyId)
+                        .eq('user_id', callerId)
+                        .eq('enabled', true)
+                        .maybeSingle(),
+                ]);
+                const isCompanyAdmin = prof?.role === 'super_admin' || prof?.role === 'company_admin' || prof?.is_platform_owner === true;
+                if (!isCompanyAdmin && agencyRow?.enabled) {
+                    if (!agencyRow.can_publish || agencyRow.publish_requires_approval) {
+                        return new Response(
+                            JSON.stringify({ error: 'Tu perfil de Agencia solo puede guardar borradores o no tiene permiso de publicación directa.' }),
+                            { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } },
+                        );
+                    }
+                    const allowedAccIds = Array.isArray(agencyRow.allowed_account_ids) ? agencyRow.allowed_account_ids.map(String) : [];
+                    const allowedPageIds = Array.isArray(agencyRow.allowed_page_ids) ? agencyRow.allowed_page_ids.map(String) : [];
+                    const accAllowed =
+                        allowedAccIds.includes(String(account.id)) ||
+                        allowedPageIds.includes(String(account.account_id)) ||
+                        allowedPageIds.includes(String(account.metadata?.page_id || ''));
+                    if (!accAllowed) {
+                        return new Response(
+                            JSON.stringify({ error: 'Esta página de Facebook no está asignada a tu cuenta de Agencia.' }),
+                            { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } },
+                        );
+                    }
+                }
+            }
+        }
+
         const pageId = account.account_id;
         const pageToken = account.access_token;
         const caption = post.captions?.facebook || post.captions?.default || '';

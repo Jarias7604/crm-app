@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
@@ -8,6 +8,8 @@ import DashboardLayout from './layouts/DashboardLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import RoleProtectedRoute from './components/RoleProtectedRoute';
 import FeatureProtectedRoute from './components/FeatureProtectedRoute';
+import { useSocialAgencyAccess } from './hooks/useSocialAgencyAccess';
+import { isPathAllowedForAgency } from './services/social/socialAgencyService';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { supabase } from './services/supabase';
@@ -249,6 +251,106 @@ function NewAdminOnboardingGuard() {
   return null;
 }
 
+// ─── Multi-Tenant SaaS Agency Mode Route Guards ──────────────────────────────
+// Strictly isolates Agency collaborators to ONLY their authorized Social Hub
+// modules (Planning, Panel de Publicación, Campañas Meta — NEVER Flyer Studio,
+// Cuentas Conectadas, or private CRM routes like /dashboard, /leads, /clientes).
+const PUBLIC_PREFIXES = [
+  '/login',
+  '/register',
+  '/update-password',
+  '/privacy',
+  '/terms',
+  '/trial-expired',
+  '/portal/',
+  '/propuesta/',
+  '/contrato/',
+  '/factura/publica/',
+  '/public/',
+  '/book/',
+  '/diagnostico/',
+  '/support/manual',
+];
+
+function SocialAgencyGuard() {
+  const { access, policy, isAgencyScoped, loading } = useSocialAgencyAccess();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (loading || !isAgencyScoped) return;
+    const path = location.pathname;
+    if (path === '/' || PUBLIC_PREFIXES.some((p) => path.startsWith(p))) return;
+
+    if (!isPathAllowedForAgency(path, access)) {
+      navigate(policy.defaultPath, { replace: true });
+      return;
+    }
+
+    if (
+      path === '/marketing/planning' &&
+      !policy.canPlanning &&
+      policy.canMetaAds &&
+      !location.search.includes('tab=analytics')
+    ) {
+      navigate('/marketing/planning?tab=analytics', { replace: true });
+    }
+  }, [loading, isAgencyScoped, access, policy.defaultPath, policy.canPlanning, policy.canMetaAds, location.pathname, location.search, navigate]);
+
+  return null;
+}
+
+function SocialHubAccessRoute() {
+  const { profile, loading: authLoading } = useAuth();
+  const { access, isAgencyScoped, loading: agencyLoading } = useSocialAgencyAccess();
+  const location = useLocation();
+
+  if (authLoading || agencyLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (isAgencyScoped) {
+    if (!isPathAllowedForAgency(location.pathname, access)) {
+      const target = access?.can_planning
+        ? '/marketing/planning'
+        : access?.can_meta_ads
+          ? '/marketing/planning?tab=analytics'
+          : '/marketing/social';
+      return <Navigate to={target} replace />;
+    }
+    return <Outlet />;
+  }
+
+  if (profile.role === 'super_admin') return <Outlet />;
+  const hasMarketingPerm =
+    profile.permissions?.marketing === true ||
+    Object.keys(profile.permissions || {}).some(
+      (k) => (k === 'marketing' || k.startsWith('marketing.')) && profile.permissions?.[k] === true,
+    );
+  if (!hasMarketingPerm) {
+    return <Navigate to="/" replace />;
+  }
+  return <Outlet />;
+}
+
+function AgencyAwareGlobalSearch() {
+  const { isAgencyScoped } = useSocialAgencyAccess();
+  if (isAgencyScoped) return null;
+  return (
+    <Suspense fallback={null}>
+      <GlobalSearch />
+    </Suspense>
+  );
+}
+
 function App() {
   const { i18n } = useTranslation();
 
@@ -265,6 +367,7 @@ function App() {
           <Toaster position="top-right" reverseOrder={false} />
           <Suspense fallback={<RouteSuspenseFallback />}>
             <NewAdminOnboardingGuard />
+            <SocialAgencyGuard />
             <Routes>
               <Route path="/" element={<LandingPage />} />
               
@@ -350,12 +453,16 @@ function App() {
                     <Route path="/marketing/engine-config" element={<SalesEngineConfig />} />
                     <Route path="/marketing/settings" element={<MarketingSettings />} />
                     <Route path="/marketing/flyers" element={<FlyerStudio />} />
-                    <Route path="/marketing/social" element={<SocialHub />} />
-                    <Route path="/marketing/planning" element={<SocialPlanning />} />
                     <Route path="/marketing/ai-credits" element={<AiCreditsAdmin />} />
                     <Route path="/marketing/predictions" element={<PredictiveBoard />} />
                     <Route path="/marketing/data-hygiene" element={<DataHygiene />} />
                     <Route path="/marketing/agent-network" element={<AgentNetworkMap />} />
+                  </Route>
+
+                  {/* Social Media Hub (Planning, Campañas Meta, Panel de Publicación) — accessible to Marketing users & scoped Agency collaborators */}
+                  <Route element={<SocialHubAccessRoute />}>
+                    <Route path="/marketing/social" element={<SocialHub />} />
+                    <Route path="/marketing/planning" element={<SocialPlanning />} />
                   </Route>
 
                   <Route path="/marketing/chat" element={<Navigate to="/support/chat" replace />} />
@@ -413,9 +520,7 @@ function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-            <Suspense fallback={null}>
-              <GlobalSearch />
-            </Suspense>
+            <AgencyAwareGlobalSearch />
           </Suspense>
         </AuthProvider>
       </BrowserRouter>

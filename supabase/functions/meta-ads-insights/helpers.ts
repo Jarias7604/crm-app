@@ -1156,6 +1156,7 @@ export interface CrmAttributionLeadInput {
   amount: number;
   value?: number;
   created_date: string;
+  campaign_id?: string | null;
   campaign_label?: string | null;
   ad_name?: string | null;
   sheet_name?: string | null;
@@ -1686,12 +1687,19 @@ export function enrichAndRankCampaigns(
   const leadFormCampaigns = enriched.filter((c) => c.spend > 0 && isLeadFormCampaign(c));
 
   const findMatchingCampaign = (item: {
+    campaign_id?: string | null;
     campaign_label?: string | null;
     ad_name?: string | null;
     sheet_name?: string | null;
     created_date?: string | null;
     is_meta_ads?: boolean;
   }): MetaAdsCampaignPoint | undefined => {
+    const cleanCampId = String(item.campaign_id || '').trim();
+    if (cleanCampId) {
+      const exactCamp = enriched.find((c) => String(c.campaign_id) === cleanCampId);
+      if (exactCamp) return exactCamp;
+    }
+
     const candidates = [item.campaign_label, item.ad_name].filter(
       (v): v is string => Boolean(v && String(v).trim()),
     );
@@ -3873,21 +3881,32 @@ export function buildCampaignEntityBreakdown(input: {
       };
     });
 
-  // Attribute CRM leads and won deals per Ad (exact ad_id first, then ad_name match)
+  // Attribute CRM leads and won deals per Ad (exact ad_id first, then capacity-aware ad_name match)
   const adById = new Map(ads.map((a) => [a.id, a]));
-  const matchAd = (item: AdLevelCrmLeadInput): MetaAdPerformance | undefined => {
+  const matchAd = (item: AdLevelCrmLeadInput, distributeByCapacity = false): MetaAdPerformance | undefined => {
     const cleanId = String(item.ad_id || '').trim();
     if (cleanId && adById.has(cleanId)) return adById.get(cleanId);
     const lbl = String(item.ad_name || '').trim();
     if (!lbl) return undefined;
-    const exact = ads.find((a) => normalizeCampaignKey(a.name) === normalizeCampaignKey(lbl));
-    if (exact) return exact;
-    return ads.find((a) => matchCampaignLabel(lbl, a.name));
+    const normLbl = normalizeCampaignKey(lbl);
+    const exactMatches = ads.filter((a) => normalizeCampaignKey(a.name) === normLbl);
+    const pool = exactMatches.length > 0 ? exactMatches : ads.filter((a) => matchCampaignLabel(lbl, a.name));
+    if (pool.length === 0) return undefined;
+    if (distributeByCapacity && pool.length > 1) {
+      const underCap = pool.find((a) => a.meta_leads > 0 && a.crm_leads < a.meta_leads);
+      if (underCap) return underCap;
+    }
+    return pool[0];
   };
 
   const wonIdsByAd = new Map<string, Set<string>>(ads.map((a) => [a.id, new Set<string>()]));
-  for (const lead of input.crmLeads || []) {
-    const target = matchAd(lead);
+  const sortedCrmLeads = [...(input.crmLeads || [])].sort((a, b) => {
+    const aExact = a?.ad_id && adById.has(String(a.ad_id).trim()) ? 0 : 1;
+    const bExact = b?.ad_id && adById.has(String(b.ad_id).trim()) ? 0 : 1;
+    return aExact - bExact;
+  });
+  for (const lead of sortedCrmLeads) {
+    const target = matchAd(lead, true);
     if (!target) continue;
     target.crm_leads++;
     const stage = classifyLeadPipelineStage(lead.status);
@@ -5354,4 +5373,308 @@ export async function buildMetaCapiEventPayload(input: MetaCapiEventBuildInput):
     },
   };
 }
+
+// =============================================================================
+// MULTI-ADSET B2B TARGETING + MULTI-TENANT SAAS AGENCY MODE HELPERS
+// =============================================================================
+
+export interface MetaTargetingItem {
+  id: string;
+  name: string;
+}
+
+export interface MetaAdSetTargetingInput {
+  countries?: string[] | null;
+  age_min?: number | null;
+  age_max?: number | null;
+  advantage_audience?: boolean | number | null;
+  interests?: MetaTargetingItem[] | null;
+  work_positions?: MetaTargetingItem[] | null;
+  behaviors?: MetaTargetingItem[] | null;
+}
+
+function sanitizeTargetingItems(raw?: MetaTargetingItem[] | null, maxItems = 25): MetaTargetingItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: MetaTargetingItem[] = [];
+  for (const item of raw) {
+    const id = String(item?.id || '').trim();
+    const name = String(item?.name || '').trim();
+    if (!/^\d{4,30}$/.test(id) || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: name.slice(0, 140) });
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+/**
+ * Builds a valid Meta Marketing API v22.0 AdSet targeting JSON object supporting:
+ * - Open audience (country + age + optional Advantage+ Audience)
+ * - Detailed B2B targeting via `flexible_spec` (interests, work_positions, behaviors)
+ */
+export function buildMetaAdSetTargeting(input: MetaAdSetTargetingInput): Record<string, any> {
+  const countries =
+    Array.isArray(input.countries) && input.countries.length > 0
+      ? [...new Set(input.countries.map((c) => String(c || '').toUpperCase().trim()).filter((c) => /^[A-Z]{2}$/.test(c)))]
+      : ['SV'];
+  const ageMin = Math.max(18, Math.min(65, Math.round(Number(input.age_min) || 24)));
+  const ageMax = Math.max(ageMin, Math.min(65, Math.round(Number(input.age_max) || 65)));
+  const advantageOn = input.advantage_audience === true || input.advantage_audience === 1 ? 1 : 0;
+
+  const interests = sanitizeTargetingItems(input.interests);
+  const workPositions = sanitizeTargetingItems(input.work_positions);
+  const behaviors = sanitizeTargetingItems(input.behaviors);
+
+  const spec: Record<string, any> = {
+    geo_locations: {
+      countries: countries.length > 0 ? countries : ['SV'],
+      location_types: ['home', 'recent'],
+    },
+    age_min: ageMin,
+    age_max: ageMax,
+    targeting_automation: {
+      advantage_audience: advantageOn,
+    },
+  };
+
+  if (interests.length > 0 || workPositions.length > 0 || behaviors.length > 0) {
+    const flexBucket: Record<string, MetaTargetingItem[]> = {};
+    if (interests.length > 0) flexBucket.interests = interests;
+    if (workPositions.length > 0) flexBucket.work_positions = workPositions;
+    if (behaviors.length > 0) flexBucket.behaviors = behaviors;
+    spec.flexible_spec = [flexBucket];
+  }
+
+  return spec;
+}
+
+export interface SocialAgencyScope {
+  enabled: boolean;
+  user_id: string;
+  company_id: string;
+  can_planning: boolean;
+  can_publish: boolean;
+  can_meta_ads: boolean;
+  publish_requires_approval: boolean;
+  allowed_account_ids: string[];
+  allowed_page_ids: string[];
+  campaign_scope: 'own_and_assigned' | 'all_account';
+  assigned_campaign_ids: string[];
+  owned_campaign_ids: string[];
+  max_daily_budget_usd: number | null;
+}
+
+export function validateAgencyDailyBudgetCap(
+  dailyBudgetUsd: number,
+  maxDailyBudgetUsd: number | null | undefined,
+): { ok: true } | { ok: false; error: string } {
+  const cap = Number(maxDailyBudgetUsd);
+  if (!Number.isFinite(cap) || cap <= 0) return { ok: true };
+  if (dailyBudgetUsd > cap) {
+    return {
+      ok: false,
+      error: `Tu límite de presupuesto diario como Agencia es de $${cap.toFixed(2)} USD/día. Solicita al Administrador aumentar tu tope para publicar $${dailyBudgetUsd.toFixed(2)}/día.`,
+    };
+  }
+  return { ok: true };
+}
+
+export function isCampaignVisibleToAgency(
+  campaignId: string | null | undefined,
+  scope: SocialAgencyScope | null | undefined,
+): boolean {
+  if (!scope || !scope.enabled) return true;
+  if (!scope.can_meta_ads) return false;
+  const cleanId = String(campaignId || '').trim();
+  if (!cleanId) return false;
+  if (scope.campaign_scope === 'all_account') return true;
+  if (scope.assigned_campaign_ids.includes(cleanId)) return true;
+  if (scope.owned_campaign_ids.includes(cleanId)) return true;
+  return false;
+}
+
+/**
+ * Strips private CRM PII (lead names, phones, companies, lost_notes) and
+ * financial/revenue/ROI figures from a campaign point before returning it to
+ * an external Agency user. Agencies keep full Meta Ads performance metrics plus
+ * aggregate lead counts (total / valid / erroneous) so they can optimize ads.
+ */
+export function sanitizeCampaignForAgency(camp: MetaAdsCampaignPoint): MetaAdsCampaignPoint {
+  return {
+    ...camp,
+    crm_won_deals: 0,
+    crm_won_amount: 0,
+    roas: null,
+    crm_open_pipeline_amount: 0,
+    crm_close_rate_pct: 0,
+    crm_close_rate_valid_pct: 0,
+    crm_leads_sample: [],
+  };
+}
+
+export function sanitizeCampaignDetailForAgency<T extends Record<string, any>>(detail: T): T {
+  const ads = Array.isArray(detail.ads)
+    ? detail.ads.map((ad: any) => ({
+        ...ad,
+        crm_won_deals: 0,
+        crm_won_amount: 0,
+        roas: null,
+      }))
+    : detail.ads;
+  const funnel =
+    detail.funnel && typeof detail.funnel === 'object'
+      ? {
+          ...detail.funnel,
+          open_pipeline_amount: 0,
+          won_deals: 0,
+          won_amount: 0,
+        }
+      : detail.funnel;
+  return {
+    ...detail,
+    ads,
+    funnel,
+    leads: [],
+    agency_scoped: true,
+  };
+}
+
+export function sanitizeAgencyInsightsResponse(payload: Record<string, any>, scope: SocialAgencyScope): Record<string, any> {
+  const allCampaigns: MetaAdsCampaignPoint[] = Array.isArray(payload.campaigns) ? payload.campaigns : [];
+  const allowedCampaigns = allCampaigns
+    .filter((c) => isCampaignVisibleToAgency(c.campaign_id, scope))
+    .map((c) => sanitizeCampaignForAgency(c));
+
+  const spend = round2(allowedCampaigns.reduce((s, c) => s + (Number(c.spend) || 0), 0));
+  const impressions = allowedCampaigns.reduce((s, c) => s + (Number(c.impressions) || 0), 0);
+  const reach = allowedCampaigns.reduce((m, c) => Math.max(m, Number(c.reach) || 0), 0);
+  const clicks = allowedCampaigns.reduce((s, c) => s + (Number(c.clicks) || 0), 0);
+  const linkClicks = allowedCampaigns.reduce((s, c) => s + (Number(c.link_clicks) || 0), 0);
+  const metaLeads = allowedCampaigns.reduce((s, c) => s + (Number(c.meta_leads) || 0), 0);
+  const leadSpend = round2(
+    allowedCampaigns
+      .filter((c) => c.meta_leads > 0 || c.result_type === 'leads')
+      .reduce((s, c) => s + (Number(c.spend) || 0), 0),
+  );
+  const crmTotal = allowedCampaigns.reduce((s, c) => s + (Number(c.crm_leads) || 0), 0);
+  const crmValid = allowedCampaigns.reduce((s, c) => s + (Number(c.crm_valid_leads) || 0), 0);
+  const crmErr = allowedCampaigns.reduce((s, c) => s + (Number(c.crm_erroneous_leads) || 0), 0);
+
+  return {
+    ...payload,
+    agency_scoped: true,
+    agency_scope: {
+      can_planning: scope.can_planning,
+      can_publish: scope.can_publish,
+      can_meta_ads: scope.can_meta_ads,
+      campaign_scope: scope.campaign_scope,
+      max_daily_budget_usd: scope.max_daily_budget_usd,
+      allowed_page_ids: scope.allowed_page_ids,
+    },
+    campaigns: allowedCampaigns,
+    campaign_winner:
+      payload.campaign_winner && isCampaignVisibleToAgency(payload.campaign_winner.campaign_id, scope)
+        ? payload.campaign_winner
+        : null,
+    winner: payload.winner && isCampaignVisibleToAgency(payload.winner.campaign_id, scope) ? payload.winner : null,
+    comparison: null,
+    guardrail_rule: null,
+    guardrail_campaign_rules: [],
+    guardrail_events: [],
+    monitor_heartbeat: null,
+    summary: {
+      ...(payload.summary || {}),
+      spend,
+      impressions,
+      reach,
+      frequency: reach > 0 ? round2(impressions / reach) : 0,
+      clicks,
+      link_clicks: linkClicks,
+      meta_leads: metaLeads,
+      ctr: impressions > 0 ? round2((clicks / impressions) * 100) : 0,
+      cpc: clicks > 0 ? round2(spend / clicks) : 0,
+      cpm: impressions > 0 ? round2((spend / impressions) * 1000) : 0,
+      cpl: metaLeads > 0 ? round2(spend / metaLeads) : 0,
+      lead_campaigns_spend: leadSpend,
+      lead_campaigns_cpl: metaLeads > 0 ? round2((leadSpend || spend) / metaLeads) : 0,
+      other_campaigns_spend: round2(Math.max(0, spend - leadSpend)),
+    },
+    daily: [],
+    unattributed_crm: { leads: 0, won_deals: 0, won_amount: 0 },
+    crm: {
+      total_leads: crmTotal,
+      meta_sheet_leads: crmTotal,
+      meta_ads_leads: crmTotal,
+      won_deals: 0,
+      won_closed_count: 0,
+      won_client_count: 0,
+      won_amount: 0,
+      won_potential: 0,
+      won_meta_deals: 0,
+      won_meta_amount: 0,
+      cohort_summary: {
+        same_period_deals: 0,
+        same_period_amount: 0,
+        previous_period_deals: 0,
+        previous_period_amount: 0,
+        meta_ads_deals: 0,
+        meta_ads_amount: 0,
+        social_deals: 0,
+        social_amount: 0,
+        other_deals: 0,
+        other_amount: 0,
+      },
+      won_items: [],
+      meta_lead_quality: {
+        total_leads: crmTotal,
+        valid_leads: crmValid,
+        erroneous_leads: crmErr,
+        erroneous_rate_pct: crmTotal > 0 ? Number(((crmErr / crmTotal) * 100).toFixed(1)) : 0,
+        uncontacted_leads: 0,
+        active_pipeline_leads: 0,
+        open_leads: crmValid,
+        open_pipeline_amount: 0,
+        active_pipeline_amount: 0,
+        lost_leads: 0,
+        won_leads: 0,
+        won_amount: 0,
+        close_rate_total_pct: 0,
+        close_rate_valid_pct: 0,
+        effective_valid_cpl: crmValid > 0 ? round2((leadSpend || spend) / crmValid) : null,
+        estimated_erroneous_spend: 0,
+        erroneous_items: [],
+        status_counts: {},
+        bucket_lead_ids: { active_pipeline: [], uncontacted: [], erroneous: [], lost: [], won: [] },
+        uncontacted_items: [],
+        uncontacted_by_advisor: [],
+      },
+      all_lead_quality: null,
+      ai_cost_usd: 0,
+      ai_calls: 0,
+    },
+    roi: {
+      ad_spend: spend,
+      ai_cost: 0,
+      total_investment: spend,
+      won_revenue: 0,
+      won_deals: 0,
+      meta_won_revenue: 0,
+      meta_won_deals: 0,
+      net_profit: 0,
+      roi_pct: null,
+      roas: null,
+      cac: null,
+      meta_net_profit: 0,
+      meta_roi_pct: null,
+      meta_roas: null,
+    },
+    guardrails: null,
+    capi_status: null,
+    crm_direct_campaigns: Array.isArray(payload.crm_direct_campaigns)
+      ? payload.crm_direct_campaigns.filter((c: any) => isCampaignVisibleToAgency(c?.campaign_id, scope))
+      : [],
+  };
+}
+
 
