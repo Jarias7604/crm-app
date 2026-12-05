@@ -4195,9 +4195,9 @@ export const SupportChatCircles: React.FC = () => {
                 }
               }}
               title="Saltar al grupo que requiere un técnico ahora"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition shrink-0 whitespace-nowrap"
             >
-              <AlertTriangle className="w-3.5 h-3.5" />
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {activeEscalationEvents.length} Requiere Técnico
               </span>
@@ -4207,12 +4207,13 @@ export const SupportChatCircles: React.FC = () => {
             <>
               <button
                 type="button"
+                aria-label="Asistente IA Soporte"
                 onClick={() => {
                   setShowSupportAiModal(true);
                   void loadSupportAiState();
                 }}
-                title="Configurar Asistente IA Soporte para grupos de WhatsApp (Base de Soluciones y Alarma)"
-                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 transition"
+                title="Asistente IA Soporte para grupos de WhatsApp (Base de Soluciones y Alarma)"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 transition shrink-0 whitespace-nowrap"
               >
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
@@ -4223,9 +4224,9 @@ export const SupportChatCircles: React.FC = () => {
                       : 'bg-slate-300'
                   }`}
                 />
-                <Bot className="w-4 h-4 text-[#0F2442]" />
-                <span>Asistente IA Soporte</span>
-                <span className="text-[11px] font-medium text-slate-500">
+                <Bot className="w-3.5 h-3.5 text-[#0F2442] shrink-0" />
+                <span>IA Soporte</span>
+                <span className="hidden xl:inline text-[11px] font-medium text-slate-500">
                   {supportAiConfig?.mode === 'auto'
                     ? '· Auto'
                     : supportAiConfig?.mode === 'copilot'
