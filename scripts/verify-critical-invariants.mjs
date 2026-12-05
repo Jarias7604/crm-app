@@ -351,7 +351,14 @@ test('Invariant 11: Blind Anti-Duplicates Radar, Global Portfolio Search, and At
   assert.ok(leadsSrc.includes('blind-global-search-banner'), 'Leads.tsx must render "Existe en otra cartera" banner');
 
   // Pilar 3: Admin Duplicate Detector & Atomic Merge modal
+  const sql2 = read('supabase/migrations/20261205010000_lead_merge_smart_followup_and_owner.sql');
+  const dedupeUtilSrc = read('src/utils/leadDedupe.ts');
   assert.ok(toolbarSrc.includes('onOpenDuplicates'), 'LeadToolbar must surface Admin Duplicados button');
   assert.ok(managerSrc.includes('leadDedupeService.mergeDuplicateLeads('), 'DuplicateLeadsManagerModal must invoke atomic merge RPC');
   assert.ok(managerSrc.includes('leadDedupeService.updateCompanyDuplicatePolicy('), 'DuplicateLeadsManagerModal must allow toggling SaaS duplicate_policy');
+  assert.ok(managerSrc.includes('duplicate-search-input'), 'DuplicateLeadsManagerModal must include instant search across duplicate groups');
+  assert.ok(managerSrc.includes('merge-final-owner-select'), 'DuplicateLeadsManagerModal must allow selecting final owner in 1 click before merge');
+  assert.ok(dedupeUtilSrc.includes('leadsByCompany'), 'groupDuplicateLeads must strictly partition clusters by company_id');
+  assert.ok(sql2.includes('reassign_pending_followups'), 'merge_duplicate_leads v2 must support reassigning pending follow-ups to final owner');
+  assert.ok(sql2.includes('ORDER BY f.date::timestamptz ASC'), 'merge_duplicate_leads v2 must recalculate next_followup_date to soonest upcoming follow-up');
 });

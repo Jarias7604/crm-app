@@ -45,7 +45,7 @@ const hdr = () => `
 
 const ftr = (pageNum, total) => `
   <div class="footer">
-    <span>Arias CRM · Protección Anti-Duplicados Global y Fusión de Leads (v1.0)</span>
+    <span>Arias CRM · Protección Anti-Duplicados Global y Fusión de Leads (v1.1)</span>
     <span>${String(pageNum).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -221,7 +221,7 @@ const html = `<!DOCTYPE html>
     <p class="cover-sub">Estándar operativo de <strong>Arias CRM</strong> para mantener la vista comercial limpia y enfocada por vendedor sin permitir fichas duplicadas entre carteras, habilitando detección ciega en tiempo real (<em>Blind Dedupe</em>), solicitudes de transferencia en 1 clic y fusión atómica con historial íntegro para Administradores.</p>
 
     <table class="kv-table">
-      <tr><td class="kv-key">Código documental</td><td class="kv-val">${DOC_CODE} · Versión 1.0 (Diciembre 2026)</td></tr>
+      <tr><td class="kv-key">Código documental</td><td class="kv-val">${DOC_CODE} · Versión 1.1 (Diciembre 2026)</td></tr>
       <tr><td class="kv-key">Módulos cubiertos</td><td class="kv-val">Lead Discovery (<code>/leads</code>), Nuevo Prospecto, Radar Global Ciego y Centro Anti-Duplicados</td></tr>
       <tr><td class="kv-key">Audiencia operativa</td><td class="kv-val">Dirección Comercial, Administradores SaaS y Equipo de Ventas</td></tr>
       <tr><td class="kv-key">Responsable editorial</td><td class="kv-val">Dirección de Producto &amp; Ingeniería · ARIAS GROUP</td></tr>
@@ -339,7 +339,7 @@ const html = `<!DOCTYPE html>
         <div class="callout-tag right">3. Botón bloqueado en duplicado exacto</div>
       </div>
     </div>
-    <div class="fig-cap">Figura 1. Ejemplo real: Diana intenta registrar a "Ana Daysi Cocar" con formato local "7890-1234"; el radar normaliza contra "+503 7890-1234" de Grecia, bloquea la creación y ofrece solicitar transferencia.</div>
+    <div class="fig-cap">Figura 1. Ejemplo real: Diana intenta registrar a "Ana Daysi Cocar" con formato local "71776953"; el radar normaliza contra "+50371776953" de Grecia, bloquea la creación y ofrece solicitar transferencia.</div>
 
     <div class="step-hdr"><span class="num">PASO 1.1</span>Normalización inteligente de teléfonos, correos y nombres</div>
     <p class="body-p">El motor elimina prefijos, espacios y guiones para comparar los últimos 8 dígitos del teléfono (<code>+503 7890-1234</code>, <code>50378901234</code> y <code>7890-1234</code> son reconocidos como idénticos), compara correos sin distinción de mayúsculas y normaliza nombres sin tildes.</p>
@@ -449,56 +449,59 @@ const html = `<!DOCTYPE html>
     <p class="lead-p">Los Administradores ven el botón <code>Duplicados</code> en la barra superior de <code>/leads</code> con un contador en vivo de grupos detectados por teléfono, correo o nombre completo. Desde un solo panel pueden configurar la política SaaS de la empresa y fusionar fichas repetidas sin perder un solo registro.</p>
 
     <div class="shot-frame compact-94">
-      <img src="${sAdminMerge}" alt="Modal Centro Anti-Duplicados y Fusión mostrando Ana Daysi Cocar Grecia vs Diana" />
-      <div class="callout-box" style="left:56.4%; top:28.1%; width:26.8%; height:5.4%;">
-        <div class="callout-tag right">1. Política SaaS por empresa</div>
+      <img src="${sAdminMerge}" alt="Modal Centro Anti-Duplicados y Fusión mostrando buscador, COTIZADO, próximo seguimiento, responsable final y fusión en 1 clic" />
+      <div class="callout-box" style="left:61.3%; top:33.1%; width:22.8%; height:4.4%;">
+        <div class="callout-tag right">1. Buscador instantáneo de grupos</div>
       </div>
-      <div class="callout-box" style="left:16.8%; top:50.3%; width:66.3%; height:18.1%;">
-        <div class="callout-tag">2. Comparativa: Ficha Principal vs. Duplicada</div>
+      <div class="callout-box" style="left:16.8%; top:45.6%; width:66.3%; height:19.8%;">
+        <div class="callout-tag">2. Comparativa (COTIZADO + Próx. seguimiento)</div>
       </div>
-      <div class="callout-box" style="left:71.8%; top:69.9%; width:11.4%; height:4.8%;">
-        <div class="callout-tag bottom right">3. Fusión atómica</div>
+      <div class="callout-box" style="left:17.3%; top:67.7%; width:65.4%; height:3.8%;">
+        <div class="callout-tag right">3. Responsable final + anti doble contacto</div>
+      </div>
+      <div class="callout-box" style="left:71.2%; top:72.7%; width:11.1%; height:4.4%;">
+        <div class="callout-tag bottom right">4. Fusión atómica</div>
       </div>
     </div>
-    <div class="fig-cap">Figura 3. El Centro Anti-Duplicados sugiere automáticamente la ficha más completa como Principal (borde verde) y previsualiza qué campos faltantes se auto-completarán antes de ejecutar la fusión.</div>
+    <div class="fig-cap">Figura 3. El Centro Anti-Duplicados agrupa por estación, permite buscar entre decenas de grupos, muestra COTIZADO y Próximo Seguimiento en cada ficha, elige Responsable final y unifica todo en 1 sola ficha.</div>
 
-    <div class="step-hdr"><span class="num">PASO 3.1</span>Cómo ejecutar una fusión segura en 1 clic</div>
+    <div class="step-hdr"><span class="num">PASO 3.1</span>Cómo unificar dos fichas en 1 sola sin perder cotizaciones ni demos</div>
     <table class="inst">
       <thead>
         <tr>
-          <th style="width:14%;">Paso</th>
-          <th style="width:86%;">Acción del Administrador</th>
+          <th style="width:15%;">Paso</th>
+          <th style="width:85%;">Acción del Administrador</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><strong>1. Abrir</strong></td>
-          <td>En <code>/leads</code>, haz clic en <strong>Duplicados</strong> (el contador rojo indica grupos listos para consolidar).</td>
+          <td><strong>1. Buscar</strong></td>
+          <td>En <code>/leads</code> haz clic en <strong>Duplicados</strong> y usa el buscador interno (nombre, teléfono o asesor) para localizar el grupo al instante.</td>
         </tr>
         <tr>
           <td><strong>2. Elegir Principal</strong></td>
-          <td>El sistema preselecciona la ficha con más actividad/valor como <span class="badge-pill b-green">FICHA PRINCIPAL</span>. Puedes hacer clic en cualquier tarjeta del grupo para invertir la selección.</td>
+          <td>El sistema preselecciona la ficha más completa (<span class="badge-pill b-green">FICHA PRINCIPAL</span>, ej. la que tiene <code>COTIZADO</code> y correo). Puedes hacer clic en cualquier tarjeta para invertirla.</td>
         </tr>
         <tr>
-          <td><strong>3. Verificar</strong></td>
-          <td>Revisa la línea <em>Resultado de la fusión</em>: muestra qué campos vacíos (ej. <em>Correo</em>, <em>Empresa</em>) se enriquecerán desde la ficha duplicada y los intentos de contacto combinados.</td>
+          <td><strong>3. Asignar dueño</strong></td>
+          <td>Selecciona el <strong>Responsable final</strong> (ej. quien lleva la demo de mañana) y mantén activa la casilla <em>Reasignar seguimientos pendientes y notificar al otro asesor</em> para evitar doble llamada.</td>
         </tr>
         <tr>
           <td><strong>4. Fusionar</strong></td>
-          <td>Haz clic en <strong>Fusionar en 1 clic</strong> y confirma en <strong>Confirmar Fusión</strong>. El RPC transaccional <code>merge_duplicate_leads</code> traslada 100% de relaciones y elimina la copia duplicada.</td>
+          <td>Haz clic en <strong>Fusionar en 1 clic</strong> → <strong>Confirmar Fusión</strong>. Quedará <strong>1 sola ficha</strong> con cotizaciones, notas, llamadas y el <strong>próximo seguimiento más cercano activo</strong>; la copia duplicada se elimina.</td>
         </tr>
       </tbody>
     </table>
 
-    <h3 class="sub-h">Garantías técnicas e integridad de datos de la fusión atómica</h3>
+    <h3 class="sub-h">Garantías técnicas e integridad de datos de la fusión atómica (v1.1)</h3>
     <ul class="rules-list">
-      <li><strong>Reasignación dinámica de todas las tablas vinculadas:</strong> Descubre automáticamente todas las llaves foráneas que apuntan a <code>public.leads</code> (llamadas, seguimientos, cotizaciones, facturas, contratos, tickets, WhatsApp, memoria IA) con manejo fila-por-fila de restricciones únicas (<code>unique_violation</code>) para no perder ningún registro.</li>
-      <li><strong>Aislamiento multi-tenant y RBAC estricto:</strong> Solo Administradores del mismo <code>company_id</code> (o <code>super_admin</code>) pueden fusionar o modificar <code>companies.duplicate_policy</code>. Todas las fusiones se registran en la línea de actividad del lead y en <code>audit_logs</code> (<code>lead.merged</code>).</li>
+      <li><strong>Transferencia total + Próximo Seguimiento inteligente:</strong> Reasigna dinámicamente todas las llaves foráneas y tablas núcleo (<code>cotizaciones</code>, <code>follow_ups</code>, <code>call_activities</code>, <code>tickets</code>, <code>contracts</code>, <code>clients</code>, <code>notifications</code>), conserva el enlace <code>cotizacion:</code> y recalcula <code>next_followup_date</code> a la cita activa más próxima entre ambas fichas.</li>
+      <li><strong>Aislamiento por estación, anti doble contacto y auditoría:</strong> Agrupa estrictamente dentro del mismo <code>company_id</code> (incluso en <em>Todas las Estaciones</em>), notifica al asesor anterior para evitar doble llamada y registra el evento en <code>audit_logs</code> (<code>lead.merged</code>).</li>
     </ul>
 
     <div class="privacy-box">
       <div class="privacy-title">CONTROL DE CALIDAD, AUDITORÍA Y USO INTERNO · ARIAS GROUP</div>
-      <p class="body-p" style="margin-bottom:0;">Documento oficial de operación interna de <strong>Arias CRM</strong> (${DOC_CODE} v1.0). Verificado mediante pruebas automatizadas de normalización, guardias multi-tenant, Invariante Crítico #11 y pruebas integrales en navegador Chrome. Cualquier modificación a las reglas de deduplicación o fusión requiere actualizar este SOP.</p>
+      <p class="body-p" style="margin-bottom:0;">Documento oficial de operación interna de <strong>Arias CRM</strong> (${DOC_CODE} v1.1). Verificado mediante 270 pruebas automatizadas, Invariante Crítico #11 y pruebas integrales en Chrome. Cualquier modificación a las reglas de deduplicación o fusión requiere actualizar este SOP.</p>
     </div>
   </div>
   ${ftr(4, TOTAL)}

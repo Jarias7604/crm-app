@@ -47,6 +47,7 @@ export interface DuplicateGuardDecision {
 
 export interface DuplicateCluster {
     id: string;
+    companyId: string;
     matchType: 'exact_phone' | 'exact_email' | 'similar_name';
     matchKey: string;
     matchLabel: string;
@@ -61,6 +62,9 @@ export interface MergedLeadPreview {
     combinedContactCount: number;
     resultingValue: number;
     resultingClosingAmount: number;
+    resultingNextFollowUpDate: string | null;
+    transfersQuoteFromDuplicate: boolean;
+    hasQuoteOverall: boolean;
     mergedNotes: string | null;
 }
 
@@ -202,140 +206,152 @@ export function scoreLeadCompleteness(lead: Lead): number {
 
 /**
  * Clusters existing leads into duplicate groups for the Admin Duplicate Detector (Pilar 3).
- * Uses disjoint-set union across exact normalized phone, exact email, and exact normalized name.
+ * Strictly partitions by `company_id` first so multi-station rollups ("Todas las Estaciones")
+ * NEVER mix leads across different companies/workspaces.
  */
 export function groupDuplicateLeads(leads: Lead[]): DuplicateCluster[] {
     if (!Array.isArray(leads) || leads.length < 2) return [];
 
-    const parent = new Map<string, string>();
-    const find = (id: string): string => {
-        let cur = id;
-        while (parent.get(cur) !== cur) {
-            cur = parent.get(cur)!;
-        }
-        let x = id;
-        while (parent.get(x) !== cur) {
-            const next = parent.get(x)!;
-            parent.set(x, cur);
-            x = next;
-        }
-        return cur;
-    };
-    const union = (a: string, b: string) => {
-        const ra = find(a);
-        const rb = find(b);
-        if (ra !== rb) parent.set(rb, ra);
-    };
-
-    const byId = new Map<string, Lead>();
-    const byPhone = new Map<string, string[]>();
-    const byEmail = new Map<string, string[]>();
-    const byName = new Map<string, string[]>();
-
+    // Partition strictly by company_id so every cluster is 100% mergeable inside its own tenant/station
+    const leadsByCompany = new Map<string, Lead[]>();
     for (const lead of leads) {
         if (!lead?.id) continue;
-        parent.set(lead.id, lead.id);
-        byId.set(lead.id, lead);
-
-        const normPhone = normalizePhoneForDedupe(lead.phone);
-        if (normPhone) {
-            const arr = byPhone.get(normPhone) || [];
-            arr.push(lead.id);
-            byPhone.set(normPhone, arr);
-        }
-
-        const normEmail = normalizeEmailForDedupe(lead.email);
-        if (normEmail) {
-            const arr = byEmail.get(normEmail) || [];
-            arr.push(lead.id);
-            byEmail.set(normEmail, arr);
-        }
-
-        const normName = normalizeTextForDedupe(lead.name);
-        const wordCount = normName ? normName.split(' ').filter(Boolean).length : 0;
-        // Require >= 2 words (or >= 7 chars) so generic single names like "Juan" don't over-group
-        if (normName && ((wordCount >= 2 && normName.length >= 6) || normName.length >= 10)) {
-            const arr = byName.get(normName) || [];
-            arr.push(lead.id);
-            byName.set(normName, arr);
-        }
-    }
-
-    const linkGroup = (ids: string[]) => {
-        if (ids.length < 2) return;
-        for (let i = 1; i < ids.length; i++) {
-            union(ids[0], ids[i]);
-        }
-    };
-
-    const rootMeta = new Map<
-        string,
-        { matchType: 'exact_phone' | 'exact_email' | 'similar_name'; matchKey: string; matchLabel: string; priority: number }
-    >();
-
-    for (const ids of byPhone.values()) linkGroup(ids);
-    for (const ids of byEmail.values()) linkGroup(ids);
-    for (const ids of byName.values()) linkGroup(ids);
-
-    const assignMeta = (
-        ids: string[],
-        matchType: 'exact_phone' | 'exact_email' | 'similar_name',
-        matchKey: string,
-        matchLabel: string,
-        priority: number
-    ) => {
-        if (ids.length < 2) return;
-        const root = find(ids[0]);
-        const existing = rootMeta.get(root);
-        if (!existing || priority < existing.priority) {
-            rootMeta.set(root, { matchType, matchKey, matchLabel, priority });
-        }
-    };
-
-    for (const [phoneKey, ids] of byPhone.entries()) {
-        assignMeta(ids, 'exact_phone', phoneKey, `Mismo teléfono (···${phoneKey.slice(-4)})`, 1);
-    }
-    for (const [emailKey, ids] of byEmail.entries()) {
-        assignMeta(ids, 'exact_email', emailKey, `Mismo correo (${emailKey})`, 2);
-    }
-    for (const [nameKey, ids] of byName.entries()) {
-        assignMeta(ids, 'similar_name', nameKey, `Mismo nombre (${nameKey})`, 3);
-    }
-
-    const clustersByRoot = new Map<string, Lead[]>();
-    for (const lead of leads) {
-        if (!lead?.id) continue;
-        const root = find(lead.id);
-        const list = clustersByRoot.get(root) || [];
-        list.push(lead);
-        clustersByRoot.set(root, list);
+        const cid = lead.company_id || '__default__';
+        const bucket = leadsByCompany.get(cid) || [];
+        bucket.push(lead);
+        leadsByCompany.set(cid, bucket);
     }
 
     const result: DuplicateCluster[] = [];
-    for (const [root, clusterLeads] of clustersByRoot.entries()) {
-        if (clusterLeads.length < 2) continue;
-        const meta = rootMeta.get(root) || {
-            matchType: 'similar_name' as const,
-            matchKey: root,
-            matchLabel: 'Coincidencia detectada',
-            priority: 3,
+
+    for (const [companyId, companyLeads] of leadsByCompany.entries()) {
+        if (companyLeads.length < 2) continue;
+
+        const parent = new Map<string, string>();
+        const find = (id: string): string => {
+            let cur = id;
+            while (parent.get(cur) !== cur) {
+                cur = parent.get(cur)!;
+            }
+            let x = id;
+            while (parent.get(x) !== cur) {
+                const next = parent.get(x)!;
+                parent.set(x, cur);
+                x = next;
+            }
+            return cur;
+        };
+        const union = (a: string, b: string) => {
+            const ra = find(a);
+            const rb = find(b);
+            if (ra !== rb) parent.set(rb, ra);
         };
 
-        // Sort leads inside cluster: highest completeness score first, then oldest created_at
-        const sortedLeads = [...clusterLeads].sort((a, b) => {
-            const scoreDiff = scoreLeadCompleteness(b) - scoreLeadCompleteness(a);
-            if (scoreDiff !== 0) return scoreDiff;
-            return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
-        });
+        const byPhone = new Map<string, string[]>();
+        const byEmail = new Map<string, string[]>();
+        const byName = new Map<string, string[]>();
 
-        result.push({
-            id: `${meta.matchType}:${meta.matchKey}:${sortedLeads[0].id}`,
-            matchType: meta.matchType,
-            matchKey: meta.matchKey,
-            matchLabel: meta.matchLabel,
-            strength: meta.matchType === 'similar_name' ? 'possible' : 'exact',
-            leads: sortedLeads,
-        });
+        for (const lead of companyLeads) {
+            parent.set(lead.id, lead.id);
+
+            const normPhone = normalizePhoneForDedupe(lead.phone);
+            if (normPhone) {
+                const arr = byPhone.get(normPhone) || [];
+                arr.push(lead.id);
+                byPhone.set(normPhone, arr);
+            }
+
+            const normEmail = normalizeEmailForDedupe(lead.email);
+            if (normEmail) {
+                const arr = byEmail.get(normEmail) || [];
+                arr.push(lead.id);
+                byEmail.set(normEmail, arr);
+            }
+
+            const normName = normalizeTextForDedupe(lead.name);
+            const wordCount = normName ? normName.split(' ').filter(Boolean).length : 0;
+            // Require >= 2 words (or >= 10 chars) so generic single names like "Juan" don't over-group
+            if (normName && ((wordCount >= 2 && normName.length >= 6) || normName.length >= 10)) {
+                const arr = byName.get(normName) || [];
+                arr.push(lead.id);
+                byName.set(normName, arr);
+            }
+        }
+
+        const linkGroup = (ids: string[]) => {
+            if (ids.length < 2) return;
+            for (let i = 1; i < ids.length; i++) {
+                union(ids[0], ids[i]);
+            }
+        };
+
+        const rootMeta = new Map<
+            string,
+            { matchType: 'exact_phone' | 'exact_email' | 'similar_name'; matchKey: string; matchLabel: string; priority: number }
+        >();
+
+        for (const ids of byPhone.values()) linkGroup(ids);
+        for (const ids of byEmail.values()) linkGroup(ids);
+        for (const ids of byName.values()) linkGroup(ids);
+
+        const assignMeta = (
+            ids: string[],
+            matchType: 'exact_phone' | 'exact_email' | 'similar_name',
+            matchKey: string,
+            matchLabel: string,
+            priority: number
+        ) => {
+            if (ids.length < 2) return;
+            const root = find(ids[0]);
+            const existing = rootMeta.get(root);
+            if (!existing || priority < existing.priority) {
+                rootMeta.set(root, { matchType, matchKey, matchLabel, priority });
+            }
+        };
+
+        for (const [phoneKey, ids] of byPhone.entries()) {
+            assignMeta(ids, 'exact_phone', phoneKey, `Mismo teléfono (···${phoneKey.slice(-4)})`, 1);
+        }
+        for (const [emailKey, ids] of byEmail.entries()) {
+            assignMeta(ids, 'exact_email', emailKey, `Mismo correo (${emailKey})`, 2);
+        }
+        for (const [nameKey, ids] of byName.entries()) {
+            assignMeta(ids, 'similar_name', nameKey, `Mismo nombre (${nameKey})`, 3);
+        }
+
+        const clustersByRoot = new Map<string, Lead[]>();
+        for (const lead of companyLeads) {
+            const root = find(lead.id);
+            const list = clustersByRoot.get(root) || [];
+            list.push(lead);
+            clustersByRoot.set(root, list);
+        }
+
+        for (const [root, clusterLeads] of clustersByRoot.entries()) {
+            if (clusterLeads.length < 2) continue;
+            const meta = rootMeta.get(root) || {
+                matchType: 'similar_name' as const,
+                matchKey: root,
+                matchLabel: 'Coincidencia detectada',
+                priority: 3,
+            };
+
+            const sortedLeads = [...clusterLeads].sort((a, b) => {
+                const scoreDiff = scoreLeadCompleteness(b) - scoreLeadCompleteness(a);
+                if (scoreDiff !== 0) return scoreDiff;
+                return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+            });
+
+            result.push({
+                id: `${companyId}:${meta.matchType}:${meta.matchKey}:${sortedLeads[0].id}`,
+                companyId,
+                matchType: meta.matchType,
+                matchKey: meta.matchKey,
+                matchLabel: meta.matchLabel,
+                strength: meta.matchType === 'similar_name' ? 'possible' : 'exact',
+                leads: sortedLeads,
+            });
+        }
     }
 
     // Sort clusters: exact duplicates first, then largest clusters, then most recent activity
@@ -349,9 +365,47 @@ export function groupDuplicateLeads(leads: Lead[]): DuplicateCluster[] {
 }
 
 /**
+ * Mirrors SQL `merge_duplicate_leads` smart follow-up selection:
+ * Prefers the SOONEST upcoming follow-up (>= now - 1h) across BOTH leads
+ * (so tomorrow's demo 05 DIC beats a later 08 DIC reminder!), else latest non-null date.
+ */
+export function resolveMergedNextFollowUpDate(
+    winnerDate?: string | null,
+    duplicateDate?: string | null,
+    nowMs = Date.now()
+): string | null {
+    const parseTs = (iso?: string | null): number | null => {
+        if (!iso || !String(iso).trim()) return null;
+        const t = new Date(iso).getTime();
+        return Number.isNaN(t) ? null : t;
+    };
+
+    const wTs = parseTs(winnerDate);
+    const dTs = parseTs(duplicateDate);
+    if (wTs === null && dTs === null) return null;
+    if (wTs === null) return duplicateDate || null;
+    if (dTs === null) return winnerDate || null;
+
+    const graceCutoff = nowMs - 3600_000;
+    const wUpcoming = wTs >= graceCutoff;
+    const dUpcoming = dTs >= graceCutoff;
+
+    if (wUpcoming && dUpcoming) {
+        return dTs < wTs ? duplicateDate! : winnerDate!;
+    }
+    if (dUpcoming) return duplicateDate!;
+    if (wUpcoming) return winnerDate!;
+    return dTs > wTs ? duplicateDate! : winnerDate!;
+}
+
+/**
  * Previews what fields will be filled/merged when consolidating `duplicate` into `winner`.
  */
-export function buildMergedLeadPreview(winner: Lead, duplicate: Lead): MergedLeadPreview {
+export function buildMergedLeadPreview(
+    winner: Lead,
+    duplicate: Lead,
+    nowMs = Date.now()
+): MergedLeadPreview {
     const enrichedFields: Array<{ field: string; label: string; value: string }> = [];
 
     const candidates: Array<{ field: keyof Lead; label: string }> = [
@@ -361,7 +415,6 @@ export function buildMergedLeadPreview(winner: Lead, duplicate: Lead): MergedLea
         { field: 'address', label: 'Dirección' },
         { field: 'industry', label: 'Rubro' },
         { field: 'source', label: 'Origen' },
-        { field: 'next_followup_date', label: 'Próximo seguimiento' },
     ];
 
     for (const c of candidates) {
@@ -371,6 +424,20 @@ export function buildMergedLeadPreview(winner: Lead, duplicate: Lead): MergedLea
             enrichedFields.push({ field: String(c.field), label: c.label, value: dVal });
         }
     }
+
+    const winnerHasQuote =
+        Boolean(winner.document_path?.startsWith('cotizacion:')) ||
+        (winner.cotizaciones?.length ?? 0) > 0;
+    const dupHasQuote =
+        Boolean(duplicate.document_path?.startsWith('cotizacion:')) ||
+        (duplicate.cotizaciones?.length ?? 0) > 0;
+    const transfersQuoteFromDuplicate = !winnerHasQuote && dupHasQuote;
+
+    const resultingNextFollowUpDate = resolveMergedNextFollowUpDate(
+        winner.next_followup_date,
+        duplicate.next_followup_date,
+        nowMs
+    );
 
     const wNotes = String(winner.next_action_notes || '').trim();
     const dNotes = String(duplicate.next_action_notes || '').trim();
@@ -386,6 +453,9 @@ export function buildMergedLeadPreview(winner: Lead, duplicate: Lead): MergedLea
         combinedContactCount: (winner.contact_count || 0) + (duplicate.contact_count || 0),
         resultingValue: Math.max(winner.value || 0, duplicate.value || 0),
         resultingClosingAmount: Math.max(winner.closing_amount || 0, duplicate.closing_amount || 0),
+        resultingNextFollowUpDate,
+        transfersQuoteFromDuplicate,
+        hasQuoteOverall: winnerHasQuote || dupHasQuote,
         mergedNotes,
     };
 }

@@ -19,7 +19,10 @@ export interface MergeLeadsResult {
     deleted_id: string;
     winner_name: string;
     duplicate_name: string;
+    final_assigned_to?: string | null;
+    next_followup_date?: string | null;
     moved_records_count: number;
+    reassigned_followups_count?: number;
     tables_updated: string[];
 }
 

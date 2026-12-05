@@ -254,3 +254,75 @@ test('SQL migration enforces SECURITY DEFINER, blind metadata privacy, tenant is
   assert.ok(sql.includes('google_place_id = NULL'), 'merge_duplicate_leads must clear unique-indexed duplicate columns before consolidating winner');
   assert.ok(sql.includes('DELETE FROM public.leads WHERE id = p_duplicate_id'), 'merge_duplicate_leads must delete duplicate after moving FKs');
 });
+
+test('groupDuplicateLeads strictly isolates stations/companies (Todas las Estaciones never mixes tenants)', () => {
+  const { groupDuplicateLeads } = dedupeMod;
+  const leads = [
+    { id: 's1-a', company_id: 'station-1', name: 'Ana Daysi Cocar', phone: '+50371776953', created_at: '2026-11-25T12:00:00Z' },
+    { id: 's2-a', company_id: 'station-2', name: 'Ana Daysi Cocar', phone: '71776953', created_at: '2026-12-04T12:00:00Z' },
+    { id: 's1-b', company_id: 'station-1', name: 'Ana Daysi Cocar', phone: '71776953', created_at: '2026-12-04T13:00:00Z' },
+  ];
+
+  const clusters = groupDuplicateLeads(leads);
+  assert.equal(clusters.length, 1, 'Only station-1 pair should cluster; station-2 lead must NEVER merge across tenants');
+  assert.equal(clusters[0].companyId, 'station-1');
+  assert.deepEqual(clusters[0].leads.map((l) => l.id).sort(), ['s1-a', 's1-b']);
+});
+
+test('resolveMergedNextFollowUpDate and buildMergedLeadPreview pick tomorrow demo (05 DIC) over later 08 DIC & preserve quote', () => {
+  const { resolveMergedNextFollowUpDate, buildMergedLeadPreview } = dedupeMod;
+  const nowMs = new Date('2026-12-04T20:00:00Z').getTime();
+
+  // Exact Ana Daysi Cocar scenario: Winner has 08 DIC, Duplicate has tomorrow 05 DIC 9:00 AM
+  const picked = resolveMergedNextFollowUpDate('2026-12-08T15:00:00Z', '2026-12-05T15:00:00Z', nowMs);
+  assert.equal(picked, '2026-12-05T15:00:00Z', 'Soonest upcoming demo (05 DIC) must beat later 08 DIC reminder');
+
+  // Winner overdue (01 DIC) + Duplicate upcoming (05 DIC) -> picks upcoming 05 DIC
+  assert.equal(
+    resolveMergedNextFollowUpDate('2026-12-01T15:00:00Z', '2026-12-05T15:00:00Z', nowMs),
+    '2026-12-05T15:00:00Z'
+  );
+
+  // If duplicate holds the quote, preview signals transfersQuoteFromDuplicate
+  const preview = buildMergedLeadPreview(
+    {
+      id: 'diana-demo',
+      name: 'Ana Daysi Cocar',
+      phone: '71776953',
+      email: null,
+      value: 129.5,
+      contact_count: 2,
+      next_followup_date: '2026-12-05T15:00:00Z',
+      document_path: null,
+    },
+    {
+      id: 'grecia-quoted',
+      name: 'Ana Daysi Cocar',
+      company_name: 'Cocar embutidos y mas',
+      phone: '+50371776953',
+      email: 'anacocar174@gmail.com',
+      value: 474.6,
+      contact_count: 1,
+      next_followup_date: '2026-12-08T15:00:00Z',
+      document_path: 'cotizacion:cot-123',
+    },
+    nowMs
+  );
+  assert.equal(preview.transfersQuoteFromDuplicate, true);
+  assert.equal(preview.hasQuoteOverall, true);
+  assert.equal(preview.resultingValue, 474.6);
+  assert.equal(preview.combinedContactCount, 3);
+  assert.equal(preview.resultingNextFollowUpDate, '2026-12-05T15:00:00Z');
+});
+
+test('SQL merge v2 migration explicitly sweeps cotizaciones, recalculates soonest follow-up, reassigns pending tasks & notifies displaced rep', () => {
+  const sql2 = fs.readFileSync(
+    path.resolve('supabase/migrations/20261205010000_lead_merge_smart_followup_and_owner.sql'),
+    'utf8'
+  );
+  assert.ok(sql2.includes("ARRAY['cotizaciones', 'follow_ups', 'call_activities', 'tickets', 'contracts', 'clients', 'notifications']"), 'Must explicitly sweep core tables including cotizaciones');
+  assert.ok(sql2.includes("LIKE 'cotizacion:%'"), 'Must preserve cotizacion: document_path from either lead');
+  assert.ok(sql2.includes('reassign_pending_followups'), 'Must support reassigning pending follow-ups to final owner');
+  assert.ok(sql2.includes('ORDER BY f.date::timestamptz ASC'), 'Must select soonest upcoming follow-up across both leads');
+  assert.ok(sql2.includes('Prospecto duplicado unificado:'), 'Must notify displaced advisor to prevent double-calling');
+});

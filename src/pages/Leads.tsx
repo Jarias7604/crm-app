@@ -3300,6 +3300,7 @@ export default function Leads() {
                     companyId={activeCompanyId}
                     leads={leads}
                     teamMembers={teamMembers}
+                    workspaces={workspaces}
                     onMerged={async () => {
                         await queryClient.invalidateQueries({ queryKey: ['leads'] });
                         await queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
