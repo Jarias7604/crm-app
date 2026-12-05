@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.8';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   SUPPORT_AI_DEFAULT_CONFIDENCE_THRESHOLD,
   SUPPORT_AI_GROUP_COOLDOWN_MS,
@@ -106,32 +106,47 @@ interface CallerContext {
   isAdmin: boolean;
 }
 
-async function resolveCaller(req: Request, supabase: any, requestedCompanyId?: string): Promise<CallerContext | null> {
+async function resolveCaller(
+  req: Request,
+  supabase: any,
+  requestedCompanyId?: string,
+): Promise<{ caller: CallerContext | null; reason: string }> {
   const rawAuth = String(req.headers.get('authorization') || '').trim();
   const token = rawAuth.replace(/^Bearer\s+/i, '').trim();
-  if (!token) return null;
+  if (!token) return { caller: null, reason: 'missing_token' };
   const { data: userRes, error: userErr } = await supabase.auth.getUser(token);
-  if (userErr || !userRes?.user?.id) return null;
+  if (userErr || !userRes?.user?.id) {
+    const r = `getUser:${String(userErr?.message || 'no_user').slice(0, 80)}`;
+    console.warn('[support-group-ai] resolveCaller:', r);
+    return { caller: null, reason: r };
+  }
   const userId = userRes.user.id;
-  const { data: profile } = await supabase
+  const { data: profile, error: profErr } = await supabase
     .from('profiles')
     .select('id, company_id, role, full_name, is_active')
     .eq('id', userId)
     .maybeSingle();
-  if (!profile || profile.is_active === false) return null;
+  if (profErr || !profile || profile.is_active === false) {
+    const r = `profile:${String(profErr?.message || 'missing_or_inactive').slice(0, 80)}`;
+    console.warn('[support-group-ai] resolveCaller:', r);
+    return { caller: null, reason: r };
+  }
   const role = String(profile.role || '');
   const isSuper = role === 'super_admin';
   const companyId =
     isSuper && requestedCompanyId && /^[0-9a-f-]{36}$/i.test(requestedCompanyId)
       ? requestedCompanyId
       : String(profile.company_id || '');
-  if (!companyId) return null;
+  if (!companyId) return { caller: null, reason: 'missing_company_id' };
   return {
-    userId,
-    companyId,
-    role,
-    fullName: String(profile.full_name || 'Soporte Técnico').trim(),
-    isAdmin: isSuper || role === 'company_admin',
+    caller: {
+      userId,
+      companyId,
+      role,
+      fullName: String(profile.full_name || 'Soporte Técnico').trim(),
+      isAdmin: isSuper || role === 'company_admin',
+    },
+    reason: 'ok',
   };
 }
 
@@ -1167,7 +1182,9 @@ serve(async (req: Request) => {
   if (!supabaseUrl || !serviceKey) {
     return json({ ok: false, error: 'Server misconfigured' }, 500);
   }
-  const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const supabase = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
   let body: any = {};
   try {
@@ -1195,8 +1212,8 @@ serve(async (req: Request) => {
   }
 
   // ── 3. Authenticated CRM User Actions ─────────────────────────────────────
-  const caller = await resolveCaller(req, supabase, body?.company_id);
-  if (!caller) return json({ ok: false, error: 'Sesión inválida o expirada' }, 401);
+  const { caller, reason: authReason } = await resolveCaller(req, supabase, body?.company_id);
+  if (!caller) return json({ ok: false, error: 'Sesión inválida o expirada', reason: authReason }, 401);
 
   const adminOnlyActions = new Set([
     'save_config',
