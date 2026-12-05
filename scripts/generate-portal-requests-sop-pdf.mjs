@@ -204,6 +204,8 @@ const sModalEmpresa = loadShot('01_modal_empresa.png', [
 
 const sPortalOtp = loadShot('02_portal_otp.png');
 const sPortalTablero = loadShot('03_portal_tablero.png');
+const sInlinePriority = loadShot('07_portal_inline_priority.png');
+const sDrawerEdit = loadShot('08_portal_drawer_edit.png');
 
 const sHubBandeja = loadShot('04_hub_bandeja_nueva.png', [
   { left: 30.1, top: 18.0, width: 3.7, height: 2.9, radius: 7 },  // Pill Argoz
@@ -418,13 +420,13 @@ const hdr = (code = 'SOP-COM-2026-09 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.1</span>
+    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.2</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
-const TOTAL = 7;
+const TOTAL = 8;
 
-const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.1)')}
+const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.2)')}
 
 <!-- PAGE 1: PORTADA Y CONTROL DOCUMENTAL -->
 <section class="page">
@@ -438,8 +440,8 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
       <div class="kicker" style="margin-top:18px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-09</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.1 · Alerta Visual <strong>● NUEVA</strong> + Sincronización en Vivo (Realtime) + Cadena Automática Portal ⇄ Tickets</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Actualización operativa 02 dic 2026)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.2 · Edición Segura en Cola (Prioridad 1-clic + Editor <code>Ctrl + V</code>) + Alerta <strong>● NUEVA</strong> + Cadena Portal ⇄ Tickets</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Actualización operativa 04 dic 2026)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (Arias CRM y cualquier software externo administrado para clientes)</td></tr>
         <tr><td class="kv-key">Módulos cubiertos</td><td class="kv-val">Portal Externo (<code>/portal/solicitudes/:slug</code>), Solicitudes de Clientes (<code>/support/solicitudes</code>), Tickets (<code>/support/tickets</code>) y Atrasados (<code>/support/atrasados</code>)</td></tr>
       </table>
@@ -451,7 +453,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
         </thead>
         <tbody>
           <tr><td>Aprobación operativa y arquitectura</td><td>Jimmy Arias · Dirección General (Arias Group)</td></tr>
-          <tr><td>Implementación y validación técnica</td><td>Verificado en producción con 210 pruebas de regresión (0 fallos) y QA visual en vivo</td></tr>
+          <tr><td>Implementación y validación técnica</td><td>Verificado en producción con 273 pruebas de regresión (0 fallos), 13 invariantes y QA visual en Chrome</td></tr>
           <tr><td>Uso operativo diario</td><td>Dirección, Equipo Comercial (Modo Reunión), Coordinación de Soporte y Desarrollo</td></tr>
         </tbody>
       </table>
@@ -464,6 +466,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
         <tbody>
           <tr><td><strong>1.0</strong></td><td>01 dic 2026</td><td>Lanzamiento inicial del Portal Externo OTP, cadena bidireccional con Tickets, Modo Reunión y controles anti-chat.</td></tr>
           <tr><td><strong>1.1</strong></td><td>02 dic 2026</td><td>Indicador verde <span class="badge-pill b-emerald">● NUEVA</span> + contador <code>+N NUEVAS</code> + filtro <strong>Nuevas</strong>; sincronización en vivo (Supabase Realtime + refresco automático en Portal cada 20 s y botón <strong>Actualizar</strong>); endurecimiento de seguridad multi-empresa y almacenamiento firmado.</td></tr>
+          <tr><td><strong>1.2</strong></td><td>04 dic 2026</td><td><strong>Edición segura en cola (<code>En cola</code> únicamente):</strong> selector de nivel de prioridad en 1 clic por fila, editor completo en panel lateral (título, tipo, módulo, prioridad, detalle y adjuntos <code>Ctrl + V</code>), sincronización al ticket espejo, bitácora automática y bloqueo estricto HTTP <code>409</code> al pasar a ejecución.</td></tr>
         </tbody>
       </table>
 
@@ -867,11 +870,52 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
     </ul>
 
     <div class="privacy-box">
-      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
-      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento de uso estrictamente interno para personal autorizado de <strong>Arias Group</strong>. Todas las capturas provienen del entorno real de producción (<code>www.ariascrm.com</code>) con nombres de empresas clientes, solicitantes, correos y evidencias protegidos mediante difuminado visual. Prohibida su reproducción o distribución externa sin autorización expresa de Dirección General.</p>
+      <div class="privacy-title">NOTA DE CUMPLIMIENTO</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Estas 5 reglas garantizan trazabilidad limpia entre clientes externos y el equipo interno de Arias Group.</p>
     </div>
   </div>
   ${ftr(7, TOTAL)}
+</section>
+
+<!-- PAGE 8: 07 / EDICIÓN SEGURA EN COLA (PRIORIDAD 1-CLIC Y EDITOR COMPLETO) -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">07 / EDICIÓN SEGURA EN COLA (SOLO SOLICITUDES SIN INICIAR)</div>
+    <h1 class="sec-h1">Ajuste de prioridad en 1 clic y edición antes de iniciar</h1>
+    <p class="lead-p">Mientras una solicitud permanece en <strong>En cola</strong> (<code>queued</code>), el cliente puede afinar su prioridad, detalle o capturas sin molestar a soporte; en cuanto el equipo la inicia, queda estrictamente bloqueada.</p>
+
+    <div class="shot-frame compact-72">
+      <img src="${sInlinePriority}" alt="Selector rápido de nivel de prioridad en 1 clic sobre solicitudes en cola" />
+      <div class="callout-box" style="left:45.6%; top:65.2%; width:13.6%; height:22.0%;">
+        <span class="callout-tag">1. Prioridad en 1 clic (solo En cola)</span>
+      </div>
+      <div class="callout-box" style="left:41.0%; top:34.2%; width:5.0%; height:14.8%;">
+        <span class="callout-tag">2. En curso bloqueado</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 7. Captura real (1440×900) del portal de clientes: en <strong>En cola</strong> la prioridad se ajusta en 1 clic (Crítico, Alta, Normal, Baja); en <strong>En curso</strong> permanece fija con candado 🔒.</div>
+
+    <div class="shot-frame compact-72">
+      <img src="${sDrawerEdit}" alt="Panel lateral en modo Editar solicitud en cola con soporte Ctrl+V" />
+      <div class="callout-box" style="left:60.2%; top:38.8%; width:36.4%; height:54.5%;">
+        <span class="callout-tag">3. Editor limpio en cola + capturas Ctrl + V</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 8. Modo <strong>Editar solicitud en cola</strong> dentro del panel lateral: permite corregir tipo, título, módulo, prioridad, alcance y pegar capturas antes de iniciar desarrollo.</div>
+
+    <div class="step-hdr"><span class="num">PASO 9.</span>Edición autónoma sin fricción mientras está <span class="badge-pill b-slate">En cola</span></div>
+    <p class="body-p">El cliente puede cambiar el nivel de prioridad directo desde la tabla (1 clic) o abrir la fila y pulsar <strong>Editar</strong> para actualizar título, módulo, detalle o pegar evidencias con <code>Ctrl + V</code>. Cada cambio sincroniza automáticamente el <strong>Ticket espejo</strong> y registra una entrada de auditoría en la <strong>Bitácora de avances</strong>.</p>
+
+    <div class="step-hdr"><span class="num">PASO 10.</span>Bloqueo estricto en UI y servidor (<code>HTTP 409</code>) al iniciar ejecución</div>
+    <p class="body-p">Apenas el equipo mueve la solicitud a <strong>En revisión</strong>, <strong>En progreso</strong>, <strong>Esperando cliente</strong>, <strong>Listo para aprobar</strong> o <strong>Completado</strong>, el botón <strong>Editar</strong> desaparece, la vista vuelve a <em>Referencia fija</em> y la Edge Function <code>client-requests-portal</code> rechaza cualquier intento de edición con bloqueo de concurrencia optimista (<code>HTTP 409</code>).</p>
+
+    <div class="privacy-box">
+      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.2). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+    </div>
+  </div>
+  ${ftr(8, TOTAL)}
 </section>
 
 </body>

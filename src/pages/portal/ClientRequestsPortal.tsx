@@ -25,12 +25,16 @@ import {
     RotateCcw,
     FileText,
     ExternalLink,
+    Pencil,
+    ChevronDown,
+    Check,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
     CLIENT_REQUEST_STATUS_META,
     CLIENT_REQUEST_TYPE_META,
     CLIENT_REQUEST_URGENCY_META,
+    canClientEditRequest,
     getClientVisibleSteps,
     partitionClientRequests,
     resolvePortalViewState,
@@ -157,6 +161,19 @@ export default function ClientRequestsPortal() {
     const [adjustNote, setAdjustNote] = useState('');
     const [submittingDecision, setSubmittingDecision] = useState(false);
 
+    // Queued-only client editing (strictly disabled once status !== 'queued')
+    const [urgencyPopoverReqId, setUrgencyPopoverReqId] = useState<string | null>(null);
+    const [savingUrgencyId, setSavingUrgencyId] = useState<string | null>(null);
+    const [isEditingDetail, setIsEditingDetail] = useState(false);
+    const [editType, setEditType] = useState<ClientRequestType>('bug');
+    const [editTitle, setEditTitle] = useState('');
+    const [editDescription, setEditDescription] = useState('');
+    const [editModule, setEditModule] = useState('');
+    const [editUrgency, setEditUrgency] = useState<ClientRequestUrgency>('normal');
+    const [editAttachments, setEditAttachments] = useState<ClientRequestAttachment[]>([]);
+    const [editUploadingCount, setEditUploadingCount] = useState(0);
+    const [savingDetailEdit, setSavingDetailEdit] = useState(false);
+
     // Lightbox preview for images
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
@@ -260,6 +277,7 @@ export default function ClientRequestsPortal() {
 
     // Single close helper so X button, backdrop click, and Escape never get trapped by ?req=
     const closeDetailDrawer = useCallback(() => {
+        setIsEditingDetail(false);
         setSelectedRequestId(null);
         if (searchParams.get('req')) {
             const nextParams = new URLSearchParams(searchParams);
@@ -268,12 +286,16 @@ export default function ClientRequestsPortal() {
         }
     }, [searchParams, setSearchParams]);
 
-    // Escape key closes lightbox / detail drawer / new modal
+    // Escape key closes lightbox / urgency popover / detail drawer / new modal
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key !== 'Escape') return;
             if (lightboxUrl) {
                 setLightboxUrl(null);
+            } else if (urgencyPopoverReqId) {
+                setUrgencyPopoverReqId(null);
+            } else if (isEditingDetail) {
+                setIsEditingDetail(false);
             } else if (selectedRequestId) {
                 closeDetailDrawer();
             } else if (showNewModal) {
@@ -284,7 +306,15 @@ export default function ClientRequestsPortal() {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [lightboxUrl, selectedRequestId, showNewModal, showTeammates, closeDetailDrawer]);
+    }, [lightboxUrl, urgencyPopoverReqId, isEditingDetail, selectedRequestId, showNewModal, showTeammates, closeDetailDrawer]);
+
+    // Close inline priority menu on outside click
+    useEffect(() => {
+        if (!urgencyPopoverReqId) return;
+        const onDocClick = () => setUrgencyPopoverReqId(null);
+        window.addEventListener('click', onDocClick);
+        return () => window.removeEventListener('click', onDocClick);
+    }, [urgencyPopoverReqId]);
 
     // Load request detail + comments (guarded against out-of-order responses)
     const loadDetail = useCallback(
@@ -293,6 +323,7 @@ export default function ClientRequestsPortal() {
             const seq = ++detailReqSeqRef.current;
             if (!silent) {
                 setLoadingDetail(true);
+                setIsEditingDetail(false);
                 setShowAdjustInput(false);
                 setShowClarificationBox(false);
                 setAdjustNote('');
@@ -302,6 +333,9 @@ export default function ClientRequestsPortal() {
                 if (seq !== detailReqSeqRef.current) return;
                 setDetailRequest(res.request);
                 setDetailComments(res.comments || []);
+                if (!canClientEditRequest(res.request.status)) {
+                    setIsEditingDetail(false);
+                }
             } catch (err: any) {
                 if (seq !== detailReqSeqRef.current) return;
                 if (!silent) {
@@ -465,11 +499,21 @@ export default function ClientRequestsPortal() {
     // ─── Upload & Ctrl+V Handlers ─────────────────────────────────────────────
     const uploadFilesInto = async (
         files: File[],
-        target: 'new' | 'comment'
+        target: 'new' | 'comment' | 'edit'
     ) => {
         if (!sessionToken || files.length === 0) return;
-        const setCount = target === 'new' ? setNewUploadingCount : setCommentUploadingCount;
-        const setList = target === 'new' ? setNewAttachments : setCommentAttachments;
+        const setCount =
+            target === 'new'
+                ? setNewUploadingCount
+                : target === 'edit'
+                    ? setEditUploadingCount
+                    : setCommentUploadingCount;
+        const setList =
+            target === 'new'
+                ? setNewAttachments
+                : target === 'edit'
+                    ? setEditAttachments
+                    : setCommentAttachments;
 
         setCount(c => c + files.length);
         let uploadedOk = 0;
@@ -504,6 +548,15 @@ export default function ClientRequestsPortal() {
         if (files.length > 0) {
             e.preventDefault();
             uploadFilesInto(files, 'comment');
+        }
+    };
+
+    const handleEditPaste = (e: React.ClipboardEvent) => {
+        if (!isEditingDetail) return;
+        const files = extractFilesFromClipboard(e.clipboardData);
+        if (files.length > 0) {
+            e.preventDefault();
+            uploadFilesInto(files, 'edit');
         }
     };
 
@@ -630,6 +683,97 @@ export default function ClientRequestsPortal() {
         setDraggingId(null);
         setDragOverId(null);
         commitQueueOrder(next);
+    };
+
+    // ─── Client Edit (Strictly Queued / Untouched Requests ONLY) ──────────────
+    const handleQuickUrgencyChange = async (req: ClientRequestItem, nextUrgency: ClientRequestUrgency) => {
+        setUrgencyPopoverReqId(null);
+        if (!sessionToken || !canClientEditRequest(req.status) || req.urgency === nextUrgency) return;
+        const prevUrgency = req.urgency;
+        setSavingUrgencyId(req.id);
+        setRequests(prev => prev.map(r => (r.id === req.id ? { ...r, urgency: nextUrgency } : r)));
+        if (detailRequest?.id === req.id) {
+            setDetailRequest(prev => (prev ? { ...prev, urgency: nextUrgency } : prev));
+        }
+        try {
+            const res = await externalPortalService.updateQueuedRequest(sessionToken, req.id, {
+                urgency: nextUrgency,
+            });
+            setRequests(prev => prev.map(r => (r.id === req.id ? { ...r, ...res.request } : r)));
+            if (detailRequest?.id === req.id) {
+                setDetailRequest(res.request);
+                if (res.comment) {
+                    setDetailComments(prev => [...prev, res.comment!]);
+                }
+            }
+            toast.success(`Prioridad cambiada a ${CLIENT_REQUEST_URGENCY_META[nextUrgency].label}`, {
+                duration: 1800,
+            });
+        } catch (err: any) {
+            setRequests(prev => prev.map(r => (r.id === req.id ? { ...r, urgency: prevUrgency } : r)));
+            if (detailRequest?.id === req.id) {
+                setDetailRequest(prev => (prev ? { ...prev, urgency: prevUrgency } : prev));
+            }
+            toast.error(err.message || 'No se pudo actualizar la prioridad.');
+            if (err.status === 409) {
+                void loadBoard(sessionToken, true);
+            }
+        } finally {
+            setSavingUrgencyId(null);
+        }
+    };
+
+    const startEditingDetail = () => {
+        if (!detailRequest || !canClientEditRequest(detailRequest.status)) return;
+        setEditType(detailRequest.request_type);
+        setEditTitle(detailRequest.title || '');
+        setEditDescription(detailRequest.description || '');
+        setEditModule(detailRequest.module_name || '');
+        setEditUrgency(detailRequest.urgency || 'normal');
+        setEditAttachments(detailRequest.attachments || []);
+        setEditUploadingCount(0);
+        setShowClarificationBox(false);
+        setIsEditingDetail(true);
+    };
+
+    const handleSaveDetailEdit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!sessionToken || !detailRequest || !canClientEditRequest(detailRequest.status)) return;
+        if (editTitle.trim().length < 3) {
+            toast.error('Escribe un título claro de al menos 3 caracteres.');
+            return;
+        }
+        if (editUploadingCount > 0) {
+            toast.error('Espera un segundo mientras terminan de subir los adjuntos.');
+            return;
+        }
+        setSavingDetailEdit(true);
+        try {
+            const res = await externalPortalService.updateQueuedRequest(sessionToken, detailRequest.id, {
+                request_type: editType,
+                title: editTitle.trim(),
+                description: editDescription.trim(),
+                module_name: editModule || null,
+                urgency: editUrgency,
+                attachments: editAttachments,
+            });
+            setDetailRequest(res.request);
+            setRequests(prev => prev.map(r => (r.id === res.request.id ? { ...r, ...res.request } : r)));
+            if (res.comment) {
+                setDetailComments(prev => [...prev, res.comment!]);
+            }
+            setIsEditingDetail(false);
+            toast.success(res.unchanged ? 'Sin cambios pendientes' : 'Solicitud actualizada');
+        } catch (err: any) {
+            toast.error(err.message || 'No se pudieron guardar los cambios.');
+            if (err.status === 409) {
+                setIsEditingDetail(false);
+                void loadBoard(sessionToken, true);
+                void loadDetail(detailRequest.id, true);
+            }
+        } finally {
+            setSavingDetailEdit(false);
+        }
     };
 
     // ─── Comments & Review Decision ───────────────────────────────────────────
@@ -956,8 +1100,8 @@ export default function ClientRequestsPortal() {
         ? `Tienes ${approvalCount} entrega${approvalCount > 1 ? 's' : ''} lista${approvalCount > 1 ? 's' : ''} para tu aprobación. Haz clic en la fila resaltada para probar y cerrar.`
         : waitingCount > 0
             ? `El equipo espera tu confirmación en ${waitingCount} solicitud${waitingCount > 1 ? 'es' : ''} para continuar avanzando.`
-            : queued.length > 1
-                ? `Tienes ${queued.length} solicitudes en cola. Arrastra con ⋮⋮ o usa ↑ ↓ para elegir cuál atendemos #1 siguiente.`
+            : queued.length > 0
+                ? `Tienes ${queued.length} solicitud${queued.length > 1 ? 'es' : ''} en cola. Mientras estén en cola puedes cambiar prioridad, editar detalles o arrastrar ⋮⋮ / usar ↑ ↓.`
                 : activeLocked.length > 0
                     ? `Nuestro equipo ya está trabajando ${activeLocked.length} solicitud${activeLocked.length > 1 ? 'es' : ''} de ${portalInfo.name}. Haz clic en cualquier fila para ver avances o escribirnos.`
                     : `Bienvenido al centro de solicitudes de ${portalInfo.name}. Reporta errores o solicita mejoras pegando capturas directo con Ctrl + V.`;
@@ -1386,7 +1530,7 @@ export default function ClientRequestsPortal() {
                                 </div>
                                 <span className="text-[11px] text-slate-500 self-start sm:self-auto">
                                     {canReorderNow
-                                        ? 'Arrastra con ⋮⋮ o usa ↑ ↓ para elegir qué solicitud entra #1'
+                                        ? 'Editable en cola · cambia prioridad en 1 clic, abre para editar o usa ⋮⋮ / ↑ ↓'
                                         : 'Quita los filtros para cambiar el orden de prioridad'}
                                 </span>
                             </div>
@@ -1443,9 +1587,9 @@ export default function ClientRequestsPortal() {
                                 </div>
                                 )
                             ) : (
-                                <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
+                                <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-visible shadow-xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_96px_135px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
+                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_72px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -1460,6 +1604,8 @@ export default function ClientRequestsPortal() {
                                             const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
                                             const isFirst = idx === 0 && canReorderNow;
                                             const isDragOver = dragOverId === req.id && draggingId !== req.id;
+                                            const isUrgencyMenuOpen = urgencyPopoverReqId === req.id;
+                                            const isSavingUrgency = savingUrgencyId === req.id;
 
                                             return (
                                                 <div
@@ -1481,7 +1627,9 @@ export default function ClientRequestsPortal() {
                                                         setDragOverId(null);
                                                     }}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_96px_135px_110px_108px_72px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer ${
+                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_72px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer last:rounded-b-2xl ${
+                                                        isUrgencyMenuOpen ? 'relative z-30' : ''
+                                                    } ${
                                                         draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
                                                     } ${isDragOver ? 'border-t-2 border-t-slate-900 bg-slate-50' : ''}`}
                                                 >
@@ -1509,10 +1657,41 @@ export default function ClientRequestsPortal() {
                                                                 #{req.client_priority_rank}
                                                             </span>
                                                         </div>
-                                                        <span className={`md:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${urg.badgeCls}`}>
-                                                            <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
-                                                            {urg.label}
-                                                        </span>
+                                                        <div className="relative md:hidden" onClick={(e) => e.stopPropagation()}>
+                                                            <button
+                                                                type="button"
+                                                                disabled={isSavingUrgency}
+                                                                onClick={() => setUrgencyPopoverReqId(prev => (prev === req.id ? null : req.id))}
+                                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer ${urg.badgeCls}`}
+                                                                title="Cambiar nivel de prioridad"
+                                                            >
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                                {urg.label}
+                                                                <ChevronDown className="w-2.5 h-2.5 opacity-60" />
+                                                            </button>
+                                                            {isUrgencyMenuOpen && (
+                                                                <div className="absolute right-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40">
+                                                                    {(['critical', 'high', 'normal', 'low'] as const).map((lvl) => {
+                                                                        const m = CLIENT_REQUEST_URGENCY_META[lvl];
+                                                                        const active = (req.urgency || 'normal') === lvl;
+                                                                        return (
+                                                                            <button
+                                                                                key={lvl}
+                                                                                type="button"
+                                                                                onClick={() => handleQuickUrgencyChange(req, lvl)}
+                                                                                className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${active ? 'font-bold text-slate-900 bg-slate-50/70' : 'text-slate-700'}`}
+                                                                            >
+                                                                                <span className="inline-flex items-center gap-2">
+                                                                                    <span className={`w-2 h-2 rounded-full ${m.dotCls}`} />
+                                                                                    {m.label}
+                                                                                </span>
+                                                                                {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            )}
+                                                        </div>
                                                     </div>
 
                                                     {/* Col 2: Solicitud */}
@@ -1547,12 +1726,60 @@ export default function ClientRequestsPortal() {
                                                         </p>
                                                     </div>
 
-                                                    {/* Col 3: Prioridad / Impacto */}
-                                                    <div className="hidden md:block">
-                                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${urg.badgeCls}`}>
-                                                            <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
-                                                            {urg.label}
-                                                        </span>
+                                                    {/* Col 3: Prioridad / Impacto (1-click editable while En cola) */}
+                                                    <div
+                                                        className="hidden md:block relative"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            data-testid={`portal-queued-urgency-btn-${req.request_code}`}
+                                                            disabled={isSavingUrgency}
+                                                            onClick={() =>
+                                                                setUrgencyPopoverReqId(prev => (prev === req.id ? null : req.id))
+                                                            }
+                                                            title="Clic para cambiar nivel de prioridad (editable mientras está en cola)"
+                                                            className={`group/urg inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-all hover:ring-2 hover:ring-indigo-500/15 cursor-pointer ${urg.badgeCls}`}
+                                                        >
+                                                            {isSavingUrgency ? (
+                                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                            ) : (
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${urg.dotCls}`} />
+                                                            )}
+                                                            <span>{urg.label}</span>
+                                                            <ChevronDown className="w-3 h-3 opacity-45 group-hover/urg:opacity-90 transition-opacity" />
+                                                        </button>
+                                                        {isUrgencyMenuOpen && (
+                                                            <div
+                                                                data-testid="portal-queued-urgency-menu"
+                                                                className="absolute left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-40"
+                                                            >
+                                                                <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                                    Nivel de prioridad
+                                                                </p>
+                                                                {(['critical', 'high', 'normal', 'low'] as const).map((lvl) => {
+                                                                    const m = CLIENT_REQUEST_URGENCY_META[lvl];
+                                                                    const active = (req.urgency || 'normal') === lvl;
+                                                                    return (
+                                                                        <button
+                                                                            key={lvl}
+                                                                            type="button"
+                                                                            data-testid={`portal-urgency-opt-${lvl}`}
+                                                                            onClick={() => handleQuickUrgencyChange(req, lvl)}
+                                                                            className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-indigo-50/60 transition-colors cursor-pointer ${
+                                                                                active ? 'font-bold text-slate-900 bg-slate-50/80' : 'text-slate-700'
+                                                                            }`}
+                                                                        >
+                                                                            <span className="inline-flex items-center gap-2">
+                                                                                <span className={`w-2 h-2 rounded-full ${m.dotCls}`} />
+                                                                                {m.label}
+                                                                            </span>
+                                                                            {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        )}
                                                     </div>
 
                                                     {/* Col 4: Solicitante */}
@@ -1877,6 +2104,7 @@ export default function ClientRequestsPortal() {
                     onClick={closeDetailDrawer}
                 >
                     <div
+                        onPaste={handleEditPaste}
                         onClick={(e) => e.stopPropagation()}
                         className="bg-white w-full max-w-xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
                     >
@@ -1904,13 +2132,27 @@ export default function ClientRequestsPortal() {
                                             {detailRequest.title}
                                         </h2>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={closeDetailDrawer}
-                                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer shrink-0 transition-colors"
-                                    >
-                                        <X className="w-4 h-4" />
-                                    </button>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        {canClientEditRequest(detailRequest.status) && !isEditingDetail && (
+                                            <button
+                                                type="button"
+                                                data-testid="portal-drawer-edit-btn"
+                                                onClick={startEditingDetail}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-semibold cursor-pointer transition-colors"
+                                                title="Editar solicitud mientras sigue en cola"
+                                            >
+                                                <Pencil className="w-3.5 h-3.5" />
+                                                Editar
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={closeDetailDrawer}
+                                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer shrink-0 transition-colors"
+                                        >
+                                            <X className="w-4 h-4" />
+                                        </button>
+                                    </div>
                                 </div>
 
                                 {/* Drawer Scrollable Body */}
@@ -2045,59 +2287,243 @@ export default function ClientRequestsPortal() {
                                         </div>
                                     </div>
 
-                                    {/* Description (Immutable Pinned Scope) */}
-                                    {detailRequest.description && (
-                                        <div>
-                                            <div className="flex items-center justify-between mb-1.5">
-                                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                                    Alcance original de la solicitud
-                                                </p>
-                                                <span className="text-[10px] text-slate-400">Referencia fija</span>
+                                    {/* Inline Editor (ONLY when status === 'queued' and user clicked Editar) */}
+                                    {isEditingDetail && canClientEditRequest(detailRequest.status) ? (
+                                        <form
+                                            onSubmit={handleSaveDetailEdit}
+                                            data-testid="portal-edit-form"
+                                            className="space-y-4 bg-indigo-50/40 border border-indigo-200/80 rounded-2xl p-4"
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div>
+                                                    <p className="text-xs font-extrabold text-indigo-950">
+                                                        Editar solicitud en cola
+                                                    </p>
+                                                    <p className="text-[11px] text-slate-500">
+                                                        Puedes ajustar prioridad, detalle o pegar capturas con <code>Ctrl + V</code> antes de que inicie el equipo.
+                                                    </p>
+                                                </div>
                                             </div>
-                                            <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
-                                                {detailRequest.description}
-                                            </div>
-                                        </div>
-                                    )}
 
-                                    {/* Request Attachments */}
-                                    {detailRequest.attachments?.length > 0 && (
-                                        <div>
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                                                Capturas y archivos ({detailRequest.attachments.length})
-                                            </p>
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                                {detailRequest.attachments.map((att) => {
-                                                    const isImg = att.mime_type?.startsWith('image/');
-                                                    return isImg && att.signed_url ? (
-                                                        <button
-                                                            key={att.path}
-                                                            type="button"
-                                                            onClick={() => setLightboxUrl(att.signed_url!)}
-                                                            className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer"
-                                                        >
-                                                            <img
-                                                                src={att.signed_url}
-                                                                alt={att.name}
-                                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                                                            />
-                                                        </button>
-                                                    ) : (
-                                                        <a
-                                                            key={att.path}
-                                                            href={att.signed_url || '#'}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs text-slate-700"
-                                                        >
-                                                            <FileText className="w-4 h-4 text-slate-400 shrink-0" />
-                                                            <span className="truncate flex-1">{att.name}</span>
-                                                            <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
-                                                        </a>
-                                                    );
-                                                })}
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditType('bug')}
+                                                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                                        editType === 'bug'
+                                                            ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-500/15'
+                                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700">
+                                                        <Bug className="w-3.5 h-3.5" />
+                                                        Error del sistema
+                                                    </div>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditType('feature')}
+                                                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                                        editType === 'feature'
+                                                            ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/15'
+                                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700">
+                                                        <Sparkles className="w-3.5 h-3.5" />
+                                                        Mejora / Personalización
+                                                    </div>
+                                                </button>
                                             </div>
-                                        </div>
+
+                                            <div>
+                                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                                    Título corto *
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={editTitle}
+                                                    onChange={(e) => setEditTitle(e.target.value)}
+                                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                                                />
+                                            </div>
+
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div>
+                                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                                        Módulo / Área
+                                                    </label>
+                                                    <CustomSelect
+                                                        value={editModule}
+                                                        onChange={setEditModule}
+                                                        searchable={(portalInfo.modules || []).length >= 7}
+                                                        buttonClassName="w-full h-9 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                                        options={[
+                                                            { value: '', label: 'General' },
+                                                            ...Array.from(
+                                                                new Set([
+                                                                    ...(portalInfo.modules || []),
+                                                                    ...(editModule ? [editModule] : []),
+                                                                ])
+                                                            ).map((mod) => ({ value: mod, label: mod })),
+                                                        ]}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                                        Nivel de prioridad
+                                                    </label>
+                                                    <CustomSelect
+                                                        value={editUrgency}
+                                                        onChange={(val) => setEditUrgency(val as ClientRequestUrgency)}
+                                                        searchable={false}
+                                                        buttonClassName="w-full h-9 flex items-center justify-between bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
+                                                        options={[
+                                                            {
+                                                                value: 'low',
+                                                                label: 'Baja',
+                                                                icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />,
+                                                            },
+                                                            {
+                                                                value: 'normal',
+                                                                label: 'Normal',
+                                                                icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" />,
+                                                            },
+                                                            {
+                                                                value: 'high',
+                                                                label: 'Alta',
+                                                                icon: <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />,
+                                                            },
+                                                            {
+                                                                value: 'critical',
+                                                                label: 'Crítico (detiene operación)',
+                                                                shortLabel: 'Crítico',
+                                                                icon: <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />,
+                                                            },
+                                                        ]}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                                    Detalle / alcance
+                                                </label>
+                                                <textarea
+                                                    rows={5}
+                                                    value={editDescription}
+                                                    onChange={(e) => setEditDescription(e.target.value)}
+                                                    placeholder="Describe el comportamiento actual, lo que necesitas o pega capturas con Ctrl + V..."
+                                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-y"
+                                                />
+                                            </div>
+
+                                            <PasteAttachmentZone
+                                                attachments={editAttachments}
+                                                uploadingCount={editUploadingCount}
+                                                onFilesSelected={(files) => uploadFilesInto(files, 'edit')}
+                                                onRemove={(p) => setEditAttachments(prev => prev.filter(a => a.path !== p))}
+                                            />
+
+                                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-indigo-100">
+                                                <button
+                                                    type="button"
+                                                    disabled={savingDetailEdit}
+                                                    onClick={() => setIsEditingDetail(false)}
+                                                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-white cursor-pointer"
+                                                >
+                                                    Cancelar
+                                                </button>
+                                                <button
+                                                    type="submit"
+                                                    data-testid="portal-save-edit-btn"
+                                                    disabled={savingDetailEdit || editUploadingCount > 0}
+                                                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                                                >
+                                                    {savingDetailEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                                    Guardar cambios
+                                                </button>
+                                            </div>
+                                        </form>
+                                    ) : (
+                                        <>
+                                            {/* Description (Editable while queued; immutable once in progress) */}
+                                            {(detailRequest.description || canClientEditRequest(detailRequest.status)) && (
+                                                <div>
+                                                    <div className="flex items-center justify-between mb-1.5">
+                                                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                                            Alcance original de la solicitud
+                                                        </p>
+                                                        {canClientEditRequest(detailRequest.status) ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={startEditingDetail}
+                                                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                                                            >
+                                                                <Pencil className="w-3 h-3" />
+                                                                Editable en cola
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-[10px] text-slate-400">Referencia fija</span>
+                                                        )}
+                                                    </div>
+                                                    {detailRequest.description ? (
+                                                        <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
+                                                            {detailRequest.description}
+                                                        </div>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={startEditingDetail}
+                                                            className="w-full text-left text-xs text-slate-400 hover:text-indigo-600 bg-slate-50/60 hover:bg-indigo-50/40 border border-dashed border-slate-200 hover:border-indigo-300 rounded-xl p-3.5 transition-colors cursor-pointer"
+                                                        >
+                                                            + Agregar descripción o capturas de referencia mientras está en cola
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* Request Attachments */}
+                                            {detailRequest.attachments?.length > 0 && (
+                                                <div>
+                                                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                                        Capturas y archivos ({detailRequest.attachments.length})
+                                                    </p>
+                                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                                        {detailRequest.attachments.map((att) => {
+                                                            const isImg = att.mime_type?.startsWith('image/');
+                                                            return isImg && att.signed_url ? (
+                                                                <button
+                                                                    key={att.path}
+                                                                    type="button"
+                                                                    onClick={() => setLightboxUrl(att.signed_url!)}
+                                                                    className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer"
+                                                                >
+                                                                    <img
+                                                                        src={att.signed_url}
+                                                                        alt={att.name}
+                                                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                                    />
+                                                                </button>
+                                                            ) : (
+                                                                <a
+                                                                    key={att.path}
+                                                                    href={att.signed_url || '#'}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs text-slate-700"
+                                                                >
+                                                                    <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                                                                    <span className="truncate flex-1">{att.name}</span>
+                                                                    <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                                                </a>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </>
                                     )}
 
                                     {/* Activity & Clarifications Thread (clean separation between system events & human notes) */}

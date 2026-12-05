@@ -262,6 +262,38 @@ export const externalPortalService = {
         });
     },
 
+    async updateQueuedRequest(
+        sessionToken: string,
+        requestId: string,
+        payload: {
+            request_type?: ClientRequestType;
+            title?: string;
+            description?: string;
+            module_name?: string | null;
+            urgency?: ClientRequestUrgency;
+            attachments?: ClientRequestAttachment[];
+        }
+    ) {
+        const body: Record<string, any> = {
+            action: 'update_queued_request',
+            session_token: sessionToken,
+            request_id: requestId,
+        };
+        if (payload.request_type !== undefined) body.request_type = payload.request_type;
+        if (payload.title !== undefined) body.title = payload.title;
+        if (payload.description !== undefined) body.description = payload.description;
+        if (payload.module_name !== undefined) body.module_name = payload.module_name;
+        if (payload.urgency !== undefined) body.urgency = payload.urgency;
+        if (payload.attachments !== undefined) {
+            body.attachments = payload.attachments.map(({ signed_url: _u, ...rest }) => rest);
+        }
+        return callPortalEdge<{
+            request: ClientRequestItem;
+            comment: ClientRequestComment | null;
+            unchanged?: boolean;
+        }>(body);
+    },
+
     async addComment(
         sessionToken: string,
         requestId: string,

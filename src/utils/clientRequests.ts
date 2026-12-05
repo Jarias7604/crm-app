@@ -277,6 +277,62 @@ export function canClientReorderStatus(status: ClientRequestStatus): boolean {
 }
 
 /**
+ * Clients may edit priority/urgency, title, description, type, module, or attachments
+ * ONLY while the request is still untouched in 'queued' ("En cola").
+ * Once the team picks it up (in_review / in_progress / waiting_client / ready_for_approval / completed),
+ * editing is strictly locked to preserve scope integrity.
+ */
+export function canClientEditRequest(status: ClientRequestStatus): boolean {
+    return status === 'queued';
+}
+
+export interface ClientEditableRequestFields {
+    title: string;
+    description: string;
+    request_type: ClientRequestType;
+    module_name: string | null;
+    urgency: ClientRequestUrgency;
+    attachments_count: number;
+}
+
+/**
+ * Builds a concise Spanish audit summary listing ONLY fields modified by the client
+ * while a request is still in 'queued'. Returns null when nothing actually changed.
+ */
+export function buildClientEditChanges(
+    before: ClientEditableRequestFields,
+    after: Partial<ClientEditableRequestFields>
+): string[] {
+    const changes: string[] = [];
+    if (after.urgency && after.urgency !== before.urgency) {
+        const fromLbl = CLIENT_REQUEST_URGENCY_META[before.urgency]?.label || before.urgency;
+        const toLbl = CLIENT_REQUEST_URGENCY_META[after.urgency]?.label || after.urgency;
+        changes.push(`Prioridad ${fromLbl} → ${toLbl}`);
+    }
+    if (after.request_type && after.request_type !== before.request_type) {
+        const fromLbl = CLIENT_REQUEST_TYPE_META[before.request_type]?.shortLabel || before.request_type;
+        const toLbl = CLIENT_REQUEST_TYPE_META[after.request_type]?.shortLabel || after.request_type;
+        changes.push(`Tipo ${fromLbl} → ${toLbl}`);
+    }
+    if (after.module_name !== undefined && (after.module_name || null) !== (before.module_name || null)) {
+        changes.push(`Módulo ${before.module_name || 'General'} → ${after.module_name || 'General'}`);
+    }
+    if (after.title !== undefined && after.title.trim() !== before.title.trim()) {
+        changes.push('Título actualizado');
+    }
+    if (after.description !== undefined && after.description.trim() !== before.description.trim()) {
+        changes.push('Detalle actualizado');
+    }
+    if (
+        typeof after.attachments_count === 'number' &&
+        after.attachments_count !== before.attachments_count
+    ) {
+        changes.push(`Adjuntos (${before.attachments_count} → ${after.attachments_count})`);
+    }
+    return changes;
+}
+
+/**
  * Validates and computes new 1-based client priority ranks for queued items ONLY.
  * Throws if any locked (in_review / in_progress / waiting_client / ready_for_approval / completed)
  * request ID is included in the reorder payload.

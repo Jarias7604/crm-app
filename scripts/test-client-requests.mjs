@@ -436,3 +436,51 @@ test('resolvePortalViewState prevents OTP login flash on F5 reload while stored 
     assert.match(appSrc, /RouteSuspenseFallback/);
     assert.match(appSrc, /PortalBoardSkeleton/);
 });
+
+test('Client queued-only editing guardrail: strictly allows edits ONLY in queued (En cola) and locks all other stages both in UI and Edge Function', () => {
+    assert.equal(mod.canClientEditRequest('queued'), true);
+    assert.equal(mod.canClientEditRequest('in_review'), false);
+    assert.equal(mod.canClientEditRequest('in_progress'), false);
+    assert.equal(mod.canClientEditRequest('waiting_client'), false);
+    assert.equal(mod.canClientEditRequest('ready_for_approval'), false);
+    assert.equal(mod.canClientEditRequest('completed'), false);
+
+    const before = {
+        title: 'Error reporte 539',
+        description: 'Detalle inicial',
+        request_type: 'bug',
+        module_name: 'Reportes / Hacienda',
+        urgency: 'normal',
+        attachments_count: 0,
+    };
+    assert.deepEqual(mod.buildClientEditChanges(before, {}), []);
+    assert.deepEqual(mod.buildClientEditChanges(before, { urgency: 'normal', title: 'Error reporte 539' }), []);
+    assert.deepEqual(
+        mod.buildClientEditChanges(before, {
+            urgency: 'critical',
+            module_name: 'Facturación / DTE',
+            attachments_count: 2,
+        }),
+        [
+            'Prioridad Normal → Crítico',
+            'Módulo Reportes / Hacienda → Facturación / DTE',
+            'Adjuntos (0 → 2)',
+        ]
+    );
+
+    const fnSrc = fs.readFileSync(path.resolve('supabase/functions/client-requests-portal/index.ts'), 'utf8');
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+
+    // Edge Function strict lock + optimistic concurrency guard + ticket sync + audit comment
+    assert.match(fnSrc, /if \(action === "update_queued_request"\)/);
+    assert.match(fnSrc, /if \(reqRow\.status !== "queued"\)/);
+    assert.match(fnSrc, /\.eq\("status", "queued"\)/);
+    assert.match(fnSrc, /editó la solicitud en cola:/);
+
+    // Portal UI exposes edit + quick urgency ONLY behind canClientEditRequest and uses zero native <select>
+    assert.match(portalSrc, /canClientEditRequest\(detailRequest\.status\)/);
+    assert.match(portalSrc, /data-testid="portal-drawer-edit-btn"/);
+    assert.match(portalSrc, /data-testid="portal-edit-form"/);
+    assert.match(portalSrc, /portal-queued-urgency-btn-/);
+    assert.equal(portalSrc.includes('<select'), false);
+});

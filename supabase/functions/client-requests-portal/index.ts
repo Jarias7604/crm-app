@@ -1276,6 +1276,220 @@ serve(async (req: Request) => {
       return json({ success: true, ranks: updates });
     }
 
+    if (action === "update_queued_request") {
+      const requestId = String(body?.request_id || "").trim();
+      if (!requestId) {
+        return json({ error: "request_id requerido" }, 400);
+      }
+
+      const { data: reqRow } = await supabase
+        .from("client_requests")
+        .select(`
+          id, company_id, portal_account_id, linked_ticket_id,
+          request_code, request_type, title, description, module_name,
+          status, client_priority_rank, urgency, due_date, attachments,
+          requester_user_id, requester_name, requester_email,
+          approved_by_name, approved_at, completed_at, requested_at, created_at, updated_at
+        `)
+        .eq("id", requestId)
+        .eq("portal_account_id", account.id)
+        .eq("company_id", account.company_id)
+        .maybeSingle();
+
+      if (!reqRow) return json({ error: "Solicitud no encontrada" }, 404);
+
+      // Strict server-side lock: clients can ONLY edit requests still in 'queued' ("En cola")
+      if (reqRow.status !== "queued") {
+        return json(
+          {
+            error:
+              "Esta solicitud ya fue tomada por el equipo y no se puede editar. Usa 'Agregar aclaración' para enviar información adicional.",
+          },
+          409
+        );
+      }
+
+      const urgencyLabels: Record<string, string> = {
+        low: "Baja",
+        normal: "Normal",
+        high: "Alta",
+        critical: "Crítico",
+      };
+      const typeLabels: Record<string, string> = {
+        bug: "Error",
+        feature: "Mejora",
+      };
+
+      const nextTitle =
+        body?.title !== undefined ? String(body.title || "").trim().slice(0, 240) : String(reqRow.title || "");
+      if (nextTitle.length < 3) {
+        return json({ error: "Escribe un título claro de al menos 3 caracteres." }, 400);
+      }
+
+      const nextDescription =
+        body?.description !== undefined
+          ? String(body.description || "").trim().slice(0, 6000)
+          : String(reqRow.description || "");
+
+      const nextType =
+        body?.request_type !== undefined
+          ? body.request_type === "feature"
+            ? "feature"
+            : body.request_type === "bug"
+            ? "bug"
+            : null
+          : reqRow.request_type;
+      if (!nextType) {
+        return json({ error: "Tipo de solicitud inválido." }, 400);
+      }
+
+      const nextModule =
+        body?.module_name !== undefined
+          ? body.module_name
+            ? String(body.module_name).trim().slice(0, 120)
+            : null
+          : reqRow.module_name;
+
+      const nextUrgency =
+        body?.urgency !== undefined
+          ? ["low", "normal", "high", "critical"].includes(body.urgency)
+            ? body.urgency
+            : null
+          : reqRow.urgency;
+      if (!nextUrgency) {
+        return json({ error: "Nivel de prioridad inválido." }, 400);
+      }
+
+      const prevAtts = Array.isArray(reqRow.attachments) ? reqRow.attachments : [];
+      const nextAtts =
+        body?.attachments !== undefined
+          ? sanitizeIncomingAttachments(body.attachments, accountStoragePrefix, 12)
+          : prevAtts;
+
+      const changes: string[] = [];
+      if (nextUrgency !== reqRow.urgency) {
+        changes.push(`Prioridad ${urgencyLabels[reqRow.urgency] || reqRow.urgency} → ${urgencyLabels[nextUrgency] || nextUrgency}`);
+      }
+      if (nextType !== reqRow.request_type) {
+        changes.push(`Tipo ${typeLabels[reqRow.request_type] || reqRow.request_type} → ${typeLabels[nextType] || nextType}`);
+      }
+      if ((nextModule || null) !== (reqRow.module_name || null)) {
+        changes.push(`Módulo ${reqRow.module_name || "General"} → ${nextModule || "General"}`);
+      }
+      if (nextTitle !== String(reqRow.title || "").trim()) {
+        changes.push("Título actualizado");
+      }
+      if (nextDescription !== String(reqRow.description || "").trim()) {
+        changes.push("Detalle actualizado");
+      }
+      const prevPaths = prevAtts.map((a: any) => a?.path).join("|");
+      const nextPaths = nextAtts.map((a: any) => a?.path).join("|");
+      if (prevPaths !== nextPaths) {
+        changes.push(`Adjuntos (${prevAtts.length} → ${nextAtts.length})`);
+      }
+
+      if (changes.length === 0) {
+        return json({
+          request: {
+            ...sanitizeRequestForClient(reqRow as Record<string, unknown>),
+            attachments: await signAttachments(supabase, prevAtts, accountStoragePrefix),
+          },
+          comment: null,
+          unchanged: true,
+        });
+      }
+
+      // Optimistic concurrency lock: require status = 'queued' at update time
+      const { data: updated, error: updErr } = await supabase
+        .from("client_requests")
+        .update({
+          request_type: nextType,
+          title: nextTitle,
+          description: nextDescription,
+          module_name: nextModule,
+          urgency: nextUrgency,
+          attachments: nextAtts,
+        })
+        .eq("id", reqRow.id)
+        .eq("portal_account_id", account.id)
+        .eq("company_id", account.company_id)
+        .eq("status", "queued")
+        .select(`
+          id, portal_account_id, requester_user_id, requester_name, requester_email,
+          request_code, request_type, title, description, module_name, status,
+          client_priority_rank, urgency, due_date, attachments, approved_by_name,
+          approved_at, completed_at, requested_at, created_at, updated_at
+        `)
+        .maybeSingle();
+
+      if (updErr) throw updErr;
+      if (!updated) {
+        return json(
+          {
+            error:
+              "Esta solicitud acaba de pasar a atención del equipo y ya no puede editarse. Usa 'Agregar aclaración'.",
+          },
+          409
+        );
+      }
+
+      // Keep linked operational Ticket synchronized (title, description, priority, metadata)
+      if (reqRow.linked_ticket_id) {
+        const ticketPriority =
+          nextUrgency === "critical" ? "urgent" : nextUrgency === "high" ? "high" : nextUrgency === "low" ? "low" : "medium";
+        try {
+          const { data: existingTicket } = await supabase
+            .from("tickets")
+            .select("metadata")
+            .eq("id", reqRow.linked_ticket_id)
+            .eq("company_id", account.company_id)
+            .maybeSingle();
+
+          const mergedMeta = {
+            ...((existingTicket?.metadata as Record<string, unknown>) || {}),
+            request_type: nextType,
+            module_name: nextModule,
+            portal_attachments: nextAtts,
+          };
+
+          await supabase
+            .from("tickets")
+            .update({
+              title: `[${reqRow.request_code}] ${nextTitle}`,
+              description: nextDescription,
+              priority: ticketPriority,
+              metadata: mergedMeta,
+            })
+            .eq("id", reqRow.linked_ticket_id)
+            .eq("company_id", account.company_id);
+        } catch (syncErr) {
+          console.error("[client-requests-portal] Linked ticket edit sync failed:", syncErr);
+        }
+      }
+
+      const { data: sysComment } = await supabase
+        .from("client_request_comments")
+        .insert({
+          company_id: account.company_id,
+          request_id: reqRow.id,
+          author_type: "system",
+          author_name: portalUser.full_name,
+          author_email: portalUser.email,
+          is_internal: false,
+          body: `✏️ ${portalUser.full_name} editó la solicitud en cola: ${changes.join(" · ")}.`,
+        })
+        .select("id, request_id, author_type, author_name, author_email, is_internal, body, attachments, created_at")
+        .single();
+
+      return json({
+        request: {
+          ...sanitizeRequestForClient(updated as Record<string, unknown>),
+          attachments: await signAttachments(supabase, updated.attachments || [], accountStoragePrefix),
+        },
+        comment: sysComment || null,
+      });
+    }
+
     if (action === "add_comment") {
       const requestId = String(body?.request_id || "");
       const commentBody = String(body?.body || "").trim();
