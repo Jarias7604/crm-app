@@ -23,7 +23,7 @@ const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB per solution guide attachment
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret, x-sheets-sync-secret',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -80,10 +80,22 @@ async function isValidSupportAiCronRequest(req: Request, supabase: any): Promise
 
 function isServiceRoleRequest(req: Request): boolean {
   const serviceKey = String(Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
-  if (!serviceKey) return false;
+  const syncSecret = String(Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
   const rawAuth = String(req.headers.get('authorization') || '').trim();
   const bearer = rawAuth.replace(/^Bearer\s+/i, '').trim();
-  return Boolean(bearer && constantTimeEqual(bearer, serviceKey));
+  const apiKeyHeader = String(req.headers.get('apikey') || '').trim();
+  const providedSync = String(req.headers.get('x-sheets-sync-secret') || '').trim();
+
+  if (serviceKey && (constantTimeEqual(bearer, serviceKey) || constantTimeEqual(apiKeyHeader, serviceKey))) {
+    return true;
+  }
+  if (syncSecret && providedSync && constantTimeEqual(providedSync, syncSecret)) {
+    return true;
+  }
+  if (serviceKey && providedSync && constantTimeEqual(providedSync, serviceKey)) {
+    return true;
+  }
+  return false;
 }
 
 interface CallerContext {

@@ -1114,17 +1114,15 @@ async function invokeSupportGroupAiInbound(params: {
   waMessageId?: string | null;
 }): Promise<void> {
   const baseUrl = Deno.env.get('CRM_SUPABASE_URL') || Deno.env.get('SUPABASE_URL') || '';
+  const syncSecret = (Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
   const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
-  if (!baseUrl.startsWith('http') || !serviceKey) return;
+  if (!baseUrl.startsWith('http') || (!syncSecret && !serviceKey)) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 16000);
   try {
     await fetch(`${baseUrl}/functions/v1/support-group-ai`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${serviceKey}`,
-      },
+      headers: buildQualifierInvokeHeaders(syncSecret, serviceKey),
       signal: controller.signal,
       body: JSON.stringify({
         action: 'evaluate_inbound',
@@ -1152,17 +1150,15 @@ async function notifySupportGroupAiStaffReplied(
 ): Promise<void> {
   if (!ticketId) return;
   const baseUrl = Deno.env.get('CRM_SUPABASE_URL') || Deno.env.get('SUPABASE_URL') || '';
+  const syncSecret = (Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
   const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
-  if (!baseUrl.startsWith('http') || !serviceKey) return;
+  if (!baseUrl.startsWith('http') || (!syncSecret && !serviceKey)) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     await fetch(`${baseUrl}/functions/v1/support-group-ai`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${serviceKey}`,
-      },
+      headers: buildQualifierInvokeHeaders(syncSecret, serviceKey),
       signal: controller.signal,
       body: JSON.stringify({
         action: 'notify_staff_replied',
