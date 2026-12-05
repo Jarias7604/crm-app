@@ -26,8 +26,10 @@ import {
     FileText,
     Paperclip,
     UserPlus,
+    UserCheck,
     Check,
     ChevronDown,
+    ChevronRight,
     Pencil,
     Link2,
     Presentation,
@@ -149,6 +151,24 @@ export default function ClientRequestsHub() {
 
     const activeSecondaryFiltersCount =
         (moduleFilter !== 'all' ? 1 : 0) + (typeFilter !== 'all' ? 1 : 0) + (onlyMine ? 1 : 0);
+
+    // Inline 1-click row triage (Responsable & Estado without opening the drawer)
+    const [inlineMenu, setInlineMenu] = useState<{ reqId: string; type: 'assignee' | 'status' } | null>(null);
+    const [inlineSavingId, setInlineSavingId] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!inlineMenu) return;
+        const onDocClick = () => setInlineMenu(null);
+        const onEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setInlineMenu(null);
+        };
+        window.addEventListener('click', onDocClick);
+        window.addEventListener('keydown', onEsc);
+        return () => {
+            window.removeEventListener('click', onDocClick);
+            window.removeEventListener('keydown', onEsc);
+        };
+    }, [inlineMenu]);
 
     // Duplicate consolidation & Satisfaction modals
     const [showDuplicatesModal, setShowDuplicatesModal] = useState(false);
@@ -479,6 +499,104 @@ export default function ClientRequestsHub() {
             });
     }, [requests, accountFilter, onlyMine, profile?.id, statusFilter, typeFilter, moduleFilter, searchTerm]);
 
+    // ─── Inline 1-Click Row Triage (Responsable & Estado) ─────────────────────
+    const handleQuickInlineUpdate = async (
+        req: ClientRequestItem,
+        patch: { assigned_to?: string | null; status?: ClientRequestStatus }
+    ) => {
+        setInlineMenu(null);
+        const assigneeChanged = patch.assigned_to !== undefined && (patch.assigned_to || null) !== (req.assigned_to || null);
+        const statusChanged = patch.status !== undefined && patch.status !== req.status;
+        if (!assigneeChanged && !statusChanged) return;
+
+        const prevReq = req;
+        const nextAssigneeId = assigneeChanged ? (patch.assigned_to || null) : req.assigned_to;
+        const nextProfile = nextAssigneeId
+            ? staffProfiles.find(s => s.id === nextAssigneeId) || null
+            : null;
+        const optimistic: ClientRequestItem = {
+            ...req,
+            ...(assigneeChanged
+                ? {
+                      assigned_to: nextAssigneeId,
+                      assigned_profile: nextProfile
+                          ? { id: nextProfile.id, full_name: nextProfile.full_name, avatar_url: null }
+                          : null,
+                  }
+                : {}),
+            ...(statusChanged && patch.status ? { status: patch.status } : {}),
+        };
+
+        setInlineSavingId(req.id);
+        setRequests(prev => prev.map(r => (r.id === req.id ? optimistic : r)));
+        patchHubCache(prev => ({
+            ...prev,
+            reqs: prev.reqs.map(r => (r.id === req.id ? optimistic : r)),
+        }));
+        if (selectedReq?.id === req.id) {
+            setSelectedReq(optimistic);
+            if (assigneeChanged) setEditAssignee(nextAssigneeId || '');
+            if (statusChanged && patch.status) setEditStatus(patch.status);
+        }
+
+        try {
+            const updated = await clientRequestsAdminService.updateRequest(req.id, {
+                ...(assigneeChanged ? { assigned_to: nextAssigneeId } : {}),
+                ...(statusChanged && patch.status ? { status: patch.status } : {}),
+            });
+            const merged: ClientRequestItem = {
+                ...optimistic,
+                ...updated,
+                portal_account: updated.portal_account || prevReq.portal_account,
+                assigned_profile: optimistic.assigned_profile,
+            };
+            setRequests(prev => prev.map(r => (r.id === req.id ? merged : r)));
+            patchHubCache(prev => ({
+                ...prev,
+                reqs: prev.reqs.map(r => (r.id === req.id ? merged : r)),
+            }));
+            if (selectedReq?.id === req.id) {
+                setSelectedReq(merged);
+            }
+            if (statusChanged && patch.status) {
+                try {
+                    await clientRequestsAdminService.addStaffComment({
+                        company_id: req.company_id || companyId,
+                        request_id: req.id,
+                        author_name: profile?.full_name || 'Soporte',
+                        author_email: profile?.email || null,
+                        body: `Estado actualizado a "${CLIENT_REQUEST_STATUS_META[patch.status].clientLabel}"`,
+                        is_internal: false,
+                    });
+                } catch {
+                    // Non-blocking audit log
+                }
+                toast.success(`${req.request_code} → ${CLIENT_REQUEST_STATUS_META[patch.status].label}`, {
+                    duration: 1800,
+                });
+            } else if (assigneeChanged) {
+                toast.success(
+                    nextProfile
+                        ? `${req.request_code} asignada a ${nextProfile.full_name}`
+                        : `${req.request_code} sin asignar`,
+                    { duration: 1800 }
+                );
+            }
+        } catch (err: any) {
+            setRequests(prev => prev.map(r => (r.id === req.id ? prevReq : r)));
+            patchHubCache(prev => ({
+                ...prev,
+                reqs: prev.reqs.map(r => (r.id === req.id ? prevReq : r)),
+            }));
+            if (selectedReq?.id === req.id) {
+                setSelectedReq(prevReq);
+            }
+            toast.error(err.message || 'No se pudo guardar el cambio rápido.');
+        } finally {
+            setInlineSavingId(null);
+        }
+    };
+
     // ─── Save Request Update + Optional Resend Email Notification ──────────────
     const handleSaveRequestUpdate = async () => {
         if (!selectedReq) return;
@@ -501,6 +619,7 @@ export default function ClientRequestsHub() {
             const merged: ClientRequestItem = {
                 ...selectedReq,
                 ...updated,
+                portal_account: updated.portal_account || selectedReq.portal_account,
                 assigned_profile: assignedProfile
                     ? { id: assignedProfile.id, full_name: assignedProfile.full_name, avatar_url: null }
                     : null,
@@ -810,26 +929,29 @@ export default function ClientRequestsHub() {
                         <button
                             type="button"
                             onClick={() => setActiveTab('requests')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'requests'
                                     ? 'bg-white text-indigo-950 shadow-xs'
                                     : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
                             <Inbox className="w-3.5 h-3.5" />
-                            Bandeja ({requests.filter(r => r.status !== 'completed').length})
+                            Bandeja
                         </button>
                         <button
                             type="button"
                             onClick={() => setActiveTab('portals')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'portals'
                                     ? 'bg-white text-indigo-950 shadow-xs'
                                     : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
                             <Building2 className="w-3.5 h-3.5" />
-                            Portales ({accounts.length})
+                            <span>Portales</span>
+                            <span className="px-1.5 rounded bg-slate-200/70 text-slate-600 text-[10px] font-bold tabular-nums">
+                                {accounts.length}
+                            </span>
                         </button>
                     </div>
 
@@ -903,14 +1025,15 @@ export default function ClientRequestsHub() {
                                                 </span>
                                                 {newCount > 0 && (
                                                     <span
-                                                        className={`inline-flex items-center px-1.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide ${
+                                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tracking-wide ${
                                                             active
                                                                 ? 'bg-emerald-400 text-emerald-950'
-                                                                : 'bg-emerald-500 text-white'
+                                                                : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
                                                         }`}
                                                         title={`${newCount} solicitud(es) nueva(s) sin atender`}
                                                     >
-                                                        +{newCount}
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-900' : 'bg-emerald-500'} animate-pulse`} />
+                                                        {newCount} {newCount === 1 ? 'nueva' : 'nuevas'}
                                                     </span>
                                                 )}
                                             </button>
@@ -1030,16 +1153,16 @@ export default function ClientRequestsHub() {
                                 )}
 
                                 {[
-                                    { label: 'En cola', value: kpis.queued, dot: 'bg-slate-500', key: 'queued' },
+                                    { label: 'En cola', value: kpis.queued, dot: 'bg-slate-400', key: 'queued', isCheck: false },
                                     ...(kpis.in_review > 0
-                                        ? [{ label: 'Revisión', value: kpis.in_review, dot: 'bg-violet-500', key: 'in_review' }]
+                                        ? [{ label: 'Revisión', value: kpis.in_review, dot: 'bg-sky-500', key: 'in_review', isCheck: false }]
                                         : []),
-                                    { label: 'En progreso', value: kpis.in_progress, dot: 'bg-indigo-600', key: 'in_progress' },
+                                    { label: 'En progreso', value: kpis.in_progress, dot: 'bg-blue-500', key: 'in_progress', isCheck: false },
                                     ...(kpis.waiting > 0
-                                        ? [{ label: 'Esperando', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client' }]
+                                        ? [{ label: 'Esperando', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client', isCheck: false }]
                                         : []),
-                                    { label: 'Por aprobar', value: kpis.approval, dot: 'bg-teal-600', key: 'ready_for_approval' },
-                                    { label: 'Completadas', value: kpis.completed, dot: 'bg-emerald-500', key: 'completed' },
+                                    { label: 'Por aprobar', value: kpis.approval, dot: 'bg-violet-500', key: 'ready_for_approval', isCheck: false },
+                                    { label: 'Completadas', value: kpis.completed, dot: 'bg-emerald-500', key: 'completed', isCheck: true },
                                 ].map((k) => {
                                     const selected = statusFilter === k.key;
                                     return (
@@ -1053,7 +1176,11 @@ export default function ClientRequestsHub() {
                                                     : 'bg-white/90 border-slate-200/80 hover:border-indigo-300 text-slate-600 font-medium'
                                             }`}
                                         >
-                                            <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-indigo-300' : k.dot}`} />
+                                            {k.isCheck ? (
+                                                <Check className={`w-3 h-3 ${selected ? 'text-emerald-300' : 'text-emerald-600'}`} />
+                                            ) : (
+                                                <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-indigo-300' : k.dot}`} />
+                                            )}
                                             <span>{k.label}</span>
                                             <span className={`font-bold tabular-nums text-[10px] ${
                                                 selected ? 'text-white/90' : 'text-slate-900'
@@ -1212,8 +1339,8 @@ export default function ClientRequestsHub() {
                                                 </div>
                                             </div>
 
-                                            <div className="pt-1 border-t border-slate-100 flex items-center justify-between">
-                                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                            <div className="pt-2 border-t border-slate-100 space-y-2">
+                                                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
                                                     <input
                                                         type="checkbox"
                                                         checked={onlyMine}
@@ -1222,15 +1349,16 @@ export default function ClientRequestsHub() {
                                                     />
                                                     Solo mis asignadas
                                                 </label>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setStatusFilter('all')}
-                                                    className={`text-[11px] font-semibold cursor-pointer ${
-                                                        statusFilter === 'all' ? 'text-indigo-700 underline' : 'text-slate-500 hover:text-slate-800'
-                                                    }`}
-                                                >
-                                                    Ver historial total
-                                                </button>
+                                                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        data-testid="hub-include-completed-toggle"
+                                                        checked={statusFilter === 'all'}
+                                                        onChange={(e) => setStatusFilter(e.target.checked ? 'all' : 'active')}
+                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                                    />
+                                                    Incluir completadas (historial total)
+                                                </label>
                                             </div>
                                         </div>
                                     )}
@@ -1266,15 +1394,15 @@ export default function ClientRequestsHub() {
                             )}
                         </div>
                     ) : (
-                        <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
-                            {/* Desktop Column Header */}
-                            <div className="hidden lg:grid lg:grid-cols-[48px_minmax(0,1fr)_82px_104px_86px_88px_128px] gap-2.5 items-center px-4 py-2 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
+                        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-visible shadow-xs">
+                            {/* Desktop Column Header (Lean + Dedicated Inline Responsable & Estado) */}
+                            <div className="hidden lg:grid lg:grid-cols-[44px_minmax(0,1fr)_82px_124px_76px_76px_156px] gap-2.5 items-center px-4 py-2 bg-slate-50/90 border-b border-slate-200/70 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                                 <span>Orden</span>
-                                <span>Solicitud · Empresa</span>
+                                <span>{accountFilter === 'all' ? 'Solicitud · Empresa' : 'Solicitud'}</span>
                                 <span>Prioridad</span>
-                                <span>Solicitante</span>
+                                <span>Responsable</span>
                                 <span>Solicitada</span>
-                                <span>Entrega est.</span>
+                                <span>Entrega</span>
                                 <span className="text-right">Estado</span>
                             </div>
 
@@ -1284,14 +1412,23 @@ export default function ClientRequestsHub() {
                                     const tp = CLIENT_REQUEST_TYPE_META[req.request_type];
                                     const urg = CLIENT_REQUEST_URGENCY_META[req.urgency || 'normal'];
                                     const isNew = isNewClientRequest(req);
+                                    const isAssigneeMenuOpen = inlineMenu?.reqId === req.id && inlineMenu.type === 'assignee';
+                                    const isStatusMenuOpen = inlineMenu?.reqId === req.id && inlineMenu.type === 'status';
+                                    const isSavingRow = inlineSavingId === req.id;
+                                    const assigneeName = req.assigned_profile?.full_name || null;
+                                    const assigneeShort = assigneeName ? assigneeName.split(/\s+/)[0] : null;
                                     return (
                                         <div
                                             key={req.id}
                                             onClick={() => openRequestDrawer(req)}
-                                            className={`px-4 py-2 lg:px-4 lg:grid lg:grid-cols-[48px_minmax(0,1fr)_82px_104px_86px_88px_128px] lg:gap-2.5 lg:items-center flex flex-col gap-2 transition-colors cursor-pointer ${
+                                            className={`group px-4 py-2 lg:px-4 lg:grid lg:grid-cols-[44px_minmax(0,1fr)_82px_124px_76px_76px_156px] lg:gap-2.5 lg:items-center flex flex-col gap-2 transition-colors cursor-pointer last:rounded-b-2xl ${
+                                                isAssigneeMenuOpen || isStatusMenuOpen ? 'relative z-30' : ''
+                                            } ${
                                                 isNew
-                                                    ? 'border-l-4 border-l-emerald-500 bg-emerald-50/45 hover:bg-emerald-50/75'
-                                                    : 'hover:bg-slate-50/80'
+                                                    ? 'border-l-[3px] border-l-emerald-500 bg-emerald-50/35 hover:bg-emerald-50/65'
+                                                    : req.status === 'ready_for_approval'
+                                                        ? 'border-l-[3px] border-l-violet-400 hover:bg-violet-50/25'
+                                                        : 'hover:bg-indigo-50/30'
                                             }`}
                                         >
                                             {/* Col 1: Order / Lock */}
@@ -1327,7 +1464,7 @@ export default function ClientRequestsHub() {
                                                 </span>
                                             </div>
 
-                                            {/* Col 2: Solicitud + Empresa */}
+                                            {/* Col 2: Solicitud + Clean De-noised Metadata */}
                                             <div className="min-w-0">
                                                 <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                                                     {isNew && (
@@ -1339,19 +1476,26 @@ export default function ClientRequestsHub() {
                                                             Nueva
                                                         </span>
                                                     )}
-                                                    <span className="font-mono text-[11px] font-bold text-slate-400">
+                                                    <span className="font-mono text-[11px] font-semibold text-slate-400">
                                                         {req.request_code}
                                                     </span>
-                                                    <span className="px-2 py-0.5 rounded-md bg-slate-900/5 text-slate-700 text-[10px] font-bold">
-                                                        {req.portal_account?.name || 'Cliente'}
-                                                    </span>
-                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${tp.badgeCls}`}>
+                                                    {accountFilter === 'all' && (
+                                                        <span className="px-1.5 py-0.5 rounded-md bg-slate-900/5 text-slate-700 text-[10px] font-bold">
+                                                            {req.portal_account?.name || 'Cliente'}
+                                                        </span>
+                                                    )}
+                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${tp.badgeCls}`}>
                                                         {req.request_type === 'bug' ? <Bug className="w-2.5 h-2.5" /> : <Sparkles className="w-2.5 h-2.5" />}
                                                         {tp.shortLabel}
                                                     </span>
                                                     {req.module_name && (
                                                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
                                                             {req.module_name}
+                                                        </span>
+                                                    )}
+                                                    {req.requester_name && (
+                                                        <span className="text-[10px] text-slate-400 font-medium truncate max-w-[110px]" title={`Solicitó: ${req.requester_name}`}>
+                                                            · {req.requester_name}
                                                         </span>
                                                     )}
                                                     {req.attachments?.length > 0 && (
@@ -1393,20 +1537,17 @@ export default function ClientRequestsHub() {
                                                                 e.stopPropagation();
                                                                 navigate(`/support/tickets?ticket=${req.linked_ticket_id}`);
                                                             }}
-                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold transition-colors cursor-pointer"
-                                                            title="Sincronizado en cadena con Tickets — clic para abrir el Ticket técnico"
+                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50/90 hover:bg-indigo-100 text-indigo-600 text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                                                            title="Abrir Ticket técnico sincronizado"
                                                         >
                                                             <Link2 className="w-2.5 h-2.5" />
                                                             Ticket
                                                         </button>
                                                     )}
                                                 </div>
-                                                <p className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">{req.title}</p>
-                                                {req.assigned_profile?.full_name && (
-                                                    <p className="text-[11px] text-indigo-600 font-semibold mt-0.5">
-                                                        Resp: {req.assigned_profile.full_name}
-                                                    </p>
-                                                )}
+                                                <p className="text-[13px] font-medium text-slate-800 group-hover:text-slate-950 leading-snug line-clamp-2 transition-colors">
+                                                    {req.title}
+                                                </p>
                                             </div>
 
                                             {/* Col 3: Prioridad / Impacto */}
@@ -1417,12 +1558,74 @@ export default function ClientRequestsHub() {
                                                 </span>
                                             </div>
 
-                                            {/* Col 4: Solicitante */}
-                                            <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-700">
-                                                <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-bold text-[9px] flex items-center justify-center shrink-0">
-                                                    {(req.requester_name || '?').slice(0, 1).toUpperCase()}
-                                                </span>
-                                                <span className="truncate font-medium">{req.requester_name}</span>
+                                            {/* Col 4: Responsable (1-Click Inline Assignee Picker) */}
+                                            <div className="relative" onClick={(e) => e.stopPropagation()}>
+                                                <button
+                                                    type="button"
+                                                    data-testid={`hub-inline-assignee-${req.request_code}`}
+                                                    disabled={isSavingRow}
+                                                    onClick={() =>
+                                                        setInlineMenu(prev =>
+                                                            prev?.reqId === req.id && prev.type === 'assignee'
+                                                                ? null
+                                                                : { reqId: req.id, type: 'assignee' }
+                                                        )
+                                                    }
+                                                    title={assigneeName ? `Responsable: ${assigneeName} — clic para reasignar` : 'Clic para asignar responsable técnico'}
+                                                    className={`w-full max-w-[120px] inline-flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                                                        assigneeName
+                                                            ? 'bg-indigo-50/55 border-indigo-200/80 text-indigo-900 font-semibold hover:border-indigo-400'
+                                                            : 'bg-white border-dashed border-slate-200 text-slate-400 hover:border-indigo-300 hover:text-indigo-700 font-medium'
+                                                    }`}
+                                                >
+                                                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                                                        {assigneeName ? (
+                                                            <span className="w-4 h-4 rounded-full bg-indigo-600 text-white font-bold text-[9px] flex items-center justify-center shrink-0">
+                                                                {assigneeName.slice(0, 1).toUpperCase()}
+                                                            </span>
+                                                        ) : (
+                                                            <UserCheck className="w-3 h-3 shrink-0 opacity-65" />
+                                                        )}
+                                                        <span className="truncate">{assigneeShort || 'Asignar'}</span>
+                                                    </span>
+                                                    <ChevronDown className="w-3 h-3 opacity-50 shrink-0" />
+                                                </button>
+                                                {isAssigneeMenuOpen && (
+                                                    <div
+                                                        data-testid="hub-inline-assignee-menu"
+                                                        className="absolute left-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-[80] max-h-60 overflow-y-auto"
+                                                    >
+                                                        <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                            Responsable técnico
+                                                        </p>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleQuickInlineUpdate(req, { assigned_to: null })}
+                                                            className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer ${
+                                                                !req.assigned_to ? 'font-bold text-slate-900 bg-slate-50/80' : 'text-slate-500'
+                                                            }`}
+                                                        >
+                                                            <span>Sin asignar</span>
+                                                            {!req.assigned_to && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                        </button>
+                                                        {staffProfiles.map((sp) => {
+                                                            const active = req.assigned_to === sp.id;
+                                                            return (
+                                                                <button
+                                                                    key={sp.id}
+                                                                    type="button"
+                                                                    onClick={() => handleQuickInlineUpdate(req, { assigned_to: sp.id })}
+                                                                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-indigo-50/60 cursor-pointer ${
+                                                                        active ? 'font-bold text-indigo-950 bg-indigo-50/50' : 'text-slate-700'
+                                                                    }`}
+                                                                >
+                                                                    <span className="truncate">{sp.full_name}</span>
+                                                                    {active && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {/* Col 5: Solicitada */}
@@ -1431,7 +1634,7 @@ export default function ClientRequestsHub() {
                                                 {req.requested_at ? (
                                                     <span className="text-slate-600 font-medium">{formatDateShort(req.requested_at)}</span>
                                                 ) : (
-                                                    <span className="text-slate-400">Sin fecha</span>
+                                                    <span className="text-slate-300" title="Sin fecha registrada">—</span>
                                                 )}
                                             </div>
 
@@ -1440,16 +1643,75 @@ export default function ClientRequestsHub() {
                                                 {req.due_date ? (
                                                     <span className="font-semibold text-slate-800">{formatDateShort(req.due_date)}</span>
                                                 ) : (
-                                                    <span className="text-slate-400">Por definir</span>
+                                                    <span className="text-slate-300" title="Fecha de entrega por definir">—</span>
                                                 )}
                                             </div>
 
-                                            {/* Col 7: Estado */}
-                                            <div className="hidden lg:flex justify-end">
-                                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap ${st.badgeCls}`}>
-                                                    <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
-                                                    {st.label}
-                                                </span>
+                                            {/* Col 7: Estado (1-Click Inline Status Picker) + Hover Drawer Cue */}
+                                            <div
+                                                className="hidden lg:flex justify-end items-center gap-1 relative"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    data-testid={`hub-inline-status-${req.request_code}`}
+                                                    disabled={isSavingRow}
+                                                    onClick={() =>
+                                                        setInlineMenu(prev =>
+                                                            prev?.reqId === req.id && prev.type === 'status'
+                                                                ? null
+                                                                : { reqId: req.id, type: 'status' }
+                                                        )
+                                                    }
+                                                    title="Clic para cambiar estado rápidamente"
+                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap transition-all hover:ring-2 hover:ring-indigo-500/15 cursor-pointer ${st.badgeCls}`}
+                                                >
+                                                    {isSavingRow ? (
+                                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                                    ) : (
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${st.dotCls}`} />
+                                                    )}
+                                                    <span>{st.label}</span>
+                                                    <ChevronDown className="w-3 h-3 opacity-45" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openRequestDrawer(req)}
+                                                    className="inline-flex items-center justify-center w-4 h-6 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-indigo-600 transition-all cursor-pointer"
+                                                    title="Abrir detalle y notas"
+                                                >
+                                                    <ChevronRight className="w-3.5 h-3.5" />
+                                                </button>
+                                                {isStatusMenuOpen && (
+                                                    <div
+                                                        data-testid="hub-inline-status-menu"
+                                                        className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-[80]"
+                                                    >
+                                                        <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                            Cambiar estado
+                                                        </p>
+                                                        {CLIENT_REQUEST_STATUS_ORDER.map((stKey) => {
+                                                            const m = CLIENT_REQUEST_STATUS_META[stKey];
+                                                            const active = req.status === stKey;
+                                                            return (
+                                                                <button
+                                                                    key={stKey}
+                                                                    type="button"
+                                                                    onClick={() => handleQuickInlineUpdate(req, { status: stKey })}
+                                                                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-indigo-50/60 cursor-pointer ${
+                                                                        active ? 'font-bold text-slate-900 bg-slate-50/80' : 'text-slate-700'
+                                                                    }`}
+                                                                >
+                                                                    <span className="inline-flex items-center gap-2">
+                                                                        <span className={`w-2 h-2 rounded-full ${m.dotCls}`} />
+                                                                        {m.label}
+                                                                    </span>
+                                                                    {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                     );
