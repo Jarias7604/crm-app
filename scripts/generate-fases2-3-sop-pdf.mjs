@@ -5,9 +5,10 @@ import { pathToFileURL } from 'node:url';
 
 const WORKSPACE = process.cwd();
 const SCRATCH_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch/screenshots_f23';
+const SCRATCH_SHOTS_NEW = 'C:/Users/jaria/.gemini/antigravity/brain/cac313dd-dfa1-4cfd-8483-4e2e22081822/scratch/shots_agency_sop';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Fase2_y_3_Calificador_IA_Demos_Notificaciones_CRM.pdf');
 const TMP_HTML = path.join(
-  'C:/Users/jaria/.gemini/antigravity/brain/8b7808c6-16c1-443e-9d7d-f734d3bb8937/scratch',
+  'C:/Users/jaria/.gemini/antigravity/brain/cac313dd-dfa1-4cfd-8483-4e2e22081822/scratch',
   'sop_fases2_3.html'
 );
 
@@ -38,7 +39,13 @@ const m6 = loadShot('f23_06_chat_whatsapp_control.png');
 const mSyncLead = loadShot('sync_01_lead_erroneo.png');
 const mSyncChat = loadShot('sync_02_chat_erroneo.png');
 const mReportsCost = loadShot('f23_07_reportes_consumo_ia.png');
+function loadNewShot(name) {
+  const full = path.join(SCRATCH_SHOTS_NEW, name);
+  return `data:image/png;base64,${fs.readFileSync(full).toString('base64')}`;
+}
+
 const m8 = loadShot('f23_08_seguimiento_auto_v18.png');
+const mV112Equipo = loadNewShot('shot_09_qualifier_equipo_alerts.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -203,7 +210,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.11 · Calificador Comercial (Contadores de Respuestas y Audios OpenAI)</span>
+    <span>Gestión comercial / Versión 1.12 · Modo Consultivo Anti-Insistencia (SPIN/Sandler) y Escalamiento Multi-Admin</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -221,8 +228,8 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.11 · Contadores compactos de respuestas Chat, Seguimientos y Audios OpenAI</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">28 de noviembre de 2026</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.12 · Modo Consultivo SPIN/Sandler Anti-Insistencia, Alertas Multi-Admin y Branding Arias CRM</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">5 de diciembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
       </table>
@@ -241,7 +248,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <p class="body-p" style="color:#475569;">Distribución prevista: Comercial, Supervisión operativa y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 12)}
+  ${ftr(1, 13)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO & FLOW -->
@@ -313,7 +320,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(2, 12)}
+  ${ftr(2, 13)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -350,7 +357,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(3, 12)}
+  ${ftr(3, 13)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN Y ACTIVACIÓN GRADUAL -->
@@ -382,7 +389,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <li><strong>04.</strong> Si el asesor interviene manualmente en cualquier chat, la IA se pausa sola; solo reactivarla con <em>Reactivar IA aquí</em> si se requiere retomar calificación.</li>
     </ul>
   </div>
-  ${ftr(4, 12)}
+  ${ftr(4, 13)}
 </section>
 
 <!-- PAGE 5: 04 / PROCEDIMIENTO VISUAL (Control Maestro & Prompts) -->
@@ -416,7 +423,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 2. Edición de prompts consultivos y respuestas diferenciadas en horario laboral vs nocturno (10:00 PM).</div>
   </div>
-  ${ftr(5, 12)}
+  ${ftr(5, 13)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Playbooks & Enrutamiento) -->
@@ -449,7 +456,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 4. Pestaña <code>Equipo</code> con edición/borrado rápido de WhatsApp por correo de usuario, enlace <code>Ir a Equipo</code> y SLA anti-fuga.</div>
   </div>
-  ${ftr(6, 12)}
+  ${ftr(6, 13)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Cola Sheets, Borradores & Simulador) -->
@@ -479,7 +486,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <strong>Abrir ficha completa en CRM:</strong> <code>https://ariascrm.com/leads?lead=&lt;UUID&gt;</code>
     </div>
   </div>
-  ${ftr(7, 12)}
+  ${ftr(7, 13)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Chat WhatsApp CRM) -->
@@ -502,7 +509,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <h3 class="sub-h">Comportamiento ante intervención humana y continuidad garantizada (v1.3)</h3>
     <p class="body-p">Al hacer clic en <strong>Pausar IA aquí</strong> o enviar cualquier texto/archivo manual, el ticket cambia internamente a <code>human_takeover</code> o <code>paused</code>, protegiendo al cliente contra respuestas cruzadas entre el bot y el vendedor. Mientras la IA siga activa, procesa respuestas de texto, mensajes recientes rescatados por Watchdog (&lt; 15 min), saludos automáticos de WhatsApp Business y notas de voz transcritas por Whisper, registrando su última traza en <code>ai_qualifier_last_diag</code>.</p>
   </div>
-  ${ftr(8, 12)}
+  ${ftr(8, 13)}
 </section>
 
 <!-- PAGE 9: 08 / SINCRONIZACIÓN BIDIRECCIONAL CHAT <-> LEAD -->
@@ -533,7 +540,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 7b. Vista en <code>/support/chat</code> coincidiendo al 100% con Ficha Lead y con el bot detenido.</div>
   </div>
-  ${ftr(9, 12)}
+  ${ftr(9, 13)}
 </section>
 
 <!-- PAGE 10: 09 / AGENDA INTELIGENTE Y CONTROL DE COSTOS IA -->
@@ -565,7 +572,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 8. Vista real de <code>/reports</code> mostrando métricas de embudo y el Card de Consumo Estimado OpenAI (USD) conectado a <code>ai_usage_logs</code>.</div>
   </div>
-  ${ftr(10, 12)}
+  ${ftr(10, 13)}
 </section>
 
 <!-- PAGE 11: 10 / SEGUIMIENTO AUTOMÁTICO Y CONTROL USD -->
@@ -599,14 +606,46 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(11, 12)}
+  ${ftr(11, 13)}
 </section>
 
-<!-- PAGE 12: 11 / SUPERVISIÓN & PRIVACIDAD -->
+<!-- PAGE 12: 11 / MODO CONSULTIVO ANTI-INSISTENCIA Y ESCALAMIENTO PROTEGIDO (V1.12) -->
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">11 / SUPERVISIÓN Y CONTROL DE CAMBIOS</div>
+    <div class="kicker">11 / MODO CONSULTIVO ANTI-INSISTENCIA Y ALERTAS MULTI-ADMIN (V1.12)</div>
+    <h1 class="sec-h1" style="font-size:19px;">Descubrimiento SPIN/Sandler, video previo y escalamiento blindado</h1>
+    <p class="lead-p" style="margin-bottom:7px;">Actualización estratégica para evitar insistencia robótica de horarios, detectar pedidos de video/socios o fricción, y garantizar notificación a todos los administradores activos sin duplicar WhatsApp.</p>
+
+    <table class="inst" style="margin-bottom:8px;">
+      <thead>
+        <tr><th style="width:28%;">Mejora V1.12</th><th style="width:72%;">Regla determinística en <code>lead-qualifier-engine</code></th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>1. Dolor real primero (SPIN)</strong></td><td>Ante respuestas cortas o numéricas (ej. <em>&quot;5&quot;</em>), la IA NO ofrece horarios <code>1) 2) 3)</code>; primero pregunta el problema concreto (cobros, morosos, inventario, DTE) para ganar contexto y confianza.</td></tr>
+        <tr><td><strong>2. Pedido de video / socios</strong></td><td>Detecta frases como <em>&quot;envíenmelo primero&quot;</em>, <em>&quot;paso ocupado&quot;</em> o <em>&quot;revisar con socios&quot;</em>, pausa la IA, responde pidiendo qué áreas enfocar en el video y dispara alerta <code>🎬 LEAD PIDE VIDEO / INFO ANTES DE DEMO</code>.</td></tr>
+        <tr><td><strong>3. Cero insistencia / fricción</strong></td><td>Prohíbe repetir bloques de horarios o contradecir con <em>&quot;lo mejor es demo en vivo&quot;</em>. Ante rechazo/fricción, se disculpa sin presionar y dispara <code>⚠️ ALERTA FRICCIÓN</code> 24/7.</td></tr>
+        <tr><td><strong>4. Copia Multi-Admin + SLA</strong></td><td>Todo escalamiento notifica al asesor + copias de regla + <code>sla_backup_user_id</code> + todos los <code>company_admin</code> activos (deduplicado por teléfono WA). El watchdog SLA vigila <code>handed_off</code> y <code>max_turns</code>.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">09 ·</span> Verificar regla única deduplicada y caja de Escalamiento protegido en Equipo</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Leads → Calificador IA → Equipo</strong> (identidad visual Arias CRM <code>#032D60</code> / <code>#0176D3</code>), confirme una sola regla activa por producto y la garantía de copia automática a administradores.</p>
+    <div class="shot-frame" style="width:86%;margin:4px auto 3px auto;overflow:visible;">
+      <img src="${mV112Equipo}" alt="Pestaña Equipo con regla deduplicada y Escalamiento protegido en Branding Arias CRM" />
+      <div class="callout-box" style="left:21.7%;top:57.2%;width:42.4%;height:20.0%;"><span class="callout-tag">1. Regla única deduplicada (Asesor + Copias)</span></div>
+      <div class="callout-box" style="left:66.6%;top:63.4%;width:26.8%;height:8.0%;"><span class="callout-tag right">2. Escalamiento protegido Multi-Admin</span></div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 10. Vista real en producción (<code>1440×900</code>) de <code>Equipo</code> con identidad Arias CRM, regla única sin sombras y copia protegida a administradores activos.</div>
+  </div>
+  ${ftr(12, 13)}
+</section>
+
+<!-- PAGE 13: 12 / SUPERVISIÓN & PRIVACIDAD -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">12 / SUPERVISIÓN Y CONTROL DE CAMBIOS</div>
     <h1 class="sec-h1">Lista de verificación, SLA y control documental</h1>
     <p class="lead-p">Auditoría semanal recomendada para gerencia y líderes comerciales.</p>
 
@@ -631,8 +670,9 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <thead>
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
-      <tbody style="font-size:7.8px;line-height:1.18;">
-        <tr><td style="padding:3.2px 8px;">1.11 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Contadores compactos bajo <strong>Gasto OpenAI (mes)</strong>: cantidad de respuestas Chat (<code>resp.</code>), Seguimientos y Audios Whisper (cantidad y minutos).</td><td style="padding:3.2px 8px;">Vigente en producción</td></tr>
+      <tbody style="font-size:7.4px;line-height:1.12;">
+        <tr><td style="padding:2.5px 8px;">1.12 / 5 Dic. 2026</td><td style="padding:2.5px 8px;"><strong>Modo Consultivo Anti-Insistencia (SPIN/Sandler)</strong>, detección de video/socios/fricción, corta-circuito anti-spam de horarios, copia automática a <code>company_admin</code> + <code>max_turns</code> SLA, deduplicación de reglas/WhatsApp y Branding Arias CRM (<code>#032D60</code> / <code>#0176D3</code>).</td><td style="padding:2.5px 8px;">Vigente en producción</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.11 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Contadores compactos bajo <strong>Gasto OpenAI (mes)</strong>: cantidad de respuestas Chat (<code>resp.</code>), Seguimientos y Audios Whisper (cantidad y minutos).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
         <tr><td style="padding:3.2px 8px;">1.10 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Controles inline <strong>Editar</strong> y <strong>Quitar</strong> teléfono WhatsApp en <strong>Equipo</strong> (con correo del asesor) + acceso <strong>Ir a Equipo</strong> (<code>/company/team</code>).</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
         <tr><td style="padding:3.2px 8px;">1.9 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Tooltips <code>?</code>, etiqueta <strong>Gasto OpenAI (mes)</strong> vs WhatsApp gratis (<code>$0</code>) y registro rápido de WhatsApp en <strong>Equipo</strong>.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
         <tr><td style="padding:3.2px 8px;">1.8 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Formato horario estándar 12h AM/PM (<code>8:00 AM–5:30 PM</code>, sábados incluidos) y enlaces directos <strong>Cambiar</strong>.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
@@ -649,7 +689,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <div class="privacy-title">Control de privacidad</div>
     <p class="body-p" style="color:#475569;">Las capturas incorporadas son evidencia ilustrativa generada con datos demostrativos sanitizados. No se deben distribuir hojas ni registros reales de prospectos fuera de los canales autorizados de Arias Group.</p>
   </div>
-  ${ftr(12, 12)}
+  ${ftr(13, 13)}
 </section>
 
 </body>
