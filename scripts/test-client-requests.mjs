@@ -615,3 +615,122 @@ test('Portal Excellence Pack: similarity radar, duplicate pair detection (no fal
     assert.match(hubSrc, /data-testid="hub-duplicates-btn"/);
     assert.match(hubSrc, /data-testid="hub-request-survey-btn"/);
 });
+
+test('Argoz Excel exact fidelity: null requested_at ("Sin fecha"), verbatim titles, exact color statuses & 6 embedded PNGs', () => {
+    const nowMs = new Date('2026-12-04T22:00:00Z').getTime();
+
+    // 1. Undated historical Excel rows (requested_at: null) must NOT be flagged as "NUEVA" even if created_at is today
+    assert.equal(
+        mod.isNewClientRequest(
+            {
+                status: 'queued',
+                assigned_to: null,
+                due_date: null,
+                requested_at: null,
+                created_at: '2026-12-04T21:00:00Z',
+            },
+            nowMs
+        ),
+        false
+    );
+    // Dated request from today IS still flagged as "NUEVA"
+    assert.equal(
+        mod.isNewClientRequest(
+            {
+                status: 'queued',
+                assigned_to: null,
+                due_date: null,
+                requested_at: '2026-12-04T18:00:00Z',
+                created_at: '2026-12-04T18:00:00Z',
+            },
+            nowMs
+        ),
+        true
+    );
+
+    // 2. Verbatim Excel titles with distinct numeric project codes (539/540/541 vs 1294/1295 vs 5253/5256) never false-positive
+    const verbatimSample = [
+        {
+            id: 'v1',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-001',
+            title: 'EN EL REPORTE DE VENTAS PERSONALIZADOS MUESTRA VENTAS CON CODIGO DE PROYECTO 539, 540 Y 541',
+            module_name: 'Reportes / Hacienda',
+            status: 'ready_for_approval',
+            client_priority_rank: 0,
+            created_at: '2026-11-28T16:00:00Z',
+        },
+        {
+            id: 'v2',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-002',
+            title: 'EN EL REPORTE DE VENTAS PERSONALIZADOS MUESTRA VENTAS CON CODIGO DE PROYECTO 1294 Y 1295',
+            module_name: 'Reportes / Hacienda',
+            status: 'ready_for_approval',
+            client_priority_rank: 0,
+            created_at: '2026-11-28T16:01:00Z',
+        },
+        {
+            id: 'v6',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-006',
+            title: 'EN EL REPORTE DE VENTAS PERSONALIZADOS MUESTRA VENTAS CON CODIGO DE PROYECTO 5253 Y 5256',
+            module_name: 'Reportes / Hacienda',
+            status: 'ready_for_approval',
+            client_priority_rank: 0,
+            created_at: '2026-11-28T16:05:00Z',
+        },
+        {
+            id: 'v5',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-005',
+            title: 'REPORTES DE FACTURACION DE VENTAS CONSUMIDOR FINAL, CONTRIBUYENTES Y CASILLA #108',
+            module_name: 'Reportes / Hacienda',
+            status: 'ready_for_approval',
+            client_priority_rank: 0,
+            created_at: '2026-11-28T16:04:00Z',
+        },
+        {
+            id: 'v31',
+            portal_account_id: 'argoz',
+            request_code: 'SOL-031',
+            title: 'SOLICITO NOS HABILITEN REPORTES PARA GENERAR LOS ARCHIVOS PARA LAS DECLARACIONES EN LA PARTE DE LAS VENTAS : VENTAS A CONSUMIDOR FINAL (INCLUIR VENTAS A CUENTA DE TERCEROS NO CONTRIBUYENTES), CONTRIBUYENTES, CASILLA 66, 108, CASILLA 163',
+            module_name: 'Reportes / Hacienda',
+            status: 'queued',
+            client_priority_rank: 21,
+            created_at: '2026-11-28T16:30:00Z',
+        },
+    ];
+    const pairs = mod.detectSimilarRequestPairs(verbatimSample);
+    assert.equal(
+        pairs.some((p) => ['SOL-001:SOL-002', 'SOL-001:SOL-006', 'SOL-002:SOL-006'].includes([p.primary.request_code, p.secondary.request_code].sort().join(':'))),
+        false,
+        'Verbatim Excel sibling project-code rows must not false-positive'
+    );
+    assert.equal(
+        pairs.some((p) => [p.primary.request_code, p.secondary.request_code].sort().join(':') === 'SOL-005:SOL-031'),
+        true,
+        'Verbatim Excel SOL-005 <-> SOL-031 overlap must still be detected'
+    );
+
+    // 3. Static checks for Sin fecha UI, 420-char title cap & migration completeness
+    const portalSrc = fs.readFileSync(path.resolve('src/pages/portal/ClientRequestsPortal.tsx'), 'utf8');
+    const hubSrc = fs.readFileSync(path.resolve('src/pages/support/ClientRequestsHub.tsx'), 'utf8');
+    const fnSrc = fs.readFileSync(path.resolve('supabase/functions/client-requests-portal/index.ts'), 'utf8');
+    const fidelitySql = fs.readFileSync(
+        path.resolve('supabase/migrations/20261205040000_argoz_excel_exact_titles_dates_status_images.sql'),
+        'utf8'
+    );
+
+    assert.match(portalSrc, /Sin fecha/);
+    assert.match(hubSrc, /Sin fecha/);
+    assert.match(hubSrc, /r\.description \|\| ''/);
+    assert.match(fnSrc, /\.slice\(0, 420\)/);
+    assert.match(fidelitySql, /ALTER COLUMN requested_at DROP NOT NULL/);
+    assert.match(fidelitySql, /sol-010-estado-cuenta-saldos\.png/);
+    assert.match(fidelitySql, /sol-021-codigos-inventario\.png/);
+    assert.match(fidelitySql, /sol-021-reporte-personalizado-recibos\.png/);
+    assert.match(fidelitySql, /sol-023-codigo-duplicado-dte-pdf\.png/);
+    assert.match(fidelitySql, /sol-024-liquidaciones-historial\.png/);
+    assert.match(fidelitySql, /sol-032-archivo-verificacion-liquidaciones\.png/);
+});

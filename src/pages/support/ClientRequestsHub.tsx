@@ -439,7 +439,7 @@ export default function ClientRequestsHub() {
                     return false;
                 }
                 if (q) {
-                    const hay = `${r.request_code} ${r.title} ${r.requester_name} ${r.requester_email} ${r.portal_account?.name || ''} ${r.module_name || ''}`.toLowerCase();
+                    const hay = `${r.request_code} ${r.title} ${r.description || ''} ${r.requester_name} ${r.requester_email} ${r.portal_account?.name || ''} ${r.module_name || ''}`.toLowerCase();
                     if (!hay.includes(q)) return false;
                 }
                 return true;
@@ -1224,8 +1224,12 @@ export default function ClientRequestsHub() {
                                                         </span>
                                                     )}
                                                     {req.attachments?.length > 0 && (
-                                                        <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
-                                                            <Paperclip className="w-3 h-3" />
+                                                        <span
+                                                            data-testid={`hub-att-badge-${req.request_code}`}
+                                                            title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-bold"
+                                                        >
+                                                            <Paperclip className="w-2.5 h-2.5" />
                                                             {req.attachments.length}
                                                         </span>
                                                     )}
@@ -1266,7 +1270,7 @@ export default function ClientRequestsHub() {
                                                         </button>
                                                     )}
                                                 </div>
-                                                <p className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">{req.title}</p>
+                                                <p className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-3">{req.title}</p>
                                                 {req.assigned_profile?.full_name && (
                                                     <p className="text-[11px] text-indigo-600 font-semibold mt-0.5">
                                                         Resp: {req.assigned_profile.full_name}
@@ -1291,9 +1295,13 @@ export default function ClientRequestsHub() {
                                             </div>
 
                                             {/* Col 5: Solicitada */}
-                                            <div className="text-xs text-slate-600 font-medium whitespace-nowrap">
+                                            <div className="text-xs whitespace-nowrap">
                                                 <span className="lg:hidden text-slate-400 mr-1">Solicitada:</span>
-                                                {formatDateShort(req.requested_at)}
+                                                {req.requested_at ? (
+                                                    <span className="text-slate-600 font-medium">{formatDateShort(req.requested_at)}</span>
+                                                ) : (
+                                                    <span className="text-slate-400">Sin fecha</span>
+                                                )}
                                             </div>
 
                                             {/* Col 6: Entrega estimada */}
@@ -1548,7 +1556,7 @@ export default function ClientRequestsHub() {
                                 </div>
                                 <h2 className="text-base font-extrabold text-white leading-snug">{selectedReq.title}</h2>
                                 <p className="text-[11px] text-indigo-200/90 mt-1">
-                                    Solicitó: <strong className="text-white">{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {formatDateShort(selectedReq.requested_at)}
+                                    Solicitó: <strong className="text-white">{selectedReq.requester_name}</strong> ({selectedReq.requester_email}) · {selectedReq.requested_at ? formatDateShort(selectedReq.requested_at) : 'Sin fecha'}
                                 </p>
                             </div>
                             <button
@@ -1695,37 +1703,58 @@ export default function ClientRequestsHub() {
                                 </div>
                             )}
 
-                            {signedReqAttachments.length > 0 && (
+                            {(signedReqAttachments.length > 0 || (loadingDetail && (selectedReq.attachments?.length || 0) > 0)) && (
                                 <div>
                                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                                        Adjuntos del cliente ({signedReqAttachments.length})
+                                        Adjuntos del cliente ({signedReqAttachments.length || selectedReq.attachments?.length || 0})
                                     </p>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                        {signedReqAttachments.map(att =>
-                                            att.mime_type?.startsWith('image/') && att.signed_url ? (
-                                                <button
+                                    {loadingDetail && signedReqAttachments.length === 0 ? (
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                            {(selectedReq.attachments || []).map(att => (
+                                                <div
                                                     key={att.path}
-                                                    type="button"
-                                                    onClick={() => setLightboxUrl(att.signed_url!)}
-                                                    className="aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer"
+                                                    className="aspect-video rounded-xl bg-slate-100 border border-slate-200 animate-pulse flex items-center justify-center text-[11px] text-slate-400"
                                                 >
-                                                    <img src={att.signed_url} alt={att.name} className="w-full h-full object-cover" />
-                                                </button>
-                                            ) : (
-                                                <a
-                                                    key={att.path}
-                                                    href={att.signed_url || '#'}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs text-slate-700"
-                                                >
-                                                    <FileText className="w-4 h-4 text-slate-400 shrink-0" />
-                                                    <span className="truncate flex-1">{att.name}</span>
-                                                    <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
-                                                </a>
-                                            )
-                                        )}
-                                    </div>
+                                                    Cargando captura...
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                            {signedReqAttachments.map(att =>
+                                                att.mime_type?.startsWith('image/') && att.signed_url ? (
+                                                    <button
+                                                        key={att.path}
+                                                        type="button"
+                                                        onClick={() => setLightboxUrl(att.signed_url!)}
+                                                        title={`Ampliar: ${att.name}`}
+                                                        className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100 cursor-pointer shadow-xs transition-all"
+                                                    >
+                                                        <img
+                                                            src={att.signed_url}
+                                                            alt={att.name}
+                                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                        />
+                                                        <span className="absolute inset-x-0 bottom-0 px-2 py-1 bg-slate-900/65 text-white text-[10px] font-medium truncate text-left">
+                                                            {att.name}
+                                                        </span>
+                                                    </button>
+                                                ) : (
+                                                    <a
+                                                        key={att.path}
+                                                        href={att.signed_url || '#'}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs text-slate-700"
+                                                    >
+                                                        <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                                                        <span className="truncate flex-1">{att.name}</span>
+                                                        <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                                    </a>
+                                                )
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 

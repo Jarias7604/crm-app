@@ -96,7 +96,7 @@ export interface ClientRequestItem {
     csat_rated_by?: string | null;
     csat_rated_at?: string | null;
     merged_into_request_id?: string | null;
-    requested_at: string;
+    requested_at: string | null;
     created_at: string;
     updated_at: string;
     portal_account?: Pick<ClientPortalAccount, 'id' | 'name' | 'slug' | 'software_name'> | null;
@@ -551,6 +551,8 @@ export function isNewClientRequest(
 ): boolean {
     if (req.status !== 'queued') return false;
     if (req.assigned_to || req.due_date) return false;
+    // Explicitly undated historical imports (requested_at === null) must not show as "NUEVA"
+    if (req.requested_at === null) return false;
     const rawTs = req.requested_at || req.created_at;
     if (!rawTs) return false;
     const ts = new Date(rawTs).getTime();

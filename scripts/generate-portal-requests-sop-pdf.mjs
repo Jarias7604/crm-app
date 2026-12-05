@@ -208,6 +208,16 @@ const sInlinePriority = loadShot('07_portal_inline_priority.png');
 const sDrawerEdit = loadShot('08_portal_drawer_edit.png');
 const sAntiDupRadar = loadShot('09_portal_anti_duplicate_radar.png');
 const sFiveQSurvey = loadShot('10_portal_5q_survey.png');
+const sExcelBoard = loadShot('11_portal_argoz_exact_board.png', [
+  { left: 10.6, top: 1.4, width: 13.5, height: 4.9, radius: 7 },  // Brand header client name
+  { left: 12.2, top: 11.4, width: 4.8, height: 2.8, radius: 6 }, // Hola, <nombre>
+  { left: 48.8, top: 34.0, width: 5.5, height: 64.0, radius: 6 },// Columna Solicitante
+]);
+const sExcelDrawerImg = loadShot('12_portal_argoz_sol023_image.png', [
+  { left: 61.0, top: 28.5, width: 4.5, height: 2.8, radius: 6 }, // Solicitante en drawer
+  { left: 66.8, top: 74.2, width: 9.8, height: 2.3, radius: 5 }, // Referencia empresa
+  { left: 62.6, top: 84.8, width: 8.4, height: 5.5, radius: 4 }, // Datos personales dentro de captura DTE
+]);
 
 const sHubBandeja = loadShot('04_hub_bandeja_nueva.png', [
   { left: 30.1, top: 18.0, width: 3.7, height: 2.9, radius: 7 },  // Pill Argoz
@@ -422,13 +432,13 @@ const hdr = (code = 'SOP-COM-2026-09 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.3</span>
+    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.4</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
-const TOTAL = 9;
+const TOTAL = 10;
 
-const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.3)')}
+const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.4)')}
 
 <!-- PAGE 1: PORTADA Y CONTROL DOCUMENTAL -->
 <section class="page">
@@ -442,7 +452,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
       <div class="kicker" style="margin-top:18px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-09</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.3 · Radar Anti-Duplicados (+1), Salto #1, Micro-CSAT, Encuesta 5 Preguntas (NPS) y Fusión Admin</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.4 · Fidelidad Excel (Títulos literales, Fechas reales / Sin fecha, Capturas embebidas) + Radar +1 y CSAT/NPS</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Actualización operativa 04 dic 2026)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (Arias CRM y cualquier software externo administrado para clientes)</td></tr>
         <tr><td class="kv-key">Módulos cubiertos</td><td class="kv-val">Portal Externo (<code>/portal/solicitudes/:slug</code>), Solicitudes de Clientes (<code>/support/solicitudes</code>), Tickets (<code>/support/tickets</code>) y Atrasados (<code>/support/atrasados</code>)</td></tr>
@@ -455,7 +465,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
         </thead>
         <tbody>
           <tr><td>Aprobación operativa y arquitectura</td><td>Jimmy Arias · Dirección General (Arias Group)</td></tr>
-          <tr><td>Implementación y validación técnica</td><td>Verificado en producción con 274 pruebas de regresión (0 fallos), 13 invariantes y 19 aserciones Chrome QA</td></tr>
+          <tr><td>Implementación y validación técnica</td><td>Verificado en producción con 275 pruebas de regresión (0 fallos), 13 invariantes y 100% Chrome QA</td></tr>
           <tr><td>Uso operativo diario</td><td>Dirección, Equipo Comercial (Modo Reunión), Coordinación de Soporte y Desarrollo</td></tr>
         </tbody>
       </table>
@@ -469,7 +479,8 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
           <tr><td><strong>1.0</strong></td><td>01 dic 2026</td><td>Lanzamiento inicial del Portal Externo OTP, cadena bidireccional con Tickets, Modo Reunión y controles anti-chat.</td></tr>
           <tr><td><strong>1.1</strong></td><td>02 dic 2026</td><td>Indicador verde <span class="badge-pill b-emerald">● NUEVA</span> + contador <code>+N NUEVAS</code> + filtro <strong>Nuevas</strong>; sincronización en vivo (Supabase Realtime + refresco automático en Portal cada 20 s y botón <strong>Actualizar</strong>); endurecimiento de seguridad multi-empresa y almacenamiento firmado.</td></tr>
           <tr><td><strong>1.2</strong></td><td>04 dic 2026</td><td><strong>Edición segura en cola (<code>En cola</code> únicamente):</strong> selector de nivel de prioridad en 1 clic por fila, editor completo en panel lateral (título, tipo, módulo, prioridad, detalle y adjuntos <code>Ctrl + V</code>), sincronización al ticket espejo, bitácora automática y bloqueo estricto HTTP <code>409</code> al pasar a ejecución.</td></tr>
-          <tr><td><strong>1.3</strong></td><td>04 dic 2026</td><td><strong>Pack de Excelencia Cliente &amp; Admin:</strong> radar anti-duplicados en tiempo real al escribir con apoyo <code>+1</code>, botón <code>⤒</code> salto directo a <code>#1</code>, filtro por módulo, atribución de último orden, fusión atómica de similares en Hub, Micro-CSAT al aprobar y <strong>Encuesta Ejecutiva de 5 preguntas (4 pilares ★ + NPS 0–10)</strong>.</td></tr>
+          <tr><td><strong>1.3</strong></td><td>04 dic 2026</td><td><strong>Pack de Excelencia Cliente &amp; Admin:</strong> radar anti-duplicados (<code>+1</code>), salto directo a <code>#1</code>, filtro por módulo, fusión atómica en Hub, Micro-CSAT y <strong>Encuesta Ejecutiva de 5 preguntas (NPS 0–10)</strong>.</td></tr>
+          <tr><td><strong>1.4</strong></td><td>04 dic 2026</td><td><strong>Importación fiel Excel:</strong> títulos literales (<code>COMPÓRTAMIENTO ACTUAL</code>, 3 líneas visibles, tope 420 car.), fechas reales (<code>Sin fecha</code> sin falsas alertas), estados exactos por color y capturas embebidas (<code>xl/richData/</code>) en Portal, Hub y Tickets.</td></tr>
         </tbody>
       </table>
 
@@ -955,11 +966,58 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
     <p class="body-p">Al pulsar <strong>Aprobar y cerrar</strong>, el cliente califica en 3 segundos (1–5★ + etiquetas rápidas); cualquier calificación <strong>≤ 3★</strong> genera alerta interna privada para Dirección. Además, desde <code>/support/solicitudes</code> se puede activar <strong>Pedir encuesta 5★</strong> y consultar el pulso consolidado <strong>CSAT &amp; NPS</strong> por empresa.</p>
 
     <div class="privacy-box">
-      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
-      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.3). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+      <div class="privacy-title">RESUMEN DE SATISFACCIÓN</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">El monitoreo combinado de Micro-CSAT por entrega y Encuesta Ejecutiva 5★/NPS brinda visibilidad continua de calidad percibida por cliente.</p>
     </div>
   </div>
   ${ftr(9, TOTAL)}
+</section>
+
+<!-- PAGE 10: 09 / ESTÁNDAR DE IMPORTACIÓN FIEL DE EXCEL (TÍTULOS, FECHAS REALES Y CAPTURAS) -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">09 / ESTÁNDAR DE IMPORTACIÓN FIEL DE LISTADOS EXCEL (GO-LIVE DE CLIENTES)</div>
+    <h1 class="sec-h1">Títulos literales, fechas reales y capturas embebidas</h1>
+    <p class="lead-p">Al migrar listados iniciales de clientes desde Excel/Google Sheets, el portal conserva los títulos exactos del cliente (hasta 3 líneas visibles sin cortar códigos), muestra <strong>Sin fecha</strong> cuando el archivo no trae fecha y extrae las imágenes embebidas hacia Storage seguro.</p>
+
+    <div class="shot-frame compact-72">
+      <img src="${sExcelBoard}" alt="Tablero real con títulos literales de Excel, estados exactos por color y fechas reales Sin fecha" />
+      <div class="callout-box" style="left:16.6%; top:43.0%; width:24.8%; height:10.4%;">
+        <span class="callout-tag">1. Título literal del Excel (3 líneas visibles)</span>
+      </div>
+      <div class="callout-box" style="left:58.2%; top:33.5%; width:8.8%; height:24.5%;">
+        <span class="callout-tag">2. Sin fecha (cero fechas inventadas)</span>
+      </div>
+      <div class="callout-box" style="left:57.5%; top:11.0%; width:28.5%; height:4.4%;">
+        <span class="callout-tag right">3. Estados exactos por color Excel</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 11. Captura real (1440×900): títulos literales (<code>COMPÓRTAMIENTO ACTUAL</code>) sincronizados 1-a-1 con Tickets, <code>Sin fecha</code> para registros históricos sin fecha en Excel y conteos exactos por estado.</div>
+
+    <div class="shot-frame compact-72">
+      <img src="${sExcelDrawerImg}" alt="Panel de detalle mostrando badge de captura adjunta en tabla y vista previa ampliable de imagen real del Excel" />
+      <div class="callout-box" style="left:32.5%; top:50.6%; width:3.4%; height:3.2%;">
+        <span class="callout-tag">4. Badge 📎 N visible</span>
+      </div>
+      <div class="callout-box" style="left:60.1%; top:81.8%; width:12.6%; height:11.6%;">
+        <span class="callout-tag right">5. Captura real extraída del Excel (clic = zoom)</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 12. Panel lateral del portal y del Hub (<code>/support/solicitudes</code>): badge celeste <code>📎 N</code> en tabla y miniatura firmada con zoom Lightbox para cada imagen extraída de <code>xl/media/</code>.</div>
+
+    <div class="step-hdr"><span class="num">PASO 13.</span>Fidelidad de títulos, estados por color y fechas nulas</div>
+    <p class="body-p">La columna <code>requested_at</code> admite <code>NULL</code> para cargas históricas sin fecha (mostrando <em>Sin fecha</em> sin activar falsas alertas <strong>● NUEVA</strong>), mientras toda solicitud creada en el portal registra fecha automática. Los títulos soportan hasta <strong>420 caracteres</strong> editables en cola y se replican idénticos en Portal, Hub y Tickets (con búsqueda en título + descripción).</p>
+
+    <div class="step-hdr"><span class="num">PASO 14.</span>Extracción de imágenes embebidas en celda (<code>xl/richData/</code>)</div>
+    <p class="body-p">Las capturas insertadas dentro de celdas de Excel/Sheets se extraen desde <code>xl/richData/</code> y <code>xl/media/</code>, se suben a <code>lead-documents/client-requests/&lt;company_id&gt;/&lt;account_id&gt;/</code> y se vinculan con URLs firmadas en Portal, Hub y <code>TicketPanel</code>. Si el archivo origen contiene celdas <code>#VALUE!</code> sin imagen física, el cliente puede pegarlas en 1 paso con <code>Ctrl + V</code> desde <strong>Editar</strong>.</p>
+
+    <div class="privacy-box">
+      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.4). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+    </div>
+  </div>
+  ${ftr(10, TOTAL)}
 </section>
 
 </body>

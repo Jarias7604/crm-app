@@ -1114,8 +1114,8 @@ serve(async (req: Request) => {
     }
 
     if (action === "create_request") {
-      const title = String(body?.title || "").trim();
-      const description = String(body?.description || "").trim();
+      const title = String(body?.title || "").trim().slice(0, 420);
+      const description = String(body?.description || "").trim().slice(0, 6000);
       const requestType = body?.request_type === "feature" ? "feature" : "bug";
       const moduleName = body?.module_name ? String(body.module_name).trim().slice(0, 120) : null;
       const urgency = ["low", "normal", "high", "critical"].includes(body?.urgency)
@@ -1416,7 +1416,7 @@ serve(async (req: Request) => {
       };
 
       const nextTitle =
-        body?.title !== undefined ? String(body.title || "").trim().slice(0, 240) : String(reqRow.title || "");
+        body?.title !== undefined ? String(body.title || "").trim().slice(0, 420) : String(reqRow.title || "");
       if (nextTitle.length < 3) {
         return json({ error: "Escribe un título claro de al menos 3 caracteres." }, 400);
       }

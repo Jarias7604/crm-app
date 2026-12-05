@@ -1743,8 +1743,12 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                             {req.attachments?.length > 0 && (
-                                                                <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
-                                                                    <Paperclip className="w-3 h-3" />
+                                                                <span
+                                                                    data-testid={`portal-att-badge-${req.request_code}`}
+                                                                    title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                >
+                                                                    <Paperclip className="w-2.5 h-2.5" />
                                                                     {req.attachments.length}
                                                                 </span>
                                                             )}
@@ -1754,7 +1758,7 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
+                                                        <p className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-3">
                                                             {req.title}
                                                         </p>
                                                     </div>
@@ -1776,8 +1780,12 @@ export default function ClientRequestsPortal() {
                                                     </div>
 
                                                     {/* Col 5: Fecha solicitada */}
-                                                    <div className="text-xs text-slate-600 font-medium whitespace-nowrap">
-                                                        {formatShortDate(req.requested_at)}
+                                                    <div className="text-xs whitespace-nowrap">
+                                                        {req.requested_at ? (
+                                                            <span className="text-slate-600 font-medium">{formatShortDate(req.requested_at)}</span>
+                                                        ) : (
+                                                            <span className="text-slate-400">Sin fecha</span>
+                                                        )}
                                                     </div>
 
                                                     {/* Col 6: Entrega estimada */}
@@ -2014,8 +2022,12 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                             {req.attachments?.length > 0 && (
-                                                                <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
-                                                                    <Paperclip className="w-3 h-3" />
+                                                                <span
+                                                                    data-testid={`portal-att-badge-${req.request_code}`}
+                                                                    title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                >
+                                                                    <Paperclip className="w-2.5 h-2.5" />
                                                                     {req.attachments.length}
                                                                 </span>
                                                             )}
@@ -2029,7 +2041,7 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
+                                                        <p className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-3">
                                                             {req.title}
                                                         </p>
                                                     </div>
@@ -2099,9 +2111,13 @@ export default function ClientRequestsPortal() {
                                                     </div>
 
                                                     {/* Col 5: Fecha solicitada */}
-                                                    <div className="text-xs text-slate-600 font-medium whitespace-nowrap">
+                                                    <div className="text-xs whitespace-nowrap">
                                                         <span className="md:hidden text-slate-400 mr-1">Solicitada:</span>
-                                                        {formatShortDate(req.requested_at)}
+                                                        {req.requested_at ? (
+                                                            <span className="text-slate-600 font-medium">{formatShortDate(req.requested_at)}</span>
+                                                        ) : (
+                                                            <span className="text-slate-400">Sin fecha</span>
+                                                        )}
                                                     </div>
 
                                                     {/* Col 6: Entrega estimada */}
@@ -2201,13 +2217,23 @@ export default function ClientRequestsPortal() {
                                                             <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tp.badgeCls}`}>
                                                                 {tp.shortLabel}
                                                             </span>
+                                                            {req.attachments?.length > 0 && (
+                                                                <span
+                                                                    data-testid={`portal-att-badge-${req.request_code}`}
+                                                                    title={`${req.attachments.length} ${req.attachments.length === 1 ? 'captura / archivo adjunto' : 'capturas / archivos adjuntos'} — clic para ver`}
+                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-[10px] font-semibold"
+                                                                >
+                                                                    <Paperclip className="w-2.5 h-2.5" />
+                                                                    {req.attachments.length}
+                                                                </span>
+                                                            )}
                                                             {req.approved_by_name && (
                                                                 <span className="text-[10px] text-emerald-700 font-medium">
                                                                     Aprobada por {req.approved_by_name}
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <p className="text-sm font-semibold text-slate-700 line-clamp-2">{req.title}</p>
+                                                        <p className="text-[13px] font-semibold text-slate-700 leading-snug line-clamp-3">{req.title}</p>
                                                     </div>
                                                 </div>
                                                 <div>
@@ -2217,8 +2243,20 @@ export default function ClientRequestsPortal() {
                                                     </span>
                                                 </div>
                                                 <div className="text-xs text-slate-600 font-medium truncate">{req.requester_name}</div>
-                                                <div className="text-xs text-slate-500 whitespace-nowrap">{formatShortDate(req.requested_at)}</div>
-                                                <div className="text-xs text-emerald-700 font-semibold whitespace-nowrap">{formatShortDate(req.completed_at || req.updated_at)}</div>
+                                                <div className="text-xs whitespace-nowrap">
+                                                    {req.requested_at ? (
+                                                        <span className="text-slate-500">{formatShortDate(req.requested_at)}</span>
+                                                    ) : (
+                                                        <span className="text-slate-400">Sin fecha</span>
+                                                    )}
+                                                </div>
+                                                <div className="text-xs whitespace-nowrap">
+                                                    {req.completed_at ? (
+                                                        <span className="text-emerald-700 font-semibold">{formatShortDate(req.completed_at)}</span>
+                                                    ) : (
+                                                        <span className="text-slate-400">Sin fecha</span>
+                                                    )}
+                                                </div>
                                                 <div className="flex md:justify-end">
                                                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
                                                         Completado
@@ -2858,7 +2896,9 @@ export default function ClientRequestsPortal() {
                                         </div>
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                                             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Fecha solicitada</p>
-                                            <p className="font-semibold text-slate-800 mt-0.5">{formatShortDate(detailRequest.requested_at)}</p>
+                                            <p className={`font-semibold mt-0.5 ${detailRequest.requested_at ? 'text-slate-800' : 'text-slate-400'}`}>
+                                                {detailRequest.requested_at ? formatShortDate(detailRequest.requested_at) : 'Sin fecha'}
+                                            </p>
                                         </div>
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                                             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Fecha tentativa entrega</p>
@@ -3111,13 +3151,17 @@ export default function ClientRequestsPortal() {
                                                                     key={att.path}
                                                                     type="button"
                                                                     onClick={() => setLightboxUrl(att.signed_url!)}
-                                                                    className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer"
+                                                                    title={`Ampliar: ${att.name}`}
+                                                                    className="group relative aspect-video rounded-xl overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100 cursor-pointer shadow-xs transition-all"
                                                                 >
                                                                     <img
                                                                         src={att.signed_url}
                                                                         alt={att.name}
                                                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                                                     />
+                                                                    <span className="absolute inset-x-0 bottom-0 px-2 py-1 bg-slate-900/65 text-white text-[10px] font-medium truncate text-left">
+                                                                        {att.name}
+                                                                    </span>
                                                                 </button>
                                                             ) : (
                                                                 <a
