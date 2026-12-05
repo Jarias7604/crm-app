@@ -62,6 +62,7 @@ export interface LeadQualifierConfig {
     notify_on_handoff: boolean;
     notify_on_demo_booked: boolean;
     notify_advisors_24_7: boolean;
+    notify_admins_on_all_handoffs: boolean;
     notify_channels: { whatsapp: boolean; crm_alert: boolean; email: boolean };
     sla_escalation_minutes: number;
     sla_backup_user_id: string | null;
@@ -149,6 +150,7 @@ export function buildDefaultQualifierConfig(companyId: string): LeadQualifierCon
         notify_on_handoff: true,
         notify_on_demo_booked: true,
         notify_advisors_24_7: true,
+        notify_admins_on_all_handoffs: false,
         notify_channels: { whatsapp: true, crm_alert: true, email: false },
         sla_escalation_minutes: 15,
         sla_backup_user_id: null,

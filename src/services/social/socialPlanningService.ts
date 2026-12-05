@@ -81,9 +81,40 @@ export const socialPlanningService = {
         return (data || []) as PlanningSocialPost[];
     },
 
-    async uploadPlanningMedia(companyId: string, file: File): Promise<{ url: string; isVideo: boolean }> {
+    async uploadPlanningMedia(companyId: string, file: File): Promise<{ url: string; isVideo: boolean; isVerticalReel: boolean }> {
         const ext = (file.name.split('.').pop() || 'png').toLowerCase();
         const isVideo = file.type.startsWith('video/') || ext === 'mp4' || ext === 'mov' || ext === 'webm';
+        if (isVideo && file.size > 100 * 1024 * 1024) {
+            throw new Error('El video supera los 100 MB recomendados para Reels/Video. Comprímelo a MP4 (H.264) e intenta de nuevo.');
+        }
+
+        let isVerticalReel = false;
+        if (isVideo && typeof document !== 'undefined' && typeof URL !== 'undefined') {
+            isVerticalReel = await new Promise<boolean>((resolve) => {
+                try {
+                    const objUrl = URL.createObjectURL(file);
+                    const v = document.createElement('video');
+                    v.preload = 'metadata';
+                    const done = (val: boolean) => {
+                        try { URL.revokeObjectURL(objUrl); } catch {}
+                        resolve(val);
+                    };
+                    const timer = setTimeout(() => done(true), 2500);
+                    v.onloadedmetadata = () => {
+                        clearTimeout(timer);
+                        done(v.videoHeight > v.videoWidth);
+                    };
+                    v.onerror = () => {
+                        clearTimeout(timer);
+                        done(true);
+                    };
+                    v.src = objUrl;
+                } catch {
+                    resolve(true);
+                }
+            });
+        }
+
         const filePath = `social/${companyId}/planning-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
         const { error: upErr } = await supabase.storage
@@ -94,7 +125,7 @@ export const socialPlanningService = {
             const {
                 data: { publicUrl },
             } = supabase.storage.from('marketing_assets').getPublicUrl(filePath);
-            return { url: publicUrl, isVideo };
+            return { url: publicUrl, isVideo, isVerticalReel };
         }
 
         const fallbackPath = `public/social-planning/${companyId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
@@ -107,13 +138,13 @@ export const socialPlanningService = {
             data: { publicUrl },
         } = supabase.storage.from('avatars').getPublicUrl(fallbackPath);
 
-        return { url: publicUrl, isVideo };
+        return { url: publicUrl, isVideo, isVerticalReel };
     },
 
     async createPlanningPost(input: {
         companyId: string;
         contentUrl: string | null;
-        contentType: 'image' | 'video';
+        contentType: 'image' | 'video' | 'reel';
         caption: string;
         youtubeTitle?: string | null;
         targets: TargetAccountRef[];

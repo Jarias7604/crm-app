@@ -4796,7 +4796,7 @@ export function buildMetaAdsRecommendations(input: {
       priority_score: staleCount >= 3 ? 83 : 66,
       source: 'crm',
       title: `${mq.uncontacted_leads} leads de Meta siguen sin contactar en el CRM`,
-      summary: `${staleCount > 0 ? `${staleCount} llevan 2+ días esperando respuesta. ` : ''}Antes de subir inversión en Meta, atiende estos prospectos pagados para mejorar tu tasa de cierre real.`,
+      summary: `${staleCount > 0 ? `${staleCount} ${staleCount === 1 ? 'lleva' : 'llevan'} 2+ días esperando respuesta. ` : ''}Antes de subir inversión en Meta, atiende estos prospectos pagados para mejorar tu tasa de cierre real.`,
       why_numbers: [
         `Sin contactar: ${mq.uncontacted_leads} leads`,
         ...(staleCount > 0 ? [`2+ días esperando: ${staleCount}`] : []),
@@ -4840,12 +4840,42 @@ export function buildMetaAdsRecommendations(input: {
     }
   }
 
+  // Deduplicate repeated identical Meta native recommendations on the same campaign
+  // (e.g., Meta API emits 3 identical "GEN_AI_MVP" items for 3 ads in the same campaign).
+  const dedupedNativeMap = new Map<string, { rec: Omit<MetaRecommendationItem, 'dismissed'>; count: number }>();
   for (const nativeRec of input.metaNativeRecommendations || []) {
     const normalized = normalizeMetaNativeRecommendation(nativeRec, campByObjectId, {
       capiEnabled: Boolean(input.capiEnabled),
     });
     if (!normalized) continue;
-    pushRec(normalized);
+    const dedupeSig = `${normalized.title.toLowerCase()}::${normalized.campaign_id || 'account'}::${normalized.action_type}`;
+    const existing = dedupedNativeMap.get(dedupeSig);
+    if (!existing) {
+      dedupedNativeMap.set(dedupeSig, { rec: normalized, count: 1 });
+    } else {
+      existing.count += 1;
+      // Sum opportunity score lift cleanly (preserving exact total potential lift!)
+      const prevLift = Number(existing.rec.opportunity_score_lift) || 0;
+      const addLift = Number(normalized.opportunity_score_lift) || 0;
+      if (prevLift + addLift > 0) {
+        existing.rec.opportunity_score_lift = round2(prevLift + addLift);
+        existing.rec.why_numbers = existing.rec.why_numbers.map((chip) =>
+          /^\+\d+(?:\.\d+)?\s+pts\s+Puntuación de oportunidad/i.test(chip)
+            ? `+${existing.rec.opportunity_score_lift} pts Puntuación de oportunidad`
+            : chip,
+        );
+      }
+      if (!existing.rec.why_numbers.some((c) => c.startsWith('Aplica a '))) {
+        existing.rec.why_numbers.splice(1, 0, `Aplica a ${existing.count} anuncios/conjuntos`);
+      } else {
+        existing.rec.why_numbers = existing.rec.why_numbers.map((c) =>
+          c.startsWith('Aplica a ') ? `Aplica a ${existing.count} anuncios/conjuntos` : c,
+        );
+      }
+    }
+  }
+  for (const { rec } of dedupedNativeMap.values()) {
+    pushRec(rec);
   }
 
   // Sort: non-dismissed first, then highest priority_score, then estimated savings
@@ -4929,6 +4959,13 @@ const META_REC_TYPE_LABELS_ES: Record<string, string> = {
   CONVERSIONS_API_CRM: 'Conecta tu CRM con la API de conversiones de Meta',
   CRM_INTEGRATION: 'Conecta tu CRM con la API de conversiones de Meta',
   CONVERSION_LEADS: 'Optimiza con clientes potenciales de conversión (CAPI CRM)',
+  REELS_PC_RECOMMENDATION: 'Agregar video vertical 9:16 con audio para Reels',
+  REELS_PLACEMENT: 'Agregar video vertical 9:16 con audio para Reels',
+  REELS_CREATIVE: 'Optimizar creativos verticales 9:16 para Reels',
+  GEN_AI_MVP: 'Agregar variaciones creativas con IA de Meta',
+  GENERATIVE_AI: 'Agregar variaciones creativas con IA de Meta',
+  MUSIC: 'Agregar música automática a tus anuncios',
+  ADD_MUSIC: 'Agregar música automática a tus anuncios',
   ADVANTAGE_PLUS_AUDIENCE: 'Activar audiencia Advantage+',
   ADVANTAGE_PLUS_CREATIVE: 'Activar mejoras creativas Advantage+',
   ADVANTAGE_PLUS_PLACEMENTS: 'Usar ubicaciones Advantage+',
@@ -4941,6 +4978,12 @@ const META_REC_TYPE_LABELS_ES: Record<string, string> = {
   LEARNING_LIMITED: 'Salir de fase de aprendizaje limitado',
   ZERO_IMPRESSION: 'Anuncio sin impresiones',
 };
+
+export function cleanMetaNativeSummary(raw: string): string {
+  return String(raw || '')
+    .replace(/\s*(Información sobre las relaciones de aspecto|Información sobre el seguimiento de las conversiones|Ver Condiciones|Más información|Learn more)\s*\.?$/i, '')
+    .trim();
+}
 
 export function humanizeMetaRecommendationType(rawType?: string | null): string {
   const clean = String(rawType || '').trim();
@@ -5036,20 +5079,29 @@ export function normalizeMetaNativeRecommendation(
       : null;
 
   const rawType = String(nativeRec.type || nativeRec.recommendation_type || '').trim();
-  const title = String(
+  const rawTitle = String(
     nativeRec.title ||
       content?.title ||
       content?.headline ||
-      (rawType ? humanizeMetaRecommendationType(rawType) : ''),
-  ).trim();
-  const message = String(
-    nativeRec.message ||
-      content?.body ||
-      content?.description ||
-      content?.message ||
-      nativeRec.description ||
       '',
   ).trim();
+  const title = rawTitle
+    ? humanizeMetaRecommendationType(rawTitle) === rawTitle && !/^[A-Z0-9_\s-]+$/.test(rawTitle)
+      ? rawTitle
+      : humanizeMetaRecommendationType(rawType || rawTitle)
+    : rawType
+      ? humanizeMetaRecommendationType(rawType)
+      : '';
+  const message = cleanMetaNativeSummary(
+    String(
+      nativeRec.message ||
+        content?.body ||
+        content?.description ||
+        content?.message ||
+        nativeRec.description ||
+        '',
+    ),
+  );
 
   if (!title && !message) return null;
 

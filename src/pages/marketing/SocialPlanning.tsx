@@ -444,7 +444,8 @@ export default function SocialPlanning() {
     const [formScheduledLocal, setFormScheduledLocal] = useState(() => toDatetimeLocalValue());
     const [formSelectedAccounts, setFormSelectedAccounts] = useState<TargetAccountRef[]>([]);
     const [formMediaUrl, setFormMediaUrl] = useState<string>('');
-    const [formIsVideo, setFormIsVideo] = useState(false);
+    const [formContentType, setFormContentType] = useState<'image' | 'video' | 'reel'>('image');
+    const formIsVideo = formContentType === 'video' || formContentType === 'reel';
     const [uploadingMedia, setUploadingMedia] = useState(false);
     const [savingPost, setSavingPost] = useState(false);
     const [busyPostId, setBusyPostId] = useState<string | null>(null);
@@ -687,7 +688,7 @@ export default function SocialPlanning() {
                 : [],
         );
         setFormMediaUrl('');
-        setFormIsVideo(false);
+        setFormContentType('image');
         setShowPostModal(true);
     };
 
@@ -711,7 +712,9 @@ export default function SocialPlanning() {
         const existingTargets = Array.isArray(post.target_account_ids) ? post.target_account_ids : [];
         setFormSelectedAccounts(existingTargets);
         setFormMediaUrl(post.content_url || '');
-        setFormIsVideo(post.content_type === 'video' || post.content_type === 'reel');
+        setFormContentType(
+            post.content_type === 'reel' ? 'reel' : post.content_type === 'video' ? 'video' : 'image',
+        );
         setShowPostModal(true);
     };
 
@@ -722,7 +725,7 @@ export default function SocialPlanning() {
             await socialPlanningService.createPlanningPost({
                 companyId,
                 contentUrl: post.content_url,
-                contentType: post.content_type === 'video' || post.content_type === 'reel' ? 'video' : 'image',
+                contentType: post.content_type === 'reel' ? 'reel' : post.content_type === 'video' ? 'video' : 'image',
                 caption: postCaption(post),
                 targets,
                 editorialLine: post.editorial_line || 'AI + LEAN™',
@@ -747,8 +750,12 @@ export default function SocialPlanning() {
         try {
             const res = await socialPlanningService.uploadPlanningMedia(companyId, file);
             setFormMediaUrl(res.url);
-            setFormIsVideo(res.isVideo);
-            toast.success('Archivo cargado correctamente');
+            setFormContentType(res.isVideo ? (res.isVerticalReel ? 'reel' : 'video') : 'image');
+            toast.success(
+                res.isVideo && res.isVerticalReel
+                    ? 'Reel vertical (9:16) cargado correctamente'
+                    : 'Archivo cargado correctamente',
+            );
         } catch (err: any) {
             toast.error(err?.message || 'Error subiendo archivo');
         } finally {
@@ -808,7 +815,7 @@ export default function SocialPlanning() {
                     caption: formCaption.trim(),
                     youtube_title: formYoutubeTitle.trim() || null,
                     content_url: formMediaUrl || editingPost.content_url,
-                    content_type: formIsVideo ? 'video' : 'image',
+                    content_type: formContentType,
                     editorial_line: formLine,
                     episode_label: formEpisode.trim() || null,
                     topic: formTopic.trim() || null,
@@ -831,7 +838,7 @@ export default function SocialPlanning() {
                 const created = await socialPlanningService.createPlanningPost({
                     companyId,
                     contentUrl: formMediaUrl,
-                    contentType: formIsVideo ? 'video' : 'image',
+                    contentType: formContentType,
                     caption: formCaption.trim(),
                     youtubeTitle: formYoutubeTitle.trim() || null,
                     targets: formSelectedAccounts,
@@ -2751,56 +2758,100 @@ export default function SocialPlanning() {
                                         className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:outline-none focus:border-slate-400"
                                     />
 
-                                    <div className="flex items-center gap-3">
-                                        <label className="flex-1 border border-dashed border-slate-300 hover:border-slate-500 rounded-xl px-4 py-3 flex items-center gap-3 cursor-pointer bg-slate-50/50 transition">
-                                            {formMediaUrl ? (
-                                                <>
-                                                    {formIsVideo ? (
-                                                        <div className="w-12 h-12 rounded-lg bg-slate-200 flex items-center justify-center text-slate-600 shrink-0">
-                                                            <Video className="w-5 h-5" />
-                                                        </div>
-                                                    ) : (
-                                                        <img
-                                                            src={formMediaUrl}
-                                                            alt="Media"
-                                                            className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
-                                                        />
-                                                    )}
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="text-xs font-semibold text-slate-800">
-                                                            Archivo multimedia listo
-                                                        </div>
-                                                        <div className="text-[11px] text-slate-500">
-                                                            Clic aquí para reemplazar imagen o video
-                                                        </div>
-                                                    </div>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
-                                                        {uploadingMedia ? (
-                                                            <Loader2 className="w-4 h-4 animate-spin text-zinc-900" />
+                                    <div className="space-y-2.5">
+                                        <div className="flex items-center gap-3">
+                                            <label className="flex-1 border border-dashed border-slate-300 hover:border-[#0176D3] rounded-xl px-4 py-3 flex items-center gap-3 cursor-pointer bg-slate-50/50 transition">
+                                                {formMediaUrl ? (
+                                                    <>
+                                                        {formIsVideo ? (
+                                                            <video
+                                                                src={formMediaUrl}
+                                                                muted
+                                                                playsInline
+                                                                className="w-12 h-12 rounded-lg object-cover border border-slate-200 bg-slate-950 shrink-0"
+                                                            />
                                                         ) : (
-                                                            <Upload className="w-4 h-4" />
+                                                            <img
+                                                                src={formMediaUrl}
+                                                                alt="Media"
+                                                                className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                                                            />
                                                         )}
-                                                    </div>
-                                                    <div>
-                                                        <div className="text-xs font-semibold text-slate-800">
-                                                            Subir imagen o video
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="text-xs font-semibold text-slate-800">
+                                                                {formContentType === 'reel'
+                                                                    ? 'Reel vertical (9:16) listo'
+                                                                    : formContentType === 'video'
+                                                                      ? 'Video listo para publicar'
+                                                                      : 'Archivo multimedia listo'}
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-500">
+                                                                Clic aquí para reemplazar imagen, video o Reel
+                                                            </div>
                                                         </div>
-                                                        <div className="text-[11px] text-slate-500">
-                                                            PNG, JPG, MP4 o MOV (YouTube usa MP4/MOV)
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                                                            {uploadingMedia ? (
+                                                                <Loader2 className="w-4 h-4 animate-spin text-[#0176D3]" />
+                                                            ) : (
+                                                                <Upload className="w-4 h-4" />
+                                                            )}
                                                         </div>
-                                                    </div>
-                                                </>
-                                            )}
-                                            <input
-                                                type="file"
-                                                accept="image/*,video/mp4,video/quicktime,video/webm"
-                                                onChange={handleUploadMedia}
-                                                className="hidden"
-                                            />
-                                        </label>
+                                                        <div>
+                                                            <div className="text-xs font-semibold text-slate-800">
+                                                                Subir imagen, video o Reel
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-500">
+                                                                PNG, JPG, MP4 o MOV (Reels 9:16 hasta 90s y 100 MB)
+                                                            </div>
+                                                        </div>
+                                                    </>
+                                                )}
+                                                <input
+                                                    type="file"
+                                                    accept="image/*,video/mp4,video/quicktime,video/webm"
+                                                    onChange={handleUploadMedia}
+                                                    className="hidden"
+                                                />
+                                            </label>
+                                        </div>
+
+                                        {formMediaUrl && formIsVideo && (
+                                            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                                <span className="text-[11px] text-slate-600">
+                                                    <strong className="text-[#032D60]">Formato de publicación:</strong>{' '}
+                                                    {formContentType === 'reel'
+                                                        ? 'Facebook Reel nativo + Instagram Reel (feed)'
+                                                        : 'Facebook Video + Instagram Reel (feed)'}
+                                                </span>
+                                                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px] font-semibold">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormContentType('reel')}
+                                                        className={`px-2.5 py-0.5 rounded-md transition cursor-pointer ${
+                                                            formContentType === 'reel'
+                                                                ? 'bg-[#032D60] text-white'
+                                                                : 'text-slate-600 hover:text-slate-900'
+                                                        }`}
+                                                    >
+                                                        Reel (9:16)
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormContentType('video')}
+                                                        className={`px-2.5 py-0.5 rounded-md transition cursor-pointer ${
+                                                            formContentType === 'video'
+                                                                ? 'bg-[#032D60] text-white'
+                                                                : 'text-slate-600 hover:text-slate-900'
+                                                        }`}
+                                                    >
+                                                        Video feed
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 

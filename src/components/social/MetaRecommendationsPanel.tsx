@@ -744,12 +744,12 @@ export function MetaRecommendationsPanel({
                             </div>
                         </div>
                         <div className="flex items-center justify-between gap-2 mt-1">
-                            <span className="text-[11px] text-slate-500">Motor determinista Meta + CRM</span>
+                            <span className="text-[11px] text-slate-500 truncate">Motor Meta + CRM</span>
                             <button
                                 type="button"
                                 disabled={loading}
                                 onClick={onRefresh}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:text-[#032D60] hover:underline cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:text-[#032D60] hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                             >
                                 <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
                                 Re-analizar

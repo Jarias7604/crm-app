@@ -71,6 +71,7 @@ export function buildDefaultQualifierConfig(companyId: string): LeadQualifierCon
         notify_on_handoff: true,
         notify_on_demo_booked: true,
         notify_advisors_24_7: true,
+        notify_admins_on_all_handoffs: false,
         notify_channels: { whatsapp: true, crm_alert: true, email: false },
         sla_escalation_minutes: 15,
         sla_backup_user_id: null,
@@ -131,6 +132,7 @@ function hydrateConfig(companyId: string, row: any): LeadQualifierConfig {
             typeof row.notify_on_demo_booked === 'boolean' ? row.notify_on_demo_booked : base.notify_on_demo_booked,
         notify_advisors_24_7:
             typeof row.notify_advisors_24_7 === 'boolean' ? row.notify_advisors_24_7 : base.notify_advisors_24_7,
+        notify_admins_on_all_handoffs: Boolean(row.notify_admins_on_all_handoffs ?? false),
         notify_channels: {
             ...base.notify_channels,
             ...(row.notify_channels && typeof row.notify_channels === 'object' ? row.notify_channels : {}),
@@ -211,6 +213,7 @@ export const leadQualifierService = {
             notify_on_handoff: merged.notify_on_handoff,
             notify_on_demo_booked: merged.notify_on_demo_booked,
             notify_advisors_24_7: merged.notify_advisors_24_7,
+            notify_admins_on_all_handoffs: Boolean(merged.notify_admins_on_all_handoffs),
             notify_channels: merged.notify_channels,
             sla_escalation_minutes: merged.sla_escalation_minutes,
             sla_backup_user_id: merged.sla_backup_user_id || null,

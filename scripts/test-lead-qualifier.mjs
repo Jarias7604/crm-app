@@ -734,3 +734,59 @@ test('22. Static invariants: index.ts copies company_admins, deduplicates WA pho
     'inbound processor must enforce anti-slot-spam circuit breaker',
   );
 });
+
+test('23. resolveEscalationRecipientIds enforces 100% dynamic Tier 1 -> Tier 2 escalation cleanly', () => {
+  // Normal handoff / async video request with notifyAdminsOnAllHandoffs=false -> ONLY Tier 1 (advisor + rule extras)
+  const tier1Only = mod.resolveEscalationRecipientIds({
+    eventType: 'async_material_request',
+    advisorId: 'advisor-1',
+    ruleExtraUserIds: ['extra-1'],
+    slaBackupUserId: 'backup-1',
+    companyAdminIds: ['admin-1', 'admin-2'],
+    notifyAdminsOnAllHandoffs: false,
+  });
+  assert.deepEqual(tier1Only, ['advisor-1', 'extra-1']);
+
+  // Friction alert -> ALWAYS Tier 1 + Tier 2 immediately (even when notifyAdminsOnAllHandoffs=false!)
+  const frictionTargets = mod.resolveEscalationRecipientIds({
+    eventType: 'friction_alert',
+    advisorId: 'advisor-1',
+    ruleExtraUserIds: ['extra-1'],
+    slaBackupUserId: 'backup-1',
+    companyAdminIds: ['admin-1'],
+    notifyAdminsOnAllHandoffs: false,
+  });
+  assert.deepEqual(frictionTargets, ['advisor-1', 'extra-1', 'backup-1', 'admin-1']);
+
+  // Optional toggle ON -> copies admins at minute 0 too
+  const copyAll = mod.resolveEscalationRecipientIds({
+    eventType: 'handoff_human',
+    advisorId: 'advisor-1',
+    ruleExtraUserIds: [],
+    slaBackupUserId: 'backup-1',
+    companyAdminIds: ['admin-1'],
+    notifyAdminsOnAllHandoffs: true,
+  });
+  assert.deepEqual(copyAll, ['advisor-1', 'backup-1', 'admin-1']);
+
+  // SLA breach -> escalates to Tier 2 (SLA backup + active company_admins)
+  const slaBreach = mod.resolveEscalationRecipientIds({
+    eventType: 'sla_escalation',
+    advisorId: 'advisor-1',
+    ruleExtraUserIds: ['extra-1'],
+    slaBackupUserId: 'backup-1',
+    companyAdminIds: ['admin-1'],
+  });
+  assert.deepEqual(slaBreach, ['backup-1', 'admin-1']);
+
+  // Safety net: empty Tier 1 rule falls back to Tier 2 so zero leads are silently dropped
+  const fallbackTier2 = mod.resolveEscalationRecipientIds({
+    eventType: 'handoff_human',
+    advisorId: null,
+    ruleExtraUserIds: [],
+    slaBackupUserId: 'backup-1',
+    companyAdminIds: ['admin-1'],
+    notifyAdminsOnAllHandoffs: false,
+  });
+  assert.deepEqual(fallbackTier2, ['backup-1', 'admin-1']);
+});

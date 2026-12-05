@@ -516,3 +516,53 @@ test('7. Executive UX & Security Polish invariants: zero native selects in Socia
     }
   }
 });
+
+test('8. Native Reels publishing guards (IG REELS + status polling, FB video_reels) & Meta native Spanish/dedupe polish', () => {
+  // Instagram Edge Function must publish all videos as REELS with status_code polling
+  const igSrc = fs.readFileSync(path.resolve('supabase/functions/publish-instagram/index.ts'), 'utf8');
+  assert.match(igSrc, /containerBody\.media_type\s*=\s*'REELS'/, 'publish-instagram must use REELS media_type');
+  assert.match(igSrc, /share_to_feed\s*=\s*true/, 'publish-instagram must share Reels to feed');
+  assert.match(igSrc, /fields=status_code,status/, 'publish-instagram must poll container status_code before media_publish');
+
+  // Facebook Edge Function must support native /video_reels 3-step upload with /videos fallback
+  const fbSrc = fs.readFileSync(path.resolve('supabase/functions/publish-facebook/index.ts'), 'utf8');
+  assert.match(fbSrc, /post\.content_type\s*===\s*'reel'/, 'publish-facebook must explicitly handle reel content_type');
+  assert.match(fbSrc, /\/video_reels/, 'publish-facebook must use official Meta /video_reels endpoint');
+  assert.match(fbSrc, /upload_phase:\s*'finish'/, 'publish-facebook must complete 3-step video_reels upload');
+
+  // Humanize Meta native enum titles + strip dead anchor text + dedupe repeated campaign items
+  assert.equal(
+    helpersMod.humanizeMetaRecommendationType('REELS_PC_RECOMMENDATION'),
+    'Agregar video vertical 9:16 con audio para Reels',
+  );
+  assert.equal(
+    helpersMod.humanizeMetaRecommendationType('GEN_AI_MVP'),
+    'Agregar variaciones creativas con IA de Meta',
+  );
+  assert.equal(
+    helpersMod.humanizeMetaRecommendationType('MUSIC'),
+    'Agregar música automática a tus anuncios',
+  );
+  assert.equal(
+    helpersMod.cleanMetaNativeSummary('Texto útil. Información sobre las relaciones de aspecto'),
+    'Texto útil.',
+  );
+
+  // Dedupe 3 identical GEN_AI_MVP items on same campaign into 1 item with +3 pts & "Aplica a 3 anuncios/conjuntos"
+  const dupOut = helpersMod.buildMetaAdsRecommendations({
+    campaigns: [
+      { campaign_id: 'c1', campaign_name: 'DICIEMBRE 2026', status: 'ACTIVE', spend: 25, meta_leads: 5, crm_leads: 5 },
+    ],
+    bundles: [{ campaign: { campaign_id: 'c1', campaign_name: 'DICIEMBRE 2026', status: 'ACTIVE' }, adsets: [], ads: [] }],
+    metaNativeRecommendations: [
+      { type: 'GEN_AI_MVP', title: 'Gen ai mvp', message: 'Agrega variedad. Ver Condiciones', object_ids: ['ad-1', 'c1'], opportunity_score_lift: 1 },
+      { type: 'GEN_AI_MVP', title: 'Gen ai mvp', message: 'Agrega variedad. Ver Condiciones', object_ids: ['ad-2', 'c1'], opportunity_score_lift: 1 },
+      { type: 'GEN_AI_MVP', title: 'Gen ai mvp', message: 'Agrega variedad. Ver Condiciones', object_ids: ['ad-3', 'c1'], opportunity_score_lift: 1 },
+    ],
+  });
+  const genAiItems = dupOut.recommendations.filter((r) => r.title.includes('variaciones creativas'));
+  assert.equal(genAiItems.length, 1, '3 identical GEN_AI_MVP recs on same campaign must collapse to 1');
+  assert.equal(genAiItems[0].opportunity_score_lift, 3);
+  assert.ok(genAiItems[0].why_numbers.some((w) => w.includes('Aplica a 3')));
+  assert.ok(!genAiItems[0].summary.includes('Ver Condiciones'));
+});

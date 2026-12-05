@@ -108,10 +108,75 @@ Deno.serve(async (req) => {
         const caption = post.captions?.facebook || post.captions?.default || '';
 
         let fbResult: any = {};
+        let publishedAs: 'reel' | 'video' | 'photo' = 'photo';
 
-        // 3. Publish based on content type
-        if (post.content_type === 'video') {
-            // Video upload via resumable upload (simplified — direct URL)
+        // 3. Publish based on content type (supports native Facebook Reels 9:16, Videos, and Photos)
+        if (post.content_type === 'reel') {
+            // Official Facebook Reels API v22.0: 3-step hosted file_url flow (start -> rupload -> finish)
+            publishedAs = 'reel';
+            try {
+                const startRes = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${pageId}/video_reels`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        upload_phase: 'start',
+                        access_token: pageToken,
+                    }),
+                });
+                const startData = await startRes.json();
+                if (startData?.video_id && startData?.upload_url) {
+                    const uploadRes = await fetch(startData.upload_url, {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `OAuth ${pageToken}`,
+                            file_url: String(post.content_url || ''),
+                        },
+                    });
+                    const uploadData = await uploadRes.json().catch(() => ({}));
+                    if (uploadRes.ok && uploadData?.success !== false && !uploadData?.error) {
+                        const finishRes = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${pageId}/video_reels`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                upload_phase: 'finish',
+                                video_id: startData.video_id,
+                                video_state: 'PUBLISHED',
+                                description: caption,
+                                access_token: pageToken,
+                            }),
+                        });
+                        const finishData = await finishRes.json();
+                        if (finishData?.success && !finishData?.error) {
+                            fbResult = { id: startData.video_id, post_id: finishData.post_id || startData.video_id, ...finishData };
+                        } else {
+                            console.warn('[publish-facebook] video_reels finish failed, falling back to /videos:', JSON.stringify(finishData));
+                        }
+                    } else {
+                        console.warn('[publish-facebook] video_reels upload failed, falling back to /videos:', JSON.stringify(uploadData));
+                    }
+                } else {
+                    console.warn('[publish-facebook] video_reels start failed, falling back to /videos:', JSON.stringify(startData));
+                }
+            } catch (reelErr: any) {
+                console.warn('[publish-facebook] video_reels exception, falling back to /videos:', reelErr?.message);
+            }
+
+            // Safe fallback to standard /videos if Reels endpoint rejects aspect ratio / duration
+            if (!fbResult?.id) {
+                publishedAs = 'video';
+                const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${pageId}/videos`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        file_url: post.content_url,
+                        description: caption,
+                        access_token: pageToken,
+                    }),
+                });
+                fbResult = await res.json();
+            }
+        } else if (post.content_type === 'video') {
+            publishedAs = 'video';
             const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${pageId}/videos`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -124,6 +189,7 @@ Deno.serve(async (req) => {
             fbResult = await res.json();
         } else {
             // Photo post
+            publishedAs = 'photo';
             const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${pageId}/photos`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -137,14 +203,14 @@ Deno.serve(async (req) => {
         }
 
         const success = !!fbResult.id && !fbResult.error;
-        console.log(`[publish-facebook] ${success ? '✅' : '❌'} Result:`, JSON.stringify(fbResult));
+        console.log(`[publish-facebook] ${success ? '✅' : '❌'} (${publishedAs}) Result:`, JSON.stringify(fbResult));
 
         // 4. Update post results
         await supabase.from('social_posts').update({
             results: {
                 ...post.results,
                 facebook: success
-                    ? { post_id: fbResult.id, published_at: new Date().toISOString() }
+                    ? { post_id: fbResult.id, published_as: publishedAs, published_at: new Date().toISOString() }
                     : { error: fbResult.error?.message || 'Unknown error', code: fbResult.error?.code }
             }
         }).eq('id', post_id);

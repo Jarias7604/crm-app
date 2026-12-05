@@ -306,7 +306,7 @@ export default function SocialHub() {
   }, [rawRecentPosts, isAgencyScoped, accounts]);
 
   const [contentUrl, setContentUrl] = useState(flyerUrl);
-  const [contentType, setContentType] = useState<'image' | 'video'>('image');
+  const [contentType, setContentType] = useState<'image' | 'video' | 'reel'>('image');
   const [uploading, setUploading] = useState(false);
 
   const [captions, setCaptions] = useState<Record<string, string>>({ facebook: '', instagram: '' });
@@ -506,12 +506,51 @@ export default function SocialHub() {
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !profile?.company_id) return;
+    const isVideoFile = file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name);
+    if (isVideoFile && file.size > 100 * 1024 * 1024) {
+      toast.error('El video supera los 100 MB recomendados para Reels/Video. Comprímelo a MP4 (H.264).');
+      if (e.target) e.target.value = '';
+      return;
+    }
     setUploading(true);
     try {
+      let nextType: 'image' | 'video' | 'reel' = 'image';
+      if (isVideoFile) {
+        const isVertical = await new Promise<boolean>((resolve) => {
+          try {
+            const objUrl = URL.createObjectURL(file);
+            const v = document.createElement('video');
+            v.preload = 'metadata';
+            const done = (val: boolean) => {
+              try { URL.revokeObjectURL(objUrl); } catch {}
+              resolve(val);
+            };
+            const timer = setTimeout(() => done(true), 2500);
+            v.onloadedmetadata = () => {
+              clearTimeout(timer);
+              done(v.videoHeight > v.videoWidth);
+            };
+            v.onerror = () => {
+              clearTimeout(timer);
+              done(true);
+            };
+            v.src = objUrl;
+          } catch {
+            resolve(true);
+          }
+        });
+        nextType = isVertical ? 'reel' : 'video';
+      }
       const url = await socialPublishService.uploadContent(file, profile.company_id);
       setContentUrl(url);
-      setContentType(file.type.startsWith('video') ? 'video' : 'image');
-      toast.success('Archivo multimedia listo');
+      setContentType(nextType);
+      toast.success(
+        nextType === 'reel'
+          ? 'Reel vertical (9:16) listo para publicar en FB e IG'
+          : nextType === 'video'
+            ? 'Video listo para publicar'
+            : 'Archivo multimedia listo',
+      );
       if (profile.company_id && !captions.facebook && !captions.instagram) {
         setGeneratingCaption('facebook');
         try {
@@ -744,9 +783,22 @@ export default function SocialHub() {
                       className="max-h-36 w-full object-cover rounded-lg border border-slate-200/80"
                     />
                   ) : (
-                    <div className="py-3 flex flex-col items-center gap-1.5 text-emerald-700">
-                      <Video className="w-7 h-7" />
-                      <span className="text-xs font-bold">Video listo para publicar</span>
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full flex flex-col items-center gap-1.5"
+                    >
+                      <video
+                        src={contentUrl}
+                        controls
+                        playsInline
+                        muted
+                        className={`rounded-lg border border-slate-200 bg-slate-950 ${
+                          contentType === 'reel' ? 'max-h-44 aspect-[9/16] object-cover' : 'max-h-36 w-full object-contain'
+                        }`}
+                      />
+                      <span className="text-[11px] font-semibold text-emerald-700">
+                        {contentType === 'reel' ? 'Reel vertical (9:16) listo' : 'Video listo para publicar'}
+                      </span>
                     </div>
                   )}
                   <span className="text-[11px] font-semibold text-[#0176D3] mt-1">Cambiar archivo</span>
@@ -757,8 +809,8 @@ export default function SocialHub() {
                     <Upload className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-slate-800">Subir imagen o video</div>
-                    <div className="text-[10.5px] text-slate-400 mt-0.5">PNG, JPG o MP4</div>
+                    <div className="text-xs font-bold text-slate-800">Subir imagen, video o Reel</div>
+                    <div className="text-[10.5px] text-slate-400 mt-0.5">PNG, JPG, MP4 o MOV (Post o Reel 9:16)</div>
                   </div>
                 </>
               )}
@@ -766,10 +818,41 @@ export default function SocialHub() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*,video/*"
+              accept="image/*,video/mp4,video/quicktime,video/webm"
               onChange={handleUpload}
               className="hidden"
             />
+
+            {contentUrl && (contentType === 'video' || contentType === 'reel') && (
+              <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-semibold text-slate-600">Formato de video</span>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setContentType('reel')}
+                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                        contentType === 'reel' ? 'bg-[#032D60] text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Reel (9:16)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setContentType('video')}
+                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                        contentType === 'video' ? 'bg-[#032D60] text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Video feed
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-500 leading-snug">
+                  Facebook publica como {contentType === 'reel' ? 'Reel nativo' : 'video de página'}; Instagram publica todo video como Reel (compartido en feed). Recomendado: MP4 H.264, 9:16, audio AAC, ≤ 90s.
+                </p>
+              </div>
+            )}
 
             {!isAgencyScoped && (
               <button
@@ -1102,20 +1185,30 @@ export default function SocialHub() {
                 </div>
               )}
 
-              <div className="bg-slate-50 border-y border-slate-100 aspect-[4/3] flex items-center justify-center overflow-hidden">
+              <div
+                className={`border-y border-slate-100 flex items-center justify-center overflow-hidden ${
+                  contentUrl && contentType === 'reel' ? 'bg-slate-950/95 py-2' : 'bg-slate-50 aspect-[4/3]'
+                }`}
+              >
                 {contentUrl ? (
                   contentType === 'image' ? (
                     <img src={contentUrl} alt="Preview" className="w-full h-full object-cover" />
                   ) : (
-                    <div className="flex flex-col items-center gap-1.5 text-slate-600">
-                      <Video className="w-8 h-8 text-[#0176D3]" />
-                      <span className="text-xs font-semibold">Video listo</span>
-                    </div>
+                    <video
+                      src={contentUrl}
+                      controls
+                      playsInline
+                      className={
+                        contentType === 'reel'
+                          ? 'aspect-[9/16] max-h-[300px] rounded-lg object-cover bg-black'
+                          : 'w-full h-full object-contain bg-black'
+                      }
+                    />
                   )
                 ) : (
                   <div className="text-center px-4">
                     <Upload className="w-5 h-5 text-slate-300 mx-auto mb-1" />
-                    <span className="text-[11px] text-slate-400">Sube tu arte para previsualizar el feed</span>
+                    <span className="text-[11px] text-slate-400">Sube tu arte o Reel para previsualizar el feed</span>
                   </div>
                 )}
               </div>

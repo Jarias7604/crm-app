@@ -2070,7 +2070,10 @@ export default function LeadQualifierConfig() {
                             </div>
 
                             <div className="rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] px-3 py-2 text-[11px] text-[#032D60] leading-snug">
-                                <span className="font-semibold">Escalamiento protegido:</span> pedidos de video/material y alertas de fricción pausan la IA y notifican al asesor, al respaldo SLA y a todos los administradores activos (sin duplicar WhatsApp).
+                                <span className="font-semibold">Escalamiento por niveles:</span>{' '}
+                                {config.notify_admins_on_all_handoffs
+                                    ? 'Nivel 1 (regla) y Nivel 2 (respaldo SLA + admins) reciben alerta inmediata en todos los traspasos.'
+                                    : 'Nivel 1 (equipo en regla) atiende traspasos normales; Nivel 2 (respaldo SLA + admins) entra al instante solo por fricción o SLA vencido.'}
                             </div>
 
                             <div className="space-y-2.5 text-xs">
@@ -2079,6 +2082,7 @@ export default function LeadQualifierConfig() {
                                     { key: 'notify_on_handoff' as const, label: 'Al pedir hablar con asesor' },
                                     { key: 'notify_on_urgent_intake' as const, label: 'Al entrar lead urgente' },
                                     { key: 'notify_advisors_24_7' as const, label: 'Notificar también de noche' },
+                                    { key: 'notify_admins_on_all_handoffs' as const, label: 'Copiar a admins en todos los traspasos' },
                                 ].map((item) => (
                                     <div key={item.key} className="flex items-center justify-between gap-3">
                                         <span className="text-slate-700">{item.label}</span>

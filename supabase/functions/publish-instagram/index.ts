@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
         const accessToken = account.access_token;
         const caption = post.captions?.instagram || post.captions?.default || '';
 
-        // 3. Step 1: Create Media Container
+        // 3. Step 1: Create Media Container (Meta Graph API v22.0 requires media_type='REELS' for all IG videos)
         const isVideo = post.content_type === 'video' || post.content_type === 'reel';
         const containerBody: any = {
             caption,
@@ -120,8 +120,9 @@ Deno.serve(async (req) => {
         };
 
         if (isVideo) {
-            containerBody.media_type = post.content_type === 'reel' ? 'REELS' : 'VIDEO';
+            containerBody.media_type = 'REELS';
             containerBody.video_url = post.content_url;
+            containerBody.share_to_feed = true;
         } else {
             containerBody.image_url = post.content_url;
         }
@@ -144,10 +145,45 @@ Deno.serve(async (req) => {
             return new Response(JSON.stringify({ error: 'Container creation failed', detail: container }), { status: 400, headers: cors });
         }
 
-        console.log(`[publish-instagram] Container created: ${container.id}`);
+        console.log(`[publish-instagram] Container created: ${container.id} (isVideo=${isVideo})`);
 
-        // 4. Step 2: Wait for processing then Publish Container
-        await sleep(2000); // Give Meta time to process
+        // 4. Step 2: Poll container status until FINISHED (critical for Reels/Videos which take 8-60s to transcode)
+        if (isVideo) {
+            let ready = false;
+            let lastStatus = 'IN_PROGRESS';
+            let lastErrDetail: any = null;
+            for (let attempt = 0; attempt < 25; attempt++) {
+                await sleep(3000);
+                const statusRes = await fetch(
+                    `https://graph.facebook.com/${META_API_VERSION}/${container.id}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`,
+                );
+                const statusData = await statusRes.json().catch(() => ({}));
+                lastStatus = String(statusData?.status_code || 'IN_PROGRESS').toUpperCase();
+                if (lastStatus === 'FINISHED' || lastStatus === 'PUBLISHED') {
+                    ready = true;
+                    break;
+                }
+                if (lastStatus === 'ERROR' || lastStatus === 'EXPIRED') {
+                    lastErrDetail = statusData;
+                    break;
+                }
+            }
+            if (!ready) {
+                const errMsg = lastStatus === 'ERROR' || lastStatus === 'EXPIRED'
+                    ? `Instagram rechazó el procesamiento del Reel (${lastStatus}): ${lastErrDetail?.status || 'verifica formato MP4 H.264, audio AAC y duración <= 90s'}`
+                    : `Instagram sigue procesando el Reel (${lastStatus}). Intenta publicar nuevamente en unos segundos o usa un MP4 más ligero.`;
+                console.error('[publish-instagram] Container not ready:', lastStatus, JSON.stringify(lastErrDetail));
+                await supabase.from('social_posts').update({
+                    results: { ...post.results, instagram: { error: errMsg, status_code: lastStatus } }
+                }).eq('id', post_id);
+                return new Response(JSON.stringify({ success: false, error: errMsg, status_code: lastStatus }), {
+                    status: 400,
+                    headers: { ...cors, 'Content-Type': 'application/json' },
+                });
+            }
+        } else {
+            await sleep(2000);
+        }
 
         const publishRes = await fetch(
             `https://graph.facebook.com/${META_API_VERSION}/${igBusinessId}/media_publish`,
@@ -169,7 +205,7 @@ Deno.serve(async (req) => {
             results: {
                 ...post.results,
                 instagram: success
-                    ? { media_id: publishResult.id, published_at: new Date().toISOString() }
+                    ? { media_id: publishResult.id, published_as: isVideo ? 'reel' : 'image', published_at: new Date().toISOString() }
                     : { error: publishResult.error?.message || 'Publish failed', code: publishResult.error?.code }
             }
         }).eq('id', post_id);

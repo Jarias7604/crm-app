@@ -31,6 +31,7 @@ import {
   parseFollowupAiJson,
   parseQualifierAiJson,
   renderFirstTouchMessage,
+  resolveEscalationRecipientIds,
   resolveWaSessionStateFromBridge,
   selectNextAdvisorFromRules,
   type AdvisorAlertEventType,
@@ -192,6 +193,7 @@ interface NormalizedConfig {
   notify_on_handoff: boolean;
   notify_on_demo_booked: boolean;
   notify_advisors_24_7: boolean;
+  notify_admins_on_all_handoffs: boolean;
   notify_channels: { whatsapp: boolean; crm_alert: boolean; email: boolean };
   sla_escalation_minutes: number;
   sla_backup_user_id: string | null;
@@ -252,6 +254,7 @@ async function loadCompanyConfig(supabase: any, companyId: string): Promise<Norm
     notify_on_handoff: typeof data?.notify_on_handoff === 'boolean' ? data.notify_on_handoff : true,
     notify_on_demo_booked: typeof data?.notify_on_demo_booked === 'boolean' ? data.notify_on_demo_booked : true,
     notify_advisors_24_7: typeof data?.notify_advisors_24_7 === 'boolean' ? data.notify_advisors_24_7 : true,
+    notify_admins_on_all_handoffs: Boolean(data?.notify_admins_on_all_handoffs ?? false),
     notify_channels: {
       whatsapp: data?.notify_channels?.whatsapp ?? true,
       crm_alert: data?.notify_channels?.crm_alert ?? true,
@@ -1439,20 +1442,32 @@ async function executeHandoff(
   );
 
   if (cfg.notify_on_handoff) {
-    // Always include assigned advisor, rule extra recipients, SLA backup, and active company_admins
-    const { data: companyAdmins } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('company_id', cfg.company_id)
-      .eq('is_active', true)
-      .eq('role', 'company_admin');
-    const adminIds = (companyAdmins || []).map((a: any) => String(a.id)).filter(Boolean);
-    const targets = [
-      picked.advisorId,
-      ...picked.extraIds,
-      cfg.sla_backup_user_id,
-      ...adminIds,
-    ].filter(Boolean) as string[];
+    // 100% dynamic multi-tenant tiered escalation:
+    // Tier 1 (Minute 0) = rule advisor + rule extras.
+    // Tier 2 (SLA backup + active company_admins) joins immediately ONLY on friction_alert,
+    // when notify_admins_on_all_handoffs=true, or if Tier 1 has zero configured recipients.
+    let adminIds: string[] = [];
+    const needsAdminsNow =
+      alertEvent === 'friction_alert' ||
+      cfg.notify_admins_on_all_handoffs ||
+      (!picked.advisorId && picked.extraIds.length === 0);
+    if (needsAdminsNow) {
+      const { data: companyAdmins } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('company_id', cfg.company_id)
+        .eq('is_active', true)
+        .eq('role', 'company_admin');
+      adminIds = (companyAdmins || []).map((a: any) => String(a.id)).filter(Boolean);
+    }
+    const targets = resolveEscalationRecipientIds({
+      eventType: alertEvent,
+      advisorId: picked.advisorId,
+      ruleExtraUserIds: picked.extraIds,
+      slaBackupUserId: cfg.sla_backup_user_id,
+      companyAdminIds: adminIds,
+      notifyAdminsOnAllHandoffs: cfg.notify_admins_on_all_handoffs,
+    });
     await notifyAdvisors(supabase, cfg, {
       eventType: alertEvent,
       lead: input.lead,
@@ -1940,19 +1955,20 @@ Deno.serve(async (req: Request) => {
       for (const sess of overdue || []) {
         if (!sess.leads?.id) continue;
         const cfg = await loadCompanyConfig(supabase, sess.company_id);
-        let backupId = cfg.sla_backup_user_id;
-        if (!backupId) {
-          const { data: fallbackAdmin } = await supabase
-            .from('profiles')
-            .select('id')
-            .eq('company_id', sess.company_id)
-            .eq('is_active', true)
-            .in('role', ['company_admin', 'super_admin'])
-            .limit(1)
-            .maybeSingle();
-          backupId = fallbackAdmin?.id || null;
-        }
-        if (!backupId) continue;
+        const { data: slaAdmins } = await supabase
+          .from('profiles')
+          .select('id')
+          .eq('company_id', sess.company_id)
+          .eq('is_active', true)
+          .in('role', ['company_admin', 'super_admin']);
+        const slaAdminIds = (slaAdmins || []).map((a: any) => String(a.id)).filter(Boolean);
+        const slaTargets = resolveEscalationRecipientIds({
+          eventType: 'sla_escalation',
+          advisorId: sess.assigned_advisor_id,
+          slaBackupUserId: cfg.sla_backup_user_id,
+          companyAdminIds: slaAdminIds,
+        });
+        if (slaTargets.length === 0) continue;
 
         let advisorName = 'Asesor asignado';
         if (sess.assigned_advisor_id) {
@@ -1979,7 +1995,7 @@ Deno.serve(async (req: Request) => {
           eventType: 'sla_escalation',
           lead: sess.leads,
           diagnostic,
-          recipientIds: [backupId],
+          recipientIds: slaTargets,
           summary: sess.handoff_summary || sess.handoff_reason || 'Superó el tiempo SLA sin respuesta',
           advisorName,
           actorUserId: auth.userId,

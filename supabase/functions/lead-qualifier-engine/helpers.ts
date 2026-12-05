@@ -503,6 +503,48 @@ export function isExplicitScheduleRequest(text: string): boolean {
   );
 }
 
+/**
+ * 100% Dynamic Multi-Tenant Tiered Escalation Recipient Resolver (Zero Hardcoded Users).
+ * - Tier 1 (Minute 0 normal handoff / async video request): routing rule advisor + configured extras.
+ * - Tier 2 Immediate (friction_alert OR notifyAdminsOnAllHandoffs=true OR empty Tier 1 fallback):
+ *   Tier 1 + slaBackupUserId + active companyAdmins.
+ * - Tier 2 Delayed (sla_escalation): slaBackupUserId + active companyAdmins.
+ */
+export function resolveEscalationRecipientIds(input: {
+  eventType: AdvisorAlertEventType;
+  advisorId?: string | null;
+  ruleExtraUserIds?: string[] | null;
+  slaBackupUserId?: string | null;
+  companyAdminIds?: string[] | null;
+  notifyAdminsOnAllHandoffs?: boolean;
+}): string[] {
+  const tier1 = [
+    input.advisorId || null,
+    ...(Array.isArray(input.ruleExtraUserIds) ? input.ruleExtraUserIds : []),
+  ]
+    .map((id) => (id ? String(id).trim() : ''))
+    .filter(Boolean);
+
+  const tier2 = [
+    input.slaBackupUserId || null,
+    ...(Array.isArray(input.companyAdminIds) ? input.companyAdminIds : []),
+  ]
+    .map((id) => (id ? String(id).trim() : ''))
+    .filter(Boolean);
+
+  if (input.eventType === 'sla_escalation') {
+    const out = tier2.length > 0 ? tier2 : tier1;
+    return Array.from(new Set(out));
+  }
+
+  const includeTier2Now =
+    input.eventType === 'friction_alert' ||
+    Boolean(input.notifyAdminsOnAllHandoffs) ||
+    tier1.length === 0;
+
+  return Array.from(new Set(includeTier2Now ? [...tier1, ...tier2] : tier1));
+}
+
 function parseHhMm(hhmm: string | undefined, fallbackMinutes: number): number {
   const match = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return fallbackMinutes;
