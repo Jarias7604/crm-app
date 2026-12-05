@@ -1337,7 +1337,7 @@ export default function ClientRequestsPortal() {
             {/* Executive Dark Midnight-Navy-Indigo Top Header (Arias CRM Signature — depth, never "flat paper") */}
             <header className="sticky top-0 z-30 bg-gradient-to-r from-[#0B1120] via-[#131C3A] to-[#1E1B4B] text-white border-b border-white/10 shadow-[0_4px_20px_rgba(11,17,32,0.16)]">
                 <div className="h-[2px] w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-400/80" />
-                <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+                <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-inset ring-white/15 backdrop-blur-sm text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
                             {portalInfo.name.slice(0, 2).toUpperCase()}
@@ -1434,7 +1434,7 @@ export default function ClientRequestsPortal() {
             </header>
 
             {/* Main Container */}
-            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+            <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 sm:py-4 space-y-3.5">
                 {/* Optional On-Demand 5-Question Survey Invite Banner (only when requested by provider) */}
                 {portalInfo.survey_requested_at && !surveyBannerDismissed && (
                     <div
@@ -1473,7 +1473,7 @@ export default function ClientRequestsPortal() {
                 {/* Unified Elevated Command Bar: Greeting + Inline Counters + Filters (crisp depth, zero clutter) */}
                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
                     {/* Row 1: Guided Context + Inline Status Counters */}
-                    <div className="px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-100">
+                    <div className="px-4 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-slate-100">
                         <p className="text-[13px] text-slate-600 leading-snug">
                             <span className="font-bold text-slate-950">Hola, {firstName}.</span>{' '}
                             {guidedSummaryText}
@@ -1537,7 +1537,7 @@ export default function ClientRequestsPortal() {
                     </div>
 
                     {/* Row 2: Tabs + Type Filter + Search */}
-                    <div className="px-4 sm:px-5 py-2.5 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="px-4 py-1.5 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 self-start">
                             <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70">
                                 <button
@@ -1647,10 +1647,10 @@ export default function ClientRequestsPortal() {
                         <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
                     </div>
                 ) : !visibleSections.showCompleted ? (
-                    <div className="space-y-7">
+                    <div className="space-y-4">
                         {/* ZONE 1: IN PROGRESS / LOCKED ORDER */}
                         {visibleSections.showLocked && (displayedLocked.length > 0 || sectionFilter === 'in_progress' || sectionFilter === 'attention') && (
-                            <section className="space-y-2.5">
+                            <section className="space-y-1.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                                     <div className="flex items-center gap-2">
                                         <span className="w-5 h-5 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center">
@@ -1685,7 +1685,7 @@ export default function ClientRequestsPortal() {
                                 ) : (
                                 <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
+                                    <div className="hidden md:grid md:grid-cols-[40px_minmax(0,1fr)_78px_92px_84px_84px_124px] gap-2.5 items-center px-4 py-2 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -1705,7 +1705,7 @@ export default function ClientRequestsPortal() {
                                                 <div
                                                     key={req.id}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[56px_minmax(0,1fr)_96px_135px_110px_110px_142px] md:gap-3 md:items-center flex flex-col gap-2.5 border-l-[3px] hover:bg-indigo-50/30 transition-colors cursor-pointer ${
+                                                    className={`px-4 py-2 md:px-4 md:grid md:grid-cols-[40px_minmax(0,1fr)_78px_92px_84px_84px_124px] md:gap-2.5 md:items-center flex flex-col gap-2 border-l-[3px] hover:bg-indigo-50/30 transition-colors cursor-pointer ${
                                                         needsApproval
                                                             ? 'border-l-teal-500 bg-teal-50/30'
                                                             : needsReply
@@ -1758,7 +1758,7 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <p className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-3">
+                                                        <p className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-2">
                                                             {req.title}
                                                         </p>
                                                     </div>
@@ -1772,8 +1772,8 @@ export default function ClientRequestsPortal() {
                                                     </div>
 
                                                     {/* Col 4: Solicitante */}
-                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
-                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                    <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-700">
+                                                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-bold text-[9px] flex items-center justify-center shrink-0">
                                                             {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                         </span>
                                                         <span className="truncate font-medium">{req.requester_name}</span>
@@ -1815,7 +1815,7 @@ export default function ClientRequestsPortal() {
 
                         {/* ZONE 2: CLIENT-PRIORITIZED QUEUE (DRAG & DROP ENABLED) */}
                         {visibleSections.showQueued && (
-                        <section className="space-y-2.5">
+                        <section className="space-y-1.5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-1">
                                 <div className="flex items-center gap-2">
                                     <span className="w-5 h-5 rounded-md bg-violet-100 text-violet-700 flex items-center justify-center">
@@ -1896,7 +1896,7 @@ export default function ClientRequestsPortal() {
                             ) : (
                                 <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-visible shadow-xs">
                                     {/* Desktop Table Header */}
-                                    <div className="hidden md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_98px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
+                                    <div className="hidden md:grid md:grid-cols-[58px_minmax(0,1fr)_88px_92px_84px_84px_92px] gap-2.5 items-center px-4 py-2 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 rounded-t-2xl text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                         <span>Orden</span>
                                         <span>Solicitud</span>
                                         <span>Prioridad</span>
@@ -1934,7 +1934,7 @@ export default function ClientRequestsPortal() {
                                                         setDragOverId(null);
                                                     }}
                                                     onClick={() => setSelectedRequestId(req.id)}
-                                                    className={`px-4 py-3.5 md:px-5 md:grid md:grid-cols-[76px_minmax(0,1fr)_104px_135px_110px_108px_98px] md:gap-3 md:items-center flex flex-col gap-2.5 transition-all cursor-pointer last:rounded-b-2xl ${
+                                                    className={`px-4 py-2 md:px-4 md:grid md:grid-cols-[58px_minmax(0,1fr)_88px_92px_84px_84px_92px] md:gap-2.5 md:items-center flex flex-col gap-2 transition-all cursor-pointer last:rounded-b-2xl ${
                                                         isUrgencyMenuOpen ? 'relative z-30' : ''
                                                     } ${
                                                         draggingId === req.id ? 'opacity-40 bg-slate-50' : 'hover:bg-slate-50/80'
@@ -2041,7 +2041,7 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <p className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-3">
+                                                        <p className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-2">
                                                             {req.title}
                                                         </p>
                                                     </div>
@@ -2103,8 +2103,8 @@ export default function ClientRequestsPortal() {
                                                     </div>
 
                                                     {/* Col 4: Solicitante */}
-                                                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
-                                                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                                    <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-700">
+                                                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-bold text-[9px] flex items-center justify-center shrink-0">
                                                             {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                         </span>
                                                         <span className="truncate font-medium">{req.requester_name}</span>
@@ -2142,7 +2142,7 @@ export default function ClientRequestsPortal() {
                                                                         data-testid={`portal-move-top-${req.request_code}`}
                                                                         disabled={savingOrder}
                                                                         onClick={() => handleMoveQueueToTop(req.id)}
-                                                                        className="w-7 h-7 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 disabled:opacity-30 flex items-center justify-center text-indigo-700 transition-colors cursor-pointer"
+                                                                        className="w-[26px] h-[26px] rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 disabled:opacity-30 flex items-center justify-center text-indigo-700 transition-colors cursor-pointer"
                                                                         title="Enviar al #1 (atender siguiente)"
                                                                     >
                                                                         <ArrowUpToLine className="w-3.5 h-3.5" />
@@ -2152,7 +2152,7 @@ export default function ClientRequestsPortal() {
                                                                     type="button"
                                                                     disabled={idx === 0 || savingOrder}
                                                                     onClick={() => handleMoveQueueItem(req.id, 'up')}
-                                                                    className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                                    className="w-[26px] h-[26px] rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
                                                                     title="Subir prioridad"
                                                                 >
                                                                     <ArrowUp className="w-3.5 h-3.5" />
@@ -2161,7 +2161,7 @@ export default function ClientRequestsPortal() {
                                                                     type="button"
                                                                     disabled={idx === queued.length - 1 || savingOrder}
                                                                     onClick={() => handleMoveQueueItem(req.id, 'down')}
-                                                                    className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                                                    className="w-[26px] h-[26px] rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
                                                                     title="Bajar prioridad"
                                                                 >
                                                                     <ArrowDown className="w-3.5 h-3.5" />
@@ -2188,8 +2188,8 @@ export default function ClientRequestsPortal() {
                                 <p className="text-sm font-medium text-slate-500">Aún no hay solicitudes completadas.</p>
                             </div>
                         ) : (
-                            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
-                                <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_96px_140px_110px_110px_120px] gap-3 items-center px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+                                <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_78px_92px_84px_84px_108px] gap-2.5 items-center px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                     <span>Solicitud</span>
                                     <span>Prioridad</span>
                                     <span>Solicitante</span>
@@ -2205,7 +2205,7 @@ export default function ClientRequestsPortal() {
                                             <div
                                                 key={req.id}
                                                 onClick={() => setSelectedRequestId(req.id)}
-                                                className="px-4 py-3.5 md:px-5 md:grid md:grid-cols-[minmax(0,1fr)_96px_140px_110px_110px_120px] md:gap-3 md:items-center flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                                className="px-4 py-2 md:px-4 md:grid md:grid-cols-[minmax(0,1fr)_78px_92px_84px_84px_108px] md:gap-2.5 md:items-center flex flex-col gap-2 hover:bg-slate-50/80 transition-colors cursor-pointer"
                                             >
                                                 <div className="flex items-start gap-2.5 min-w-0">
                                                     <CheckCircle2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
@@ -2233,7 +2233,7 @@ export default function ClientRequestsPortal() {
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <p className="text-[13px] font-semibold text-slate-700 leading-snug line-clamp-3">{req.title}</p>
+                                                        <p className="text-[13px] font-semibold text-slate-700 leading-snug line-clamp-2">{req.title}</p>
                                                     </div>
                                                 </div>
                                                 <div>

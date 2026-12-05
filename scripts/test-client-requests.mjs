@@ -733,4 +733,11 @@ test('Argoz Excel exact fidelity: null requested_at ("Sin fecha"), verbatim titl
     assert.match(fidelitySql, /sol-023-codigo-duplicado-dte-pdf\.png/);
     assert.match(fidelitySql, /sol-024-liquidaciones-historial\.png/);
     assert.match(fidelitySql, /sol-032-archivo-verificacion-liquidaciones\.png/);
+
+    // 4. Lean UI layout guards (Hub consolidated 2-row header + Portal wide 1440px layout for ~12 visible rows)
+    assert.match(hubSrc, /data-testid="hub-lean-command-bar"/);
+    assert.match(hubSrc, /data-testid="hub-filters-popover-btn"/);
+    assert.match(hubSrc, /z-\[90\]/);
+    assert.equal(hubSrc.includes('Todas las empresas ('), false, 'Duplicate company dropdown must stay removed in Lean Hub');
+    assert.match(portalSrc, /max-w-\[1440px\]/);
 });

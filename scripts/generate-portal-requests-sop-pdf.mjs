@@ -209,14 +209,37 @@ const sDrawerEdit = loadShot('08_portal_drawer_edit.png');
 const sAntiDupRadar = loadShot('09_portal_anti_duplicate_radar.png');
 const sFiveQSurvey = loadShot('10_portal_5q_survey.png');
 const sExcelBoard = loadShot('11_portal_argoz_exact_board.png', [
-  { left: 10.6, top: 1.4, width: 13.5, height: 4.9, radius: 7 },  // Brand header client name
-  { left: 12.2, top: 11.4, width: 4.8, height: 2.8, radius: 6 }, // Hola, <nombre>
-  { left: 48.8, top: 34.0, width: 5.5, height: 64.0, radius: 6 },// Columna Solicitante
+  { left: 1.5, top: 1.0, width: 13.5, height: 4.8, radius: 7 },  // Brand header client name (wide 1440px)
+  { left: 2.6, top: 9.2, width: 5.5, height: 2.8, radius: 6 },  // Hola, <nombre>
+  { left: 66.8, top: 27.5, width: 5.2, height: 71.0, radius: 6 },// Columna Solicitante
 ]);
 const sExcelDrawerImg = loadShot('12_portal_argoz_sol023_image.png', [
   { left: 61.0, top: 28.5, width: 4.5, height: 2.8, radius: 6 }, // Solicitante en drawer
   { left: 66.8, top: 74.2, width: 9.8, height: 2.3, radius: 5 }, // Referencia empresa
   { left: 62.6, top: 84.8, width: 8.4, height: 5.5, radius: 4 }, // Datos personales dentro de captura DTE
+]);
+const hubRowCompanyBlurs = [
+  { left: 28.6, top: 29.0, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 37.4, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 45.8, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 54.2, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 60.8, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 69.2, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 77.6, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 86.0, width: 3.1, height: 2.1, radius: 4 },
+  { left: 28.6, top: 92.6, width: 3.1, height: 2.1, radius: 4 },
+];
+const sHubLean = loadShot('13_hub_lean_header.png', [
+  { left: 26.8, top: 13.6, width: 3.6, height: 2.6, radius: 5 }, // Pill empresa 1
+  { left: 35.1, top: 13.6, width: 4.1, height: 2.6, radius: 5 }, // Pill empresa 2
+  ...hubRowCompanyBlurs,
+  { left: 65.0, top: 28.5, width: 4.4, height: 69.5, radius: 5 },// Solicitante filas
+]);
+const sHubLeanPopover = loadShot('14_hub_lean_filters_open.png', [
+  { left: 26.8, top: 13.6, width: 3.6, height: 2.6, radius: 5 }, // Pill empresa 1
+  { left: 35.1, top: 13.6, width: 4.1, height: 2.6, radius: 5 }, // Pill empresa 2
+  ...hubRowCompanyBlurs,
+  { left: 65.0, top: 28.5, width: 4.4, height: 69.5, radius: 5 },// Solicitante filas
 ]);
 
 const sHubBandeja = loadShot('04_hub_bandeja_nueva.png', [
@@ -432,13 +455,13 @@ const hdr = (code = 'SOP-COM-2026-09 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.4</span>
+    <span>Soporte y Producto · Portal Externo de Solicitudes de Clientes / Versión 1.5</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
-const TOTAL = 10;
+const TOTAL = 11;
 
-const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.4)')}
+const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitudes de Clientes y Sincronización en Cadena (v1.5)')}
 
 <!-- PAGE 1: PORTADA Y CONTROL DOCUMENTAL -->
 <section class="page">
@@ -452,7 +475,7 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
       <div class="kicker" style="margin-top:18px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-09</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.4 · Fidelidad Excel (Títulos literales, Fechas reales / Sin fecha, Capturas embebidas) + Radar +1 y CSAT/NPS</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.5 · Interfaz Lean de Alta Densidad (Hub 2 filas + Popover Filtros + Portal ancho 1440px ~12 filas)</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Actualización operativa 04 dic 2026)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (Arias CRM y cualquier software externo administrado para clientes)</td></tr>
         <tr><td class="kv-key">Módulos cubiertos</td><td class="kv-val">Portal Externo (<code>/portal/solicitudes/:slug</code>), Solicitudes de Clientes (<code>/support/solicitudes</code>), Tickets (<code>/support/tickets</code>) y Atrasados (<code>/support/atrasados</code>)</td></tr>
@@ -480,7 +503,8 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
           <tr><td><strong>1.1</strong></td><td>02 dic 2026</td><td>Indicador verde <span class="badge-pill b-emerald">● NUEVA</span> + contador <code>+N NUEVAS</code> + filtro <strong>Nuevas</strong>; sincronización en vivo (Supabase Realtime + refresco automático en Portal cada 20 s y botón <strong>Actualizar</strong>); endurecimiento de seguridad multi-empresa y almacenamiento firmado.</td></tr>
           <tr><td><strong>1.2</strong></td><td>04 dic 2026</td><td><strong>Edición segura en cola (<code>En cola</code> únicamente):</strong> selector de nivel de prioridad en 1 clic por fila, editor completo en panel lateral (título, tipo, módulo, prioridad, detalle y adjuntos <code>Ctrl + V</code>), sincronización al ticket espejo, bitácora automática y bloqueo estricto HTTP <code>409</code> al pasar a ejecución.</td></tr>
           <tr><td><strong>1.3</strong></td><td>04 dic 2026</td><td><strong>Pack de Excelencia Cliente &amp; Admin:</strong> radar anti-duplicados (<code>+1</code>), salto directo a <code>#1</code>, filtro por módulo, fusión atómica en Hub, Micro-CSAT y <strong>Encuesta Ejecutiva de 5 preguntas (NPS 0–10)</strong>.</td></tr>
-          <tr><td><strong>1.4</strong></td><td>04 dic 2026</td><td><strong>Importación fiel Excel:</strong> títulos literales (<code>COMPÓRTAMIENTO ACTUAL</code>, 3 líneas visibles, tope 420 car.), fechas reales (<code>Sin fecha</code> sin falsas alertas), estados exactos por color y capturas embebidas (<code>xl/richData/</code>) en Portal, Hub y Tickets.</td></tr>
+          <tr><td><strong>1.4</strong></td><td>04 dic 2026</td><td><strong>Importación fiel Excel:</strong> títulos literales (<code>COMPÓRTAMIENTO ACTUAL</code>, tope 420 car.), fechas reales (<code>Sin fecha</code>), estados exactos por color y capturas embebidas (<code>xl/richData/</code>).</td></tr>
+          <tr><td><strong>1.5</strong></td><td>04 dic 2026</td><td><strong>Rediseño Lean de alta densidad:</strong> Hub consolidado de 4 filas a 2 filas limpias (cero filtros duplicados, popover <strong>Filtros</strong> <code>z-[90]</code>) y Portal ampliado a <code>1440px</code> con columna <em>Solicitud</em> casi 2× más ancha (~10–13 filas visibles sin scroll).</td></tr>
         </tbody>
       </table>
 
@@ -982,18 +1006,18 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
     <p class="lead-p">Al migrar listados iniciales de clientes desde Excel/Google Sheets, el portal conserva los títulos exactos del cliente (hasta 3 líneas visibles sin cortar códigos), muestra <strong>Sin fecha</strong> cuando el archivo no trae fecha y extrae las imágenes embebidas hacia Storage seguro.</p>
 
     <div class="shot-frame compact-72">
-      <img src="${sExcelBoard}" alt="Tablero real con títulos literales de Excel, estados exactos por color y fechas reales Sin fecha" />
-      <div class="callout-box" style="left:16.6%; top:43.0%; width:24.8%; height:10.4%;">
-        <span class="callout-tag">1. Título literal del Excel (3 líneas visibles)</span>
+      <img src="${sExcelBoard}" alt="Tablero real ancho 1440px con títulos literales de Excel en 1 línea, estados exactos y fechas reales Sin fecha" />
+      <div class="callout-box" style="left:6.0%; top:33.5%; width:46.5%; height:6.6%;">
+        <span class="callout-tag">1. Título literal en 1 línea (columna Solicitud ~780px)</span>
       </div>
-      <div class="callout-box" style="left:58.2%; top:33.5%; width:8.8%; height:24.5%;">
-        <span class="callout-tag">2. Sin fecha (cero fechas inventadas)</span>
+      <div class="callout-box" style="left:73.5%; top:27.5%; width:6.6%; height:24.5%;">
+        <span class="callout-tag">2. Sin fecha</span>
       </div>
-      <div class="callout-box" style="left:57.5%; top:11.0%; width:28.5%; height:4.4%;">
+      <div class="callout-box" style="left:67.5%; top:8.6%; width:29.5%; height:4.0%;">
         <span class="callout-tag right">3. Estados exactos por color Excel</span>
       </div>
     </div>
-    <div class="fig-cap">Figura 11. Captura real (1440×900): títulos literales (<code>COMPÓRTAMIENTO ACTUAL</code>) sincronizados 1-a-1 con Tickets, <code>Sin fecha</code> para registros históricos sin fecha en Excel y conteos exactos por estado.</div>
+    <div class="fig-cap">Figura 11. Captura real (1440×900): contenedor ancho <code>1440px</code> con títulos literales en una sola línea, <code>Sin fecha</code> para históricos sin fecha en Excel y hasta 10–13 filas visibles a la vez.</div>
 
     <div class="shot-frame compact-72">
       <img src="${sExcelDrawerImg}" alt="Panel de detalle mostrando badge de captura adjunta en tabla y vista previa ampliable de imagen real del Excel" />
@@ -1013,11 +1037,49 @@ const html = `${commonHead('SOP-COM-2026-09 — Portal Externo SaaS de Solicitud
     <p class="body-p">Las capturas insertadas dentro de celdas de Excel/Sheets se extraen desde <code>xl/richData/</code> y <code>xl/media/</code>, se suben a <code>lead-documents/client-requests/&lt;company_id&gt;/&lt;account_id&gt;/</code> y se vinculan con URLs firmadas en Portal, Hub y <code>TicketPanel</code>. Si el archivo origen contiene celdas <code>#VALUE!</code> sin imagen física, el cliente puede pegarlas en 1 paso con <code>Ctrl + V</code> desde <strong>Editar</strong>.</p>
 
     <div class="privacy-box">
-      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
-      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.4). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+      <div class="privacy-title">INTEGRIDAD DOCUMENTAL</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Toda importación masiva desde Excel preserva el título exacto del cliente, evita fechas fabricadas y garantiza que las imágenes embebidas sean accesibles desde Portal, Hub y Tickets.</p>
     </div>
   </div>
   ${ftr(10, TOTAL)}
+</section>
+
+<!-- PAGE 11: 10 / DISEÑO LEAN DE ALTA DENSIDAD (HUB 2 FILAS + PORTAL ANCHO 1440PX) -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">10 / DISEÑO LEAN DE ALTA DENSIDAD (MENOS RUIDO, MÁS SOLICITUDES EN PANTALLA)</div>
+    <h1 class="sec-h1">Cabecera Lean en 2 filas y columna Solicitud ampliada</h1>
+    <p class="lead-p">Aplica el estándar visual minimalista de Arias CRM: elimina controles duplicados en <code>/support/solicitudes</code> (recuperando &gt;55% de altura vertical) y duplica el ancho útil de lectura en el Portal del Cliente.</p>
+
+    <div class="shot-frame compact-72">
+      <img src="${sHubLean}" alt="Vista real Lean de Solicitudes de Clientes con barra unificada compacta de 94px" />
+      <div class="callout-box" style="left:20.0%; top:12.6%; width:76.8%; height:10.5%;">
+        <span class="callout-tag bottom" style="left:19%;">1. Barra Lean (94 px · sin duplicados)</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 13. Vista real (1440×900) de <code>/support/solicitudes</code>: reduce 4 barras apiladas a una sola tarjeta compacta (<code>94 px</code>) que deja 9–12 solicitudes visibles desde el primer vistazo.</div>
+
+    <div class="shot-frame compact-72">
+      <img src="${sHubLeanPopover}" alt="Popover flotante de Filtros adicionales con Módulo, Tipo y Mis asignadas sobre la tabla" />
+      <div class="callout-box" style="left:75.0%; top:18.0%; width:21.2%; height:28.5%;">
+        <span class="callout-tag right">2. Popover Filtros (Módulo · Tipo · Asignadas · z-[90])</span>
+      </div>
+    </div>
+    <div class="fig-cap">Figura 14. Los filtros ocasionales (<em>Módulo</em>, <em>Errores/Mejoras</em>, <em>Solo mis asignadas</em> e <em>Historial total</em>) viven a 1 clic en <strong>Filtros</strong> y muestran chips removibles únicamente cuando están activos.</div>
+
+    <div class="step-hdr"><span class="num">PASO 15.</span>Navegación intuitiva para usuarios nuevos (principio Lean)</div>
+    <p class="body-p">Lo que se usa todo el día queda visible en 1 clic: empresa arriba, estado + buscador abajo y tabla inmediata. Las acciones contextuales (<strong>Modo Reunión</strong> y <strong>Pedir encuesta 5★</strong>) aparecen solo al seleccionar un cliente; <strong>Similares</strong> aparece solo cuando existen coincidencias.</p>
+
+    <div class="step-hdr"><span class="num">PASO 16.</span>Portal del Cliente a ancho <code>1440px</code> (~10–13 filas en pantalla)</div>
+    <p class="body-p">En <code>/portal/solicitudes/:slug</code> la columna <strong>Solicitud</strong> pasa de <code>444 px</code> a <strong>~780 px</strong> con filas compactas y legibles, permitiendo leer casi todos los títulos en una sola línea y ver de 10 a 13 solicitudes simultáneamente en desktop (manteniendo <code>0 px</code> de desborde en móvil).</p>
+
+    <div class="privacy-box">
+      <div class="privacy-title">CLÁUSULA DE USO INTERNO Y PRIVACIDAD DE CLIENTES</div>
+      <p class="body-p" style="margin-bottom:0; color:#475569;">Documento oficial de uso interno para personal autorizado de <strong>Arias Group</strong> (SOP-COM-2026-09 v1.5). Todas las capturas provienen del entorno real con datos de clientes difuminados o anonimizados. Prohibida su distribución externa sin autorización de Dirección General.</p>
+    </div>
+  </div>
+  ${ftr(11, TOTAL)}
 </section>
 
 </body>

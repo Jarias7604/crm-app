@@ -36,6 +36,7 @@ import {
     Star,
     ThumbsUp,
     ArrowLeftRight,
+    SlidersHorizontal,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../auth/AuthProvider';
@@ -125,6 +126,29 @@ export default function ClientRequestsHub() {
     const [moduleFilter, setModuleFilter] = useState<string>('all');
     const [onlyMine, setOnlyMine] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+    const [showFiltersPopover, setShowFiltersPopover] = useState(false);
+    const filtersPopoverRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (!showFiltersPopover) return;
+        const onDocClick = (e: MouseEvent) => {
+            if (filtersPopoverRef.current && !filtersPopoverRef.current.contains(e.target as Node)) {
+                setShowFiltersPopover(false);
+            }
+        };
+        const onEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setShowFiltersPopover(false);
+        };
+        document.addEventListener('mousedown', onDocClick);
+        document.addEventListener('keydown', onEsc);
+        return () => {
+            document.removeEventListener('mousedown', onDocClick);
+            document.removeEventListener('keydown', onEsc);
+        };
+    }, [showFiltersPopover]);
+
+    const activeSecondaryFiltersCount =
+        (moduleFilter !== 'all' ? 1 : 0) + (typeFilter !== 'all' ? 1 : 0) + (onlyMine ? 1 : 0);
 
     // Duplicate consolidation & Satisfaction modals
     const [showDuplicatesModal, setShowDuplicatesModal] = useState(false);
@@ -763,32 +787,33 @@ export default function ClientRequestsHub() {
     };
 
     return (
-        <div className="max-w-7xl mx-auto space-y-5">
-            {/* Page Header (Arias CRM Signature Indigo / Violet / Ink-Black) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
-                        <Inbox className="w-5 h-5" />
+        <div className="max-w-[1440px] mx-auto space-y-3">
+            {/* Row 1: Compact Lean Page Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0f172a] via-[#312e81] to-violet-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/20 shrink-0">
+                        <Inbox className="w-4 h-4" />
                     </div>
-                    <div>
-                        <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+                    <div className="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
                             Solicitudes de Clientes
                         </h1>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                            Sincronizado en cadena con <strong className="text-indigo-700">Tickets</strong> y <strong className="text-indigo-700">Atrasados</strong> · Filtra una empresa en 1 clic para revisiones con clientes
-                        </p>
+                        <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium">
+                            <Link2 className="w-3 h-3 text-indigo-400" />
+                            Sincronizado con <strong className="text-slate-600 font-semibold">Tickets</strong> y <strong className="text-slate-600 font-semibold">Atrasados</strong>
+                        </span>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center p-1 rounded-xl bg-indigo-50/80 border border-indigo-100">
+                <div className="flex items-center gap-2 shrink-0">
+                    <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
                         <button
                             type="button"
                             onClick={() => setActiveTab('requests')}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'requests'
                                     ? 'bg-white text-indigo-950 shadow-xs'
-                                    : 'text-indigo-700/70 hover:text-indigo-950'
+                                    : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
                             <Inbox className="w-3.5 h-3.5" />
@@ -797,14 +822,14 @@ export default function ClientRequestsHub() {
                         <button
                             type="button"
                             onClick={() => setActiveTab('portals')}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 activeTab === 'portals'
                                     ? 'bg-white text-indigo-950 shadow-xs'
-                                    : 'text-indigo-700/70 hover:text-indigo-950'
+                                    : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
                             <Building2 className="w-3.5 h-3.5" />
-                            Empresas y Portales ({accounts.length})
+                            Portales ({accounts.length})
                         </button>
                     </div>
 
@@ -813,7 +838,7 @@ export default function ClientRequestsHub() {
                         onClick={() => void loadAll()}
                         disabled={hubQuery.isFetching}
                         title="Actualizar bandeja"
-                        className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer disabled:opacity-60"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer disabled:opacity-60"
                     >
                         <RefreshCw className={`w-3.5 h-3.5 ${hubQuery.isFetching ? 'animate-spin text-indigo-600' : ''}`} />
                     </button>
@@ -821,7 +846,7 @@ export default function ClientRequestsHub() {
                     <button
                         type="button"
                         onClick={openNewAccountModal}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold transition-all cursor-pointer shadow-md shadow-indigo-500/20"
+                        className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-xl bg-gradient-to-r from-[#0f172a] via-[#312e81] to-indigo-600 hover:from-indigo-700 hover:to-violet-600 text-white text-xs font-bold transition-all cursor-pointer shadow-sm shadow-indigo-500/20"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         Nueva Empresa
@@ -831,281 +856,387 @@ export default function ClientRequestsHub() {
 
             {activeTab === 'requests' ? (
                 <>
-                    {/* 1-Click Company Pills + Modo Reunión (clean client review without leaking other clients) */}
-                    {accounts.length > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-indigo-100/90 rounded-2xl px-4 py-2.5 shadow-2xs">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-400 mr-1 hidden sm:inline">
-                                    Cliente:
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => setAccountFilter('all')}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                        accountFilter === 'all'
-                                            ? 'bg-gradient-to-r from-[#0f172a] to-indigo-700 text-white shadow-xs'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-                                    }`}
-                                >
-                                    Todas ({requests.filter(r => r.status !== 'completed').length})
-                                </button>
-                                {accounts.map((acc) => {
-                                    const openCount = requests.filter(
-                                        r => r.portal_account_id === acc.id && r.status !== 'completed'
-                                    ).length;
-                                    const newCount = requests.filter(
-                                        r => r.portal_account_id === acc.id && isNewClientRequest(r)
-                                    ).length;
-                                    const active = accountFilter === acc.id;
-                                    return (
+                    {/* Row 2: Unified Lean Command Bar (Zero duplicate dropdowns, ~55% less vertical chrome) */}
+                    <div
+                        data-testid="hub-lean-command-bar"
+                        className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.03)] overflow-visible"
+                    >
+                        {/* Band A: Client Quick Switcher + Smart Contextual Signals */}
+                        {accounts.length > 0 && (
+                            <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
+                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => setAccountFilter('all')}
+                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                            accountFilter === 'all'
+                                                ? 'bg-slate-900 text-white shadow-2xs'
+                                                : 'bg-slate-100/90 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+                                        }`}
+                                    >
+                                        Todas <span className="opacity-75 tabular-nums ml-0.5">{requests.filter(r => r.status !== 'completed').length}</span>
+                                    </button>
+                                    {accounts.map((acc) => {
+                                        const openCount = requests.filter(
+                                            r => r.portal_account_id === acc.id && r.status !== 'completed'
+                                        ).length;
+                                        const newCount = requests.filter(
+                                            r => r.portal_account_id === acc.id && isNewClientRequest(r)
+                                        ).length;
+                                        const active = accountFilter === acc.id;
+                                        return (
+                                            <button
+                                                key={acc.id}
+                                                type="button"
+                                                onClick={() => setAccountFilter(active ? 'all' : acc.id)}
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                                    active
+                                                        ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                                                        : 'bg-slate-50 border border-slate-200/80 text-slate-700 hover:bg-indigo-50/70 hover:border-indigo-200'
+                                                }`}
+                                            >
+                                                <span>{acc.name}</span>
+                                                <span className={`px-1.5 rounded text-[10px] font-extrabold tabular-nums ${
+                                                    active ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-700'
+                                                }`}>
+                                                    {openCount}
+                                                </span>
+                                                {newCount > 0 && (
+                                                    <span
+                                                        className={`inline-flex items-center px-1.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide ${
+                                                            active
+                                                                ? 'bg-emerald-400 text-emerald-950'
+                                                                : 'bg-emerald-500 text-white'
+                                                        }`}
+                                                        title={`${newCount} solicitud(es) nueva(s) sin atender`}
+                                                    >
+                                                        +{newCount}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                    {duplicatePairs.length > 0 && (
                                         <button
-                                            key={acc.id}
                                             type="button"
-                                            onClick={() => setAccountFilter(active ? 'all' : acc.id)}
-                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                                active
-                                                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-200'
-                                                    : 'bg-indigo-50/40 border border-indigo-100 text-slate-700 hover:bg-indigo-50 hover:border-indigo-200'
-                                            }`}
+                                            data-testid="hub-duplicates-btn"
+                                            onClick={() => setShowDuplicatesModal(true)}
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition-all cursor-pointer"
+                                            title="Solicitudes similares detectadas para consolidar y evitar doble trabajo"
                                         >
-                                            <span>{acc.name}</span>
-                                            <span className={`px-1.5 rounded-md text-[10px] font-black ${
-                                                active ? 'bg-white/20 text-white' : 'bg-indigo-100/80 text-indigo-700'
-                                            }`}>
-                                                {openCount}
+                                            <GitMerge className="w-3 h-3 text-amber-600" />
+                                            <span>Similares</span>
+                                            <span className="px-1 rounded bg-amber-500 text-white text-[10px] font-extrabold tabular-nums">
+                                                {duplicatePairs.length}
                                             </span>
-                                            {newCount > 0 && (
-                                                <span
-                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-extrabold uppercase tracking-wide ${
-                                                        active
-                                                            ? 'bg-emerald-400 text-emerald-950'
-                                                            : 'bg-emerald-500 text-white'
-                                                    }`}
-                                                    title={`${newCount} solicitud(es) nueva(s) sin atender`}
-                                                >
-                                                    +{newCount} nueva{newCount > 1 ? 's' : ''}
+                                        </button>
+                                    )}
+
+                                    {(satisfactionSummary.ratedDeliveries > 0 || satisfactionSummary.surveyCount > 0) && (
+                                        <button
+                                            type="button"
+                                            data-testid="hub-satisfaction-btn"
+                                            onClick={() => setShowSatisfactionModal(true)}
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
+                                                satisfactionSummary.lowRatingAlerts > 0
+                                                    ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                                                    : 'bg-amber-50/70 border-amber-200 text-amber-800 hover:bg-amber-100/70'
+                                            }`}
+                                            title="Ver calificaciones de entregas y encuestas 5 preguntas"
+                                        >
+                                            <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                            {satisfactionSummary.avgDeliveryCsat !== null
+                                                ? `${satisfactionSummary.avgDeliveryCsat}★ CSAT`
+                                                : `${satisfactionSummary.avgSurveyStars}★ Servicio`}
+                                            {satisfactionSummary.npsScore !== null && (
+                                                <span className="px-1 rounded bg-white/80 text-[10px] font-extrabold text-slate-700">
+                                                    NPS {satisfactionSummary.npsScore}
                                                 </span>
                                             )}
+                                        </button>
+                                    )}
+
+                                    {selectedAccount && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                data-testid="hub-request-survey-btn"
+                                                disabled={requestingSurveyId === selectedAccount.id}
+                                                onClick={() => handleRequestSurveyForAccount(selectedAccount)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-colors cursor-pointer"
+                                                title="Muestra una invitación amable en el portal del cliente para responder la encuesta de 5 preguntas"
+                                            >
+                                                <Star className="w-3 h-3 text-amber-500" />
+                                                {selectedAccount.survey_requested_at ? 'Encuesta activa' : 'Pedir encuesta 5★'}
+                                            </button>
+                                            <a
+                                                href={`/portal/solicitudes/${selectedAccount.slug}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-violet-700 text-white text-[11px] font-bold shadow-2xs transition-colors shrink-0"
+                                                title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
+                                            >
+                                                <Presentation className="w-3 h-3 text-indigo-300" />
+                                                Modo Reunión
+                                            </a>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Band B: 1-Click Status Tabs + Compact Search + Secondary Filters Popover */}
+                        <div className="px-3.5 py-2 bg-slate-50/55 rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setStatusFilter('active')}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                        statusFilter === 'active'
+                                            ? 'bg-slate-900 text-white shadow-2xs'
+                                            : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                                    }`}
+                                >
+                                    <span>Activas</span>
+                                    <span className={`tabular-nums px-1 rounded text-[10px] ${
+                                        statusFilter === 'active' ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-700'
+                                    }`}>
+                                        {scopedRequests.filter(r => r.status !== 'completed').length}
+                                    </span>
+                                </button>
+
+                                {kpis.nuevas > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setStatusFilter(prev => (prev === 'new_incoming' ? 'active' : 'new_incoming'))}
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
+                                            statusFilter === 'new_incoming'
+                                                ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
+                                                : 'bg-emerald-50 border-emerald-200 hover:border-emerald-400 text-emerald-800'
+                                        }`}
+                                        title="Solicitudes recién llegadas en las últimas 24h sin asignar ni gestionar"
+                                    >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'new_incoming' ? 'bg-white' : 'bg-emerald-500'} animate-pulse`} />
+                                        <span>Nuevas</span>
+                                        <span className={`font-extrabold tabular-nums px-1 rounded text-[10px] ${
+                                            statusFilter === 'new_incoming' ? 'bg-white/20 text-white' : 'bg-emerald-500 text-white'
+                                        }`}>
+                                            {kpis.nuevas}
+                                        </span>
+                                    </button>
+                                )}
+
+                                {[
+                                    { label: 'En cola', value: kpis.queued, dot: 'bg-slate-500', key: 'queued' },
+                                    ...(kpis.in_review > 0
+                                        ? [{ label: 'Revisión', value: kpis.in_review, dot: 'bg-violet-500', key: 'in_review' }]
+                                        : []),
+                                    { label: 'En progreso', value: kpis.in_progress, dot: 'bg-indigo-600', key: 'in_progress' },
+                                    ...(kpis.waiting > 0
+                                        ? [{ label: 'Esperando', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client' }]
+                                        : []),
+                                    { label: 'Por aprobar', value: kpis.approval, dot: 'bg-teal-600', key: 'ready_for_approval' },
+                                    { label: 'Completadas', value: kpis.completed, dot: 'bg-emerald-500', key: 'completed' },
+                                ].map((k) => {
+                                    const selected = statusFilter === k.key;
+                                    return (
+                                        <button
+                                            key={k.key}
+                                            type="button"
+                                            onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                                                selected
+                                                    ? 'bg-slate-900 border-slate-900 text-white font-bold shadow-2xs'
+                                                    : 'bg-white/90 border-slate-200/80 hover:border-indigo-300 text-slate-600 font-medium'
+                                            }`}
+                                        >
+                                            <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-indigo-300' : k.dot}`} />
+                                            <span>{k.label}</span>
+                                            <span className={`font-bold tabular-nums text-[10px] ${
+                                                selected ? 'text-white/90' : 'text-slate-900'
+                                            }`}>
+                                                {k.value}
+                                            </span>
                                         </button>
                                     );
                                 })}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                {(satisfactionSummary.ratedDeliveries > 0 || satisfactionSummary.surveyCount > 0) && (
+                            {/* Right: Search + Secondary Filters Popover (Lean: keeps rare filters 1 click away) */}
+                            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
+                                {moduleFilter !== 'all' && (
                                     <button
                                         type="button"
-                                        data-testid="hub-satisfaction-btn"
-                                        onClick={() => setShowSatisfactionModal(true)}
-                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                                            satisfactionSummary.lowRatingAlerts > 0
-                                                ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
-                                                : 'bg-amber-50/70 border-amber-200 text-amber-800 hover:bg-amber-100/70'
-                                        }`}
-                                        title="Ver calificaciones de entregas y encuestas 5 preguntas"
+                                        onClick={() => setModuleFilter('all')}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold cursor-pointer hover:bg-indigo-100"
+                                        title="Quitar filtro de módulo"
                                     >
-                                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                                        {satisfactionSummary.avgDeliveryCsat !== null
-                                            ? `${satisfactionSummary.avgDeliveryCsat}★ CSAT`
-                                            : `${satisfactionSummary.avgSurveyStars}★ Servicio`}
-                                        {satisfactionSummary.npsScore !== null && (
-                                            <span className="px-1.5 py-0.2 rounded bg-white/80 text-[10px] font-extrabold text-slate-700">
-                                                NPS {satisfactionSummary.npsScore}
-                                            </span>
-                                        )}
+                                        <span className="max-w-[120px] truncate">{moduleFilter}</span>
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                )}
+                                {typeFilter !== 'all' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setTypeFilter('all')}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold cursor-pointer hover:bg-indigo-100"
+                                        title="Quitar filtro de tipo"
+                                    >
+                                        <span>{typeFilter === 'bug' ? 'Solo Errores' : 'Solo Mejoras'}</span>
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                )}
+                                {onlyMine && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setOnlyMine(false)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold cursor-pointer hover:bg-slate-700"
+                                        title="Quitar filtro Mis asignadas"
+                                    >
+                                        <span>Mis asignadas</span>
+                                        <X className="w-3 h-3" />
                                     </button>
                                 )}
 
-                                {selectedAccount ? (
-                                    <>
+                                <div className="relative flex-1 sm:flex-initial sm:w-56 lg:w-64">
+                                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                    <input
+                                        type="text"
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                        placeholder="Buscar código, título o detalle..."
+                                        className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-400"
+                                    />
+                                    {searchTerm && (
                                         <button
                                             type="button"
-                                            data-testid="hub-request-survey-btn"
-                                            disabled={requestingSurveyId === selectedAccount.id}
-                                            onClick={() => handleRequestSurveyForAccount(selectedAccount)}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors cursor-pointer"
-                                            title="Muestra una invitación amable en el portal del cliente para responder la encuesta de 5 preguntas"
+                                            onClick={() => setSearchTerm('')}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                            title="Limpiar búsqueda"
                                         >
-                                            <Star className="w-3.5 h-3.5 text-amber-500" />
-                                            {selectedAccount.survey_requested_at ? 'Encuesta activa' : 'Pedir encuesta 5★'}
+                                            <X className="w-3 h-3" />
                                         </button>
-                                        <a
-                                            href={`/portal/solicitudes/${selectedAccount.slug}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition-colors shrink-0"
-                                            title="Abre la vista limpia exclusiva de este cliente para compartir pantalla en reunión"
+                                    )}
+                                </div>
+
+                                <div className="relative" ref={filtersPopoverRef}>
+                                    <button
+                                        type="button"
+                                        data-testid="hub-filters-popover-btn"
+                                        onClick={() => setShowFiltersPopover(v => !v)}
+                                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                                            showFiltersPopover || activeSecondaryFiltersCount > 0
+                                                ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                                        }`}
+                                    >
+                                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                                        <span>Filtros</span>
+                                        {activeSecondaryFiltersCount > 0 && (
+                                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold tabular-nums">
+                                                {activeSecondaryFiltersCount}
+                                            </span>
+                                        )}
+                                    </button>
+
+                                    {showFiltersPopover && (
+                                        <div
+                                            data-testid="hub-filters-popover"
+                                            className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-3.5 z-[90] space-y-3"
                                         >
-                                            <Presentation className="w-3.5 h-3.5 text-indigo-300" />
-                                            Modo Reunión · {selectedAccount.name}
-                                        </a>
-                                    </>
-                                ) : (
-                                    <span className="hidden lg:inline text-[11px] text-slate-400">
-                                        Tip: selecciona un cliente para activar <strong>Modo Reunión</strong>
-                                    </span>
-                                )}
+                                            <div className="flex items-center justify-between">
+                                                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                                                    Filtros adicionales
+                                                </p>
+                                                {activeSecondaryFiltersCount > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setModuleFilter('all');
+                                                            setTypeFilter('all');
+                                                            setOnlyMine(false);
+                                                        }}
+                                                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                                                    >
+                                                        Limpiar
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            {hubModuleOptions.length >= 2 && (
+                                                <div>
+                                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                                        Módulo / Área
+                                                    </label>
+                                                    <CustomSelect
+                                                        value={moduleFilter}
+                                                        onChange={setModuleFilter}
+                                                        searchable={hubModuleOptions.length >= 7}
+                                                        buttonClassName="w-full h-8 flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 hover:border-indigo-400 rounded-xl px-2.5 text-xs text-left transition-all cursor-pointer"
+                                                        options={[
+                                                            { value: 'all', label: 'Todos los módulos' },
+                                                            ...hubModuleOptions.map(mod => ({ value: mod, label: mod })),
+                                                        ]}
+                                                    />
+                                                </div>
+                                            )}
+
+                                            <div>
+                                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                                    Tipo de solicitud
+                                                </label>
+                                                <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-slate-100">
+                                                    {(
+                                                        [
+                                                            ['all', 'Todas'],
+                                                            ['bug', 'Errores'],
+                                                            ['feature', 'Mejoras'],
+                                                        ] as const
+                                                    ).map(([val, lbl]) => (
+                                                        <button
+                                                            key={val}
+                                                            type="button"
+                                                            onClick={() => setTypeFilter(val)}
+                                                            className={`py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                typeFilter === val
+                                                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                                                    : 'text-slate-600 hover:text-slate-900'
+                                                            }`}
+                                                        >
+                                                            {lbl}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div className="pt-1 border-t border-slate-100 flex items-center justify-between">
+                                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={onlyMine}
+                                                        onChange={(e) => setOnlyMine(e.target.checked)}
+                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                                    />
+                                                    Solo mis asignadas
+                                                </label>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setStatusFilter('all')}
+                                                    className={`text-[11px] font-semibold cursor-pointer ${
+                                                        statusFilter === 'all' ? 'text-indigo-700 underline' : 'text-slate-500 hover:text-slate-800'
+                                                    }`}
+                                                >
+                                                    Ver historial total
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                         </div>
-                    )}
-
-                    {/* Compact 1-Line Status Filter Strip (Linear/Stripe style — zero bloated KPI cards) */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        {kpis.nuevas > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setStatusFilter(prev => (prev === 'new_incoming' ? 'active' : 'new_incoming'))}
-                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all cursor-pointer ${
-                                    statusFilter === 'new_incoming'
-                                        ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm shadow-emerald-200'
-                                        : 'bg-emerald-50 border-emerald-200 hover:border-emerald-400 text-emerald-800'
-                                }`}
-                                title="Solicitudes recién llegadas en las últimas 24h sin asignar ni gestionar"
-                            >
-                                <span className={`w-2 h-2 rounded-full ${statusFilter === 'new_incoming' ? 'bg-white' : 'bg-emerald-500'} animate-pulse`} />
-                                <span className="font-bold">Nuevas</span>
-                                <span className={`font-extrabold tabular-nums px-1.5 py-0.2 rounded-md text-[11px] ${
-                                    statusFilter === 'new_incoming' ? 'bg-white/20 text-white' : 'bg-emerald-500 text-white'
-                                }`}>
-                                    {kpis.nuevas}
-                                </span>
-                            </button>
-                        )}
-                        {[
-                            { label: 'En cola', value: kpis.queued, dot: 'bg-slate-800', key: 'queued' },
-                            ...(kpis.in_review > 0
-                                ? [{ label: 'En revisión', value: kpis.in_review, dot: 'bg-violet-500', key: 'in_review' }]
-                                : []),
-                            { label: 'En progreso', value: kpis.in_progress, dot: 'bg-indigo-600', key: 'in_progress' },
-                            { label: 'Esperando cliente', value: kpis.waiting, dot: 'bg-amber-500', key: 'waiting_client' },
-                            { label: 'Por aprobar', value: kpis.approval, dot: 'bg-violet-600', key: 'ready_for_approval' },
-                            { label: 'Completadas', value: kpis.completed, dot: 'bg-emerald-500', key: 'completed' },
-                        ].map((k) => {
-                            const selected = statusFilter === k.key;
-                            return (
-                                <button
-                                    key={k.key}
-                                    type="button"
-                                    onClick={() => setStatusFilter(prev => (prev === k.key ? 'active' : k.key))}
-                                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all cursor-pointer ${
-                                        selected
-                                            ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-2xs'
-                                            : 'bg-white border-slate-200/90 hover:border-indigo-300 text-slate-600'
-                                    }`}
-                                >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-indigo-300' : k.dot}`} />
-                                    <span className="font-medium">{k.label}</span>
-                                    <span className={`font-bold tabular-nums px-1.5 py-0.2 rounded-md text-[11px] ${
-                                        selected ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-900'
-                                    }`}>
-                                        {k.value}
-                                    </span>
-                                </button>
-                            );
-                        })}
-
-                        {duplicatePairs.length > 0 && (
-                            <button
-                                type="button"
-                                data-testid="hub-duplicates-btn"
-                                onClick={() => setShowDuplicatesModal(true)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all cursor-pointer ml-auto"
-                                title="Solicitudes similares detectadas para consolidar y evitar doble trabajo"
-                            >
-                                <GitMerge className="w-3.5 h-3.5 text-amber-600" />
-                                <span>Similares</span>
-                                <span className="px-1.5 py-0.2 rounded-md bg-amber-500 text-white text-[10px] font-extrabold tabular-nums">
-                                    {duplicatePairs.length}
-                                </span>
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Filter Toolbar */}
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
-                        <div className="relative flex-1 min-w-[200px]">
-                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                            <input
-                                type="text"
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                placeholder="Buscar por código, título, empresa o solicitante..."
-                                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
-                            />
-                        </div>
-
-                        <CustomSelect
-                            value={accountFilter}
-                            onChange={setAccountFilter}
-                            searchable={accounts.length >= 6}
-                            className="min-w-[170px]"
-                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
-                            options={[
-                                { value: 'all', label: `Todas las empresas (${accounts.length})` },
-                                ...accounts.map(a => ({
-                                    value: a.id,
-                                    label: `${a.name} (${a.software_name})`,
-                                    shortLabel: a.name,
-                                })),
-                            ]}
-                        />
-
-                        <CustomSelect
-                            value={statusFilter}
-                            onChange={setStatusFilter}
-                            searchable={false}
-                            className="min-w-[165px]"
-                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
-                            options={[
-                                { value: 'active', label: 'Activas (todas)', icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> },
-                                { value: 'new_incoming', label: 'Solo Nuevas (sin atender)', icon: <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> },
-                                { value: 'all', label: 'Todas (incl. completadas)', icon: <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" /> },
-                                ...CLIENT_REQUEST_STATUS_ORDER.map(st => ({
-                                    value: st,
-                                    label: CLIENT_REQUEST_STATUS_META[st].label,
-                                    icon: <span className={`w-2 h-2 rounded-full inline-block ${CLIENT_REQUEST_STATUS_META[st].dotCls}`} />,
-                                })),
-                            ]}
-                        />
-
-                        {hubModuleOptions.length >= 2 && (
-                            <CustomSelect
-                                value={moduleFilter}
-                                onChange={setModuleFilter}
-                                searchable={hubModuleOptions.length >= 7}
-                                className="min-w-[165px]"
-                                buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
-                                options={[
-                                    { value: 'all', label: 'Todos los módulos' },
-                                    ...hubModuleOptions.map(mod => ({ value: mod, label: mod })),
-                                ]}
-                            />
-                        )}
-
-                        <CustomSelect
-                            value={typeFilter}
-                            onChange={(val) => setTypeFilter(val as any)}
-                            searchable={false}
-                            className="min-w-[155px]"
-                            buttonClassName="w-full h-9 flex items-center justify-between gap-2 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl px-3 text-left transition-all cursor-pointer"
-                            options={[
-                                { value: 'all', label: 'Errores y Mejoras' },
-                                { value: 'bug', label: 'Solo Errores', icon: <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> },
-                                { value: 'feature', label: 'Solo Mejoras', icon: <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> },
-                            ]}
-                        />
-
-                        <button
-                            type="button"
-                            onClick={() => setOnlyMine(prev => !prev)}
-                            className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
-                                onlyMine
-                                    ? 'bg-slate-900 text-white border-slate-900'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                            }`}
-                        >
-                            Mis asignadas
-                        </button>
                     </div>
 
                     {/* Requests List */}
@@ -1137,7 +1268,7 @@ export default function ClientRequestsHub() {
                     ) : (
                         <div className="bg-white border border-indigo-100/90 rounded-2xl overflow-hidden shadow-xs">
                             {/* Desktop Column Header */}
-                            <div className="hidden lg:grid lg:grid-cols-[54px_minmax(0,1fr)_94px_145px_108px_112px_142px] gap-3 items-center px-5 py-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
+                            <div className="hidden lg:grid lg:grid-cols-[48px_minmax(0,1fr)_82px_104px_86px_88px_128px] gap-2.5 items-center px-4 py-2 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-violet-50/30 border-b border-indigo-100/80 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900/50">
                                 <span>Orden</span>
                                 <span>Solicitud · Empresa</span>
                                 <span>Prioridad</span>
@@ -1157,7 +1288,7 @@ export default function ClientRequestsHub() {
                                         <div
                                             key={req.id}
                                             onClick={() => openRequestDrawer(req)}
-                                            className={`px-4 py-3.5 lg:px-5 lg:grid lg:grid-cols-[54px_minmax(0,1fr)_94px_145px_108px_112px_142px] lg:gap-3 lg:items-center flex flex-col gap-2.5 transition-colors cursor-pointer ${
+                                            className={`px-4 py-2 lg:px-4 lg:grid lg:grid-cols-[48px_minmax(0,1fr)_82px_104px_86px_88px_128px] lg:gap-2.5 lg:items-center flex flex-col gap-2 transition-colors cursor-pointer ${
                                                 isNew
                                                     ? 'border-l-4 border-l-emerald-500 bg-emerald-50/45 hover:bg-emerald-50/75'
                                                     : 'hover:bg-slate-50/80'
@@ -1270,7 +1401,7 @@ export default function ClientRequestsHub() {
                                                         </button>
                                                     )}
                                                 </div>
-                                                <p className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-3">{req.title}</p>
+                                                <p className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">{req.title}</p>
                                                 {req.assigned_profile?.full_name && (
                                                     <p className="text-[11px] text-indigo-600 font-semibold mt-0.5">
                                                         Resp: {req.assigned_profile.full_name}
@@ -1287,8 +1418,8 @@ export default function ClientRequestsHub() {
                                             </div>
 
                                             {/* Col 4: Solicitante */}
-                                            <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700">
-                                                <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                            <div className="flex items-center gap-1.5 min-w-0 text-xs text-slate-700">
+                                                <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-bold text-[9px] flex items-center justify-center shrink-0">
                                                     {(req.requester_name || '?').slice(0, 1).toUpperCase()}
                                                 </span>
                                                 <span className="truncate font-medium">{req.requester_name}</span>
