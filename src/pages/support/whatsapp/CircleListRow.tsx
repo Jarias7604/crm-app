@@ -32,10 +32,12 @@ export interface CircleListRowProps {
   isSelected: boolean;
   unread: boolean;
   onSelect: (circle: SupportCircle) => void;
+  supportAiStatus?: 'needs_tech' | 'draft_ready' | 'auto_queued' | null;
 }
 
-export const CircleListRow = memo<CircleListRowProps>(({ circle, isSelected, unread, onSelect }) => {
+export const CircleListRow = memo<CircleListRowProps>(({ circle, isSelected, unread, onSelect, supportAiStatus }) => {
   const isOverdue = circle.unreadOrWaitingReply && circle.waitMinutes >= 15 && circle.waitMinutes <= 24 * 60;
+  const needsTech = supportAiStatus === 'needs_tech';
   const ticketMeta = ((circle.activeTicket?.metadata || {}) as Record<string, any>);
   const qualifierStatus = String(ticketMeta.ai_qualifier_status || '');
   const isQualifierActive = ticketMeta.ai_qualifier_active === true;
@@ -67,6 +69,8 @@ export const CircleListRow = memo<CircleListRowProps>(({ circle, isSelected, unr
       className={`w-full text-left px-4 py-4 md:px-3.5 md:py-2.5 flex items-start md:items-center gap-3.5 md:gap-2.5 transition relative border-l-[3px] ${
         isSelected
           ? 'bg-indigo-50/80 border-l-indigo-600'
+          : needsTech
+          ? 'bg-rose-50/60 hover:bg-rose-50 border-l-rose-600'
           : unread
           ? 'bg-[#F5F7FF] hover:bg-indigo-50/60 border-l-indigo-500'
           : 'bg-white hover:bg-slate-50/80 border-l-transparent'
@@ -107,6 +111,24 @@ export const CircleListRow = memo<CircleListRowProps>(({ circle, isSelected, unr
                 className="hidden md:inline text-[11px] font-normal text-slate-400 shrink-0"
               >
                 {circle.reactivationReplied ? '· React.' : `· Toque ${circle.reactivationTouch || 1}`}
+              </span>
+            )}
+            {needsTech && (
+              <span
+                title="La IA guardó silencio y solicitó un técnico para este grupo"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none shrink-0"
+              >
+                <AlertTriangle className="w-2.5 h-2.5" />
+                Requiere Técnico
+              </span>
+            )}
+            {!needsTech && supportAiStatus === 'draft_ready' && (
+              <span
+                title="Sugerencia lista del Asistente IA Soporte"
+                className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 text-[#0F2442] border border-slate-200 text-[10px] font-semibold leading-none shrink-0"
+              >
+                <Bot className="w-2.5 h-2.5" />
+                Sugerencia
               </span>
             )}
             {circle.scope === 'lead' && qualifierStatus === 'handed_off' && (

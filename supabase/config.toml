@@ -69,4 +69,12 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/mfa-management/index.ts"
 
+[functions.support-group-ai]
+enabled = true
+# Validates Supabase Auth JWT in code for UI actions, service-role for webhook evaluate_inbound,
+# and x-cron-secret for 1-minute auto-reply & SLA escalation sweep.
+verify_jwt = false
+entrypoint = "./functions/support-group-ai/index.ts"
+
+
 

@@ -63,6 +63,7 @@ import {
   Ticket as TicketIcon,
   CornerUpLeft,
   MoreVertical,
+  BookmarkPlus,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -181,6 +182,18 @@ import { BridgeStatusModal } from './whatsapp/modals/BridgeStatusModal';
 import { QuickReplyManagerModal } from './whatsapp/modals/QuickReplyManagerModal';
 import { TeamWaAccessModal } from './whatsapp/modals/TeamWaAccessModal';
 import { AiPromptConfigModal } from './whatsapp/modals/AiPromptConfigModal';
+import {
+  fetchSupportAiState,
+  type SupportAiConfig,
+  type SupportAiEvent,
+  type SupportAiGroupOption,
+  type SupportAiSolution,
+  type SupportAiTeamMember,
+} from './whatsapp/supportAi/supportAiService';
+import { playSupportDispatchAlarm, unlockSupportAlarmAudio } from './whatsapp/supportAi/supportAiAudio';
+import { SupportAiConfigModal } from './whatsapp/supportAi/SupportAiConfigModal';
+import { SupportAiCopilotBanner } from './whatsapp/supportAi/SupportAiCopilotBanner';
+import { SaveSolutionModal, type SaveSolutionSeed } from './whatsapp/supportAi/SaveSolutionModal';
 
 export type { SupportChannelType, QuickReplyTemplate };
 export { playWaAlertSound };
@@ -449,6 +462,104 @@ export const SupportChatCircles: React.FC = () => {
   const [teamAccessList, setTeamAccessList] = useState<TeamWaAccessMember[]>([]);
   const [loadingTeamAccess, setLoadingTeamAccess] = useState(false);
   const [savingUserAccessId, setSavingUserAccessId] = useState<string | null>(null);
+
+  // Support Group AI Assistant (Multi-Tenant SaaS: Admin Modal + Copilot + Dispatch Alarm)
+  const [showSupportAiModal, setShowSupportAiModal] = useState(false);
+  const [supportAiConfig, setSupportAiConfig] = useState<SupportAiConfig | null>(null);
+  const [supportAiSolutions, setSupportAiSolutions] = useState<SupportAiSolution[]>([]);
+  const [supportAiEvents, setSupportAiEvents] = useState<SupportAiEvent[]>([]);
+  const [supportAiGroups, setSupportAiGroups] = useState<SupportAiGroupOption[]>([]);
+  const [supportAiTeam, setSupportAiTeam] = useState<SupportAiTeamMember[]>([]);
+  const [saveSolutionSeed, setSaveSolutionSeed] = useState<SaveSolutionSeed | null>(null);
+  const lastAlarmedEscalationIdsRef = useRef<Set<string>>(new Set());
+
+  const loadSupportAiState = useCallback(async () => {
+    const cid = profile?.company_id;
+    if (!cid) return;
+    try {
+      const state = await fetchSupportAiState(cid);
+      setSupportAiConfig(state.config);
+      setSupportAiSolutions(state.solutions || []);
+      setSupportAiEvents(state.events || []);
+      setSupportAiGroups(state.groups || []);
+      setSupportAiTeam(state.team || []);
+    } catch {
+      // Non-fatal: keep WhatsApp chat 100% functional even if Support AI is not configured
+    }
+  }, [profile?.company_id]);
+
+  useEffect(() => {
+    void loadSupportAiState();
+  }, [loadSupportAiState]);
+
+  // Realtime subscription to support_ai_events for instant Copilot drafts & Requiere Técnico alarms
+  useEffect(() => {
+    const cid = profile?.company_id;
+    if (!cid) return;
+    const channel = supabase
+      .channel(`support-ai-events-${cid}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'support_ai_events', filter: `company_id=eq.${cid}` },
+        () => {
+          void loadSupportAiState();
+        },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [profile?.company_id, loadSupportAiState]);
+
+  // Unlock Web Audio on first user interaction so dispatch alarm can sound cleanly
+  useEffect(() => {
+    const onInteract = () => unlockSupportAlarmAudio();
+    window.addEventListener('pointerdown', onInteract, { once: true });
+    return () => window.removeEventListener('pointerdown', onInteract);
+  }, []);
+
+  // Active escalations + dispatch alarm sound loop (stops immediately once "Tomar caso" is clicked)
+  const activeEscalationEvents = useMemo(
+    () => supportAiEvents.filter((e) => e.status === 'needs_tech'),
+    [supportAiEvents],
+  );
+
+  const supportAiEventByTicketId = useMemo(() => {
+    const map = new Map<string, SupportAiEvent>();
+    for (const ev of supportAiEvents) {
+      if (!['needs_tech', 'draft_ready', 'auto_queued'].includes(ev.status)) continue;
+      const prev = map.get(ev.ticket_id);
+      if (!prev || (ev.status === 'needs_tech' && prev.status !== 'needs_tech')) {
+        map.set(ev.ticket_id, ev);
+      }
+    }
+    return map;
+  }, [supportAiEvents]);
+
+  useEffect(() => {
+    const soundEnabled = supportAiConfig?.alarm_sound_enabled !== false;
+    if (!soundEnabled || activeEscalationEvents.length === 0) {
+      if (activeEscalationEvents.length === 0) {
+        lastAlarmedEscalationIdsRef.current.clear();
+      }
+      return;
+    }
+
+    // Immediate chime when a brand-new escalation arrives
+    const hasBrandNew = activeEscalationEvents.some(
+      (e) => !lastAlarmedEscalationIdsRef.current.has(e.id),
+    );
+    if (hasBrandNew) {
+      activeEscalationEvents.forEach((e) => lastAlarmedEscalationIdsRef.current.add(e.id));
+      void playSupportDispatchAlarm();
+    }
+
+    const repeatMs = Math.max(1, Number(supportAiConfig?.alarm_repeat_minutes || 2)) * 60 * 1000;
+    const id = window.setInterval(() => {
+      void playSupportDispatchAlarm();
+    }, repeatMs);
+    return () => window.clearInterval(id);
+  }, [activeEscalationEvents, supportAiConfig?.alarm_sound_enabled, supportAiConfig?.alarm_repeat_minutes]);
 
   // Quotes & Lead management inside chat
   const [leadQuotes, setLeadQuotes] = useState<LeadQuoteSummary[]>([]);
@@ -1784,13 +1895,24 @@ export const SupportChatCircles: React.FC = () => {
     }
     if (stateFilters.includes('waiting') || stateFilters.includes('unopened') || ownerFilter === 'urgent') {
       return [...res].sort((a, b) => {
+        const aEsc = supportAiEventByTicketId.get(a.activeTicket.id)?.status === 'needs_tech' ? 1 : 0;
+        const bEsc = supportAiEventByTicketId.get(b.activeTicket.id)?.status === 'needs_tech' ? 1 : 0;
+        if (bEsc !== aEsc) return bEsc - aEsc;
         if (b.waitMinutes !== a.waitMinutes) return b.waitMinutes - a.waitMinutes;
         return new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime();
       });
     }
+    if (activeEscalationEvents.length > 0) {
+      return [...res].sort((a, b) => {
+        const aEsc = supportAiEventByTicketId.get(a.activeTicket.id)?.status === 'needs_tech' ? 1 : 0;
+        const bEsc = supportAiEventByTicketId.get(b.activeTicket.id)?.status === 'needs_tech' ? 1 : 0;
+        if (bEsc !== aEsc) return bEsc - aEsc;
+        return 0;
+      });
+    }
     return res;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [circles, selectedBuckets, stateFilters, specialTray, singleBucket, ownerFilter, timeRangeFilter, channelFilter, leadSubFilter, searchQuery, readCirclesMap, forcedUnreadMap, profile?.id]);
+  }, [circles, selectedBuckets, stateFilters, specialTray, singleBucket, ownerFilter, timeRangeFilter, channelFilter, leadSubFilter, searchQuery, readCirclesMap, forcedUnreadMap, profile?.id, supportAiEventByTicketId, activeEscalationEvents.length]);
 
   useEffect(() => {
     setVisibleCircleLimit(80);
@@ -4055,8 +4177,62 @@ export const SupportChatCircles: React.FC = () => {
               {roleChip}
             </span>
           )}
+          {activeEscalationEvents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const targetEv = activeEscalationEvents[0];
+                const match = circles.find(
+                  (c) =>
+                    c.activeTicket.id === targetEv.ticket_id ||
+                    c.allClientTickets.some((t) => t.id === targetEv.ticket_id),
+                );
+                if (match) {
+                  handleSelectCircle(match);
+                } else {
+                  setSelectedBuckets(['soporte']);
+                  setSpecialTray(null);
+                }
+              }}
+              title="Saltar al grupo que requiere un técnico ahora"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition shrink-0"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>
+                {activeEscalationEvents.length} Requiere Técnico
+              </span>
+            </button>
+          )}
           {isRealAdmin && (
             <>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSupportAiModal(true);
+                  void loadSupportAiState();
+                }}
+                title="Configurar Asistente IA Soporte para grupos de WhatsApp (Base de Soluciones y Alarma)"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 transition"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    supportAiConfig?.mode === 'auto'
+                      ? 'bg-emerald-500'
+                      : supportAiConfig?.mode === 'copilot'
+                      ? 'bg-[#0F2442]'
+                      : 'bg-slate-300'
+                  }`}
+                />
+                <Bot className="w-4 h-4 text-[#0F2442]" />
+                <span>Asistente IA Soporte</span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  {supportAiConfig?.mode === 'auto'
+                    ? '· Auto'
+                    : supportAiConfig?.mode === 'copilot'
+                    ? '· Copiloto'
+                    : '· Apagado'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={openTeamAccessModal}
@@ -5028,6 +5204,13 @@ export const SupportChatCircles: React.FC = () => {
                   isSelected={activeCircle?.circleId === circle.circleId}
                   unread={isUnread(circle)}
                   onSelect={handleSelectCircle}
+                  supportAiStatus={
+                    (supportAiEventByTicketId.get(circle.activeTicket.id)?.status as
+                      | 'needs_tech'
+                      | 'draft_ready'
+                      | 'auto_queued'
+                      | undefined) || null
+                  }
                 />
               ))
             )}
@@ -6039,6 +6222,38 @@ export const SupportChatCircles: React.FC = () => {
                                     <CornerUpLeft className="w-3.5 h-3.5" />
                                   </button>
                                 )}
+                                {activeCircle.scope === 'soporte' && (parsedStaff.body || b.media?.media_path) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const mediaItems =
+                                        b.media?.media_path
+                                          ? [
+                                              {
+                                                storage_path: b.media.media_path,
+                                                url: b.media.url || '',
+                                                file_name: b.media.media_filename || 'guia',
+                                                mime: b.media.media_mime || 'image/png',
+                                                mediatype: (b.media.media_mime?.startsWith('image/')
+                                                  ? 'image'
+                                                  : b.media.media_mime?.startsWith('video/')
+                                                  ? 'video'
+                                                  : 'document') as 'image' | 'document' | 'video',
+                                              },
+                                            ]
+                                          : [];
+                                      setSaveSolutionSeed({
+                                        ticketId: activeCircle.activeTicket.id,
+                                        answerText: parsedStaff.body || '',
+                                        mediaItems,
+                                      });
+                                    }}
+                                    title="Guardar como solución en la Base de Soluciones IA"
+                                    className="p-1 rounded-lg text-slate-500 hover:text-[#0F2442] hover:bg-slate-100 transition"
+                                  >
+                                    <BookmarkPlus className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 {canModifyComment(b) && (
                                   <>
                                     <button
@@ -6523,6 +6738,14 @@ export const SupportChatCircles: React.FC = () => {
 
             {/* Single-Row Clean Composer (Fixed bottom flush on mobile, static on desktop) */}
             <div className="fixed bottom-0 left-0 right-0 lg:static z-30 shrink-0">
+              {activeCircle.scope === 'soporte' && supportAiEventByTicketId.get(activeCircle.activeTicket.id) && (
+                <SupportAiCopilotBanner
+                  event={supportAiEventByTicketId.get(activeCircle.activeTicket.id)!}
+                  companyId={profile?.company_id || undefined}
+                  onEditInComposer={(text) => composerRef.current?.setDraft(text, 'whatsapp')}
+                  onEventUpdated={loadSupportAiState}
+                />
+              )}
               <ChatComposer
                 ref={composerRef}
                 canSend={Boolean(canSend)}
@@ -6985,6 +7208,45 @@ export const SupportChatCircles: React.FC = () => {
         teamAccessList={teamAccessList}
         savingUserAccessId={savingUserAccessId}
         onChangeUserWaAccess={handleChangeUserWaAccess}
+      />
+
+      {/* ── Support Group AI Assistant Admin Modal (Multi-Tenant SaaS) ── */}
+      {isRealAdmin && (
+        <SupportAiConfigModal
+          isOpen={showSupportAiModal}
+          onClose={() => setShowSupportAiModal(false)}
+          companyId={profile?.company_id || undefined}
+          config={
+            supportAiConfig || {
+              company_id: profile?.company_id || '',
+              mode: 'off',
+              confidence_threshold: 0.85,
+              group_scope: 'all_client_groups',
+              selected_group_jids: [],
+              human_pause_minutes: 10,
+              auto_reply_delay_seconds: 30,
+              max_auto_replies_per_hour: 8,
+              alarm_sound_enabled: true,
+              alarm_repeat_minutes: 2,
+              sla_minutes: 10,
+              sla_notify_user_ids: [],
+            }
+          }
+          solutions={supportAiSolutions}
+          groups={supportAiGroups}
+          team={supportAiTeam}
+          onRefresh={loadSupportAiState}
+          onConfigUpdated={(cfg) => setSupportAiConfig(cfg)}
+        />
+      )}
+
+      {/* ── 1-Click Save Staff Reply as AI Solution Modal ── */}
+      <SaveSolutionModal
+        seed={saveSolutionSeed}
+        companyId={profile?.company_id || undefined}
+        isAdmin={isRealAdmin}
+        onClose={() => setSaveSolutionSeed(null)}
+        onSaved={loadSupportAiState}
       />
 
       {/* Método ARIAS 7 Preguntas Drawer directly inside WhatsApp Chat */}

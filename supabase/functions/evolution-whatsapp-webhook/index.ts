@@ -749,9 +749,11 @@ serve(async (req: Request) => {
           return await handleUpdateLeadStatusServer(supabase, caller, payload);
         case 'send_reply':
           await pauseQualifierOnHumanReply(supabase, payload?.ticket_id, caller.fullName);
+          await notifySupportGroupAiStaffReplied(payload?.ticket_id, caller.fullName, caller.userId);
           return await handleSendReply(supabase, caller, payload);
         case 'send_media':
           await pauseQualifierOnHumanReply(supabase, payload?.ticket_id, caller.fullName);
+          await notifySupportGroupAiStaffReplied(payload?.ticket_id, caller.fullName, caller.userId);
           return await handleSendMedia(supabase, caller, payload);
         case 'set_qualifier_thread_state':
           return await handleSetQualifierThreadState(supabase, caller, payload);
@@ -1096,6 +1098,81 @@ async function invokeLeadQualifierReply(params: {
     };
     console.warn('[evolution-whatsapp-webhook] lead-qualifier-engine error:', diag);
     return { handled: false, diag };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function invokeSupportGroupAiInbound(params: {
+  companyId: string;
+  ticketId: string;
+  groupJid: string;
+  groupName: string;
+  senderName: string;
+  messageText: string;
+  mediaPath?: string | null;
+  waMessageId?: string | null;
+}): Promise<void> {
+  const baseUrl = Deno.env.get('CRM_SUPABASE_URL') || Deno.env.get('SUPABASE_URL') || '';
+  const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  if (!baseUrl.startsWith('http') || !serviceKey) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16000);
+  try {
+    await fetch(`${baseUrl}/functions/v1/support-group-ai`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        action: 'evaluate_inbound',
+        company_id: params.companyId,
+        ticket_id: params.ticketId,
+        group_jid: params.groupJid,
+        group_name: params.groupName,
+        sender_name: params.senderName,
+        message_text: params.messageText,
+        media_path: params.mediaPath || null,
+        wa_message_id: params.waMessageId || null,
+      }),
+    });
+  } catch (err) {
+    console.warn('[evolution-whatsapp-webhook] support-group-ai inbound skip:', String((err as any)?.message || err).slice(0, 140));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function notifySupportGroupAiStaffReplied(
+  ticketId: string | null | undefined,
+  staffName: string,
+  staffUserId?: string | null,
+): Promise<void> {
+  if (!ticketId) return;
+  const baseUrl = Deno.env.get('CRM_SUPABASE_URL') || Deno.env.get('SUPABASE_URL') || '';
+  const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  if (!baseUrl.startsWith('http') || !serviceKey) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    await fetch(`${baseUrl}/functions/v1/support-group-ai`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        action: 'notify_staff_replied',
+        ticket_id: ticketId,
+        staff_name: staffName || 'Técnico',
+        staff_user_id: staffUserId || null,
+      }),
+    });
+  } catch {
+    // non-fatal
   } finally {
     clearTimeout(timer);
   }
@@ -1719,6 +1796,27 @@ async function ingestWhatsAppEntry(
     }
   }
 
+  // Support Group AI Assistant (multi-tenant, OFF by default per company).
+  // Fires ONLY for live client messages in support WhatsApp groups (never catchup, never staff).
+  if (isGroup && scope === 'soporte' && !isCatchup && msgAgeMs <= 15 * 60 * 1000) {
+    if (isStaff || fromMe) {
+      await notifySupportGroupAiStaffReplied(targetTicket.id, pushName || 'Técnico', null);
+    } else if (!media || media.kind !== 'image') {
+      const supportMsgText = inlineAudioTranscript || text || '';
+      if (supportMsgText.trim()) {
+        await invokeSupportGroupAiInbound({
+          companyId,
+          ticketId: targetTicket.id,
+          groupJid: chatJid,
+          groupName: groupSubject || targetTicket.lead_name || clientDisplayName || chatJid,
+          senderName: pushName || senderPhone || 'Cliente',
+          messageText: supportMsgText,
+          waMessageId,
+        });
+      }
+    }
+  }
+
   if (!aiReplied && !isCatchup && !isStaff && !media && ['soporte', 'lead', 'por_clasificar'].includes(scope) && currentMeta.ai_auto_reply_text_enabled !== false) {
     const aiCfg = await getAiCfg();
     if (aiCfg.autoReplyText && aiCfg.openAiKey && !isGreetingOrClosingAgreement(displayText)) {
@@ -1976,7 +2074,7 @@ async function handleUploadMedia(supabase: any, url: URL, payload: any): Promise
   // Voice notes: transcription (+ Sales Lead Qualifier AI or optional legacy AI voice reply).
   const { data: row } = await supabase
     .from('whatsapp_messages')
-    .select('id, company_id, ticket_id, comment_id, wa_message_id, sender_phone, message_type, from_me, message_ts')
+    .select('id, company_id, ticket_id, comment_id, wa_message_id, sender_phone, sender_name, body, message_type, from_me, message_ts')
     .eq('id', waMsgId)
     .maybeSingle();
   // Historical media (imported from the chat history) never triggers an automatic reply.
@@ -2046,6 +2144,26 @@ async function handleUploadMedia(supabase: any, url: URL, payload: any): Promise
         }
       }
 
+      // Support Group AI Assistant for transcribed group voice notes
+      if (
+        !handledByQualifier &&
+        t &&
+        isRecentMsg &&
+        scope === 'soporte' &&
+        (meta.is_group === true || String(meta.whatsapp_jid || '').endsWith('@g.us')) &&
+        transcript
+      ) {
+        await invokeSupportGroupAiInbound({
+          companyId: t.company_id || row.company_id,
+          ticketId: t.id,
+          groupJid: String(meta.whatsapp_jid || ''),
+          groupName: String(meta.whatsapp_group_subject || t.lead_name || ''),
+          senderName: String(row.sender_name || row.sender_phone || 'Cliente'),
+          messageText: transcript,
+          waMessageId: row.wa_message_id || null,
+        });
+      }
+
       // Voice transcripts are saved in chat history & reply context, without
       // auto-promoting chats into technical tickets.
       if (!handledByQualifier && t && isRecentMsg && aiCfg.autoReplyAudio && meta.ai_auto_reply_enabled !== false && ['soporte', 'lead', 'por_clasificar'].includes(scope)) {
@@ -2094,6 +2212,32 @@ async function handleUploadMedia(supabase: any, url: URL, payload: any): Promise
       }
     }
   }
+
+  // Support Group AI Assistant with Vision for newly uploaded client screenshots/images in support groups
+  if (row?.message_type === 'image' && !row.from_me && isRecentMsg && stored.path && row.ticket_id) {
+    const { data: imgTicket } = await supabase
+      .from('tickets')
+      .select('id, company_id, lead_name, metadata')
+      .eq('id', row.ticket_id)
+      .maybeSingle();
+    const imgMeta = cleanMeta(imgTicket?.metadata || {});
+    const imgScope = String(imgMeta.wa_scope || 'soporte');
+    const imgJid = String(imgMeta.whatsapp_jid || '');
+    const imgIsGroup = imgMeta.is_group === true || imgJid.endsWith('@g.us');
+    if (imgTicket && imgIsGroup && imgScope === 'soporte') {
+      await invokeSupportGroupAiInbound({
+        companyId: imgTicket.company_id || row.company_id,
+        ticketId: imgTicket.id,
+        groupJid: imgJid,
+        groupName: String(imgMeta.whatsapp_group_subject || imgTicket.lead_name || ''),
+        senderName: String(row.sender_name || row.sender_phone || 'Cliente'),
+        messageText: String(row.body || ''),
+        mediaPath: stored.path,
+        waMessageId: row.wa_message_id || null,
+      });
+    }
+  }
+
   return json({ ok: true, path: stored.path });
 }
 

@@ -17,6 +17,7 @@ test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all webhook
     'client-requests-portal',
     'meta-webhook',
     'mfa-management',
+    'support-group-ai',
   ];
   for (const fn of requiredNoJwt) {
     // Strictly single-section regex ([^[]*) so it can NEVER cross into the next [functions.*] block
@@ -395,4 +396,19 @@ test('Invariant 13: Toolbar popovers strictly outrank table/KPI layers (zero Col
   assert.ok(gridSrc.includes('React.memo(') && !gridSrc.includes('duration-500'), 'LeadGrid must memoize and avoid 500ms artificial view-switch fade');
   assert.ok(barSrc.includes('React.memo('), 'PipelineIntelligenceBar must memoize across view switches');
   assert.ok(leadsSrc.includes('pipelineViewCounts') && leadsSrc.includes('visibleColumnOrder') && leadsSrc.includes('isDesktop'), 'Leads.tsx must memoize counts/columns and avoid mounting hidden mobile/desktop duplicates');
+});
+
+test('Invariant 14: Support Group AI SaaS keeps strict multi-tenant RLS, OFF default, cron secret, Admin RBAC, and Web Audio dispatch alarm', () => {
+  const sql = read('supabase/migrations/20261205220000_support_group_ai_saas.sql');
+  const fnIdx = read('supabase/functions/support-group-ai/index.ts');
+  const circles = read('src/pages/support/SupportChatCircles.tsx');
+
+  assert.ok(sql.includes("mode text NOT NULL DEFAULT 'off'"), 'support_ai_configs must default to mode OFF for new tenants');
+  assert.ok(sql.includes('ENABLE ROW LEVEL SECURITY'), 'Support Group AI tables must enable RLS');
+  assert.ok(sql.includes('verify_support_group_ai_cron_secret'), 'Migration must create service_role-only cron verifier RPC');
+  assert.ok(fnIdx.includes('isValidSupportAiCronRequest('), 'support-group-ai cron_sweep must verify x-cron-secret');
+  assert.ok(fnIdx.includes('evaluateSupportConfidenceGate('), 'support-group-ai must enforce deterministic confidence gate');
+  assert.ok(circles.includes('Asistente IA Soporte'), 'SupportChatCircles must render Admin Asistente IA Soporte button');
+  assert.ok(circles.includes('SupportAiCopilotBanner'), 'SupportChatCircles must render inline Copilot/Escalation banner');
+  assert.ok(circles.includes('SaveSolutionModal'), 'SupportChatCircles must render 1-click SaveSolutionModal');
 });
