@@ -46,6 +46,7 @@ function loadNewShot(name) {
 
 const m8 = loadShot('f23_08_seguimiento_auto_v18.png');
 const mV112Equipo = loadNewShot('shot_09_qualifier_equipo_alerts.png');
+const mV113AriIdentity = `data:image/png;base64,${fs.readFileSync('C:/Users/jaria/.gemini/antigravity/brain/cac313dd-dfa1-4cfd-8483-4e2e22081822/scratch/shots_support_ai_sop/shot_qualifier_ari_identity.png').toString('base64')}`;
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -210,7 +211,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.12 · Modo Consultivo Anti-Insistencia (SPIN/Sandler) y Escalamiento Multi-Admin</span>
+    <span>Gestión comercial / Versión 1.13 · Identidad de Especialista Dinámica (Ari) y Escalamiento Multi-Admin</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -228,7 +229,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.12 · Modo Consultivo SPIN/Sandler Anti-Insistencia, Alertas Multi-Admin y Branding Arias CRM</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.13 · Identidad de Especialista Dinámica (Ari · Cero IA/Bot en WhatsApp), Modo Consultivo SPIN y Escalamiento Nivel 1→2</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">5 de diciembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
@@ -414,14 +415,15 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 1. Vista minimalista <code>Resumen</code> con <strong>Gasto OpenAI (mes)</strong>, conteo de respuestas/audios, iconos <code>?</code> y horarios 12h AM/PM.</div>
 
-    <div class="step-hdr" style="margin-top:2px;"><span class="num">02 ·</span> Editar prompts, plantilla inicial y palabras clave de traspaso humano</div>
-    <p class="body-p" style="margin-bottom:4px;">En <strong>Prompts y Traspaso Humano</strong>, adapte el saludo inicial con vista previa real de WhatsApp y configure las frases que transfieren al asesor.</p>
-    <div class="shot-frame compact">
-      <img src="${m2}" alt="Prompts y Traspaso Humano" />
-      <div class="callout-box" style="left:22.0%;top:48.0%;width:36.2%;height:49.5%;"><span class="callout-tag">1. Plantilla inicial + Vista previa</span></div>
-      <div class="callout-box" style="left:59.5%;top:48.0%;width:36.4%;height:46.5%;"><span class="callout-tag">2. Frases y respuestas de traspaso</span></div>
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">02 ·</span> Configurar identidad del especialista en WhatsApp (Ari) y primer saludo sin “IA/bot”</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Mensajes → Saludo y tono</strong>, cada empresa SaaS define el <strong>Nombre que ve el cliente</strong> (en Arias Defense: <strong>Ari</strong>) y su <strong>Cargo o rol</strong> (<em>especialista de atención</em>). El cliente nunca ve “Calificador IA” ni “bot” en su WhatsApp; solo si pregunta directo responde con transparencia elegante.</p>
+    <div class="shot-frame compact" style="overflow:visible;">
+      <img src="${mV113AriIdentity}" alt="Identidad del especialista Ari y Primer saludo en Calificador comercial" />
+      <div class="callout-box" style="left:21.8%;top:62.8%;width:73.2%;height:16.9%;"><span class="callout-tag">1. Identidad dinámica en WhatsApp (Ari)</span></div>
+      <div class="callout-box" style="left:21.8%;top:81.8%;width:35.8%;height:17.5%;"><span class="callout-tag">2. Primer saludo ({asistente})</span></div>
+      <div class="callout-box" style="left:59.0%;top:81.8%;width:35.8%;height:17.5%;"><span class="callout-tag right">3. Instrucciones generales</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 2. Edición de prompts consultivos y respuestas diferenciadas en horario laboral vs nocturno (10:00 PM).</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 2. Identidad dinámica por empresa (<code>{asistente}</code> + <code>{cargo_asistente}</code>) y saludo humano en WhatsApp.</div>
   </div>
   ${ftr(5, 13)}
 </section>
@@ -670,19 +672,20 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <thead>
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
-      <tbody style="font-size:7.4px;line-height:1.12;">
-        <tr><td style="padding:2.5px 8px;">1.12 / 5 Dic. 2026</td><td style="padding:2.5px 8px;"><strong>Modo Consultivo Anti-Insistencia (SPIN/Sandler)</strong>, detección de video/socios/fricción, corta-circuito anti-spam de horarios, <strong>Escalamiento Dinámico por Niveles (Tier 1 → Tier 2)</strong> con switch <code>notify_admins_on_all_handoffs</code>, <code>max_turns</code> SLA, deduplicación WhatsApp/reglas y Branding Arias CRM (<code>#032D60</code> / <code>#0176D3</code>).</td><td style="padding:2.5px 8px;">Vigente en producción</td></tr>
-        <tr><td style="padding:2.5px 8px;">1.11 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Contadores compactos bajo <strong>Gasto OpenAI (mes)</strong>: cantidad de respuestas Chat (<code>resp.</code>), Seguimientos y Audios Whisper (cantidad y minutos).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.10 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Controles inline <strong>Editar</strong> y <strong>Quitar</strong> teléfono WhatsApp en <strong>Equipo</strong> (con correo del asesor) + acceso <strong>Ir a Equipo</strong> (<code>/company/team</code>).</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.9 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Tooltips <code>?</code>, etiqueta <strong>Gasto OpenAI (mes)</strong> vs WhatsApp gratis (<code>$0</code>) y registro rápido de WhatsApp en <strong>Equipo</strong>.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.8 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Formato horario estándar 12h AM/PM (<code>8:00 AM–5:30 PM</code>, sábados incluidos) y enlaces directos <strong>Cambiar</strong>.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.7 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Refinamiento minimalista: pestañas de 1 palabra, switches iOS y tarjeta <strong>Estado del flujo</strong> sin ruido.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.6 / 28 Nov. 2026</td><td style="padding:3.2px 8px;">Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia y Banda Hero.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.5 / 28 Nov. 2026</td><td style="padding:3.2px 8px;"><strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> 15 min), cadencia editable, prompt entrenable y simulador USD.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.4 / 27 Nov. 2026</td><td style="padding:3.2px 8px;">Agenda Google Calendar por asesor, prioridad Demos y registro real OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.3 / 27 Nov. 2026</td><td style="padding:3.2px 8px;">Continuidad Turnos 2–6: Watchdog (&lt;15m), notas de voz Whisper, autorespuestas y traza <code>ai_qualifier_last_diag</code>.</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.2 / Nov. 2026</td><td style="padding:3.2px 8px;">Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (trigger SSOT PostgreSQL y pausa IA).</td><td style="padding:3.2px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:3.2px 8px;">1.0–1.1 / Nov. 2026</td><td style="padding:3.2px 8px;">SOP oficial Fases 2 y 3 con capturas reales y Cola por Lote de Google Sheets (Hoy/7d/Todos).</td><td style="padding:3.2px 8px;">Versión base</td></tr>
+      <tbody style="font-size:7.3px;line-height:1.12;">
+        <tr><td style="padding:2.3px 8px;">1.13 / 5 Dic. 2026</td><td style="padding:2.3px 8px;"><strong>Identidad Dinámica del Especialista en WhatsApp</strong> (<code>assistant_name</code> / <code>assistant_role_title</code>; en Arias Defense: <strong>Ari, especialista de atención</strong>): variables <code>{asistente}</code>, <code>{cargo_asistente}</code> y <code>{firma}</code> 100% editables por empresa SaaS; cero mención de &quot;Calificador IA&quot;/&quot;bot&quot; al cliente y transparencia elegante solo si preguntan directo.</td><td style="padding:2.3px 8px;">Vigente en producción</td></tr>
+        <tr><td style="padding:2.3px 8px;">1.12 / 5 Dic. 2026</td><td style="padding:2.3px 8px;"><strong>Modo Consultivo Anti-Insistencia (SPIN/Sandler)</strong>, detección de video/socios/fricción, corta-circuito anti-spam de horarios, <strong>Escalamiento Dinámico por Niveles (Tier 1 → Tier 2)</strong> con switch <code>notify_admins_on_all_handoffs</code>, <code>max_turns</code> SLA, deduplicación WhatsApp/reglas y Branding Arias CRM (<code>#032D60</code> / <code>#0176D3</code>).</td><td style="padding:2.3px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.3px 8px;">1.11 / 28 Nov. 2026</td><td style="padding:2.3px 8px;">Contadores compactos bajo <strong>Gasto OpenAI (mes)</strong>: cantidad de respuestas Chat (<code>resp.</code>), Seguimientos y Audios Whisper (cantidad y minutos).</td><td style="padding:2.3px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.10 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Controles inline <strong>Editar</strong> y <strong>Quitar</strong> teléfono WhatsApp en <strong>Equipo</strong> (con correo del asesor) + acceso <strong>Ir a Equipo</strong> (<code>/company/team</code>).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.9 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Tooltips <code>?</code>, etiqueta <strong>Gasto OpenAI (mes)</strong> vs WhatsApp gratis (<code>$0</code>) y registro rápido de WhatsApp en <strong>Equipo</strong>.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.8 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Formato horario estándar 12h AM/PM (<code>8:00 AM–5:30 PM</code>, sábados incluidos) y enlaces directos <strong>Cambiar</strong>.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.7 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Refinamiento minimalista: pestañas de 1 palabra, switches iOS y tarjeta <strong>Estado del flujo</strong> sin ruido.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.6 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia y Banda Hero.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.5 / 28 Nov. 2026</td><td style="padding:2.5px 8px;"><strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> 15 min), cadencia editable, prompt entrenable y simulador USD.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.4 / 27 Nov. 2026</td><td style="padding:2.5px 8px;">Agenda Google Calendar por asesor, prioridad Demos y registro real OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.3 / 27 Nov. 2026</td><td style="padding:2.5px 8px;">Continuidad Turnos 2–6: Watchdog (&lt;15m), notas de voz Whisper, autorespuestas y traza <code>ai_qualifier_last_diag</code>.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.2 / Nov. 2026</td><td style="padding:2.5px 8px;">Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (trigger SSOT PostgreSQL y pausa IA).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.0–1.1 / Nov. 2026</td><td style="padding:2.5px 8px;">SOP oficial Fases 2 y 3 con capturas reales y Cola por Lote de Google Sheets (Hoy/7d/Todos).</td><td style="padding:2.5px 8px;">Versión base</td></tr>
       </tbody>
     </table>
 
