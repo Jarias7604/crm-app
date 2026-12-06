@@ -50,6 +50,15 @@ export const SaveSolutionModal: React.FC<Props> = ({
     setAutoApproved(false);
   }, [seed]);
 
+  useEffect(() => {
+    if (!seed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [seed, onClose]);
+
   if (!seed) return null;
 
   const handleSave = async () => {
@@ -88,7 +97,7 @@ export const SaveSolutionModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[240] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div

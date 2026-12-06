@@ -85,6 +85,7 @@ export interface SupportAiGroupOption {
 export interface SupportAiTeamMember {
   id: string;
   full_name: string;
+  email?: string;
   role: string;
   phone: string;
 }

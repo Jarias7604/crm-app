@@ -3801,25 +3801,26 @@ export const SupportChatCircles: React.FC = () => {
     <div className="min-h-[100dvh] lg:min-h-0 lg:h-full flex-1 flex flex-col bg-[#F5F6FA] lg:overflow-hidden">
       {/* ── TOP HEADER (Fixed on mobile list scroll; hidden on mobile when inside an active chat) ── */}
       <header
-        className={`fixed top-0 left-0 right-0 lg:static lg:h-12 lg:bg-white lg:bg-none lg:backdrop-blur-none lg:border-b lg:border-slate-200/80 lg:shadow-none lg:pointer-events-auto px-4 md:px-5 items-center justify-between shrink-0 z-30 transition-all duration-200 ${
+        data-testid="support-chat-header"
+        className={`fixed top-0 left-0 right-0 lg:relative lg:z-[80] lg:h-12 lg:bg-white lg:bg-none lg:border-b lg:border-slate-200/80 lg:shadow-none lg:pointer-events-auto px-4 md:px-5 items-center justify-between gap-2 shrink-0 z-[80] transition-all duration-200 ${
           mobileChatOpen && activeCircle ? 'hidden lg:flex' : 'flex'
         } ${
           mobileListScrolled
-            ? 'h-[56px] bg-gradient-to-b from-white/25 via-white/[0.04] to-transparent border-b border-transparent shadow-none pointer-events-none'
-            : 'h-[60px] bg-white/45 backdrop-blur-[6px] backdrop-saturate-[155%] border-b border-white/60 shadow-[0_4px_16px_rgba(15,23,42,0.04)]'
+            ? 'h-[56px] max-lg:bg-gradient-to-b max-lg:from-white/25 max-lg:via-white/[0.04] max-lg:to-transparent border-b border-transparent shadow-none pointer-events-none'
+            : 'h-[60px] max-lg:bg-white/45 max-lg:backdrop-blur-[6px] max-lg:backdrop-saturate-[155%] border-b border-white/60 shadow-[0_4px_16px_rgba(15,23,42,0.04)]'
         }`}
       >
         <div
-          className={`flex items-center gap-2.5 min-w-0 transition-all duration-200 lg:opacity-100 lg:translate-y-0 lg:pointer-events-auto ${
+          className={`flex items-center gap-2 min-w-0 transition-all duration-200 lg:opacity-100 lg:translate-y-0 lg:pointer-events-auto ${
             mobileListScrolled ? 'opacity-0 -translate-y-2 pointer-events-none' : 'opacity-100 translate-y-0'
           }`}
         >
-          <div className="flex items-center gap-2">
-            <div className="w-1 h-5.5 md:h-4.5 rounded-full bg-indigo-600" />
-            <span className="text-[19px] md:text-[15px] font-bold text-slate-900 tracking-tight">Chat WhatsApp</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="w-1 h-5.5 md:h-4.5 rounded-full bg-indigo-600 shrink-0" />
+            <span className="text-[19px] md:text-[15px] font-bold text-slate-900 tracking-tight whitespace-nowrap">Chat WhatsApp</span>
           </div>
-          <span className="text-slate-300 hidden sm:inline">|</span>
-          <span className="text-[13px] text-slate-500 hidden sm:inline truncate">
+          <span className="text-slate-300 hidden 2xl:inline shrink-0">|</span>
+          <span className="text-[13px] text-slate-500 hidden 2xl:inline whitespace-nowrap truncate">
             {greetingTime()},{' '}
             <strong className="font-bold text-slate-800">
               {profile?.full_name && !/simulaci[oó]n|platform\s*owner/i.test(profile.full_name)
@@ -3827,21 +3828,21 @@ export const SupportChatCircles: React.FC = () => {
                 : 'Jimmy'}
             </strong>
           </span>
-          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70">
-            <Phone className="w-3.5 h-3.5 text-indigo-600" />
+          <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap shrink-0">
+            <Phone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
             +503 7971-8911
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
           {(scopes.all || scopes.soporte) && (
             <button
               type="button"
               onClick={() => navigate('/support/intelligence')}
               title="Ver Pulso Diario, Chats Ping-Pong y Bugs escalados a Jimmy"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200/80 text-[12.5px] font-semibold transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200/80 text-[12.5px] font-semibold transition whitespace-nowrap shrink-0"
             >
-              <Activity className="w-3.5 h-3.5 text-indigo-600" />
+              <Activity className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <span>Control</span>
             </button>
           )}
@@ -3850,21 +3851,29 @@ export const SupportChatCircles: React.FC = () => {
             type="button"
             onClick={toggleSound}
             title={soundEnabled ? 'Alarma sonora activada (clic para silenciar)' : 'Alarma silenciada (clic para activar y probar)'}
-            className="hidden sm:inline-flex p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-slate-600 transition"
+            className="hidden sm:inline-flex p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-slate-600 transition shrink-0"
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-indigo-600" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
           </button>
 
           {/* Interactive Alert Bell & Notification Center */}
-          <div className="relative pointer-events-auto">
+          <div className="relative pointer-events-auto shrink-0">
             <button
               type="button"
-              onClick={() => setShowAlertsPopover((v) => !v)}
+              onClick={() => {
+                setShowAlertsPopover((v) => !v);
+                setShowFilterMenu(false);
+                setShowStagePopover(false);
+                setShowDiscoveryPopover(false);
+                setShowCalendarPopover(false);
+                setShowQuotesPopover(false);
+                setShowReclassifyMenu(false);
+              }}
               title="Centro de Alertas y Seguimiento"
-              className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 md:px-3 md:py-1.5 text-[14.5px] md:text-[13px] font-semibold transition-all duration-200 lg:rounded-lg lg:bg-slate-50 lg:hover:bg-slate-100 lg:border lg:border-slate-200/80 lg:shadow-none lg:ring-0 lg:backdrop-blur-none ${
+              className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 md:px-2.5 md:py-1.5 text-[14.5px] md:text-[12.5px] font-semibold whitespace-nowrap transition-all duration-200 lg:rounded-lg lg:bg-slate-50 lg:hover:bg-slate-100 lg:border lg:border-slate-200/80 lg:shadow-none lg:ring-0 lg:backdrop-blur-none ${
                 mobileListScrolled
-                  ? 'rounded-full bg-white/45 backdrop-blur-[6px] backdrop-saturate-[155%] border border-white/80 ring-1 ring-slate-900/[0.08] shadow-[0_8px_22px_rgba(15,23,42,0.12),inset_0_1.5px_1px_rgba(255,255,255,0.92)] text-slate-950'
-                  : 'rounded-full bg-white/48 backdrop-blur-[6px] backdrop-saturate-[155%] text-slate-900 border border-white/80 ring-1 ring-slate-900/[0.07] shadow-2xs hover:bg-white/65'
+                  ? 'rounded-full bg-white/45 max-lg:backdrop-blur-[6px] max-lg:backdrop-saturate-[155%] border border-white/80 ring-1 ring-slate-900/[0.08] shadow-[0_8px_22px_rgba(15,23,42,0.12),inset_0_1.5px_1px_rgba(255,255,255,0.92)] text-slate-950'
+                  : 'rounded-full bg-white/48 max-lg:backdrop-blur-[6px] max-lg:backdrop-saturate-[155%] text-slate-900 border border-white/80 ring-1 ring-slate-900/[0.07] shadow-2xs hover:bg-white/65'
               }`}
             >
               {alertCircles.total > 0 || bellRinging ? (
@@ -3889,10 +3898,13 @@ export const SupportChatCircles: React.FC = () => {
             {showAlertsPopover && (
               <>
                 <div
-                  className="fixed inset-0 bg-slate-900/35 md:bg-slate-900/15 backdrop-blur-[1px] z-[200] md:z-40"
+                  className="fixed inset-0 bg-slate-900/35 md:bg-slate-900/15 backdrop-blur-[1px] z-[190]"
                   onClick={() => setShowAlertsPopover(false)}
                 />
-                <div className="fixed inset-x-3 top-16 max-h-[calc(100dvh-5.5rem)] flex flex-col z-[210] md:inset-auto md:absolute md:right-0 md:top-full md:mt-2 md:w-[480px] md:max-w-[92vw] md:max-h-[82vh] md:z-50 bg-[#F4F6FA] border-2 border-indigo-200/90 ring-1 ring-slate-900/10 rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.24)] overflow-hidden">
+                <div
+                  data-testid="alerts-center-popover"
+                  className="fixed inset-x-3 top-16 max-h-[calc(100dvh-5.5rem)] flex flex-col z-[210] md:inset-auto md:absolute md:right-0 md:top-full md:mt-2 md:w-[480px] md:max-w-[92vw] md:max-h-[82vh] bg-[#F4F6FA] border-2 border-indigo-200/90 ring-1 ring-slate-900/10 rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.24)] overflow-hidden"
+                >
                   <div className="px-4 py-3 bg-[#EEF0FF] border-b border-indigo-200/80 flex items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-2xs shrink-0">
@@ -3977,7 +3989,48 @@ export const SupportChatCircles: React.FC = () => {
                   )}
 
                   <div className="flex-1 min-h-0 md:max-h-[420px] overflow-y-auto p-3 space-y-3 bg-[#F4F6FA]">
-                    {alertCircles.total === 0 ? (
+                    {activeEscalationEvents.length > 0 && alertAreaFilter !== 'ventas' && (
+                      <div className="space-y-1.5">
+                        <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>Soporte IA — Requiere Técnico ({activeEscalationEvents.length})</span>
+                        </p>
+                        {activeEscalationEvents.map((ev) => (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            onClick={() => {
+                              setShowAlertsPopover(false);
+                              const match = circles.find(
+                                (c) =>
+                                  c.activeTicket.id === ev.ticket_id ||
+                                  c.allClientTickets.some((t) => t.id === ev.ticket_id),
+                              );
+                              if (match) {
+                                handleSelectCircle(match);
+                              } else {
+                                setSelectedBuckets(['soporte']);
+                                setSpecialTray(null);
+                              }
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 bg-white hover:bg-rose-50/70 rounded-xl border border-rose-200 shadow-2xs flex items-start gap-2.5 transition"
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                              <AlertTriangle className="w-4 h-4" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[13px] font-bold text-slate-900 truncate">
+                                {ev.group_name || 'Grupo de Soporte'}
+                              </p>
+                              <p className="text-[12px] text-rose-800 line-clamp-2 mt-0.5">
+                                {ev.reason || 'Requiere revisión directa de un técnico'}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {alertCircles.total === 0 && activeEscalationEvents.length === 0 ? (
                       <div className="p-8 bg-white rounded-xl border border-slate-200/80 text-center space-y-1">
                         <CheckCircle2 className="w-6 h-6 text-slate-400 mx-auto" />
                         <p className="text-[15.5px] md:text-[13px] font-bold text-slate-800">Todo al día</p>
@@ -4173,7 +4226,7 @@ export const SupportChatCircles: React.FC = () => {
               <X className="w-3 h-3" />
             </button>
           ) : (
-            <span className="hidden md:inline-block px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200/70">
+            <span className="hidden lg:inline-block px-2 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap shrink-0">
               {roleChip}
             </span>
           )}
@@ -4238,9 +4291,9 @@ export const SupportChatCircles: React.FC = () => {
                 type="button"
                 onClick={openTeamAccessModal}
                 title="Configurar qué ven los Técnicos, los Vendedores y los Administradores"
-                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition whitespace-nowrap shrink-0"
               >
-                <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
                 <span>Accesos</span>
               </button>
               <button
@@ -4254,9 +4307,9 @@ export const SupportChatCircles: React.FC = () => {
                     verifyAndLoadAiConfig(false);
                   }
                 }}
-                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-700 border border-indigo-200/60 transition"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-semibold bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-700 border border-indigo-200/60 transition whitespace-nowrap shrink-0"
               >
-                <Sparkles className="w-4 h-4 text-indigo-600" />
+                <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
                 <span>IA</span>
                 {pendingResolvedCircles.length > 0 && (
                   <span
@@ -4295,7 +4348,7 @@ export const SupportChatCircles: React.FC = () => {
         {/* ── LEFT: chat list (Responsive on Tablet/Mobile + Collapsible on Desktop) ── */}
         <aside
           style={{ ['--left-w' as any]: `${leftPanelWidth}px` }}
-          className={`bg-white flex-col shrink-0 relative w-full lg:w-[var(--left-w)] pt-[60px] md:pt-12 lg:pt-0 ${
+          className={`bg-white flex-col shrink-0 relative lg:z-[30] w-full lg:w-[var(--left-w)] pt-[60px] md:pt-12 lg:pt-0 ${
             mobileChatOpen && activeCircle ? 'hidden' : 'flex'
           } ${leftListCollapsed ? 'lg:hidden' : 'lg:flex'}`}
         >
@@ -4333,7 +4386,15 @@ export const SupportChatCircles: React.FC = () => {
                 return (
                   <button
                     type="button"
-                    onClick={() => setShowFilterMenu((v) => !v)}
+                    onClick={() => {
+                      setShowFilterMenu((v) => !v);
+                      setShowAlertsPopover(false);
+                      setShowStagePopover(false);
+                      setShowDiscoveryPopover(false);
+                      setShowCalendarPopover(false);
+                      setShowQuotesPopover(false);
+                      setShowReclassifyMenu(false);
+                    }}
                     className={`px-3.5 py-3 md:px-2.5 md:py-1.5 rounded-2xl md:rounded-xl border text-[15px] md:text-[12.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition ${
                       mobileExtraFilterCount > 0
                         ? extraFilterCount > 0
@@ -4430,10 +4491,10 @@ export const SupportChatCircles: React.FC = () => {
                     onClick={() => setShowFilterMenu(false)}
                   />
                   <div
-                    className="hidden md:block fixed inset-0 z-[25]"
+                    className="hidden md:block fixed inset-0 z-[55]"
                     onClick={() => setShowFilterMenu(false)}
                   />
-                  <div className="fixed inset-x-0 bottom-0 h-[85dvh] max-h-[90dvh] z-[210] flex flex-col rounded-t-[28px] bg-white shadow-[0_-14px_44px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/5 animate-ios-sheet-up overflow-hidden md:inset-auto md:bottom-auto md:h-auto md:max-h-[78vh] md:absolute md:right-4 md:top-11 md:w-72 md:z-30 md:rounded-2xl md:border md:border-slate-200 md:shadow-xl md:animate-none">
+                  <div className="fixed inset-x-0 bottom-0 h-[85dvh] max-h-[90dvh] z-[210] flex flex-col rounded-t-[28px] bg-white shadow-[0_-14px_44px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/5 animate-ios-sheet-up overflow-hidden md:inset-auto md:bottom-auto md:h-auto md:max-h-[78vh] md:absolute md:right-4 md:top-11 md:w-72 md:z-[60] md:rounded-2xl md:border md:border-slate-200 md:shadow-xl md:animate-none">
                     {/* Grabber iOS */}
                     <div className="md:hidden pt-2.5 pb-1 flex justify-center shrink-0">
                       <span className="w-10 h-1.5 rounded-full bg-slate-300/90" />
@@ -5247,7 +5308,19 @@ export const SupportChatCircles: React.FC = () => {
             }`}
           >
             {/* Chat header (Fixed 60px Mobile Native Header & 1-Bar Desktop Header) */}
-            <div className="fixed top-0 left-0 right-0 lg:static z-30 h-[60px] md:h-auto bg-white border-b border-slate-200/70 px-3 sm:px-4 py-2 md:py-1.5 flex items-center justify-between gap-2 shrink-0">
+            <div className="fixed top-0 left-0 right-0 lg:relative lg:z-[20] z-30 h-[60px] md:h-auto bg-white border-b border-slate-200/70 px-3 sm:px-4 py-2 md:py-1.5 flex items-center justify-between gap-2 shrink-0">
+              {(showStagePopover || showDiscoveryPopover || showCalendarPopover || showQuotesPopover || showReclassifyMenu) && (
+                <div
+                  className="hidden md:block fixed inset-0 z-[35]"
+                  onClick={() => {
+                    setShowStagePopover(false);
+                    setShowDiscoveryPopover(false);
+                    setShowCalendarPopover(false);
+                    setShowQuotesPopover(false);
+                    setShowReclassifyMenu(false);
+                  }}
+                />
+              )}
               <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {/* Tablet / Mobile Back to List Button */}
                 <button
@@ -5503,6 +5576,7 @@ export const SupportChatCircles: React.FC = () => {
                             setShowDiscoveryPopover(false);
                             setShowCalendarPopover(false);
                             setShowQuotesPopover(false);
+                            setShowReclassifyMenu(false);
                           }}
                           title="Cambiar etapa del Lead (1 clic)"
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[12.5px] font-semibold border transition ${
@@ -5529,7 +5603,7 @@ export const SupportChatCircles: React.FC = () => {
                         </button>
 
                         {showStagePopover && (
-                          <div className="absolute right-0 top-full mt-1.5 w-52 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 p-1.5 space-y-0.5">
+                          <div className="absolute right-0 top-full mt-1.5 w-52 bg-white border border-slate-200 rounded-2xl shadow-xl z-[45] p-1.5 space-y-0.5">
                             <div className="px-2.5 py-1 flex items-center justify-between border-b border-slate-100 mb-0.5">
                               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                                 Etapa del Lead
@@ -5587,6 +5661,7 @@ export const SupportChatCircles: React.FC = () => {
                             setShowStagePopover(false);
                             setShowCalendarPopover(false);
                             setShowQuotesPopover(false);
+                            setShowReclassifyMenu(false);
                           }}
                           title="Enviar formulario de diagnóstico al prospecto o abrir las 7 preguntas del Método ARIAS"
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[12.5px] font-semibold border transition ${
@@ -5606,7 +5681,7 @@ export const SupportChatCircles: React.FC = () => {
                         </button>
 
                         {showDiscoveryPopover && (
-                          <div className="absolute right-0 top-full mt-1.5 w-84 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 p-3 space-y-2.5">
+                          <div className="absolute right-0 top-full mt-1.5 w-84 bg-white border border-slate-200 rounded-2xl shadow-xl z-[45] p-3 space-y-2.5">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                               <div>
                                 <p className="text-xs font-bold text-slate-900">Diagnóstico previo a cotizar</p>
@@ -5694,6 +5769,7 @@ export const SupportChatCircles: React.FC = () => {
                             setShowStagePopover(false);
                             setShowDiscoveryPopover(false);
                             setShowQuotesPopover(false);
+                            setShowReclassifyMenu(false);
                           }}
                           title="Agendar cita, demostración o seguimiento en el calendario sin salir del chat"
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[12.5px] font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition"
@@ -5704,7 +5780,7 @@ export const SupportChatCircles: React.FC = () => {
                         </button>
 
                         {showCalendarPopover && (
-                          <div className="absolute right-0 top-full mt-1.5 w-84 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 p-3 space-y-2">
+                          <div className="absolute right-0 top-full mt-1.5 w-84 bg-white border border-slate-200 rounded-2xl shadow-xl z-[45] p-3 space-y-2">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                               <div>
                                 <p className="text-xs font-bold text-slate-900">Calendario y Citas</p>
@@ -5795,6 +5871,7 @@ export const SupportChatCircles: React.FC = () => {
                               setShowStagePopover(false);
                               setShowDiscoveryPopover(false);
                               setShowCalendarPopover(false);
+                              setShowReclassifyMenu(false);
                             }}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[12.5px] font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition"
                           >
@@ -5803,7 +5880,7 @@ export const SupportChatCircles: React.FC = () => {
                             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
                           </button>
                           {showQuotesPopover && (
-                            <div className="absolute right-0 top-full mt-1.5 w-88 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 p-2.5 space-y-2">
+                            <div className="absolute right-0 top-full mt-1.5 w-88 bg-white border border-slate-200 rounded-2xl shadow-xl z-[45] p-2.5 space-y-2">
                               <div className="px-2 py-1 flex items-center justify-between border-b border-slate-100">
                                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                   Propuestas del contacto
@@ -5873,14 +5950,20 @@ export const SupportChatCircles: React.FC = () => {
                   <div className="relative hidden md:block">
                     <button
                       type="button"
-                      onClick={() => setShowReclassifyMenu((v) => !v)}
+                      onClick={() => {
+                        setShowReclassifyMenu((v) => !v);
+                        setShowStagePopover(false);
+                        setShowDiscoveryPopover(false);
+                        setShowCalendarPopover(false);
+                        setShowQuotesPopover(false);
+                      }}
                       title="Más opciones, vendedor y clasificación"
                       className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition"
                     >
                       <MoreHorizontal className="w-4 h-4 text-slate-500" />
                     </button>
                     {showReclassifyMenu && (
-                      <div className="absolute right-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 p-2 space-y-1">
+                      <div className="absolute right-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-[45] p-2 space-y-1">
                         <button
                           type="button"
                           onClick={() => {
@@ -6645,7 +6728,7 @@ export const SupportChatCircles: React.FC = () => {
             {/* Modal limpio de Causa Raíz (1 clic para escalar Bug/Parche a Jimmy) */}
             {showRootCausePopover && activeCircle.scope === 'soporte' && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-[1px] p-4"
+                className="fixed inset-0 z-[240] flex items-center justify-center bg-slate-900/30 backdrop-blur-[1px] p-4"
                 onClick={() => setShowRootCausePopover(false)}
               >
                 <div

@@ -411,4 +411,18 @@ test('Invariant 14: Support Group AI SaaS keeps strict multi-tenant RLS, OFF def
   assert.ok(circles.includes('Asistente IA Soporte'), 'SupportChatCircles must render Admin Asistente IA Soporte button');
   assert.ok(circles.includes('SupportAiCopilotBanner'), 'SupportChatCircles must render inline Copilot/Escalation banner');
   assert.ok(circles.includes('SaveSolutionModal'), 'SupportChatCircles must render 1-click SaveSolutionModal');
+  // Stacking-context regression guard: header & Alertas popover must strictly outrank chat pane header
+  assert.ok(
+    circles.includes('data-testid="support-chat-header"') && circles.includes('lg:relative lg:z-[80]'),
+    'SupportChatCircles top header must sit at lg:relative lg:z-[80] above chat pane header',
+  );
+  assert.ok(
+    circles.includes('data-testid="alerts-center-popover"') && circles.includes('z-[210]'),
+    'SupportChatCircles Alertas popover must render at z-[210] above all chat headers',
+  );
+  assert.equal(
+    circles.includes("bg-white/45 backdrop-blur-[6px] backdrop-saturate-[155%]"),
+    false,
+    'SupportChatCircles header must scope backdrop-saturate to max-lg: so desktop never traps popovers in a z-0 stacking context',
+  );
 });

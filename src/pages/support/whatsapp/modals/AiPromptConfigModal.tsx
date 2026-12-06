@@ -92,7 +92,7 @@ export const AiPromptConfigModal: React.FC<AiPromptConfigModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[240] bg-slate-900/50 flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl max-w-xl w-full p-6 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

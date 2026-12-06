@@ -29,7 +29,7 @@ export const TeamWaAccessModal: React.FC<TeamWaAccessModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[240] bg-slate-900/50 flex items-center justify-center p-4" onClick={onClose}>
       <div
         className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}

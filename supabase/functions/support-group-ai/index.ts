@@ -1309,6 +1309,7 @@ serve(async (req: Request) => {
         team: (teamRes?.data || []).map((m: any) => ({
           id: m.id,
           full_name: m.full_name || m.email || 'Usuario',
+          email: m.email || '',
           role: m.role || 'agent',
           phone: m.phone || '',
         })),

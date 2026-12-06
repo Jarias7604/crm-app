@@ -78,6 +78,16 @@ export const SupportAiConfigModal: React.FC<Props> = ({
     if (isOpen) setDraft(config);
   }, [isOpen, config]);
 
+  // Close cleanly on Escape key
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   // Group search inside Tab 1
   const [groupSearch, setGroupSearch] = useState('');
 
@@ -126,6 +136,24 @@ export const SupportAiConfigModal: React.FC<Props> = ({
     () => solutions.filter((s) => s.auto_approved).length,
     [solutions],
   );
+
+  const sortedTeam = useMemo(() => {
+    const nameCounts = new Map<string, number>();
+    for (const m of team) {
+      const k = (m.full_name || '').trim().toLowerCase();
+      nameCounts.set(k, (nameCounts.get(k) || 0) + 1);
+    }
+    return [...team]
+      .map((m) => ({
+        ...m,
+        hasPhone: Boolean(m.phone && m.phone.replace(/\D/g, '').length >= 8),
+        duplicateName: (nameCounts.get((m.full_name || '').trim().toLowerCase()) || 0) > 1,
+      }))
+      .sort((a, b) => {
+        if (a.hasPhone !== b.hasPhone) return a.hasPhone ? -1 : 1;
+        return a.full_name.localeCompare(b.full_name, 'es');
+      });
+  }, [team]);
 
   if (!isOpen) return null;
 
@@ -293,7 +321,7 @@ export const SupportAiConfigModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-3 md:p-5"
+      className="fixed inset-0 z-[240] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-3 md:p-5"
       onClick={onClose}
     >
       <div
@@ -1126,9 +1154,8 @@ export const SupportAiConfigModal: React.FC<Props> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {team.map((m) => {
+                  {sortedTeam.map((m) => {
                     const checked = draft.sla_notify_user_ids.includes(m.id);
-                    const hasPhone = Boolean(m.phone && m.phone.replace(/\D/g, '').length >= 8);
                     return (
                       <button
                         key={m.id}
@@ -1137,7 +1164,9 @@ export const SupportAiConfigModal: React.FC<Props> = ({
                         className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition ${
                           checked
                             ? 'bg-slate-50 border-[#0F2442]/45 text-slate-900'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50/70'
+                            : m.hasPhone
+                            ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50/70'
+                            : 'bg-slate-50/50 border-slate-200/70 text-slate-400 hover:bg-slate-50'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -1151,9 +1180,14 @@ export const SupportAiConfigModal: React.FC<Props> = ({
                             {checked && <Check className="w-2.5 h-2.5" />}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-[12.5px] font-medium truncate">{m.full_name}</p>
-                            <p className="text-[11px] text-slate-400 truncate">
-                              {hasPhone ? m.phone : 'Sin WhatsApp en Perfil'}
+                            <p className="text-[12.5px] font-medium truncate">
+                              {m.full_name}
+                              {m.duplicateName && m.email ? (
+                                <span className="text-[11px] font-normal text-slate-400"> · {m.email}</span>
+                              ) : null}
+                            </p>
+                            <p className={`text-[11px] truncate ${m.hasPhone ? 'text-emerald-700' : 'text-slate-400'}`}>
+                              {m.hasPhone ? m.phone : m.email ? `Sin WhatsApp · ${m.email}` : 'Sin WhatsApp en Perfil'}
                             </p>
                           </div>
                         </div>
@@ -1171,8 +1205,8 @@ export const SupportAiConfigModal: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Footer (visible on Mode & Alarm tabs) */}
-        {activeTab !== 'solutions' && (
+        {/* Footer (visible on Mode & Alarm tabs, or on Solutions tab whenever unsaved config exists) */}
+        {(activeTab !== 'solutions' || (hasUnsavedConfig && !editingSol)) && (
           <div className="px-6 py-3.5 border-t border-slate-200/80 bg-slate-50/60 flex items-center justify-between gap-3">
             <span className="text-[12px] text-slate-500">
               {hasUnsavedConfig ? 'Tienes cambios sin guardar.' : 'Todo sincronizado.'}
