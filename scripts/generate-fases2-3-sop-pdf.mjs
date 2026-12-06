@@ -47,6 +47,9 @@ function loadNewShot(name) {
 const m8 = loadShot('f23_08_seguimiento_auto_v18.png');
 const mV112Equipo = loadNewShot('shot_09_qualifier_equipo_alerts.png');
 const mV113AriIdentity = `data:image/png;base64,${fs.readFileSync('C:/Users/jaria/.gemini/antigravity/brain/cac313dd-dfa1-4cfd-8483-4e2e22081822/scratch/shots_support_ai_sop/shot_qualifier_ari_identity.png').toString('base64')}`;
+const SINWA_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/cac313dd-dfa1-4cfd-8483-4e2e22081822/scratch/shots_sin_wa';
+const mV114SinWaChat = `data:image/png;base64,${fs.readFileSync(path.join(SINWA_DIR, 'shot_sinwa_chat.png')).toString('base64')}`;
+const mV114SinWaLead = `data:image/png;base64,${fs.readFileSync(path.join(SINWA_DIR, 'shot_sinwa_lead.png')).toString('base64')}`;
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -211,7 +214,7 @@ const hdr = (code = 'SOP-COM-2026-03 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Gestión comercial / Versión 1.13 · Identidad de Especialista Dinámica (Ari) y Escalamiento Multi-Admin</span>
+    <span>Gestión comercial / Versión 1.14 · Sin WhatsApp – Llamar, Identidad Ari y Escalamiento Multi-Admin</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -229,7 +232,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <div class="kicker" style="margin-top:22px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-03</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.13 · Identidad de Especialista Dinámica (Ari · Cero IA/Bot en WhatsApp), Modo Consultivo SPIN y Escalamiento Nivel 1→2</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.14 · Sin WhatsApp – Llamar (nunca Erróneo automático), Identidad Dinámica Ari y Escalamiento Nivel 1→2</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">5 de diciembre de 2026</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">SaaS Multi-Empresa (aislado de Soporte Técnico)</td></tr>
         <tr><td class="kv-key">Estado inicial seguro</td><td class="kv-val">Motor APAGADO (is_enabled = false) · Modo Borrador</td></tr>
@@ -249,7 +252,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <p class="body-p" style="color:#475569;">Distribución prevista: Comercial, Supervisión operativa y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 13)}
+  ${ftr(1, 14)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO & FLOW -->
@@ -321,7 +324,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(2, 13)}
+  ${ftr(2, 14)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -358,7 +361,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(3, 13)}
+  ${ftr(3, 14)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN Y ACTIVACIÓN GRADUAL -->
@@ -390,7 +393,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <li><strong>04.</strong> Si el asesor interviene manualmente en cualquier chat, la IA se pausa sola; solo reactivarla con <em>Reactivar IA aquí</em> si se requiere retomar calificación.</li>
     </ul>
   </div>
-  ${ftr(4, 13)}
+  ${ftr(4, 14)}
 </section>
 
 <!-- PAGE 5: 04 / PROCEDIMIENTO VISUAL (Control Maestro & Prompts) -->
@@ -406,7 +409,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">01 ·</span> Abrir Calificador comercial, usar Control rápido y revisar Estado del flujo</div>
     <p class="body-p" style="margin-bottom:4px;">En <strong>Leads → Calificador IA</strong>, la vista <strong>Resumen</strong> muestra arriba la <strong>Banda Hero</strong> (gasto, vigilancia, demos y costo por lead), a la izquierda <strong>Control rápido</strong> con interruptores limpios y horario desplegable, y a la derecha el <strong>Estado del flujo</strong> en 4 pasos.</p>
-    <div class="shot-frame compact" style="overflow:visible;">
+    <div class="shot-frame compact" style="overflow:visible;width:79%;">
       <img src="${m1}" alt="Resumen minimalista Calificador comercial v1.11" />
       <div class="callout-box" style="left:21.8%;top:24.0%;width:73.8%;height:13.6%;"><span class="callout-tag">1. Banda Hero (Gasto + Resp. y Audios)</span></div>
       <div class="callout-box" style="left:88.8%;top:11.4%;width:7.0%;height:4.4%;"><span class="callout-tag">2. Guardar</span></div>
@@ -417,7 +420,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
 
     <div class="step-hdr" style="margin-top:2px;"><span class="num">02 ·</span> Configurar identidad del especialista en WhatsApp (Ari) y primer saludo sin “IA/bot”</div>
     <p class="body-p" style="margin-bottom:4px;">En <strong>Mensajes → Saludo y tono</strong>, cada empresa SaaS define el <strong>Nombre que ve el cliente</strong> (en Arias Defense: <strong>Ari</strong>) y su <strong>Cargo o rol</strong> (<em>especialista de atención</em>). El cliente nunca ve “Calificador IA” ni “bot” en su WhatsApp; solo si pregunta directo responde con transparencia elegante.</p>
-    <div class="shot-frame compact" style="overflow:visible;">
+    <div class="shot-frame compact" style="overflow:visible;width:79%;">
       <img src="${mV113AriIdentity}" alt="Identidad del especialista Ari y Primer saludo en Calificador comercial" />
       <div class="callout-box" style="left:21.8%;top:62.8%;width:73.2%;height:16.9%;"><span class="callout-tag">1. Identidad dinámica en WhatsApp (Ari)</span></div>
       <div class="callout-box" style="left:21.8%;top:81.8%;width:35.8%;height:17.5%;"><span class="callout-tag">2. Primer saludo ({asistente})</span></div>
@@ -425,7 +428,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 2. Identidad dinámica por empresa (<code>{asistente}</code> + <code>{cargo_asistente}</code>) y saludo humano en WhatsApp.</div>
   </div>
-  ${ftr(5, 13)}
+  ${ftr(5, 14)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Playbooks & Enrutamiento) -->
@@ -458,7 +461,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 4. Pestaña <code>Equipo</code> con edición/borrado rápido de WhatsApp por correo de usuario, enlace <code>Ir a Equipo</code> y SLA anti-fuga.</div>
   </div>
-  ${ftr(6, 13)}
+  ${ftr(6, 14)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Cola Sheets, Borradores & Simulador) -->
@@ -488,7 +491,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <strong>Abrir ficha completa en CRM:</strong> <code>https://ariascrm.com/leads?lead=&lt;UUID&gt;</code>
     </div>
   </div>
-  ${ftr(7, 13)}
+  ${ftr(7, 14)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Chat WhatsApp CRM) -->
@@ -511,7 +514,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <h3 class="sub-h">Comportamiento ante intervención humana y continuidad garantizada (v1.3)</h3>
     <p class="body-p">Al hacer clic en <strong>Pausar IA aquí</strong> o enviar cualquier texto/archivo manual, el ticket cambia internamente a <code>human_takeover</code> o <code>paused</code>, protegiendo al cliente contra respuestas cruzadas entre el bot y el vendedor. Mientras la IA siga activa, procesa respuestas de texto, mensajes recientes rescatados por Watchdog (&lt; 15 min), saludos automáticos de WhatsApp Business y notas de voz transcritas por Whisper, registrando su última traza en <code>ai_qualifier_last_diag</code>.</p>
   </div>
-  ${ftr(8, 13)}
+  ${ftr(8, 14)}
 </section>
 
 <!-- PAGE 9: 08 / SINCRONIZACIÓN BIDIRECCIONAL CHAT <-> LEAD -->
@@ -524,7 +527,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
 
     <p class="body-p">La tabla <code>leads.status</code> actúa como fuente única de verdad reforzada por trigger PostgreSQL, backend Edge (<code>update_lead_status</code> + <code>handleBridgeAck</code>) y pausa automática de IA al marcar <strong>Perdido</strong>, <strong>Erróneo</strong>, <strong>Cerrado</strong> o <strong>Cliente</strong>:</p>
     <ul class="rules-list" style="margin-bottom:6px;">
-      <li><strong>• Sin cuenta de WhatsApp (<code>exists:false</code>):</strong> Si el envío falla por número inexistente sin respuesta del cliente, el sistema marca automáticamente <code>Erróneo</code> en Chat y Lead y pausa el Calificador IA.</li>
+      <li><strong>• Sin cuenta de WhatsApp (<code>exists:false</code>):</strong> el lead <strong>conserva su etapa</strong> en Chat y Lead, recibe la etiqueta <em>Sin WhatsApp – Llamar</em> y se pausa el Calificador IA (ver sección 12). <code>Erróneo</code> solo lo marca un asesor.</li>
       <li><strong>• Cambio manual prevalece:</strong> Si un asesor cambia la etapa desde Chat (ej. a <code>Perdido</code>) o desde Ficha Lead, se guarda con override manual en ambos módulos sin revertirse.</li>
     </ul>
 
@@ -532,7 +535,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       <img src="${mSyncLead}" alt="Ficha Lead mostrando Estado del Embudo sincronizado en Erróneo" />
       <div class="callout-box" style="left:52.0%;top:65.6%;width:20.4%;height:7.2%;"><span class="callout-tag out-left">1. Mismo estado en Ficha Lead (Erróneo)</span></div>
     </div>
-    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 7a. Prospecto en <code>/leads</code> sincronizado automáticamente con el resultado real de entrega en WhatsApp.</div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:6px;">Figura 7a. Ejemplo: etapa <code>Erróneo</code> elegida por un asesor, reflejada igual en <code>/leads</code>.</div>
 
     <div class="shot-frame sync-shot">
       <img src="${mSyncChat}" alt="Chat WhatsApp mostrando Erróneo sincronizado e IA pausada" />
@@ -542,7 +545,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 7b. Vista en <code>/support/chat</code> coincidiendo al 100% con Ficha Lead y con el bot detenido.</div>
   </div>
-  ${ftr(9, 13)}
+  ${ftr(9, 14)}
 </section>
 
 <!-- PAGE 10: 09 / AGENDA INTELIGENTE Y CONTROL DE COSTOS IA -->
@@ -574,7 +577,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 8. Vista real de <code>/reports</code> mostrando métricas de embudo y el Card de Consumo Estimado OpenAI (USD) conectado a <code>ai_usage_logs</code>.</div>
   </div>
-  ${ftr(10, 13)}
+  ${ftr(10, 14)}
 </section>
 
 <!-- PAGE 11: 10 / SEGUIMIENTO AUTOMÁTICO Y CONTROL USD -->
@@ -608,7 +611,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
       </tbody>
     </table>
   </div>
-  ${ftr(11, 13)}
+  ${ftr(11, 14)}
 </section>
 
 <!-- PAGE 12: 11 / MODO CONSULTIVO ANTI-INSISTENCIA Y ESCALAMIENTO PROTEGIDO (V1.12) -->
@@ -640,14 +643,49 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:2px;">Figura 10. Vista real en producción (<code>1440×900</code>) de <code>Equipo</code> con regla Nivel 1 (sin duplicados), caja <em>Escalamiento por niveles</em> y switch opcional <em>Copiar a admins en todos los traspasos</em>.</div>
   </div>
-  ${ftr(12, 13)}
+  ${ftr(12, 14)}
 </section>
 
-<!-- PAGE 13: 12 / SUPERVISIÓN & PRIVACIDAD -->
+<!-- PAGE 13: 12 / SIN WHATSAPP – LLAMAR (V1.14) -->
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">12 / SUPERVISIÓN Y CONTROL DE CAMBIOS</div>
+    <div class="kicker">12 / NÚMEROS SIN WHATSAPP (V1.14)</div>
+    <h1 class="sec-h1" style="font-size:19px;">Sin WhatsApp – Llamar: el lead nunca se pierde</h1>
+    <p class="lead-p" style="margin-bottom:6px;">Si WhatsApp confirma que el número no tiene cuenta, el lead <strong>se queda en su etapa</strong> (no pasa a Erróneo). Ari se pausa, el chat lo explica con una nota del sistema y el asesor recibe aviso para llamar.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">10 ·</span> Atender un chat "Sin WhatsApp" en Chat WhatsApp</div>
+    <div class="shot-frame" style="width:74%;margin:4px auto 2px auto;overflow:visible;">
+      <img src="${mV114SinWaChat}" alt="Chat WhatsApp con etiqueta Sin WhatsApp, nota del sistema y aviso Llamar" />
+      <div class="callout-box" style="left:33.1%;top:21.4%;width:7.6%;height:3.2%;"><span class="callout-tag">1. Etiqueta en la lista</span></div>
+      <div class="callout-box" style="left:64.1%;top:6.3%;width:8.4%;height:4.1%;"><span class="callout-tag bottom">2. Etapa real (Prospecto)</span></div>
+      <div class="callout-box" style="left:47.9%;top:76.7%;width:50.2%;height:4.3%;"><span class="callout-tag">3. Nota automática del sistema</span></div>
+      <div class="callout-box" style="left:46.3%;top:89.4%;width:53.4%;height:10.3%;"><span class="callout-tag right">4. Botón Llamar (en lugar de escribir)</span></div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 11. Vista real en producción (<code>1440×900</code>): el chat conserva la etapa del lead, explica el motivo y ofrece llamar con 1 clic.</div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">11 ·</span> Ver la etiqueta en la ficha del lead</div>
+    <div class="shot-frame" style="width:74%;margin:4px auto 2px auto;overflow:visible;">
+      <img src="${mV114SinWaLead}" alt="Ficha Lead con etiqueta Sin WhatsApp – Llamar" />
+      <div class="callout-box" style="left:62.2%;top:65.7%;width:9.6%;height:3.5%;"><span class="callout-tag right">1. Etiqueta junto a la etapa</span></div>
+      <div class="callout-box" style="left:75.1%;top:69.5%;width:21.6%;height:8.6%;"><span class="callout-tag bottom right">2. Aviso bajo el teléfono</span></div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 12. Ficha del lead: misma etapa que el chat y etiqueta <em>Sin WhatsApp – Llamar</em>.</div>
+
+    <ul class="rules-list" style="margin:2px 0 0 0;">
+      <li><strong>• Aviso automático (1 sola vez):</strong> al dueño del lead; si no tiene, al respaldo SLA y administradores activos de la empresa (100% dinámico, por empresa).</li>
+      <li><strong>• Cero reenvíos:</strong> Ari no vuelve a escribir a ese número. Si luego un envío sí llega, la etiqueta se quita sola.</li>
+      <li><strong>• Erróneo solo es manual:</strong> úsalo únicamente si el dato es falso; Perdido, Cerrado y Cliente ahora se guardan siempre, aunque Ari esté activo.</li>
+    </ul>
+  </div>
+  ${ftr(13, 14)}
+</section>
+
+<!-- PAGE 14: 13 / SUPERVISIÓN & PRIVACIDAD -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">13 / SUPERVISIÓN Y CONTROL DE CAMBIOS</div>
     <h1 class="sec-h1">Lista de verificación, SLA y control documental</h1>
     <p class="lead-p">Auditoría semanal recomendada para gerencia y líderes comerciales.</p>
 
@@ -673,7 +711,8 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><th style="width:22%;">Versión / fecha</th><th style="width:52%;">Descripción</th><th style="width:26%;">Estado</th></tr>
       </thead>
       <tbody style="font-size:7.3px;line-height:1.12;">
-        <tr><td style="padding:2.3px 8px;">1.13 / 5 Dic. 2026</td><td style="padding:2.3px 8px;"><strong>Identidad Dinámica del Especialista en WhatsApp</strong> (<code>assistant_name</code> / <code>assistant_role_title</code>; en Arias Defense: <strong>Ari, especialista de atención</strong>): variables <code>{asistente}</code>, <code>{cargo_asistente}</code> y <code>{firma}</code> 100% editables por empresa SaaS; cero mención de &quot;Calificador IA&quot;/&quot;bot&quot; al cliente y transparencia elegante solo si preguntan directo.</td><td style="padding:2.3px 8px;">Vigente en producción</td></tr>
+        <tr><td style="padding:2.3px 8px;">1.14 / 5 Dic. 2026</td><td style="padding:2.3px 8px;"><strong>Sin WhatsApp – Llamar</strong>: un número sin cuenta de WhatsApp ya no marca Erróneo automático; el lead conserva su etapa (Chat = Lead), Ari se pausa, nota visible del sistema, botón Llamar y aviso único al dueño o respaldo SLA/admins. Corrección crítica: Perdido/Erróneo/Cerrado/Cliente se guardan siempre aunque Ari esté activo.</td><td style="padding:2.3px 8px;">Vigente en producción</td></tr>
+        <tr><td style="padding:2.3px 8px;">1.13 / 5 Dic. 2026</td><td style="padding:2.3px 8px;"><strong>Identidad Dinámica del Especialista en WhatsApp</strong> (<code>assistant_name</code> / <code>assistant_role_title</code>; en Arias Defense: <strong>Ari, especialista de atención</strong>): variables <code>{asistente}</code>, <code>{cargo_asistente}</code> y <code>{firma}</code> 100% editables por empresa SaaS; cero mención de &quot;Calificador IA&quot;/&quot;bot&quot; al cliente y transparencia elegante solo si preguntan directo.</td><td style="padding:2.3px 8px;">Versión previa</td></tr>
         <tr><td style="padding:2.3px 8px;">1.12 / 5 Dic. 2026</td><td style="padding:2.3px 8px;"><strong>Modo Consultivo Anti-Insistencia (SPIN/Sandler)</strong>, detección de video/socios/fricción, corta-circuito anti-spam de horarios, <strong>Escalamiento Dinámico por Niveles (Tier 1 → Tier 2)</strong> con switch <code>notify_admins_on_all_handoffs</code>, <code>max_turns</code> SLA, deduplicación WhatsApp/reglas y Branding Arias CRM (<code>#032D60</code> / <code>#0176D3</code>).</td><td style="padding:2.3px 8px;">Versión previa</td></tr>
         <tr><td style="padding:2.3px 8px;">1.11 / 28 Nov. 2026</td><td style="padding:2.3px 8px;">Contadores compactos bajo <strong>Gasto OpenAI (mes)</strong>: cantidad de respuestas Chat (<code>resp.</code>), Seguimientos y Audios Whisper (cantidad y minutos).</td><td style="padding:2.3px 8px;">Versión previa</td></tr>
         <tr><td style="padding:2.5px 8px;">1.10 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Controles inline <strong>Editar</strong> y <strong>Quitar</strong> teléfono WhatsApp en <strong>Equipo</strong> (con correo del asesor) + acceso <strong>Ir a Equipo</strong> (<code>/company/team</code>).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
@@ -683,8 +722,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
         <tr><td style="padding:2.5px 8px;">1.6 / 28 Nov. 2026</td><td style="padding:2.5px 8px;">Rediseño UX/UI ejecutivo de <code>/leads/calificador-ia</code> (<strong>Calificador comercial</strong>): cabecera limpia y Banda Hero.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
         <tr><td style="padding:2.5px 8px;">1.5 / 28 Nov. 2026</td><td style="padding:2.5px 8px;"><strong>Auto-Seguimiento IA Anti-Silencio</strong> (<code>pg_cron</code> 15 min), cadencia editable, prompt entrenable y simulador USD.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
         <tr><td style="padding:2.5px 8px;">1.4 / 27 Nov. 2026</td><td style="padding:2.5px 8px;">Agenda Google Calendar por asesor, prioridad Demos y registro real OpenAI/Whisper (<code>ai_usage_logs</code>).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:2.5px 8px;">1.3 / 27 Nov. 2026</td><td style="padding:2.5px 8px;">Continuidad Turnos 2–6: Watchdog (&lt;15m), notas de voz Whisper, autorespuestas y traza <code>ai_qualifier_last_diag</code>.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
-        <tr><td style="padding:2.5px 8px;">1.2 / Nov. 2026</td><td style="padding:2.5px 8px;">Sincronización bidireccional Chat WhatsApp ⇄ Lead Discovery (trigger SSOT PostgreSQL y pausa IA).</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
+        <tr><td style="padding:2.5px 8px;">1.2–1.3 / Nov. 2026</td><td style="padding:2.5px 8px;">Sincronización Chat WhatsApp ⇄ Lead (trigger SSOT) y continuidad Turnos 2–6: Watchdog, notas de voz Whisper y traza <code>ai_qualifier_last_diag</code>.</td><td style="padding:2.5px 8px;">Versión previa</td></tr>
         <tr><td style="padding:2.5px 8px;">1.0–1.1 / Nov. 2026</td><td style="padding:2.5px 8px;">SOP oficial Fases 2 y 3 con capturas reales y Cola por Lote de Google Sheets (Hoy/7d/Todos).</td><td style="padding:2.5px 8px;">Versión base</td></tr>
       </tbody>
     </table>
@@ -692,7 +730,7 @@ const html = `${commonHead('SOP-COM-2026-03 — Calificador IA 24/7, Auto-Demos 
     <div class="privacy-title">Control de privacidad</div>
     <p class="body-p" style="color:#475569;">Las capturas incorporadas son evidencia ilustrativa generada con datos demostrativos sanitizados. No se deben distribuir hojas ni registros reales de prospectos fuera de los canales autorizados de Arias Group.</p>
   </div>
-  ${ftr(13, 13)}
+  ${ftr(14, 14)}
 </section>
 
 </body>
