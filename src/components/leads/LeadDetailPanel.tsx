@@ -760,7 +760,19 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                     />
 
                                     <EnterpriseCardContent>
-                                        <EnterpriseField label="Estado del Embudo">
+                                        <EnterpriseField
+                                            label="Estado del Embudo"
+                                            actionBadge={
+                                                selectedLead.whatsapp_unreachable_at ? (
+                                                    <span
+                                                        title="WhatsApp confirmó que este número no tiene cuenta. La IA se pausó. Llama al cliente por teléfono."
+                                                        className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 whitespace-nowrap"
+                                                    >
+                                                        Sin WhatsApp – Llamar
+                                                    </span>
+                                                ) : undefined
+                                            }
+                                        >
                                             <CustomSelect
                                                 value={selectedLead.status}
                                                 onChange={(val) => handleUpdateLead({ status: val as LeadStatus })}
@@ -950,6 +962,11 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                                         className="h-8.5 pl-8 rounded-md border-slate-300 bg-white font-medium text-slate-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 text-xs shadow-2xs"
                                                     />
                                                 </div>
+                                                {selectedLead.whatsapp_unreachable_at && (
+                                                    <p className="mt-1 text-[10.5px] font-semibold text-amber-800">
+                                                        Sin WhatsApp – Llamar · WhatsApp confirmó que este número no tiene cuenta.
+                                                    </p>
+                                                )}
                                             </EnterpriseField>
 
                                             {/* Email */}

@@ -36,6 +36,7 @@ import {
   parseQualifierAiJson,
   renderFirstTouchMessage,
   resolveEscalationRecipientIds,
+  resolveNoWhatsAppRecipientIds,
   resolveWaSessionStateFromBridge,
   selectNextAdvisorFromRules,
   type AdvisorAlertEventType,
@@ -732,6 +733,7 @@ async function notifyAdvisors(
     demo_booked: `📅 Demo agendada (${input.demoSlotLabel || 'Meet'}): ${input.lead.name}`,
     sla_escalation: `⏱️ SLA sin respuesta (${input.advisorName || 'Asesor'}): ${input.lead.name}`,
     followup_exhausted: `🔔 Seguimiento IA completado (${input.lead.name}): requiere llamada`,
+    no_whatsapp: `📵 Sin WhatsApp — llamar por teléfono: ${input.lead.name}`,
   };
 
   let whatsappCount = 0;
@@ -2094,6 +2096,86 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, outbox_id: waRes.outboxId, to_phone: prof.phone, to_name: prof.full_name });
     }
 
+    // ── "Sin WhatsApp – Llamar" alert (internal only, fired by bridge ack on exists:false) ──
+    if (action === 'notify_no_whatsapp') {
+      if (!auth.isInternal || auth.isCronAnon) return json({ ok: false, error: 'Forbidden' }, 403);
+      const leadId = String(payload?.lead_id || '').trim();
+      const ticketId = String(payload?.ticket_id || '').trim();
+      if (!leadId) return json({ ok: false, error: 'lead_id requerido' }, 400);
+
+      const { data: lead } = await supabase
+        .from('leads')
+        .select('*')
+        .eq('id', leadId)
+        .eq('company_id', companyId)
+        .maybeSingle();
+      if (!lead) return json({ ok: false, error: 'Lead no encontrado' }, 404);
+
+      let ticketMeta: Record<string, any> = {};
+      if (ticketId) {
+        const { data: tRow } = await supabase
+          .from('tickets')
+          .select('id, metadata')
+          .eq('id', ticketId)
+          .eq('company_id', companyId)
+          .maybeSingle();
+        ticketMeta = (tRow?.metadata || {}) as Record<string, any>;
+        // Idempotent: never alert twice for the same chat.
+        if (ticketMeta.wa_no_account_notified_at) {
+          return json({ ok: true, skipped: 'already_notified' });
+        }
+      }
+
+      const { data: lastSess } = await supabase
+        .from('lead_qualifier_sessions')
+        .select('assigned_advisor_id')
+        .eq('company_id', companyId)
+        .eq('lead_id', leadId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const { data: admins } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('company_id', companyId)
+        .eq('is_active', true)
+        .in('role', ['company_admin', 'super_admin']);
+      const recipients = resolveNoWhatsAppRecipientIds({
+        leadAssignedTo: lead.assigned_to || null,
+        sessionAdvisorId: lastSess?.assigned_advisor_id || null,
+        slaBackupUserId: cfg.sla_backup_user_id,
+        companyAdminIds: (admins || []).map((a: any) => String(a.id)).filter(Boolean),
+      });
+
+      let productLabel: string | null = null;
+      if (lead.interested_product_id) {
+        const { data: pr } = await supabase
+          .from('lead_products')
+          .select('name')
+          .eq('id', lead.interested_product_id)
+          .maybeSingle();
+        productLabel = pr?.name || null;
+      }
+      const diagnostic = extractLeadDiagnostic(lead, productLabel);
+      const res = await notifyAdvisors(supabase, cfg, {
+        eventType: 'no_whatsapp',
+        lead,
+        diagnostic,
+        recipientIds: recipients,
+        summary: 'WhatsApp confirmó que este número no tiene cuenta. La IA se pausó. Llama al cliente por teléfono.',
+        actorUserId: null,
+      });
+
+      if (ticketId) {
+        await supabase
+          .from('tickets')
+          .update({ metadata: { ...ticketMeta, wa_no_account_notified_at: new Date().toISOString() } })
+          .eq('id', ticketId)
+          .eq('company_id', companyId);
+      }
+      return json({ ok: true, recipients: recipients.length, ...res });
+    }
+
 async function enrollSingleLead(
   supabase: any,
   cfg: NormalizedConfig,
@@ -2106,6 +2188,10 @@ async function enrollSingleLead(
   }
   if (!normalizeWaDigits(lead.phone)) {
     return { ok: true, skipped: true, reason: 'no_valid_phone', lead_id: lead.id };
+  }
+  if (lead.whatsapp_unreachable_at) {
+    // WhatsApp already confirmed this number has no account: never re-send, advisor must call.
+    return { ok: true, skipped: true, reason: 'sin_whatsapp_llamar', lead_id: lead.id };
   }
 
   let productLabel: string | null = null;

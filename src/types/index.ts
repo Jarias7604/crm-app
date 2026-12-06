@@ -114,6 +114,8 @@ export interface Lead {
     lost_at_stage?: string | null;
     lost_notes?: string | null;
     lost_date?: string | null;
+    /** WhatsApp confirmed (exists:false) that this phone has no WhatsApp account → "Sin WhatsApp – Llamar". */
+    whatsapp_unreachable_at?: string | null;
     internal_won_date?: string | null;
     industry?: string | null;
     contact_count?: number;

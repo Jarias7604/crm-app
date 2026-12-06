@@ -79,7 +79,15 @@ import type { Lead } from '../../types';
 import NewFollowUpModal from '../../components/NewFollowUpModal';
 import GoogleMeetScheduler from '../../components/GoogleMeetScheduler';
 import { CreateTicketFromChatModal } from './components/CreateTicketFromChatModal';
-import { resolveCircleLeadStatus, shouldPauseAiOnLeadStatus } from '../../lib/leadStatusSync';
+import {
+  resolveCircleLeadStatus,
+  shouldPauseAiOnLeadStatus,
+  isSinWhatsAppLlamar,
+  SIN_WHATSAPP_LABEL,
+  SIN_WHATSAPP_TOOLTIP,
+  formatPhoneForHumans,
+  buildTelHref,
+} from '../../lib/leadStatusSync';
 import { supabase } from '../../services/supabase';
 import { useAuth } from '../../auth/AuthProvider';
 import { cotizacionesService } from '../../services/cotizaciones';
@@ -224,6 +232,7 @@ export const SupportChatCircles: React.FC = () => {
   const [companyLeads, setCompanyLeads] = useState<TicketLead[]>([]);
   const [waGroups, setWaGroups] = useState<WaGroupRow[]>([]);
   const [nonWaTicketIds, setNonWaTicketIds] = useState<Set<string>>(() => new Set());
+  const [noWaComposerUnlocked, setNoWaComposerUnlocked] = useState<Record<string, boolean>>({});
   const [selectedCircleId, setSelectedCircleId] = useState<string | null>(() => {
     const stateCircleId = (location.state as any)?.waCircleId;
     if (stateCircleId) return String(stateCircleId);
@@ -1199,13 +1208,12 @@ export const SupportChatCircles: React.FC = () => {
       const hasManualOverride = Boolean(
         meta.wa_lead_status_override || activeMeta.wa_lead_status_override
       );
-      const isNonWaError =
-        !hasClientLine &&
-        lastFromNormalized !== 'client' &&
-        (metaLeadStatus === 'Erróneo' ||
-          Boolean(meta.wa_delivery_error || activeMeta.wa_delivery_error) ||
-          nonWaTicketIds.has(activeTicket.id) ||
-          nonWaTicketIds.has(latest.id));
+      const isNonWaError = isSinWhatsAppLlamar({
+        hasClientLine: hasClientLine || lastFromNormalized === 'client',
+        noAccountFlag: Boolean(meta.wa_no_account || activeMeta.wa_no_account),
+        deliveryError: String(meta.wa_delivery_error || activeMeta.wa_delivery_error || ''),
+        existsFalseDetected: nonWaTicketIds.has(activeTicket.id) || nonWaTicketIds.has(latest.id),
+      });
 
       const resolvedLeadStatus = resolveCircleLeadStatus({
         leadStatus: lead?.status,
@@ -1384,6 +1392,7 @@ export const SupportChatCircles: React.FC = () => {
         hoursSinceReactivation,
         hasActiveConversation,
         failedOutboxCount,
+        noWhatsApp: isNonWaError,
       });
     });
 
@@ -6426,7 +6435,14 @@ export const SupportChatCircles: React.FC = () => {
                                   <CheckCheck className="w-3.5 h-3.5 text-emerald-500" aria-label="Entregado a WhatsApp" />
                                 ) : b.delivery === 'error' ? (
                                   <span className="inline-flex items-center gap-1.5">
-                                    <span title={b.deliveryError || 'No se pudo enviar'} className="inline-flex items-center gap-0.5 text-xs font-bold text-rose-600">
+                                    <span
+                                      title={
+                                        isRetryableOutboxError(b.deliveryError)
+                                          ? 'No se pudo enviar por un problema de conexión. Pulsa Reintentar.'
+                                          : SIN_WHATSAPP_TOOLTIP
+                                      }
+                                      className="inline-flex items-center gap-0.5 text-xs font-bold text-rose-600"
+                                    >
                                       <AlertTriangle className="w-3 h-3" />{' '}
                                       {isRetryableOutboxError(b.deliveryError) ? 'No enviado' : 'Sin WhatsApp'}
                                     </span>
@@ -6830,6 +6846,40 @@ export const SupportChatCircles: React.FC = () => {
                   onEventUpdated={loadSupportAiState}
                 />
               )}
+              {canSend && activeCircle.noWhatsApp && !noWaComposerUnlocked[activeCircle.circleId] ? (
+                <div className="bg-amber-50 border-t border-amber-200 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-white border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
+                      <Phone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-amber-950 leading-tight">{SIN_WHATSAPP_LABEL}</p>
+                      <p className="text-xs text-amber-900/80 leading-snug">
+                        WhatsApp confirmó que {formatPhoneForHumans(activeCircle.phone) || 'este número'} no tiene cuenta. La IA está pausada.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {buildTelHref(activeCircle.phone) && (
+                      <a
+                        href={buildTelHref(activeCircle.phone)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2442] hover:bg-[#16325c] text-white text-xs font-bold transition whitespace-nowrap"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        Llamar {formatPhoneForHumans(activeCircle.phone)}
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setNoWaComposerUnlocked((prev) => ({ ...prev, [activeCircle.circleId]: true }))}
+                      title="Muestra la caja de texto (para notas internas o reintentar si el cliente ya activó WhatsApp)"
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-900 hover:bg-amber-100 transition whitespace-nowrap"
+                    >
+                      Escribir de todos modos
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <ChatComposer
                 ref={composerRef}
                 canSend={Boolean(canSend)}
@@ -6854,6 +6904,7 @@ export const SupportChatCircles: React.FC = () => {
                 }}
                 onNavigateTickets={() => navigate('/support/tickets')}
               />
+              )}
             </div>
           </main>
         ) : (

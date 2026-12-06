@@ -828,3 +828,29 @@ test('24. Dynamic multi-tenant specialist persona (Ari / custom brand name) neve
   assert.ok(idPrompt.includes('NUNCA menciones "IA"'));
   assert.ok(idPrompt.includes('ÚNICAMENTE si el prospecto te pregunta'));
 });
+
+test('25. Sin WhatsApp – Llamar: alert header + dynamic recipients (owner first, else SLA backup + admins)', () => {
+  const msg = mod.buildAdvisorWhatsAppAlert({
+    eventType: 'no_whatsapp',
+    lead: { id: 'lead-1', name: 'Miguel Perez', phone: '+50376606262' },
+    summary: 'WhatsApp confirmó que este número no tiene cuenta.',
+    crmBaseUrl: 'https://ariascrm.com',
+  });
+  assert.ok(msg.startsWith('📵 *LEAD SIN WHATSAPP — Llamar por teléfono*'));
+  assert.ok(msg.includes('+50376606262'));
+  assert.ok(msg.includes('https://ariascrm.com/leads?lead=lead-1'));
+
+  assert.deepEqual(
+    mod.resolveNoWhatsAppRecipientIds({ leadAssignedTo: 'owner', sessionAdvisorId: 'adv', slaBackupUserId: 'bk', companyAdminIds: ['a1'] }),
+    ['owner'],
+  );
+  assert.deepEqual(
+    mod.resolveNoWhatsAppRecipientIds({ leadAssignedTo: null, sessionAdvisorId: 'adv', slaBackupUserId: 'bk', companyAdminIds: ['a1'] }),
+    ['adv'],
+  );
+  assert.deepEqual(
+    mod.resolveNoWhatsAppRecipientIds({ leadAssignedTo: null, sessionAdvisorId: null, slaBackupUserId: 'bk', companyAdminIds: ['a1', 'bk', 'a2'] }),
+    ['bk', 'a1', 'a2'],
+  );
+  assert.deepEqual(mod.resolveNoWhatsAppRecipientIds({}), []);
+});

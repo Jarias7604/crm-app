@@ -1,5 +1,5 @@
 import { useState, useEffect, memo } from 'react';
-import { Users, Clock, Eye, Check, CheckCheck, Bot, Calendar, UserCheck, AlertTriangle } from 'lucide-react';
+import { Users, Clock, Eye, Check, CheckCheck, Bot, Calendar, UserCheck, AlertTriangle, PhoneCall } from 'lucide-react';
 import type { SupportCircle } from './types';
 import {
   initials,
@@ -129,6 +129,15 @@ export const CircleListRow = memo<CircleListRowProps>(({ circle, isSelected, unr
               >
                 <Bot className="w-2.5 h-2.5" />
                 Sugerencia
+              </span>
+            )}
+            {circle.noWhatsApp && !needsTech && (
+              <span
+                title="WhatsApp confirmó que este número no tiene cuenta. La IA se pausó. Llama al cliente por teléfono."
+                className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold leading-none shrink-0 whitespace-nowrap"
+              >
+                <PhoneCall className="w-2.5 h-2.5" />
+                Sin WhatsApp
               </span>
             )}
             {circle.scope === 'lead' && qualifierStatus === 'handed_off' && (

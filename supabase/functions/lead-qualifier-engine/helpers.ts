@@ -582,6 +582,25 @@ export function resolveEscalationRecipientIds(input: {
   return Array.from(new Set(includeTier2Now ? [...tier1, ...tier2] : tier1));
 }
 
+/**
+ * "Sin WhatsApp – Llamar" recipients (100% dynamic, multi-tenant):
+ * 1) Lead owner (leads.assigned_to) or the advisor assigned by the qualifier session.
+ * 2) If nobody owns the lead → SLA backup user + active company admins (same Tier 2 used by SLA).
+ */
+export function resolveNoWhatsAppRecipientIds(input: {
+  leadAssignedTo?: string | null;
+  sessionAdvisorId?: string | null;
+  slaBackupUserId?: string | null;
+  companyAdminIds?: string[] | null;
+}): string[] {
+  const owner = String(input.leadAssignedTo || input.sessionAdvisorId || '').trim();
+  if (owner) return [owner];
+  const tier2 = [input.slaBackupUserId || null, ...(Array.isArray(input.companyAdminIds) ? input.companyAdminIds : [])]
+    .map((id) => (id ? String(id).trim() : ''))
+    .filter(Boolean);
+  return Array.from(new Set(tier2));
+}
+
 function parseHhMm(hhmm: string | undefined, fallbackMinutes: number): number {
   const match = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return fallbackMinutes;
@@ -854,7 +873,8 @@ export type AdvisorAlertEventType =
   | 'friction_alert'
   | 'demo_booked'
   | 'sla_escalation'
-  | 'followup_exhausted';
+  | 'followup_exhausted'
+  | 'no_whatsapp';
 
 export function buildAdvisorWhatsAppAlert(input: {
   eventType: AdvisorAlertEventType;
@@ -885,6 +905,7 @@ export function buildAdvisorWhatsAppAlert(input: {
     demo_booked: '📅 *DEMO AGENDADA AUTOMÁTICAMENTE*',
     sla_escalation: `⏱️ *ALERTA SLA — Sin respuesta aún (${input.advisorName || 'Asesor'})*`,
     followup_exhausted: '🔔 *SEGUIMIENTO IA COMPLETADO — Requiere llamada directa*',
+    no_whatsapp: '📵 *LEAD SIN WHATSAPP — Llamar por teléfono*',
   };
 
   const leadLine = [input.lead.name, input.lead.company_name].filter(Boolean).join(' · ') || 'Prospecto';

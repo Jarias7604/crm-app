@@ -23,6 +23,15 @@ import {
   shouldDrainOutboxNow,
 } from './bridgeSafety.ts';
 import { cleanMeta } from './messageParsing.ts';
+import { buildQualifierInvokeHeaders } from './aiHelpers.ts';
+import {
+  NO_WHATSAPP_CLOSABLE_SESSION_STATUSES,
+  NO_WHATSAPP_SESSION_REASON,
+  buildNoWhatsAppSystemNote,
+  buildNoWhatsAppTicketMeta,
+  clearNoWhatsAppTicketMeta,
+  isExistsFalseError,
+} from './noWhatsApp.ts';
 
 // =============================================================================
 // Bridge (polled by the Evolution server) — every user value is base64-encoded
@@ -440,7 +449,7 @@ export async function handleBridgeAck(supabase: any, url: URL, payload: any): Pr
     .maybeSingle();
   if (!ob) return json({ ok: false, error: 'outbox item not found' }, 404);
 
-  if (!sentId && /"exists"\s*:\s*false/i.test(evoError) && ob.ticket_id) {
+  if (!sentId && isExistsFalseError(evoError) && ob.ticket_id) {
     try {
       const [{ data: inboundRows }, { data: sentRows }, { data: tRow }] = await Promise.all([
         supabase
@@ -466,50 +475,101 @@ export async function handleBridgeAck(supabase: any, url: URL, payload: any): Pr
       const hasInbound = Boolean(inboundRows && inboundRows.length > 0);
       const hasSent = Boolean(sentRows && sentRows.length > 0);
       if (tRow && !hasInbound && !hasSent) {
+        // "Sin WhatsApp – Llamar": the lead stays in its current stage (never auto-Erróneo).
+        // AI is paused, the session is closed, a visible internal note explains why and
+        // the owner (or SLA backup/admins) is alerted once to call by phone.
         const curMeta = cleanMeta(tRow.metadata || {});
-        if (curMeta.wa_lead_status_override !== true) {
-          await supabase
-            .from('tickets')
-            .update({
-              updated_at: nowIso,
-              metadata: {
-                ...curMeta,
-                wa_delivery_error: 'Sin cuenta de WhatsApp',
-                wa_lead_status: 'Erróneo',
-                ai_qualifier_active: false,
-                wa_attended_at: nowIso,
-              },
-            })
-            .eq('id', tRow.id);
+        const firstTime = curMeta.wa_no_account !== true;
+        await supabase
+          .from('tickets')
+          .update({ updated_at: nowIso, metadata: buildNoWhatsAppTicketMeta(curMeta, nowIso) })
+          .eq('id', tRow.id);
 
-          if (tRow.lead_id) {
-            const { data: ld } = await supabase
-              .from('leads')
-              .select('id, status')
-              .eq('id', tRow.lead_id)
-              .maybeSingle();
-            const curLeadStatus = String(ld?.status || '').trim();
-            if (ld && ['', 'Prospecto', 'Llamada fría', 'En Nutrición'].includes(curLeadStatus)) {
-              await supabase
-                .from('leads')
-                .update({ status: 'Erróneo', updated_at: nowIso })
-                .eq('id', ld.id);
-              await supabase
-                .from('lead_qualifier_sessions')
-                .update({
-                  status: 'closed_discarded',
-                  handoff_reason: 'Número sin cuenta de WhatsApp (exists:false)',
-                  handoff_at: nowIso,
+        if (firstTime) {
+          await supabase.from('ticket_comments').insert({
+            ticket_id: tRow.id,
+            company_id: tRow.company_id,
+            author_id: null,
+            body: buildNoWhatsAppSystemNote(ob.number),
+            is_internal: true,
+          });
+        }
+
+        if (tRow.lead_id) {
+          await supabase
+            .from('leads')
+            .update({ whatsapp_unreachable_at: curMeta.wa_no_account_at || nowIso })
+            .eq('id', tRow.lead_id)
+            .is('whatsapp_unreachable_at', null);
+          await supabase
+            .from('lead_qualifier_sessions')
+            .update({
+              status: 'closed_discarded',
+              handoff_reason: NO_WHATSAPP_SESSION_REASON,
+              handoff_at: nowIso,
+            })
+            .eq('company_id', tRow.company_id)
+            .eq('lead_id', tRow.lead_id)
+            .in('status', NO_WHATSAPP_CLOSABLE_SESSION_STATUSES);
+
+          if (firstTime) {
+            const qualBaseUrl = Deno.env.get('CRM_SUPABASE_URL') || Deno.env.get('SUPABASE_URL') || '';
+            const syncSecret = (Deno.env.get('SHEETS_SYNC_SECRET') || '').trim();
+            const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+            if (qualBaseUrl.startsWith('http') && (syncSecret || serviceKey)) {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 8000);
+              const notifyTask = fetch(`${qualBaseUrl}/functions/v1/lead-qualifier-engine`, {
+                method: 'POST',
+                headers: buildQualifierInvokeHeaders(syncSecret, serviceKey),
+                signal: controller.signal,
+                body: JSON.stringify({
+                  action: 'notify_no_whatsapp',
+                  company_id: tRow.company_id,
+                  lead_id: tRow.lead_id,
+                  ticket_id: tRow.id,
+                }),
+              })
+                .catch((notifyErr) => {
+                  console.warn('[handleBridgeAck] notify_no_whatsapp failed (non-blocking):', notifyErr);
                 })
-                .eq('company_id', tRow.company_id)
-                .eq('lead_id', ld.id)
-                .in('status', ['active', 'pending_first_touch', 'waiting_reply']);
+                .finally(() => clearTimeout(timer));
+              // Never slow down the bridge ack: run in background when the runtime allows it.
+              const edgeRuntime = (globalThis as any).EdgeRuntime;
+              if (edgeRuntime && typeof edgeRuntime.waitUntil === 'function') {
+                edgeRuntime.waitUntil(notifyTask);
+              } else {
+                await notifyTask;
+              }
             }
           }
         }
       }
     } catch (syncErr) {
-      console.warn('[handleBridgeAck] failed syncing Erróneo state:', syncErr);
+      console.warn('[handleBridgeAck] failed syncing Sin WhatsApp state:', syncErr);
+    }
+  }
+
+  // A real successful delivery proves the number has WhatsApp: clear any stale "Sin WhatsApp" flag.
+  if (sentId && ob.ticket_id) {
+    try {
+      const { data: okTicket } = await supabase
+        .from('tickets')
+        .select('id, lead_id, metadata')
+        .eq('id', ob.ticket_id)
+        .maybeSingle();
+      const okMeta = cleanMeta(okTicket?.metadata || {});
+      if (okTicket && okMeta.wa_no_account === true) {
+        await supabase
+          .from('tickets')
+          .update({ metadata: clearNoWhatsAppTicketMeta(okMeta) })
+          .eq('id', okTicket.id);
+        if (okTicket.lead_id) {
+          await supabase.from('leads').update({ whatsapp_unreachable_at: null }).eq('id', okTicket.lead_id);
+        }
+      }
+    } catch (clearErr) {
+      console.warn('[handleBridgeAck] failed clearing Sin WhatsApp flag:', clearErr);
     }
   }
 

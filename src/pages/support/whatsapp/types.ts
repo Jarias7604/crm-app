@@ -83,6 +83,8 @@ export interface SupportCircle {
   hoursSinceReactivation: number;
   hasActiveConversation: boolean;
   failedOutboxCount?: number;
+  /** WhatsApp confirmed the number has no account (exists:false) and the client never wrote: "Sin WhatsApp – Llamar". */
+  noWhatsApp?: boolean;
 }
 
 export interface LeadQuoteSummary {

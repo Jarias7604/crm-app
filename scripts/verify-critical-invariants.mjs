@@ -426,3 +426,38 @@ test('Invariant 14: Support Group AI SaaS keeps strict multi-tenant RLS, OFF def
     'SupportChatCircles header must scope backdrop-saturate to max-lg: so desktop never traps popovers in a z-0 stacking context',
   );
 });
+
+test('Invariant 15: "Sin WhatsApp – Llamar" never auto-marks Erróneo, keeps Chat = Lead, and closed_discarded stays allowed', () => {
+  const bridge = read('supabase/functions/evolution-whatsapp-webhook/bridge.ts');
+  const ackStart = bridge.indexOf('export async function handleBridgeAck');
+  const ackEnd = bridge.indexOf('export async function handleBridgeStatus');
+  assert.ok(ackStart > 0 && ackEnd > ackStart, 'handleBridgeAck must exist');
+  const ack = bridge.slice(ackStart, ackEnd);
+  assert.doesNotMatch(ack, /status:\s*'Err[oó]neo'/, 'bridge ack must NEVER set leads.status = Erróneo on exists:false');
+  assert.doesNotMatch(ack, /wa_lead_status:\s*'Err[oó]neo'/, 'bridge ack must NEVER force the chat stage to Erróneo');
+  assert.match(ack, /buildNoWhatsAppTicketMeta/);
+  assert.match(ack, /buildNoWhatsAppSystemNote/);
+  assert.match(ack, /notify_no_whatsapp/);
+  assert.match(ack, /clearNoWhatsAppTicketMeta/);
+
+  const mig = read('supabase/migrations/20261206010000_sin_whatsapp_llamar.sql');
+  assert.match(mig, /lead_qualifier_sessions_status_check[\s\S]*'closed_discarded'::text/);
+  for (const v of ['draft_pending', 'active', 'paused', 'handed_off', 'demo_booked', 'human_takeover', 'closed', 'max_turns']) {
+    assert.match(mig, new RegExp(`'${v}'::text`), `CHECK must keep existing value ${v}`);
+  }
+  assert.match(mig, /ADD COLUMN IF NOT EXISTS whatsapp_unreachable_at timestamptz/);
+
+  const sync = read('src/lib/leadStatusSync.ts');
+  assert.doesNotMatch(sync, /if \(input\.isNonWaError\)\s*\{\s*return 'Err[oó]neo'/, 'UI must not convert Sin WhatsApp into Erróneo');
+
+  const engine = read('supabase/functions/lead-qualifier-engine/index.ts');
+  assert.match(engine, /action === 'notify_no_whatsapp'/);
+  assert.match(engine, /if \(!auth\.isInternal \|\| auth\.isCronAnon\) return json\(\{ ok: false, error: 'Forbidden' \}, 403\)/);
+  assert.match(engine, /wa_no_account_notified_at/);
+  assert.match(engine, /reason: 'sin_whatsapp_llamar'/);
+
+  const chat = read('src/pages/support/SupportChatCircles.tsx');
+  assert.match(chat, /activeCircle\.noWhatsApp && !noWaComposerUnlocked/);
+  assert.match(chat, /SIN_WHATSAPP_TOOLTIP/);
+  assert.doesNotMatch(chat, /title=\{b\.deliveryError \|\| 'No se pudo enviar'\}/, 'never show raw Evolution JSON as tooltip');
+});

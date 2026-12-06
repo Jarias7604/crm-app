@@ -54,10 +54,39 @@ export function resolveCircleLeadStatus(input: {
         return lead || meta;
     }
 
-    // 3. Auto-detected WhatsApp delivery failure ("exists:false") on untouched early leads.
-    if (input.isNonWaError) {
-        return 'Erróneo';
-    }
-
+    // 3. "Sin WhatsApp" (exists:false) is NOT a stage: a number without WhatsApp can still be
+    // called, so the lead keeps its real stage and the UI shows the "Sin WhatsApp – Llamar" label.
+    // (isNonWaError is kept in the signature for backwards compatibility only.)
     return lead || meta;
 }
+
+/** True when WhatsApp confirmed the number has no account and the client never wrote back. */
+export function isSinWhatsAppLlamar(input: {
+    noAccountFlag?: boolean | null;
+    deliveryError?: string | null;
+    existsFalseDetected?: boolean | null;
+    hasClientLine: boolean;
+}): boolean {
+    if (input.hasClientLine) return false;
+    return Boolean(input.noAccountFlag || String(input.deliveryError || '').trim() || input.existsFalseDetected);
+}
+
+export const SIN_WHATSAPP_LABEL = 'Sin WhatsApp – Llamar';
+
+/** "50376606262" / "+503 7660 6262" -> "+503 7660-6262"; other countries -> "+<digits>". */
+export function formatPhoneForHumans(raw?: string | null): string {
+    const d = String(raw || '').split('@')[0].replace(/\D/g, '');
+    if (!d) return '';
+    if (d.length === 11 && d.startsWith('503')) return `+503 ${d.slice(3, 7)}-${d.slice(7)}`;
+    if (d.length === 8) return `${d.slice(0, 4)}-${d.slice(4)}`;
+    return `+${d}`;
+}
+
+/** tel: href (keeps the number exactly as stored; adds "+" only when it already has a country code). */
+export function buildTelHref(raw?: string | null): string {
+    const d = String(raw || '').split('@')[0].replace(/\D/g, '');
+    if (!d) return '';
+    return d.length > 8 ? `tel:+${d}` : `tel:${d}`;
+}
+export const SIN_WHATSAPP_TOOLTIP =
+    'WhatsApp confirmó que este número no tiene cuenta. La IA se pausó. Llama al cliente por teléfono.';
