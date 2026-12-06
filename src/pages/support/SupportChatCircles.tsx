@@ -3828,7 +3828,7 @@ export const SupportChatCircles: React.FC = () => {
                 : 'Jimmy'}
             </strong>
           </span>
-          <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap shrink-0">
+          <span className="hidden min-[1400px]:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap shrink-0">
             <Phone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
             +503 7971-8911
           </span>
@@ -3903,7 +3903,7 @@ export const SupportChatCircles: React.FC = () => {
                 />
                 <div
                   data-testid="alerts-center-popover"
-                  className="fixed inset-x-3 top-16 max-h-[calc(100dvh-5.5rem)] flex flex-col z-[210] md:inset-auto md:absolute md:right-0 md:top-full md:mt-2 md:w-[480px] md:max-w-[92vw] md:max-h-[82vh] bg-[#F4F6FA] border-2 border-indigo-200/90 ring-1 ring-slate-900/10 rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.24)] overflow-hidden"
+                  className="fixed inset-x-3 top-16 max-h-[calc(100dvh-5.5rem)] flex flex-col z-[210] md:inset-x-auto md:right-4 md:top-[56px] md:w-[480px] md:max-w-[calc(100vw-2rem)] md:max-h-[82vh] bg-[#F4F6FA] border-2 border-indigo-200/90 ring-1 ring-slate-900/10 rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.24)] overflow-hidden"
                 >
                   <div className="px-4 py-3 bg-[#EEF0FF] border-b border-indigo-200/80 flex items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
@@ -4226,7 +4226,7 @@ export const SupportChatCircles: React.FC = () => {
               <X className="w-3 h-3" />
             </button>
           ) : (
-            <span className="hidden lg:inline-block px-2 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap shrink-0">
+            <span className="hidden min-[1360px]:inline-block px-2 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap shrink-0">
               {roleChip}
             </span>
           )}
