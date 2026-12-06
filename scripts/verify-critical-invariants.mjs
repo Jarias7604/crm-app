@@ -411,14 +411,20 @@ test('Invariant 14: Support Group AI SaaS keeps strict multi-tenant RLS, OFF def
   assert.ok(circles.includes('Asistente IA Soporte'), 'SupportChatCircles must render Admin Asistente IA Soporte button');
   assert.ok(circles.includes('SupportAiCopilotBanner'), 'SupportChatCircles must render inline Copilot/Escalation banner');
   assert.ok(circles.includes('SaveSolutionModal'), 'SupportChatCircles must render 1-click SaveSolutionModal');
-  // Stacking-context regression guard: header & Alertas popover must strictly outrank chat pane header
+  // Stacking-context regression guard:
+  //   - Top header sits at lg:relative lg:z-[40] (above chat list z-[30] & chat pane z-[20],
+  //     strictly BELOW desktop Sidebar z-50 so the collapse '<' button & tooltips are NEVER clipped).
+  //   - Alertas popover renders via createPortal(..., document.body) at z-[210] so it is never trapped
+  //     inside the header stacking context and floats cleanly above Sidebar, header, and chat panes.
   assert.ok(
-    circles.includes('data-testid="support-chat-header"') && circles.includes('lg:relative lg:z-[80]'),
-    'SupportChatCircles top header must sit at lg:relative lg:z-[80] above chat pane header',
+    circles.includes('data-testid="support-chat-header"') && circles.includes('lg:relative lg:z-[40]'),
+    'SupportChatCircles top header must sit at lg:relative lg:z-[40] (above chat panes, below Sidebar z-50)',
   );
   assert.ok(
-    circles.includes('data-testid="alerts-center-popover"') && circles.includes('z-[210]'),
-    'SupportChatCircles Alertas popover must render at z-[210] above all chat headers',
+    circles.includes('data-testid="alerts-center-popover"') &&
+      circles.includes('z-[210]') &&
+      circles.includes('createPortal('),
+    'SupportChatCircles Alertas popover must render via createPortal at z-[210] above Sidebar and all chat headers',
   );
   assert.equal(
     circles.includes("bg-white/45 backdrop-blur-[6px] backdrop-saturate-[155%]"),

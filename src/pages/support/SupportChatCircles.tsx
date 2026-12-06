@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import {
   Search,
@@ -3811,7 +3812,7 @@ export const SupportChatCircles: React.FC = () => {
       {/* ── TOP HEADER (Fixed on mobile list scroll; hidden on mobile when inside an active chat) ── */}
       <header
         data-testid="support-chat-header"
-        className={`fixed top-0 left-0 right-0 lg:relative lg:z-[80] lg:h-12 lg:bg-white lg:bg-none lg:border-b lg:border-slate-200/80 lg:shadow-none lg:pointer-events-auto px-4 md:px-5 items-center justify-between gap-2 shrink-0 z-[80] transition-all duration-200 ${
+        className={`fixed top-0 left-0 right-0 lg:relative lg:z-[40] lg:h-12 lg:bg-white lg:bg-none lg:border-b lg:border-slate-200/80 lg:shadow-none lg:pointer-events-auto px-4 md:px-5 lg:pl-6 items-center justify-between gap-2 shrink-0 z-[40] transition-all duration-200 ${
           mobileChatOpen && activeCircle ? 'hidden lg:flex' : 'flex'
         } ${
           mobileListScrolled
@@ -3904,7 +3905,7 @@ export const SupportChatCircles: React.FC = () => {
               )}
             </button>
 
-            {showAlertsPopover && (
+            {showAlertsPopover && typeof document !== 'undefined' && createPortal(
               <>
                 <div
                   className="fixed inset-0 bg-slate-900/35 md:bg-slate-900/15 backdrop-blur-[1px] z-[190]"
@@ -4212,7 +4213,8 @@ export const SupportChatCircles: React.FC = () => {
                     )}
                   </div>
                 </div>
-              </>
+              </>,
+              document.body,
             )}
           </div>
 
@@ -4361,7 +4363,7 @@ export const SupportChatCircles: React.FC = () => {
             mobileChatOpen && activeCircle ? 'hidden' : 'flex'
           } ${leftListCollapsed ? 'lg:hidden' : 'lg:flex'}`}
         >
-          <div className="px-4 pt-3.5 pb-3 md:px-3.5 md:pt-2.5 md:pb-1.5 border-b border-slate-100 space-y-3 md:space-y-1.5 relative">
+          <div className="px-4 pt-3.5 pb-3 md:px-3.5 lg:pl-5 md:pt-2.5 md:pb-1.5 border-b border-slate-100 space-y-3 md:space-y-1.5 relative">
             <div className="flex items-center gap-2 md:gap-1.5">
               <div className="relative flex-1">
                 <Search className="w-5 h-5 md:w-4 md:h-4 text-slate-400 absolute left-3.5 md:left-3 top-1/2 -translate-y-1/2" />
