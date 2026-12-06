@@ -554,6 +554,8 @@ export default function LeadQualifierConfig() {
             name: 'Carlos Mendoza',
             companyName: 'Distribuidora Centro S.A.',
             painText: pb?.label || 'Inventarios y productos',
+            assistantName: config.assistant_name,
+            assistantRoleTitle: config.assistant_role_title,
         });
     }, [config]);
 
@@ -1597,36 +1599,82 @@ export default function LeadQualifierConfig() {
                     </div>
 
                     {messagesSubTab === 'prompts' && (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                            <div className="bg-white border border-slate-200/75 rounded-2xl p-6 space-y-4">
+                        <div className="space-y-5">
+                            <div className="bg-white border border-slate-200/75 rounded-2xl p-5 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h2 className="text-sm font-semibold text-slate-900">Primer saludo</h2>
-                                    <span className="text-[11px] text-slate-400">
-                                        {'{nombre}'}, {'{empresa}'}, {'{dolor}'}
+                                    <div>
+                                        <h2 className="text-sm font-semibold text-slate-900">
+                                            Identidad del especialista en WhatsApp
+                                        </h2>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            El cliente nunca ve “Calificador IA” ni “bot” en su WhatsApp; solo ve este nombre y rol humano.
+                                        </p>
+                                    </div>
+                                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold">
+                                        100% personalizable por empresa
                                     </span>
                                 </div>
-                                <textarea
-                                    rows={5}
-                                    value={config.first_touch_template}
-                                    onChange={(e) => setConfig({ ...config, first_touch_template: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
-                                />
-                                <div className="rounded-xl bg-[#F5F8FD] border border-slate-200/80 p-3.5 space-y-1">
-                                    <div className="text-[11px] font-medium text-slate-500">Vista previa</div>
-                                    <pre className="text-xs text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">
-                                        {firstTouchPreview}
-                                    </pre>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                    <div>
+                                        <label className="block text-[11.5px] font-medium text-slate-600 mb-1">
+                                            Nombre que ve el cliente
+                                        </label>
+                                        <input
+                                            type="text"
+                                            maxLength={40}
+                                            value={config.assistant_name}
+                                            onChange={(e) => setConfig({ ...config, assistant_name: e.target.value })}
+                                            placeholder="Ej: Ari, Sofía, Mateo"
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-900 font-medium focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11.5px] font-medium text-slate-600 mb-1">
+                                            Cargo o rol en el saludo
+                                        </label>
+                                        <input
+                                            type="text"
+                                            maxLength={80}
+                                            value={config.assistant_role_title}
+                                            onChange={(e) => setConfig({ ...config, assistant_role_title: e.target.value })}
+                                            placeholder="Ej: especialista de atención"
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-900 font-medium focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
+                                        />
+                                    </div>
                                 </div>
                             </div>
 
-                            <div className="bg-white border border-slate-200/75 rounded-2xl p-6 space-y-3">
-                                <h2 className="text-sm font-semibold text-slate-900">Instrucciones generales</h2>
-                                <textarea
-                                    rows={12}
-                                    value={config.system_prompt}
-                                    onChange={(e) => setConfig({ ...config, system_prompt: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
-                                />
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                                <div className="bg-white border border-slate-200/75 rounded-2xl p-6 space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h2 className="text-sm font-semibold text-slate-900">Primer saludo</h2>
+                                        <span className="text-[11px] text-slate-400">
+                                            {'{nombre}'}, {'{asistente}'}, {'{cargo_asistente}'}, {'{firma}'}, {'{empresa}'}, {'{dolor}'}
+                                        </span>
+                                    </div>
+                                    <textarea
+                                        rows={5}
+                                        value={config.first_touch_template}
+                                        onChange={(e) => setConfig({ ...config, first_touch_template: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
+                                    />
+                                    <div className="rounded-xl bg-[#F5F8FD] border border-slate-200/80 p-3.5 space-y-1">
+                                        <div className="text-[11px] font-medium text-slate-500">Vista previa real en WhatsApp del cliente</div>
+                                        <pre className="text-xs text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">
+                                            {firstTouchPreview}
+                                        </pre>
+                                    </div>
+                                </div>
+
+                                <div className="bg-white border border-slate-200/75 rounded-2xl p-6 space-y-3">
+                                    <h2 className="text-sm font-semibold text-slate-900">Instrucciones generales</h2>
+                                    <textarea
+                                        rows={12}
+                                        value={config.system_prompt}
+                                        onChange={(e) => setConfig({ ...config, system_prompt: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-[#0176D3]/15 focus:border-[#0176D3] outline-none"
+                                    />
+                                </div>
                             </div>
                         </div>
                     )}

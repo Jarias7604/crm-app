@@ -318,3 +318,10 @@ test('10. Structural checks: Edge Function, UI components, and migration keep mu
   assert.ok(modal.includes('Extraer del historial'), 'Solutions tab must include Extraer del historial button');
   assert.ok(audio.includes('playSupportDispatchAlarm'), 'Web Audio dispatch alarm helper must exist');
 });
+
+test('11. Dynamic specialist persona name in Support Group AI defaults to Ari and allows custom per-company name', () => {
+  const defCfg = buildDefaultSupportAiConfig('comp-saas');
+  assert.equal(defCfg.assistant_name, 'Ari');
+  const patch = clampSupportAiConfigPatch({ assistant_name: '  Mateo  ' });
+  assert.equal(patch.assistant_name, 'Mateo');
+});

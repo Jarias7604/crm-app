@@ -7304,6 +7304,7 @@ export const SupportChatCircles: React.FC = () => {
             supportAiConfig || {
               company_id: profile?.company_id || '',
               mode: 'off',
+              assistant_name: 'Ari',
               confidence_threshold: 0.85,
               group_scope: 'all_client_groups',
               selected_group_jids: [],

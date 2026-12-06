@@ -22,6 +22,7 @@ export interface SupportAiMediaItem {
 export interface SupportAiConfig {
   company_id: string;
   mode: SupportAiMode;
+  assistant_name: string;
   confidence_threshold: number;
   group_scope: SupportAiGroupScope;
   selected_group_jids: string[];

@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
+  SUPPORT_AI_DEFAULT_ASSISTANT_NAME,
   SUPPORT_AI_DEFAULT_CONFIDENCE_THRESHOLD,
   SUPPORT_AI_GROUP_COOLDOWN_MS,
   SUPPORT_AI_MAX_AUTO_PER_HOUR_CAP,
@@ -160,6 +161,7 @@ async function loadCompanyConfig(supabase: any, companyId: string): Promise<Supp
   return {
     company_id: companyId,
     mode: data.mode === 'copilot' || data.mode === 'auto' ? data.mode : 'off',
+    assistant_name: String(data.assistant_name || '').trim().slice(0, 40) || SUPPORT_AI_DEFAULT_ASSISTANT_NAME,
     confidence_threshold: Number(data.confidence_threshold ?? SUPPORT_AI_DEFAULT_CONFIDENCE_THRESHOLD),
     group_scope: data.group_scope === 'selected' ? 'selected' : 'all_client_groups',
     selected_group_jids: Array.isArray(data.selected_group_jids) ? data.selected_group_jids : [],
@@ -411,6 +413,7 @@ async function enqueueSupportReplyToGroup(params: {
 
 async function classifyMessageWithOpenAi(params: {
   openAiKey: string;
+  assistantName: string;
   groupName: string;
   senderName: string;
   messageText: string;
@@ -447,14 +450,15 @@ async function classifyMessageWithOpenAi(params: {
     tiene_imagenes_o_guia: (s.media_items || []).length > 0,
   }));
 
+  const safeName = String(params.assistantName || SUPPORT_AI_DEFAULT_ASSISTANT_NAME).trim() || SUPPORT_AI_DEFAULT_ASSISTANT_NAME;
   const systemPrompt = [
-    'Eres un clasificador estricto de soporte técnico por grupos de WhatsApp para empresas SaaS.',
+    `Eres ${safeName}, especialista de soporte técnico en grupos de WhatsApp.`,
     'Tu trabajo es comparar el mensaje del cliente (y su captura de pantalla si existe) SOLO contra el catálogo de soluciones aprobadas de la empresa.',
     'REGLAS DE ORO:',
     '1. NUNCA inventes soluciones técnicas que no estén en el catálogo.',
     '2. Si el problema es nuevo, ambiguo, confuso, requiere revisión de base de datos/servidor, o el cliente está molesto, devuelve matched_solution_id = null, needs_human = true y confidence <= 0.45.',
     '3. Solo asigna confidence >= 0.85 si estás muy seguro de que el problema coincide directamente con UNA solución del catálogo.',
-    '4. Si coincide, redacta custom_reply en español claro, cordial y corto basado fielmente en respuesta_base (sin inventar pasos).',
+    `4. Si coincide, redacta custom_reply en español claro, humano, cordial y corto basado fielmente en respuesta_base (sin inventar pasos). NUNCA menciones "IA", "bot" ni "asistente virtual"; preséntate naturalmente como ${safeName} si saludas.`,
     '5. Devuelve SIEMPRE JSON exacto con: {"matched_solution_id": string|null, "confidence": number (0 a 1), "needs_human": boolean, "reason": string corto en español claro para el técnico, "custom_reply": string}.',
   ].join('\n');
 
@@ -665,6 +669,7 @@ async function handleEvaluateInbound(supabase: any, body: any): Promise<Response
     const openAiKey = await loadOpenAiKey(supabase, companyId);
     const aiRes = await classifyMessageWithOpenAi({
       openAiKey,
+      assistantName: config.assistant_name,
       groupName,
       senderName,
       messageText,

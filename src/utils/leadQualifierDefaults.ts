@@ -1,4 +1,6 @@
 import {
+    DEFAULT_ASSISTANT_NAME,
+    DEFAULT_ASSISTANT_ROLE_TITLE,
     DEFAULT_BUSINESS_HOURS,
     DEFAULT_FIRST_TOUCH_TEMPLATE,
     DEFAULT_FOLLOWUP_DELAYS_HOURS,
@@ -23,6 +25,8 @@ import {
 export type { PainPlaybook, BusinessHoursConfig, DemoSlot, RoutingRuleLike };
 
 export {
+    DEFAULT_ASSISTANT_NAME,
+    DEFAULT_ASSISTANT_ROLE_TITLE,
     DEFAULT_BUSINESS_HOURS,
     DEFAULT_FIRST_TOUCH_TEMPLATE,
     DEFAULT_FOLLOWUP_DELAYS_HOURS,
@@ -50,6 +54,8 @@ export interface LeadQualifierConfig {
     max_ai_turns: number;
     timezone: string;
     business_hours: BusinessHoursConfig;
+    assistant_name: string;
+    assistant_role_title: string;
     system_prompt: string;
     first_touch_template: string;
     handoff_reply_business_hours: string;
@@ -138,6 +144,8 @@ export function buildDefaultQualifierConfig(companyId: string): LeadQualifierCon
         max_ai_turns: 6,
         timezone: DEFAULT_TZ,
         business_hours: { ...DEFAULT_BUSINESS_HOURS },
+        assistant_name: DEFAULT_ASSISTANT_NAME,
+        assistant_role_title: DEFAULT_ASSISTANT_ROLE_TITLE,
         system_prompt: DEFAULT_QUALIFIER_SYSTEM_PROMPT,
         first_touch_template: DEFAULT_FIRST_TOUCH_TEMPLATE,
         handoff_reply_business_hours: DEFAULT_HANDOFF_BUSINESS_REPLY,

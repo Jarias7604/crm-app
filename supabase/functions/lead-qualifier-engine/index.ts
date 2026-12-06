@@ -1,5 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
+  DEFAULT_ASSISTANT_NAME,
+  DEFAULT_ASSISTANT_ROLE_TITLE,
   DEFAULT_BUSINESS_HOURS,
   DEFAULT_FIRST_TOUCH_TEMPLATE,
   DEFAULT_FOLLOWUP_DELAYS_HOURS,
@@ -12,7 +14,9 @@ import {
   DEFAULT_TZ,
   SILENT_FOLLOWUP_MAX_PER_RUN,
   buildAdvisorWhatsAppAlert,
+  buildAssistantIdentityInstruction,
   buildConsultativeEscalationReply,
+  sanitizeCompanyBrandName,
   calculateOpenAiCostUsd,
   countPreviousSlotOffers,
   detectAsyncMaterialOrFrictionIntent,
@@ -181,6 +185,9 @@ interface NormalizedConfig {
   max_ai_turns: number;
   timezone: string;
   business_hours: BusinessHoursConfig;
+  assistant_name: string;
+  assistant_role_title: string;
+  company_brand_name: string;
   system_prompt: string;
   first_touch_template: string;
   handoff_reply_business_hours: string;
@@ -211,13 +218,21 @@ interface NormalizedConfig {
 }
 
 async function loadCompanyConfig(supabase: any, companyId: string): Promise<NormalizedConfig> {
-  const { data } = await supabase
-    .from('lead_qualifier_configs')
-    .select('*')
-    .eq('company_id', companyId)
-    .maybeSingle();
+  const [{ data }, { data: compRow }] = await Promise.all([
+    supabase
+      .from('lead_qualifier_configs')
+      .select('*')
+      .eq('company_id', companyId)
+      .maybeSingle(),
+    supabase
+      .from('companies')
+      .select('name')
+      .eq('id', companyId)
+      .maybeSingle(),
+  ]);
 
   const maxFollowupAttempts = Math.max(1, Math.min(6, Number(data?.followup_max_attempts) || 3));
+  const companyBrandName = sanitizeCompanyBrandName(compRow?.name);
 
   return {
     company_id: companyId,
@@ -234,6 +249,10 @@ async function loadCompanyConfig(supabase: any, companyId: string): Promise<Norm
       ...DEFAULT_BUSINESS_HOURS,
       ...(data?.business_hours && typeof data.business_hours === 'object' ? data.business_hours : {}),
     },
+    assistant_name: String(data?.assistant_name || '').trim().slice(0, 40) || DEFAULT_ASSISTANT_NAME,
+    assistant_role_title:
+      String(data?.assistant_role_title || '').trim().slice(0, 80) || DEFAULT_ASSISTANT_ROLE_TITLE,
+    company_brand_name: companyBrandName,
     system_prompt: String(data?.system_prompt || '').trim() || DEFAULT_QUALIFIER_SYSTEM_PROMPT,
     first_touch_template: String(data?.first_touch_template || '').trim() || DEFAULT_FIRST_TOUCH_TEMPLATE,
     handoff_reply_business_hours:
@@ -1049,6 +1068,12 @@ async function callQualifierOpenAi(input: {
   const systemContent = [
     input.cfg.system_prompt,
     '',
+    buildAssistantIdentityInstruction({
+      assistantName: input.cfg.assistant_name,
+      roleTitle: input.cfg.assistant_role_title,
+      companyBrandName: input.cfg.company_brand_name,
+    }),
+    '',
     'DATOS QUE EL PROSPECTO YA DIO EN EL FORMULARIO (úsalos, NO repitas preguntas sobre lo que ya está aquí):',
     knownProfileLines,
     '',
@@ -1153,6 +1178,12 @@ async function callFollowupOpenAi(input: {
 
   const systemContent = [
     String(input.promptOverride || '').trim() || input.cfg.followup_prompt || DEFAULT_FOLLOWUP_PROMPT,
+    '',
+    buildAssistantIdentityInstruction({
+      assistantName: input.cfg.assistant_name,
+      roleTitle: input.cfg.assistant_role_title,
+      companyBrandName: input.cfg.company_brand_name,
+    }),
     '',
     `INTENTO DE SEGUIMIENTO ACTUAL: #${input.attemptNumber} de ${input.maxAttempts}.`,
     contextSituation,
@@ -2098,6 +2129,9 @@ async function enrollSingleLead(
     name: lead.name,
     companyName: lead.company_name,
     painText: diagnostic.painText,
+    senderSignature: cfg.company_brand_name,
+    assistantName: cfg.assistant_name,
+    assistantRoleTitle: cfg.assistant_role_title,
   });
 
   if (cfg.notify_on_urgent_intake && isUrgentIntake(diagnostic.urgencyText, lead.priority)) {
@@ -2402,6 +2436,9 @@ async function enrollSingleLead(
           name: simLead.name,
           companyName: simLead.company_name,
           painText: diag.painText,
+          senderSignature: cfg.company_brand_name,
+          assistantName: cfg.assistant_name,
+          assistantRoleTitle: cfg.assistant_role_title,
         });
         return json({
           ok: true,

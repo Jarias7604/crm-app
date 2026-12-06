@@ -790,3 +790,41 @@ test('23. resolveEscalationRecipientIds enforces 100% dynamic Tier 1 -> Tier 2 e
   });
   assert.deepEqual(fallbackTier2, ['backup-1', 'admin-1']);
 });
+
+test('24. Dynamic multi-tenant specialist persona (Ari / custom brand name) never exposes "Calificador IA" or "bot" in WhatsApp greeting', () => {
+  const pb = mod.matchPainPlaybook(mod.DEFAULT_PAIN_PLAYBOOKS, { painText: 'Facturación electrónica' });
+
+  // Default Arias Defense greeting introduces Ari naturally with zero AI/bot words
+  const ariasMsg = mod.renderFirstTouchMessage(mod.DEFAULT_FIRST_TOUCH_TEMPLATE, pb, {
+    name: 'Carlos Mendoza',
+    companyName: 'Distribuidora Centro',
+    painText: 'Facturación electrónica',
+    senderSignature: 'General', // generic workspace name gets sanitized cleanly
+    assistantName: 'Ari',
+    assistantRoleTitle: 'especialista de atención',
+  });
+  assert.ok(ariasMsg.includes('Le escribe Ari, especialista de atención en Arias Defense'));
+  assert.equal(/\b(calificador ia|inteligencia artificial|bot|asistente virtual)\b/i.test(ariasMsg), false);
+
+  // Another SaaS tenant uses its own custom name & brand seamlessly (100% dynamic, zero hardcoded Ari)
+  const tenantMsg = mod.renderFirstTouchMessage(mod.DEFAULT_FIRST_TOUCH_TEMPLATE, pb, {
+    name: 'Laura Gómez',
+    companyName: 'Clínica Norte',
+    painText: 'Agenda de citas',
+    senderSignature: 'MedCloud SaaS',
+    assistantName: 'Sofía',
+    assistantRoleTitle: 'asesora de soluciones',
+  });
+  assert.ok(tenantMsg.includes('Le escribe Sofía, asesora de soluciones en MedCloud SaaS'));
+  assert.equal(tenantMsg.includes('Ari'), false);
+
+  // Prompt identity block forbids mentioning IA/bot unless asked directly
+  const idPrompt = mod.buildAssistantIdentityInstruction({
+    assistantName: 'Ari',
+    roleTitle: 'especialista de atención',
+    companyBrandName: 'Arias Defense',
+  });
+  assert.ok(idPrompt.includes('Tu nombre es "Ari"'));
+  assert.ok(idPrompt.includes('NUNCA menciones "IA"'));
+  assert.ok(idPrompt.includes('ÚNICAMENTE si el prospecto te pregunta'));
+});

@@ -3,6 +3,7 @@
 export const SUPPORT_AI_MAX_AUTO_PER_HOUR_CAP = 12;
 export const SUPPORT_AI_DEFAULT_CONFIDENCE_THRESHOLD = 0.85;
 export const SUPPORT_AI_GROUP_COOLDOWN_MS = 90 * 1000;
+export const SUPPORT_AI_DEFAULT_ASSISTANT_NAME = 'Ari';
 
 export type SupportAiMode = 'off' | 'copilot' | 'auto';
 export type SupportAiGroupScope = 'all_client_groups' | 'selected';
@@ -17,6 +18,7 @@ export type SupportAiEscalationKind =
 export interface SupportAiConfigRow {
   company_id: string;
   mode: SupportAiMode;
+  assistant_name: string;
   confidence_threshold: number;
   group_scope: SupportAiGroupScope;
   selected_group_jids: string[];
@@ -53,6 +55,7 @@ export function buildDefaultSupportAiConfig(companyId: string): SupportAiConfigR
   return {
     company_id: companyId,
     mode: 'off',
+    assistant_name: SUPPORT_AI_DEFAULT_ASSISTANT_NAME,
     confidence_threshold: SUPPORT_AI_DEFAULT_CONFIDENCE_THRESHOLD,
     group_scope: 'all_client_groups',
     selected_group_jids: [],
@@ -70,6 +73,10 @@ export function clampSupportAiConfigPatch(input: Record<string, any>): Partial<S
   const out: Partial<SupportAiConfigRow> = {};
   if (input.mode === 'off' || input.mode === 'copilot' || input.mode === 'auto') {
     out.mode = input.mode;
+  }
+  if (typeof input.assistant_name === 'string') {
+    const cleanName = input.assistant_name.trim().slice(0, 40);
+    if (cleanName) out.assistant_name = cleanName;
   }
   if (input.confidence_threshold !== undefined) {
     const n = Number(input.confidence_threshold);

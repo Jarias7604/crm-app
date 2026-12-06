@@ -193,7 +193,10 @@ ESTILO:
 - Breve, cálido y profesional (máximo 3–4 líneas en WhatsApp, máximo 1 pregunta por mensaje).
 - Nunca inventes precios, enlaces ni contratos.`;
 
-export const DEFAULT_FIRST_TOUCH_TEMPLATE = `Hola {nombre}, ¡qué gusto saludarle de parte de Arias Defense! 👋
+export const DEFAULT_ASSISTANT_NAME = 'Ari';
+export const DEFAULT_ASSISTANT_ROLE_TITLE = 'especialista de atención';
+
+export const DEFAULT_FIRST_TOUCH_TEMPLATE = `Hola {nombre}, ¡qué gusto saludarle! Le escribe {asistente}, {cargo_asistente} en {firma}. 👋
 
 Vimos su registro para {empresa} donde nos indicó que buscan mejorar *{dolor}*. {propuesta_dolor}
 
@@ -300,6 +303,31 @@ export function matchPainPlaybook(
   );
 }
 
+export function sanitizeCompanyBrandName(rawName?: string | null, fallback = 'Arias Defense'): string {
+  const clean = String(rawName || '').trim();
+  if (!clean) return fallback;
+  if (/^(general|default|empresa|mi empresa|company|workspace|principal)$/i.test(clean)) {
+    return fallback;
+  }
+  return clean;
+}
+
+export function buildAssistantIdentityInstruction(params: {
+  assistantName?: string | null;
+  roleTitle?: string | null;
+  companyBrandName?: string | null;
+}): string {
+  const name = String(params.assistantName || DEFAULT_ASSISTANT_NAME).trim().slice(0, 40) || DEFAULT_ASSISTANT_NAME;
+  const role = String(params.roleTitle || DEFAULT_ASSISTANT_ROLE_TITLE).trim().slice(0, 80) || DEFAULT_ASSISTANT_ROLE_TITLE;
+  const brand = sanitizeCompanyBrandName(params.companyBrandName);
+  return [
+    `IDENTIDAD Y PRESENTACIÓN EN WHATSAPP:`,
+    `- Tu nombre es "${name}" (${role} en ${brand}).`,
+    `- NUNCA menciones "IA", "Inteligencia Artificial", "Calificador IA", "bot" ni "asistente virtual" en tus mensajes cotidianos; habla de forma cálida, natural y profesional.`,
+    `- ÚNICAMENTE si el prospecto te pregunta de forma directa si eres una IA o un bot, responde con transparencia elegante sin mentir: "Soy ${name}, el asistente digital de ${brand}; si prefieres hablar directo con un asesor de nuestro equipo, te conecto de inmediato."`,
+  ].join('\n');
+}
+
 export function renderFirstTouchMessage(
   template: string,
   playbook: PainPlaybook | null,
@@ -308,6 +336,8 @@ export function renderFirstTouchMessage(
     companyName?: string | null;
     painText?: string | null;
     senderSignature?: string | null;
+    assistantName?: string | null;
+    assistantRoleTitle?: string | null;
   },
 ): string {
   const firstName = extractLeadFirstName(leadContext.name);
@@ -323,7 +353,12 @@ export function renderFirstTouchMessage(
   const pregunta =
     playbook?.qualifying_question ||
     '¿Le gustaría que revisemos en una demo breve de 20 minutos cómo quedaría aplicado a su negocio?';
-  const firma = leadContext.senderSignature || 'Arias Defense';
+  const firma = sanitizeCompanyBrandName(leadContext.senderSignature);
+  const asistente =
+    String(leadContext.assistantName || DEFAULT_ASSISTANT_NAME).trim().slice(0, 40) || DEFAULT_ASSISTANT_NAME;
+  const cargoAsistente =
+    String(leadContext.assistantRoleTitle || DEFAULT_ASSISTANT_ROLE_TITLE).trim().slice(0, 80) ||
+    DEFAULT_ASSISTANT_ROLE_TITLE;
 
   const tpl = (template || DEFAULT_FIRST_TOUCH_TEMPLATE).trim();
   let out = tpl
@@ -332,7 +367,9 @@ export function renderFirstTouchMessage(
     .replace(/\{dolor\}/gi, dolor)
     .replace(/\{propuesta_dolor\}/gi, propuesta)
     .replace(/\{pregunta_dolor\}/gi, pregunta)
-    .replace(/\{firma\}/gi, firma);
+    .replace(/\{firma\}/gi, firma)
+    .replace(/\{asistente\}/gi, asistente)
+    .replace(/\{cargo_asistente\}/gi, cargoAsistente);
 
   out = out
     .replace(/Hola\s+,/gi, 'Hola,')

@@ -484,6 +484,26 @@ export const SupportAiConfigModal: React.FC<Props> = ({
                 )}
               </div>
 
+              {/* Specialist Name in Client Groups */}
+              <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-[13px] font-semibold text-slate-800">
+                    Nombre del especialista en grupos
+                  </p>
+                  <p className="text-[12px] text-slate-500">
+                    Así se presenta al responder a clientes en WhatsApp (nunca dice “IA” ni “bot”).
+                  </p>
+                </div>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={draft.assistant_name || ''}
+                  onChange={(e) => setDraft((p) => ({ ...p, assistant_name: e.target.value }))}
+                  placeholder="Ej: Ari"
+                  className="w-full sm:w-48 px-3.5 py-2 text-[13px] font-medium text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#0F2442] shrink-0"
+                />
+              </div>
+
               {/* Group Scope Selector */}
               <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

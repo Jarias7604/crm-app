@@ -1,5 +1,7 @@
 import { supabase } from './supabase';
 import {
+    DEFAULT_ASSISTANT_NAME,
+    DEFAULT_ASSISTANT_ROLE_TITLE,
     DEFAULT_BUSINESS_HOURS,
     DEFAULT_FIRST_TOUCH_TEMPLATE,
     DEFAULT_FOLLOWUP_DELAYS_HOURS,
@@ -59,6 +61,8 @@ export function buildDefaultQualifierConfig(companyId: string): LeadQualifierCon
         max_ai_turns: 6,
         timezone: DEFAULT_TZ,
         business_hours: { ...DEFAULT_BUSINESS_HOURS },
+        assistant_name: DEFAULT_ASSISTANT_NAME,
+        assistant_role_title: DEFAULT_ASSISTANT_ROLE_TITLE,
         system_prompt: DEFAULT_QUALIFIER_SYSTEM_PROMPT,
         first_touch_template: DEFAULT_FIRST_TOUCH_TEMPLATE,
         handoff_reply_business_hours: DEFAULT_HANDOFF_BUSINESS_REPLY,
@@ -109,6 +113,9 @@ function hydrateConfig(companyId: string, row: any): LeadQualifierConfig {
             ...base.business_hours,
             ...(row.business_hours && typeof row.business_hours === 'object' ? row.business_hours : {}),
         },
+        assistant_name: String(row.assistant_name || '').trim().slice(0, 40) || base.assistant_name,
+        assistant_role_title:
+            String(row.assistant_role_title || '').trim().slice(0, 80) || base.assistant_role_title,
         system_prompt: String(row.system_prompt || '').trim() || base.system_prompt,
         first_touch_template: String(row.first_touch_template || '').trim() || base.first_touch_template,
         handoff_reply_business_hours:
@@ -201,6 +208,10 @@ export const leadQualifierService = {
             max_ai_turns: merged.max_ai_turns,
             timezone: merged.timezone,
             business_hours: merged.business_hours,
+            assistant_name: String(merged.assistant_name || DEFAULT_ASSISTANT_NAME).trim().slice(0, 40) || DEFAULT_ASSISTANT_NAME,
+            assistant_role_title:
+                String(merged.assistant_role_title || DEFAULT_ASSISTANT_ROLE_TITLE).trim().slice(0, 80) ||
+                DEFAULT_ASSISTANT_ROLE_TITLE,
             system_prompt: merged.system_prompt,
             first_touch_template: merged.first_touch_template,
             handoff_reply_business_hours: merged.handoff_reply_business_hours,
