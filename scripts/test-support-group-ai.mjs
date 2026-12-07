@@ -2,7 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
+import os from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+
+// Node 20 (CI) no carga .ts directamente: se empaqueta el helper con esbuild, como en test-social-planning.mjs.
+const require = createRequire(path.join(process.cwd(), 'package.json'));
+const esbuild = require('esbuild');
+const helpersOutDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-support-group-ai-tests-'));
+const helpersOutFile = path.join(helpersOutDir, 'helpers.mjs');
+await esbuild.build({
+  entryPoints: [path.resolve('supabase/functions/support-group-ai/helpers.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  outfile: helpersOutFile,
+  logLevel: 'silent',
+});
+const {
   SUPPORT_AI_MAX_AUTO_PER_HOUR_CAP,
   buildDefaultSupportAiConfig,
   clampSupportAiConfigPatch,
@@ -12,7 +29,8 @@ import {
   isNonActionableGroupMessage,
   resolveSupportSlaRecipients,
   shouldTriggerSupportGroupAi,
-} from '../supabase/functions/support-group-ai/helpers.ts';
+} = await import(pathToFileURL(helpersOutFile).href);
+process.on('exit', () => fs.rmSync(helpersOutDir, { recursive: true, force: true }));
 
 const APPROVED_SOL = {
   id: 'sol-1',
