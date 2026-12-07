@@ -13,9 +13,9 @@ import {
     Copy,
     ExternalLink,
     Filter,
+    ImagePlus,
     Key,
     LayoutGrid,
-    LayoutList,
     Link2,
     Loader2,
     MoreVertical,
@@ -30,7 +30,6 @@ import {
     Trash2,
     Upload,
     Users,
-    Video,
     X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -40,9 +39,12 @@ import { socialPublishService, type SocialAccount } from '../../services/social/
 import {
     buildChatGptOpenApiSchema,
     buildChatGptSystemInstructions,
+    captureVideoElementFrameBlob,
+    extractSuggestedVideoFrames,
     socialPlanningService,
     type PlanningSocialPost,
     type SocialBridgeTokenRecord,
+    type SuggestedVideoFrame,
     type TargetAccountRef,
 } from '../../services/social/socialPlanningService';
 import {
@@ -55,7 +57,9 @@ import {
     SocialNetworkBadge,
 } from '../../components/social/SocialBrandKit';
 import { PostLivePreview } from '../../components/social/PostLivePreview';
+import { SocialMediaThumbnail } from '../../components/social/SocialMediaThumbnail';
 import { PlanningAnalyticsTab } from '../../components/social/PlanningAnalyticsTab';
+import { getSocialSourceMeta, isSocialVideoMedia } from '../../lib/socialMediaUtils';
 import {
     computeCampaignHealthAlerts,
     type MetaCampaignHealthAlert,
@@ -444,9 +448,15 @@ export default function SocialPlanning() {
     const [formScheduledLocal, setFormScheduledLocal] = useState(() => toDatetimeLocalValue());
     const [formSelectedAccounts, setFormSelectedAccounts] = useState<TargetAccountRef[]>([]);
     const [formMediaUrl, setFormMediaUrl] = useState<string>('');
+    const [formThumbnailUrl, setFormThumbnailUrl] = useState<string>('');
     const [formContentType, setFormContentType] = useState<'image' | 'video' | 'reel'>('image');
     const formIsVideo = formContentType === 'video' || formContentType === 'reel';
     const [uploadingMedia, setUploadingMedia] = useState(false);
+    const [uploadingThumb, setUploadingThumb] = useState(false);
+    const [suggestedFrames, setSuggestedFrames] = useState<SuggestedVideoFrame[]>([]);
+    const [loadingFrames, setLoadingFrames] = useState(false);
+    const [selectingFrameIdx, setSelectingFrameIdx] = useState<number | null>(null);
+    const [capturingLiveFrame, setCapturingLiveFrame] = useState(false);
     const [savingPost, setSavingPost] = useState(false);
     const [busyPostId, setBusyPostId] = useState<string | null>(null);
 
@@ -454,7 +464,7 @@ export default function SocialPlanning() {
     const [showBridgeModal, setShowBridgeModal] = useState(false);
     const [tokens, setTokens] = useState<SocialBridgeTokenRecord[]>([]);
     const [loadingBridge, setLoadingBridge] = useState(false);
-    const [newTokenLabel, setNewTokenLabel] = useState('ChatGPT Plus');
+    const [newTokenLabel, setNewTokenLabel] = useState('ChatGPT / Claude MCP');
     const [newTokenPublishDirect, setNewTokenPublishDirect] = useState(true);
     const [creatingToken, setCreatingToken] = useState(false);
     const [revealedToken, setRevealedToken] = useState<string | null>(null);
@@ -506,6 +516,63 @@ export default function SocialPlanning() {
     useEffect(() => {
         loadAll();
     }, [loadAll]);
+
+    // Silent background auto-thumbnailer for Reels/Videos published by AI agents (Claude, ChatGPT, MCP) without a cover
+    useEffect(() => {
+        if (!companyId || rawPosts.length === 0) return;
+        if (isAgencyScoped && !agencyPolicy.canPlanning) return;
+
+        const candidates = rawPosts
+            .filter((p) => p.content_url && !p.thumbnail_url && isSocialVideoMedia(p.content_type, p.content_url))
+            .slice(0, 12);
+        if (candidates.length === 0) return;
+
+        let cancelled = false;
+        (async () => {
+            for (const post of candidates) {
+                if (cancelled || !post.content_url) break;
+                const thumbUrl = await socialPlanningService.ensurePostVideoThumbnail(
+                    companyId,
+                    post.id,
+                    post.content_url,
+                );
+                if (!cancelled && thumbUrl) {
+                    setRawPosts((prev) =>
+                        prev.map((row) => (row.id === post.id ? { ...row, thumbnail_url: thumbUrl } : row)),
+                    );
+                }
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [companyId, rawPosts, isAgencyScoped, agencyPolicy.canPlanning]);
+
+    // Extract 3 YouTube-Studio-style suggested video frames whenever a video/Reel is open in the composer modal
+    useEffect(() => {
+        if (!showPostModal || !formIsVideo || !formMediaUrl) {
+            setSuggestedFrames([]);
+            setLoadingFrames(false);
+            return;
+        }
+        let cancelled = false;
+        setLoadingFrames(true);
+        setSuggestedFrames([]);
+        extractSuggestedVideoFrames(formMediaUrl)
+            .then((frames) => {
+                if (!cancelled) setSuggestedFrames(frames);
+            })
+            .catch(() => {
+                if (!cancelled) setSuggestedFrames([]);
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingFrames(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [showPostModal, formIsVideo, formMediaUrl]);
 
     // Close menus when clicking outside or pressing Escape
     useEffect(() => {
@@ -688,6 +755,8 @@ export default function SocialPlanning() {
                 : [],
         );
         setFormMediaUrl('');
+        setFormThumbnailUrl('');
+        setSuggestedFrames([]);
         setFormContentType('image');
         setShowPostModal(true);
     };
@@ -712,8 +781,13 @@ export default function SocialPlanning() {
         const existingTargets = Array.isArray(post.target_account_ids) ? post.target_account_ids : [];
         setFormSelectedAccounts(existingTargets);
         setFormMediaUrl(post.content_url || '');
+        setFormThumbnailUrl(post.thumbnail_url || '');
         setFormContentType(
-            post.content_type === 'reel' ? 'reel' : post.content_type === 'video' ? 'video' : 'image',
+            post.content_type === 'reel'
+                ? 'reel'
+                : post.content_type === 'video' || isSocialVideoMedia(post.content_type, post.content_url)
+                  ? 'video'
+                  : 'image',
         );
         setShowPostModal(true);
     };
@@ -725,7 +799,13 @@ export default function SocialPlanning() {
             await socialPlanningService.createPlanningPost({
                 companyId,
                 contentUrl: post.content_url,
-                contentType: post.content_type === 'reel' ? 'reel' : post.content_type === 'video' ? 'video' : 'image',
+                thumbnailUrl: post.thumbnail_url || null,
+                contentType:
+                    post.content_type === 'reel'
+                        ? 'reel'
+                        : post.content_type === 'video' || isSocialVideoMedia(post.content_type, post.content_url)
+                          ? 'video'
+                          : 'image',
                 caption: postCaption(post),
                 targets,
                 editorialLine: post.editorial_line || 'AI + LEAN™',
@@ -750,16 +830,71 @@ export default function SocialPlanning() {
         try {
             const res = await socialPlanningService.uploadPlanningMedia(companyId, file);
             setFormMediaUrl(res.url);
+            setFormThumbnailUrl(res.thumbnailUrl || '');
             setFormContentType(res.isVideo ? (res.isVerticalReel ? 'reel' : 'video') : 'image');
             toast.success(
                 res.isVideo && res.isVerticalReel
-                    ? 'Reel vertical (9:16) cargado correctamente'
-                    : 'Archivo cargado correctamente',
+                    ? res.thumbnailUrl
+                        ? 'Reel vertical (9:16) y portada generada automáticamente'
+                        : 'Reel vertical (9:16) cargado correctamente'
+                    : res.isVideo && res.thumbnailUrl
+                      ? 'Video cargado con portada generada automáticamente'
+                      : 'Archivo cargado correctamente',
             );
         } catch (err: any) {
             toast.error(err?.message || 'Error subiendo archivo');
         } finally {
             setUploadingMedia(false);
+        }
+    };
+
+    const handleUploadCustomThumbnail = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file || !companyId) return;
+        setUploadingThumb(true);
+        try {
+            const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+            const res = await socialPlanningService.uploadPlanningThumbnail(companyId, file, ext);
+            setFormThumbnailUrl(res.url);
+            toast.success('Portada personalizada cargada');
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo subir la portada');
+        } finally {
+            setUploadingThumb(false);
+        }
+    };
+
+    const handlePickSuggestedFrame = async (frame: SuggestedVideoFrame, idx: number) => {
+        if (!companyId) return;
+        setSelectingFrameIdx(idx);
+        try {
+            const res = await socialPlanningService.uploadPlanningThumbnail(companyId, frame.blob, 'jpg');
+            setFormThumbnailUrl(res.url);
+            toast.success('Portada actualizada desde fotograma del video');
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo guardar el fotograma');
+        } finally {
+            setSelectingFrameIdx(null);
+        }
+    };
+
+    const handleCaptureCurrentVideoFrame = async (videoEl: HTMLVideoElement) => {
+        if (!companyId) return;
+        setCapturingLiveFrame(true);
+        try {
+            const shot = await captureVideoElementFrameBlob(videoEl);
+            if (!shot) {
+                toast.error('Reproduce o pausa el video un instante antes de capturar el fotograma');
+                return;
+            }
+            const res = await socialPlanningService.uploadPlanningThumbnail(companyId, shot.blob, 'jpg');
+            setFormThumbnailUrl(res.url);
+            toast.success('Fotograma actual guardado como portada');
+        } catch (err: any) {
+            toast.error(err?.message || 'No se pudo capturar el fotograma del video');
+        } finally {
+            setCapturingLiveFrame(false);
         }
     };
 
@@ -801,7 +936,7 @@ export default function SocialPlanning() {
             return;
         }
         if (!editingPost && !formMediaUrl) {
-            toast.error('Sube una imagen o video (o créalo desde ChatGPT conectado)');
+            toast.error('Sube una imagen o video (o envíalo desde ChatGPT/Claude conectado)');
             return;
         }
 
@@ -815,6 +950,7 @@ export default function SocialPlanning() {
                     caption: formCaption.trim(),
                     youtube_title: formYoutubeTitle.trim() || null,
                     content_url: formMediaUrl || editingPost.content_url,
+                    thumbnail_url: formIsVideo ? (formThumbnailUrl || null) : null,
                     content_type: formContentType,
                     editorial_line: formLine,
                     episode_label: formEpisode.trim() || null,
@@ -838,6 +974,7 @@ export default function SocialPlanning() {
                 const created = await socialPlanningService.createPlanningPost({
                     companyId,
                     contentUrl: formMediaUrl,
+                    thumbnailUrl: formIsVideo ? (formThumbnailUrl || null) : null,
                     contentType: formContentType,
                     caption: formCaption.trim(),
                     youtubeTitle: formYoutubeTitle.trim() || null,
@@ -1543,11 +1680,13 @@ export default function SocialPlanning() {
                                 <button
                                     type="button"
                                     onClick={openChatGptModal}
+                                    data-testid="open-ai-connector-btn"
+                                    title="Conectar ChatGPT, Claude y otros agentes IA mediante MCP + OAuth 2.1"
                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 shadow-2xs transition cursor-pointer"
                                 >
-                                    <ChatGptIcon className="w-3.5 h-3.5" />
-                                    <span>Conectar ChatGPT</span>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="MCP OAuth Activo" />
+                                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span>Conectar IA (MCP)</span>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="MCP OAuth Activo para ChatGPT y Claude" />
                                 </button>
                             )}
                         </div>
@@ -2092,19 +2231,13 @@ export default function SocialPlanning() {
                                                                                 className={`bg-white border border-slate-200 border-l-[3px] ${st.borderLeft} rounded-lg p-1.5 shadow-2xs hover:shadow-sm hover:border-slate-300 cursor-pointer transition flex items-start gap-2`}
                                                                             >
                                                                                 {p.content_url && (
-                                                                                    <div className="w-9 h-9 rounded-md bg-slate-100 overflow-hidden shrink-0 border border-slate-100">
-                                                                                        {p.content_type === 'video' ? (
-                                                                                            <div className="w-full h-full flex items-center justify-center text-slate-400">
-                                                                                                <Video className="w-4 h-4" />
-                                                                                            </div>
-                                                                                        ) : (
-                                                                                            <img
-                                                                                                src={p.content_url}
-                                                                                                alt=""
-                                                                                                className="w-full h-full object-cover"
-                                                                                            />
-                                                                                        )}
-                                                                                    </div>
+                                                                                    <SocialMediaThumbnail
+                                                                                        contentUrl={p.content_url}
+                                                                                        thumbnailUrl={p.thumbnail_url}
+                                                                                        contentType={p.content_type}
+                                                                                        size="hourly"
+                                                                                        alt={p.episode_label || 'Post'}
+                                                                                    />
                                                                                 )}
                                                                                 <div className="min-w-0 flex-1 space-y-0.5">
                                                                                     <div className="flex items-center justify-between gap-1">
@@ -2223,19 +2356,13 @@ export default function SocialPlanning() {
                                                                         </span>
                                                                     </div>
                                                                     {p.content_url && (
-                                                                        <div className="w-full h-24 rounded-md bg-slate-100 overflow-hidden">
-                                                                            {p.content_type === 'video' ? (
-                                                                                <div className="w-full h-full flex items-center justify-center text-slate-400 text-[11px] gap-1">
-                                                                                    <Video className="w-4 h-4" /> Video
-                                                                                </div>
-                                                                            ) : (
-                                                                                <img
-                                                                                    src={p.content_url}
-                                                                                    alt=""
-                                                                                    className="w-full h-full object-cover"
-                                                                                />
-                                                                            )}
-                                                                        </div>
+                                                                        <SocialMediaThumbnail
+                                                                            contentUrl={p.content_url}
+                                                                            thumbnailUrl={p.thumbnail_url}
+                                                                            contentType={p.content_type}
+                                                                            size="card"
+                                                                            alt={p.episode_label || 'Publicación'}
+                                                                        />
                                                                     )}
                                                                     {p.episode_label && (
                                                                         <div className="text-[11px] font-bold text-slate-900 truncate">
@@ -2255,9 +2382,14 @@ export default function SocialPlanning() {
                                                                                 />
                                                                             ))}
                                                                         </div>
-                                                                        <span className="text-[10px] text-slate-400 font-medium">
-                                                                            {p.source === 'chatgpt' ? 'ChatGPT' : 'CRM'}
-                                                                        </span>
+                                                                        {(() => {
+                                                                            const srcMeta = getSocialSourceMeta(p.source);
+                                                                            return (
+                                                                                <span className={`text-[10px] font-semibold ${srcMeta.mutedTextClass}`}>
+                                                                                    {srcMeta.label}
+                                                                                </span>
+                                                                            );
+                                                                        })()}
                                                                     </div>
                                                                 </div>
                                                             );
@@ -2377,32 +2509,39 @@ export default function SocialPlanning() {
                                                         >
                                                             <div className="flex items-start gap-3 max-w-2xl">
                                                                 {p.content_url && (
-                                                                    <img
-                                                                        src={p.content_url}
-                                                                        alt="Flyer"
-                                                                        className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                                                                    <SocialMediaThumbnail
+                                                                        contentUrl={p.content_url}
+                                                                        thumbnailUrl={p.thumbnail_url}
+                                                                        contentType={p.content_type}
+                                                                        size="list"
+                                                                        alt={p.episode_label || 'Flyer'}
                                                                     />
                                                                 )}
                                                                 <div className="min-w-0 space-y-0.5">
-                                                                    {(p.episode_label || p.source === 'chatgpt') && (
-                                                                        <div className="flex items-center gap-1.5">
-                                                                            {p.episode_label && (
-                                                                                <span className="text-[10px] font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded">
-                                                                                    {p.episode_label}
-                                                                                </span>
-                                                                            )}
-                                                                            {p.editorial_line && (
-                                                                                <span className="text-[10px] text-slate-500">
-                                                                                    {p.editorial_line}
-                                                                                </span>
-                                                                            )}
-                                                                            {p.source === 'chatgpt' && (
-                                                                                <span className="text-[10px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                                                                                    ChatGPT
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                    )}
+                                                                    {(() => {
+                                                                        const srcMeta = getSocialSourceMeta(p.source);
+                                                                        const showSourcePill = srcMeta.key !== 'crm';
+                                                                        if (!p.episode_label && !showSourcePill && !p.editorial_line) return null;
+                                                                        return (
+                                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                                {p.episode_label && (
+                                                                                    <span className="text-[10px] font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded">
+                                                                                        {p.episode_label}
+                                                                                    </span>
+                                                                                )}
+                                                                                {p.editorial_line && (
+                                                                                    <span className="text-[10px] text-slate-500">
+                                                                                        {p.editorial_line}
+                                                                                    </span>
+                                                                                )}
+                                                                                {showSourcePill && (
+                                                                                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${srcMeta.badgeClass}`}>
+                                                                                        {srcMeta.label}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        );
+                                                                    })()}
                                                                     <p className="text-[12px] text-slate-700 line-clamp-2 leading-relaxed">
                                                                         {postCaption(p)}
                                                                     </p>
@@ -2548,10 +2687,12 @@ export default function SocialPlanning() {
                                                     <td className="py-3.5 px-4 max-w-lg">
                                                         <div className="flex items-center gap-3">
                                                             {p.content_url && (
-                                                                <img
-                                                                    src={p.content_url}
-                                                                    alt=""
-                                                                    className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                                                                <SocialMediaThumbnail
+                                                                    contentUrl={p.content_url}
+                                                                    thumbnailUrl={p.thumbnail_url}
+                                                                    contentType={p.content_type}
+                                                                    size="deleted"
+                                                                    alt={p.episode_label || 'Post eliminado'}
                                                                 />
                                                             )}
                                                             <p className="text-slate-700 line-clamp-2">{postCaption(p)}</p>
@@ -2763,20 +2904,13 @@ export default function SocialPlanning() {
                                             <label className="flex-1 border border-dashed border-slate-300 hover:border-[#0176D3] rounded-xl px-4 py-3 flex items-center gap-3 cursor-pointer bg-slate-50/50 transition">
                                                 {formMediaUrl ? (
                                                     <>
-                                                        {formIsVideo ? (
-                                                            <video
-                                                                src={formMediaUrl}
-                                                                muted
-                                                                playsInline
-                                                                className="w-12 h-12 rounded-lg object-cover border border-slate-200 bg-slate-950 shrink-0"
-                                                            />
-                                                        ) : (
-                                                            <img
-                                                                src={formMediaUrl}
-                                                                alt="Media"
-                                                                className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
-                                                            />
-                                                        )}
+                                                        <SocialMediaThumbnail
+                                                            contentUrl={formMediaUrl}
+                                                            thumbnailUrl={formThumbnailUrl || null}
+                                                            contentType={formContentType}
+                                                            size="list"
+                                                            alt="Media"
+                                                        />
                                                         <div className="min-w-0 flex-1">
                                                             <div className="text-xs font-semibold text-slate-800">
                                                                 {formContentType === 'reel'
@@ -2819,36 +2953,135 @@ export default function SocialPlanning() {
                                         </div>
 
                                         {formMediaUrl && formIsVideo && (
-                                            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                                                <span className="text-[11px] text-slate-600">
-                                                    <strong className="text-[#032D60]">Formato de publicación:</strong>{' '}
-                                                    {formContentType === 'reel'
-                                                        ? 'Facebook Reel nativo + Instagram Reel (feed)'
-                                                        : 'Facebook Video + Instagram Reel (feed)'}
-                                                </span>
-                                                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px] font-semibold">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setFormContentType('reel')}
-                                                        className={`px-2.5 py-0.5 rounded-md transition cursor-pointer ${
-                                                            formContentType === 'reel'
-                                                                ? 'bg-[#032D60] text-white'
-                                                                : 'text-slate-600 hover:text-slate-900'
-                                                        }`}
-                                                    >
-                                                        Reel (9:16)
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setFormContentType('video')}
-                                                        className={`px-2.5 py-0.5 rounded-md transition cursor-pointer ${
-                                                            formContentType === 'video'
-                                                                ? 'bg-[#032D60] text-white'
-                                                                : 'text-slate-600 hover:text-slate-900'
-                                                        }`}
-                                                    >
-                                                        Video feed
-                                                    </button>
+                                            <div className="space-y-3">
+                                                <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="text-[11px] text-slate-600">
+                                                        <strong className="text-[#032D60]">Formato de publicación:</strong>{' '}
+                                                        {formContentType === 'reel'
+                                                            ? 'Facebook Reel nativo + Instagram Reel (feed)'
+                                                            : 'Facebook Video + Instagram Reel (feed)'}
+                                                    </span>
+                                                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px] font-semibold">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setFormContentType('reel')}
+                                                            className={`px-2.5 py-0.5 rounded-md transition cursor-pointer ${
+                                                                formContentType === 'reel'
+                                                                    ? 'bg-[#032D60] text-white'
+                                                                    : 'text-slate-600 hover:text-slate-900'
+                                                            }`}
+                                                        >
+                                                            Reel (9:16)
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setFormContentType('video')}
+                                                            className={`px-2.5 py-0.5 rounded-md transition cursor-pointer ${
+                                                                formContentType === 'video'
+                                                                    ? 'bg-[#032D60] text-white'
+                                                                    : 'text-slate-600 hover:text-slate-900'
+                                                            }`}
+                                                        >
+                                                            Video feed
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* YouTube Studio-style Video Thumbnail / Cover Picker */}
+                                                <div
+                                                    data-testid="video-thumbnail-picker"
+                                                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
+                                                >
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div>
+                                                            <div className="text-xs font-bold text-slate-900">
+                                                                Portada / Thumbnail
+                                                            </div>
+                                                            <p className="text-[11px] text-slate-500">
+                                                                Elige un fotograma del video o sube una portada personalizada (se usa en Planning, Instagram Reels y YouTube).
+                                                            </p>
+                                                        </div>
+                                                        {formThumbnailUrl && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setFormThumbnailUrl('')}
+                                                                className="text-[10.5px] font-semibold text-slate-400 hover:text-rose-600 shrink-0 cursor-pointer"
+                                                            >
+                                                                Restablecer
+                                                            </button>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                                        {/* Upload Custom Cover Tile */}
+                                                        <label className="relative aspect-[3/4] sm:aspect-square rounded-lg border border-dashed border-slate-300 hover:border-[#0176D3] bg-slate-50/80 hover:bg-[#EEF5FC]/50 flex flex-col items-center justify-center gap-1 p-1.5 text-center cursor-pointer transition">
+                                                            {uploadingThumb ? (
+                                                                <Loader2 className="w-4 h-4 animate-spin text-[#0176D3]" />
+                                                            ) : (
+                                                                <ImagePlus className="w-4 h-4 text-slate-500" />
+                                                            )}
+                                                            <span className="text-[10px] font-semibold text-slate-700 leading-tight">
+                                                                Subir portada
+                                                            </span>
+                                                            <input
+                                                                type="file"
+                                                                accept="image/png,image/jpeg,image/webp"
+                                                                onChange={handleUploadCustomThumbnail}
+                                                                className="hidden"
+                                                            />
+                                                        </label>
+
+                                                        {/* Active Saved Thumbnail Tile */}
+                                                        {formThumbnailUrl && (
+                                                            <div className="relative aspect-[3/4] sm:aspect-square rounded-lg overflow-hidden border-2 border-[#032D60] ring-2 ring-[#0176D3]/20 bg-slate-950">
+                                                                <img
+                                                                    src={formThumbnailUrl}
+                                                                    alt="Portada activa"
+                                                                    className="w-full h-full object-cover object-top"
+                                                                />
+                                                                <span className="absolute top-1 left-1 px-1.5 py-0.2 rounded bg-[#032D60]/90 text-white text-[9px] font-bold">
+                                                                    Activa
+                                                                </span>
+                                                            </div>
+                                                        )}
+
+                                                        {/* Auto-Extracted Video Frames (YouTube Studio style) */}
+                                                        {loadingFrames ? (
+                                                            Array.from({ length: 3 }).map((_, i) => (
+                                                                <div
+                                                                    key={`frame-skel-${i}`}
+                                                                    className="aspect-[3/4] sm:aspect-square rounded-lg bg-slate-100 border border-slate-200 animate-pulse flex items-center justify-center"
+                                                                >
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                                                                </div>
+                                                            ))
+                                                        ) : (
+                                                            suggestedFrames.map((frame, idx) => (
+                                                                <button
+                                                                    key={`frame-${frame.timestamp}-${idx}`}
+                                                                    type="button"
+                                                                    disabled={selectingFrameIdx !== null}
+                                                                    onClick={() => handlePickSuggestedFrame(frame, idx)}
+                                                                    title={`Usar fotograma en ${frame.timestamp.toFixed(1)}s como portada`}
+                                                                    className="group relative aspect-[3/4] sm:aspect-square rounded-lg overflow-hidden border border-slate-200 hover:border-[#0176D3] bg-slate-950 transition cursor-pointer"
+                                                                >
+                                                                    <img
+                                                                        src={frame.dataUrl}
+                                                                        alt={`Fotograma ${idx + 1}`}
+                                                                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform"
+                                                                    />
+                                                                    <span className="absolute bottom-1 right-1 px-1 py-0.2 rounded bg-slate-950/75 text-white text-[9px] font-semibold tabular-nums">
+                                                                        {`${Math.floor(frame.timestamp / 60)}:${String(Math.floor(frame.timestamp % 60)).padStart(2, '0')}`}
+                                                                    </span>
+                                                                    {selectingFrameIdx === idx && (
+                                                                        <span className="absolute inset-0 bg-slate-950/55 flex items-center justify-center">
+                                                                            <Loader2 className="w-4 h-4 animate-spin text-white" />
+                                                                        </span>
+                                                                    )}
+                                                                </button>
+                                                            ))
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
                                         )}
@@ -2947,15 +3180,19 @@ export default function SocialPlanning() {
                                 </div>
                             </div>
 
-                            {/* Right Column: Live Feed Preview */}
+                            {/* Right Column: Live Feed Preview & Real Video Player */}
                             <div className="lg:col-span-5">
                                 <PostLivePreview
                                     caption={formCaption}
                                     youtubeTitle={formYoutubeTitle}
                                     mediaUrl={formMediaUrl}
+                                    thumbnailUrl={formThumbnailUrl || null}
                                     isVideo={formIsVideo}
+                                    isReel={formContentType === 'reel'}
                                     selectedAccounts={formSelectedAccounts}
                                     accounts={accounts}
+                                    onCaptureCurrentFrame={formIsVideo ? handleCaptureCurrentVideoFrame : undefined}
+                                    capturingFrame={capturingLiveFrame}
                                     scheduledLabel={
                                         formMode === 'schedule' && formScheduledLocal
                                             ? `Programado · ${formScheduledLocal.replace('T', ' ')}`
@@ -3034,10 +3271,10 @@ export default function SocialPlanning() {
                                 <ChatGptIcon className="w-8 h-8" />
                                 <div>
                                     <h2 className="text-base font-bold text-slate-900">
-                                        Conector oficial ChatGPT Plus (MCP + OAuth 2.1)
+                                        Conector Universal de Agentes IA (ChatGPT · Claude · MCP)
                                     </h2>
                                     <p className="text-xs text-slate-500">
-                                        Multi-empresa y por usuario (Jimmy, Patricia y futuros clientes SaaS).
+                                        SaaS multi-empresa con OAuth 2.1, publicación de flyers/Reels/videos y generación automática de portadas.
                                     </p>
                                 </div>
                             </div>
@@ -3060,10 +3297,10 @@ export default function SocialPlanning() {
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
                                             <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider mb-1">
-                                                Activo · ChatGPT Plugins / Custom MCP Server
+                                                Activo · ChatGPT · Claude · Clientes MCP
                                             </span>
                                             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                                                1. Conectar ChatGPT con 1 sola URL (OAuth en 1 clic)
+                                                1. Conectar ChatGPT, Claude u otro agente IA con 1 sola URL (OAuth 2.1)
                                             </h3>
                                         </div>
                                         <button
@@ -3096,16 +3333,16 @@ export default function SocialPlanning() {
 
                                     <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] text-slate-700">
                                         <li className="p-2.5 rounded-lg bg-white border border-slate-200">
-                                            <strong className="text-slate-900 block mb-0.5">1. Abre Plugins</strong>
-                                            En <code>chatgpt.com/plugins</code> elige <strong>+ → Add custom MCP server</strong>.
+                                            <strong className="text-slate-900 block mb-0.5">ChatGPT Plus / Team</strong>
+                                            En <code>chatgpt.com/plugins</code> elige <strong>+ → Add custom MCP server</strong>, pega la URL y usa <strong>OAuth</strong>.
                                         </li>
                                         <li className="p-2.5 rounded-lg bg-white border border-slate-200">
-                                            <strong className="text-slate-900 block mb-0.5">2. Pega la URL MCP</strong>
-                                            Pega la URL de arriba y selecciona autenticación <strong>OAuth</strong>.
+                                            <strong className="text-slate-900 block mb-0.5">Claude (Web / Desktop / Cowork)</strong>
+                                            En <strong>Settings → Connectors → Add custom connector</strong> pega la misma URL MCP y autoriza en 1 clic.
                                         </li>
                                         <li className="p-2.5 rounded-lg bg-white border border-slate-200">
-                                            <strong className="text-slate-900 block mb-0.5">3. Autoriza 1 clic</strong>
-                                            Inicia sesión con tu usuario CRM y permite acceso.
+                                            <strong className="text-slate-900 block mb-0.5">Reels y Portadas Automáticas</strong>
+                                            El agente puede enviar <code>thumbnail_url</code> opcional o solo el video <code>.mp4</code>: el CRM genera la portada automáticamente.
                                         </li>
                                     </ol>
                                 </div>

@@ -229,10 +229,45 @@ Deno.serve(async (req) => {
     }
 
     const videoUrl = `https://www.youtube.com/watch?v=${uploadData.id}`;
+
+    // 3. Optional best-effort custom thumbnail upload to YouTube Studio (never fails video publish)
+    let thumbnailApplied = false;
+    const rawThumbUrl = typeof post.thumbnail_url === 'string' ? post.thumbnail_url.trim() : '';
+    if (/^https:\/\//i.test(rawThumbUrl)) {
+      try {
+        const thumbRes = await fetch(rawThumbUrl);
+        if (thumbRes.ok) {
+          const thumbCt = (thumbRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+          const thumbBytes = new Uint8Array(await thumbRes.arrayBuffer());
+          if (thumbBytes.byteLength > 0 && thumbBytes.byteLength <= 2 * 1024 * 1024 && thumbCt.startsWith('image/')) {
+            const ytThumbRes = await fetch(
+              `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(uploadData.id)}&uploadType=media`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${accessToken}`,
+                  'Content-Type': thumbCt,
+                  'Content-Length': String(thumbBytes.byteLength),
+                },
+                body: thumbBytes,
+              },
+            );
+            thumbnailApplied = ytThumbRes.ok;
+            if (!ytThumbRes.ok) {
+              console.warn('[publish-youtube] Custom thumbnail skipped:', ytThumbRes.status);
+            }
+          }
+        }
+      } catch (thumbErr: any) {
+        console.warn('[publish-youtube] Custom thumbnail skipped:', thumbErr?.message || thumbErr);
+      }
+    }
+
     const resultRecord = {
       video_id: uploadData.id,
       url: videoUrl,
       channel_name: account.account_name,
+      thumbnail_applied: thumbnailApplied,
       published_at: new Date().toISOString(),
     };
 

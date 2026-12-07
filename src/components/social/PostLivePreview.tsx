@@ -1,5 +1,18 @@
-import React, { useState } from 'react';
-import { Bookmark, Globe, Heart, MessageCircle, MoreHorizontal, Play, Send, Share2, ThumbsUp, Video } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    Bookmark,
+    Camera,
+    Globe,
+    Heart,
+    ImageOff,
+    Loader2,
+    MessageCircle,
+    MoreHorizontal,
+    Send,
+    Share2,
+    ThumbsUp,
+    Video,
+} from 'lucide-react';
 import type { SocialAccount } from '../../services/social/socialPublishService';
 import type { TargetAccountRef } from '../../services/social/socialPlanningService';
 import { AccountAvatarWithBadge, FacebookIcon, InstagramIcon, YouTubeIcon } from './SocialBrandKit';
@@ -8,20 +21,28 @@ interface PostLivePreviewProps {
     caption: string;
     youtubeTitle?: string;
     mediaUrl: string;
+    thumbnailUrl?: string | null;
     isVideo: boolean;
+    isReel?: boolean;
     selectedAccounts: TargetAccountRef[];
     accounts: SocialAccount[];
     scheduledLabel?: string;
+    onCaptureCurrentFrame?: (videoEl: HTMLVideoElement) => void;
+    capturingFrame?: boolean;
 }
 
 export function PostLivePreview({
     caption,
     youtubeTitle,
     mediaUrl,
+    thumbnailUrl,
     isVideo,
+    isReel = false,
     selectedAccounts,
     accounts,
     scheduledLabel,
+    onCaptureCurrentFrame,
+    capturingFrame = false,
 }: PostLivePreviewProps) {
     const hasInstagram = selectedAccounts.some((t) => t.platform === 'instagram');
     const hasFacebook = selectedAccounts.some((t) => t.platform === 'facebook');
@@ -30,6 +51,12 @@ export function PostLivePreview({
     const [previewTab, setPreviewTab] = useState<'facebook' | 'instagram' | 'youtube'>(
         hasFacebook ? 'facebook' : hasYouTube ? 'youtube' : hasInstagram ? 'instagram' : 'facebook',
     );
+    const [imgError, setImgError] = useState(false);
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+
+    useEffect(() => {
+        setImgError(false);
+    }, [mediaUrl]);
 
     const activePlatform = previewTab;
 
@@ -58,8 +85,54 @@ export function PostLivePreview({
         previewCaption.split(/\r?\n/).find(Boolean)?.slice(0, 80) ||
         'Título de tu video en YouTube';
 
+    const renderVideoPlayer = (mode: 'facebook' | 'instagram' | 'youtube') => {
+        const useVerticalFrame = isReel || mode === 'instagram';
+        return (
+            <div className="w-full bg-slate-950 flex items-center justify-center relative overflow-hidden">
+                <video
+                    ref={videoRef}
+                    key={`${mode}-${mediaUrl}`}
+                    src={mediaUrl}
+                    poster={thumbnailUrl || undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    crossOrigin="anonymous"
+                    data-testid="live-preview-video-player"
+                    className={
+                        useVerticalFrame
+                            ? 'w-full max-h-[340px] aspect-[9/16] object-contain bg-black'
+                            : 'w-full max-h-[260px] aspect-video object-contain bg-black'
+                    }
+                />
+                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[10px] font-bold tracking-wide uppercase backdrop-blur-xs pointer-events-none">
+                    {isReel ? 'Reel · 9:16' : mode === 'youtube' ? 'YouTube Video' : 'Video'}
+                </span>
+            </div>
+        );
+    };
+
+    const renderImagePreview = (altText: string) => {
+        if (imgError) {
+            return (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-400 p-4">
+                    <ImageOff className="w-6 h-6" />
+                    <span className="text-xs font-medium">No se pudo cargar la vista previa</span>
+                </div>
+            );
+        }
+        return (
+            <img
+                src={mediaUrl}
+                alt={altText}
+                onError={() => setImgError(true)}
+                className="w-full h-full object-cover object-top"
+            />
+        );
+    };
+
     return (
-        <div className="bg-slate-50/90 border-t lg:border-t-0 lg:border-l border-slate-200 p-5 flex flex-col justify-between">
+        <div className="bg-slate-50/90 border-t lg:border-t-0 lg:border-l border-slate-200 p-5 flex flex-col justify-between h-full">
             <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -132,7 +205,7 @@ export function PostLivePreview({
                             <MoreHorizontal className="w-4 h-4 text-slate-400 shrink-0" />
                         </div>
 
-                        <div className="px-3 pb-2.5 text-[12px] text-slate-800 whitespace-pre-line break-words leading-relaxed max-h-28 overflow-y-auto">
+                        <div className="px-3 pb-2.5 text-[12px] text-slate-800 whitespace-pre-line break-words leading-relaxed max-h-24 overflow-y-auto">
                             {previewCaption ? (
                                 previewCaption
                             ) : (
@@ -142,18 +215,11 @@ export function PostLivePreview({
                             )}
                         </div>
 
-                        <div className="bg-slate-100 border-y border-slate-100 aspect-[4/3] flex items-center justify-center overflow-hidden">
+                        <div className={`border-y border-slate-100 flex items-center justify-center overflow-hidden ${isVideo ? 'bg-slate-950' : 'bg-slate-100 aspect-[4/3]'}`}>
                             {mediaUrl ? (
-                                isVideo ? (
-                                    <div className="flex flex-col items-center gap-1.5 text-slate-500">
-                                        <Video className="w-7 h-7" />
-                                        <span className="text-xs font-medium">Video listo para publicar</span>
-                                    </div>
-                                ) : (
-                                    <img src={mediaUrl} alt="Vista previa" className="w-full h-full object-cover" />
-                                )
+                                isVideo ? renderVideoPlayer('facebook') : renderImagePreview('Vista previa')
                             ) : (
-                                <span className="text-xs text-slate-400">Sin imagen o video adjunto</span>
+                                <span className="text-xs text-slate-400 py-14">Sin imagen o video adjunto</span>
                             )}
                         </div>
 
@@ -189,18 +255,11 @@ export function PostLivePreview({
                             <MoreHorizontal className="w-4 h-4 text-slate-400 shrink-0" />
                         </div>
 
-                        <div className="bg-slate-100 aspect-square flex items-center justify-center overflow-hidden">
+                        <div className={`flex items-center justify-center overflow-hidden ${isVideo ? 'bg-slate-950' : 'bg-slate-100 aspect-square'}`}>
                             {mediaUrl ? (
-                                isVideo ? (
-                                    <div className="flex flex-col items-center gap-1.5 text-slate-500">
-                                        <Video className="w-7 h-7" />
-                                        <span className="text-xs font-medium">Reel / Video adjunto</span>
-                                    </div>
-                                ) : (
-                                    <img src={mediaUrl} alt="Vista previa" className="w-full h-full object-cover" />
-                                )
+                                isVideo ? renderVideoPlayer('instagram') : renderImagePreview('Vista previa')
                             ) : (
-                                <span className="text-xs text-slate-400">Sube una imagen cuadrada o vertical</span>
+                                <span className="text-xs text-slate-400 py-16">Sube una imagen o Reel vertical</span>
                             )}
                         </div>
 
@@ -213,7 +272,7 @@ export function PostLivePreview({
                                 </div>
                                 <Bookmark className="w-4 h-4" />
                             </div>
-                            <p className="text-[11px] text-slate-800 line-clamp-4 whitespace-pre-line break-words">
+                            <p className="text-[11px] text-slate-800 line-clamp-3 whitespace-pre-line break-words">
                                 <span className="font-semibold mr-1.5">{displayName}</span>
                                 {previewCaption || (
                                     <span className="text-slate-400 italic">Caption de Instagram…</span>
@@ -223,17 +282,10 @@ export function PostLivePreview({
                     </div>
                 ) : (
                     <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden max-w-sm mx-auto">
-                        <div className="relative bg-zinc-900 aspect-video flex items-center justify-center overflow-hidden">
+                        <div className={`relative bg-zinc-950 flex items-center justify-center overflow-hidden ${isVideo ? '' : 'aspect-video'}`}>
                             {mediaUrl ? (
                                 isVideo ? (
-                                    <div className="flex flex-col items-center gap-2 text-white">
-                                        <div className="w-12 h-12 rounded-full bg-red-600/95 flex items-center justify-center shadow-lg">
-                                            <Play className="w-5 h-5 fill-white text-white ml-0.5" />
-                                        </div>
-                                        <span className="text-[11px] font-medium text-zinc-200">
-                                            Video listo para YouTube
-                                        </span>
-                                    </div>
+                                    renderVideoPlayer('youtube')
                                 ) : (
                                     <div className="px-4 text-center space-y-1 text-amber-300">
                                         <Video className="w-6 h-6 mx-auto" />
@@ -243,11 +295,8 @@ export function PostLivePreview({
                                     </div>
                                 )
                             ) : (
-                                <span className="text-xs text-zinc-400">Sube un video MP4 o MOV para YouTube</span>
+                                <span className="text-xs text-zinc-400 py-14">Sube un video MP4 o MOV para YouTube</span>
                             )}
-                            <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] font-semibold">
-                                16:9 / Short
-                            </span>
                         </div>
 
                         <div className="p-3.5 space-y-2.5">
@@ -288,10 +337,39 @@ export function PostLivePreview({
                         </div>
                     </div>
                 )}
+
+                {mediaUrl && isVideo && onCaptureCurrentFrame && (
+                    <div className="max-w-sm mx-auto rounded-xl bg-white border border-slate-200 px-3 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
+                        <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-slate-800">
+                                Capturar portada desde el video
+                            </div>
+                            <div className="text-[10px] text-slate-500 leading-snug">
+                                Pausa el reproductor en el momento exacto que prefieras.
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={capturingFrame}
+                            onClick={() => {
+                                if (videoRef.current) onCaptureCurrentFrame(videoRef.current);
+                            }}
+                            data-testid="capture-video-frame-btn"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#032D60] hover:bg-[#022249] disabled:opacity-60 text-white text-[11px] font-semibold shrink-0 transition cursor-pointer"
+                        >
+                            {capturingFrame ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                                <Camera className="w-3.5 h-3.5" />
+                            )}
+                            <span>Usar frame</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             <p className="text-[11px] text-slate-400 text-center pt-4">
-                Simulación visual de referencia · El encuadre final depende de cada red social.
+                Reproductor real + vista previa de referencia · El encuadre final depende de cada red social.
             </p>
         </div>
     );

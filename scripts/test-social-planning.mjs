@@ -12,6 +12,7 @@ const esbuild = require('esbuild');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-social-planning-tests-'));
 
 let mod;
+let mediaUtils;
 test.before(async () => {
   const outFile = path.join(tmpDir, 'helpers.mjs');
   await esbuild.build({
@@ -22,6 +23,16 @@ test.before(async () => {
     outfile: outFile,
   });
   mod = await import(pathToFileURL(outFile).href);
+
+  const mediaOutFile = path.join(tmpDir, 'socialMediaUtils.mjs');
+  await esbuild.build({
+    entryPoints: [path.resolve('src/lib/socialMediaUtils.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile: mediaOutFile,
+  });
+  mediaUtils = await import(pathToFileURL(mediaOutFile).href);
 });
 
 test.after(() => {
@@ -166,8 +177,9 @@ test('6. Verifies PKCE S256 challenges, OAuth 2.1 metadata, and MCP tool definit
     ],
   );
   const createTool = mod.MCP_TOOL_DEFINITIONS.find((t) => t.name === 'create_or_publish_social_post');
-  assert.deepEqual(createTool?._meta?.['openai/fileParams'], ['image_file']);
+  assert.deepEqual(createTool?._meta?.['openai/fileParams'], ['image_file', 'video_file']);
   assert.ok(createTool?.inputSchema?.properties?.image_file);
+  assert.ok(createTool?.inputSchema?.properties?.video_file);
   assert.ok(createTool?.inputSchema?.properties?.youtube_title);
 });
 
@@ -199,4 +211,85 @@ test('7. Resolves multi-channel YouTube targets (Iclesia vs Arias Defense Compon
     });
     assert.ok(fs.existsSync(outFile));
   }
+});
+
+test('8. Extracts optional thumbnails, detects multi-AI sources (Claude/ChatGPT/MCP/API/CRM), and resolves Reel/Video content_type', () => {
+  const thumbUrl = mod.extractThumbnailCandidate({ thumbnail_url: 'https://cdn.example.com/cover.jpg' });
+  assert.equal(thumbUrl.url, 'https://cdn.example.com/cover.jpg');
+  assert.equal(thumbUrl.mimeType, 'image/jpeg');
+
+  const thumbCover = mod.extractThumbnailCandidate({ cover_url: 'https://cdn.example.com/cover.png' });
+  assert.equal(thumbCover.url, 'https://cdn.example.com/cover.png');
+  assert.equal(thumbCover.mimeType, 'image/png');
+
+  const thumbB64 = mod.extractThumbnailCandidate({ thumbnail_base64: 'data:image/webp;base64,aGVsbG8=' });
+  assert.equal(thumbB64.url, null);
+  assert.equal(thumbB64.base64, 'aGVsbG8=');
+  assert.equal(thumbB64.mimeType, 'image/webp');
+
+  const fromVideoUrl = mod.extractImageCandidate({ video_url: 'https://cdn.example.com/ep29.mp4' });
+  assert.equal(fromVideoUrl.url, 'https://cdn.example.com/ep29.mp4');
+  assert.equal(fromVideoUrl.mimeType, 'video/mp4');
+
+  assert.equal(mod.detectAiSource({ explicitSource: 'Claude Desktop' }), 'claude');
+  assert.equal(mod.detectAiSource({ userAgent: 'Claude-User/1.0', authKind: 'bridge_token', isMcp: true }), 'claude');
+  assert.equal(mod.detectAiSource({ tokenLabel: 'Claude MCP OAuth (1 clic)', authKind: 'bridge_token', isMcp: true }), 'claude');
+  assert.equal(mod.detectAiSource({ userAgent: 'OpenAI-ChatGPT', authKind: 'bridge_token', isMcp: true }), 'chatgpt');
+  assert.equal(mod.detectAiSource({ explicitSource: 'n8n-workflow', authKind: 'bridge_token' }), 'api');
+  assert.equal(mod.detectAiSource({ authKind: 'bridge_token', isMcp: true }), 'mcp');
+  assert.equal(mod.detectAiSource({ authKind: 'crm_jwt' }), 'crm');
+
+  const reelDecision = mod.resolvePlanningContentType({
+    kind: 'video',
+    video: { durationSec: 32, width: 1080, height: 1920 },
+  });
+  assert.equal(reelDecision.ok, true);
+  assert.equal(reelDecision.contentType, 'reel');
+
+  const horizVideoDecision = mod.resolvePlanningContentType({
+    kind: 'video',
+    video: { durationSec: 45, width: 1920, height: 1080 },
+  });
+  assert.equal(horizVideoDecision.ok, true);
+  assert.equal(horizVideoDecision.contentType, 'video');
+
+  const imgDecision = mod.resolvePlanningContentType({ kind: 'image' });
+  assert.equal(imgDecision.ok, true);
+  assert.equal(imgDecision.contentType, 'image');
+
+  const createTool = mod.MCP_TOOL_DEFINITIONS.find((t) => t.name === 'create_or_publish_social_post');
+  assert.ok(createTool?.inputSchema?.properties?.thumbnail_url);
+  assert.ok(createTool?.inputSchema?.properties?.post_type);
+  assert.ok(createTool?.inputSchema?.properties?.video_file);
+  assert.ok(createTool?.inputSchema?.properties?.video_url);
+  assert.ok(createTool?.inputSchema?.properties?.source);
+});
+
+test('9. Frontend socialMediaUtils recognizes Reels/MP4 videos, builds seek preview URLs, suggests 3 timestamps, and formats multi-AI source badges', () => {
+  assert.equal(mediaUtils.isSocialVideoMedia('reel', 'https://x.supabase.co/a.mp4'), true);
+  assert.equal(mediaUtils.isSocialVideoMedia('video', 'https://x.supabase.co/a.mp4'), true);
+  assert.equal(mediaUtils.isSocialVideoMedia('image', 'https://x.supabase.co/planning-ep29.mp4'), true);
+  assert.equal(mediaUtils.isSocialVideoMedia('image', 'https://x.supabase.co/flyer.png'), false);
+
+  assert.equal(mediaUtils.isSocialReelMedia('reel'), true);
+  assert.equal(mediaUtils.isSocialReelMedia('video'), false);
+
+  assert.equal(
+    mediaUtils.buildVideoPreviewSrc('https://x.supabase.co/ep24.mp4', 0.5),
+    'https://x.supabase.co/ep24.mp4#t=0.5',
+  );
+  assert.equal(
+    mediaUtils.buildVideoPreviewSrc('https://x.supabase.co/ep24.mp4#t=2', 0.5),
+    'https://x.supabase.co/ep24.mp4#t=2',
+  );
+
+  const picks = mediaUtils.pickVideoCandidateTimestamps(30);
+  assert.equal(picks.length, 3);
+  assert.ok(picks[0] > 0 && picks[0] < picks[1] && picks[1] < picks[2] && picks[2] < 30);
+
+  assert.equal(mediaUtils.getSocialSourceMeta('claude').label, 'Claude');
+  assert.equal(mediaUtils.getSocialSourceMeta('chatgpt').label, 'ChatGPT');
+  assert.equal(mediaUtils.getSocialSourceMeta('mcp').label, 'IA · MCP');
+  assert.equal(mediaUtils.getSocialSourceMeta('api').label, 'API');
+  assert.equal(mediaUtils.getSocialSourceMeta('crm').label, 'CRM');
 });

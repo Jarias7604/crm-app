@@ -123,11 +123,15 @@ Deno.serve(async (req) => {
             containerBody.media_type = 'REELS';
             containerBody.video_url = post.content_url;
             containerBody.share_to_feed = true;
+            const thumbUrl = typeof post.thumbnail_url === 'string' ? post.thumbnail_url.trim() : '';
+            if (/^https:\/\//i.test(thumbUrl)) {
+                containerBody.cover_url = thumbUrl;
+            }
         } else {
             containerBody.image_url = post.content_url;
         }
 
-        const containerRes = await fetch(
+        let containerRes = await fetch(
             `https://graph.facebook.com/${META_API_VERSION}/${igBusinessId}/media`,
             {
                 method: 'POST',
@@ -135,7 +139,22 @@ Deno.serve(async (req) => {
                 body: JSON.stringify(containerBody)
             }
         );
-        const container = await containerRes.json();
+        let container = await containerRes.json();
+
+        // Safe fallback: if Instagram rejects a custom cover_url (e.g. aspect ratio mismatch), retry without cover_url
+        if (!container.id && isVideo && containerBody.cover_url) {
+            console.warn('[publish-instagram] Retrying Reels container without cover_url:', JSON.stringify(container));
+            delete containerBody.cover_url;
+            containerRes = await fetch(
+                `https://graph.facebook.com/${META_API_VERSION}/${igBusinessId}/media`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(containerBody)
+                }
+            );
+            container = await containerRes.json();
+        }
 
         if (!container.id) {
             console.error('[publish-instagram] Container creation failed:', JSON.stringify(container));

@@ -467,3 +467,43 @@ test('Invariant 15: "Sin WhatsApp – Llamar" never auto-marks Erróneo, keeps C
   assert.match(chat, /SIN_WHATSAPP_TOOLTIP/);
   assert.doesNotMatch(chat, /title=\{b\.deliveryError \|\| 'No se pudo enviar'\}/, 'never show raw Evolution JSON as tooltip');
 });
+
+test('Invariant 16: Social Planning renders Reels/Videos via SocialMediaThumbnail (never raw <img> on MP4), supports YouTube-Studio thumbnail picker + live player, and multi-AI SaaS MCP', () => {
+  const planningSrc = read('src/pages/marketing/SocialPlanning.tsx');
+  const thumbComp = read('src/components/social/SocialMediaThumbnail.tsx');
+  const previewSrc = read('src/components/social/PostLivePreview.tsx');
+  const serviceSrc = read('src/services/social/socialPlanningService.ts');
+  const bridgeIdx = read('supabase/functions/arias-social-bridge/index.ts');
+  const bridgeHelpers = read('supabase/functions/arias-social-bridge/helpers.ts');
+  const igPublish = read('supabase/functions/publish-instagram/index.ts');
+  const mig = read('supabase/migrations/20261207000000_social_posts_thumbnails_and_multi_ai_sources.sql');
+
+  // 1. Additive DB migration for thumbnail_url
+  assert.match(mig, /ADD COLUMN IF NOT EXISTS thumbnail_url TEXT/i);
+
+  // 2. SocialPlanning must route all thumbnails through SocialMediaThumbnail (never raw <img src={p.content_url}>)
+  assert.equal(
+    planningSrc.includes('src={p.content_url}'),
+    false,
+    'SocialPlanning.tsx must NEVER render raw <img src={p.content_url}> (breaks MP4/Reel thumbnails)',
+  );
+  assert.ok(planningSrc.includes('<SocialMediaThumbnail'), 'SocialPlanning must render SocialMediaThumbnail');
+  assert.ok(planningSrc.includes('data-testid="video-thumbnail-picker"'), 'SocialPlanning must include YouTube-Studio-style thumbnail picker');
+  assert.ok(planningSrc.includes('ensurePostVideoThumbnail('), 'SocialPlanning must auto-generate & persist missing thumbnails for AI-uploaded Reels');
+  assert.ok(planningSrc.includes('getSocialSourceMeta('), 'SocialPlanning must render multi-AI source badges (Claude/ChatGPT/MCP/API/CRM)');
+
+  // 3. SocialMediaThumbnail & PostLivePreview must handle both video & reel cleanly
+  assert.ok(thumbComp.includes('isSocialVideoMedia('), 'SocialMediaThumbnail must classify both reel and video as video');
+  assert.ok(thumbComp.includes('buildVideoPreviewSrc('), 'SocialMediaThumbnail must seek video preview frame cleanly');
+  assert.ok(previewSrc.includes('data-testid="live-preview-video-player"'), 'PostLivePreview must render a real playable <video> player');
+  assert.ok(previewSrc.includes('data-testid="capture-video-frame-btn"'), 'PostLivePreview must allow 1-click capture of current video frame as thumbnail');
+  assert.ok(serviceSrc.includes('extractSuggestedVideoFrames'), 'socialPlanningService must extract YouTube-Studio-style suggested video frames');
+
+  // 4. Multi-AI SaaS Bridge + Instagram cover_url fallback
+  assert.ok(bridgeIdx.includes('persistIncomingThumbnailToStorage('), 'arias-social-bridge must persist optional thumbnails');
+  assert.ok(bridgeIdx.includes('detectAiSource('), 'arias-social-bridge must detect Claude/ChatGPT/MCP/API sources');
+  assert.ok(bridgeIdx.includes('resolvePlanningContentType('), 'arias-social-bridge must preserve MP4/Reel content_type inspection');
+  assert.ok(bridgeHelpers.includes('extractThumbnailCandidate'), 'arias-social-bridge helpers must expose extractThumbnailCandidate');
+  assert.ok(bridgeHelpers.includes('inspectMp4'), 'arias-social-bridge helpers must preserve inspectMp4');
+  assert.ok(igPublish.includes('containerBody.cover_url') && igPublish.includes('delete containerBody.cover_url'), 'publish-instagram must support cover_url with safe fallback');
+});
