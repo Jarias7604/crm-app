@@ -6,8 +6,14 @@ import {
   buildChatGptSystemInstructions,
   buildOAuthAuthorizationServerMetadata,
   buildOAuthProtectedResourceMetadata,
-  extractImageCandidate,
+  extractMediaCandidate,
+  extensionForMime,
+  formatElSalvadorTime,
   generateSecureToken,
+  inspectMp4,
+  MEDIA_LIMITS,
+  resolvePlanningContentType,
+  sniffMediaBytes,
   MCP_TOOL_DEFINITIONS,
   normalizeTargetAccounts,
   sha256Hex,
@@ -15,6 +21,7 @@ import {
   verifyPkceS256,
   type ActiveSocialAccountLike,
   type TargetAccountRef,
+  type VideoInfo,
 } from './helpers.ts';
 
 const PUBLIC_ORIGIN = 'https://www.ariascrm.com';
@@ -27,7 +34,7 @@ const corsHeaders = {
   'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
 };
 
-const MAX_MEDIA_BYTES = 15 * 1024 * 1024; // 15 MB
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 90_000;
 
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -180,76 +187,170 @@ async function resolveBridgeAuth(
   };
 }
 
-function extensionFromMime(mimeType: string, fallbackName = ''): string {
-  const m = mimeType.toLowerCase();
-  if (m.includes('quicktime') || /\.mov$/i.test(fallbackName)) return 'mov';
-  if (m.includes('webm') || /\.webm$/i.test(fallbackName)) return 'webm';
-  if (m.includes('mp4') || /\.mp4$/i.test(fallbackName)) return 'mp4';
-  if (m.includes('jpeg') || m.includes('jpg') || /\.jpe?g$/i.test(fallbackName)) return 'jpg';
-  if (m.includes('webp') || /\.webp$/i.test(fallbackName)) return 'webp';
-  return 'png';
+class MediaError extends Error {
+  code: string;
+  stage: 'recepcion' | 'descarga' | 'validacion' | 'almacenamiento';
+  constructor(code: string, stage: MediaError['stage'], message: string) {
+    super(message);
+    this.code = code;
+    this.stage = stage;
+  }
+}
+
+interface PersistedMedia {
+  publicUrl: string;
+  kind: 'image' | 'video';
+  mimeType: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  video: VideoInfo | null;
+  storageStatus: 'stored' | 'reused_existing';
+}
+
+async function sha256OfBytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/** Descarga con límite de tamaño en streaming (no carga más de maxBytes en memoria). */
+async function downloadWithLimit(url: string, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MEDIA_DOWNLOAD_TIMEOUT_MS);
+  try {
+    let resp: Response;
+    try {
+      resp = await fetch(url, { signal: controller.signal });
+    } catch (e: any) {
+      throw new MediaError(
+        e?.name === 'AbortError' ? 'DOWNLOAD_TIMEOUT' : 'DOWNLOAD_FAILED',
+        'descarga',
+        e?.name === 'AbortError'
+          ? `La descarga del archivo superó ${MEDIA_DOWNLOAD_TIMEOUT_MS / 1000} s. Intente de nuevo o envíe un archivo más liviano.`
+          : `No se pudo descargar el archivo desde ChatGPT/origen: ${e?.message || 'error de red'}.`,
+      );
+    }
+    if (!resp.ok) {
+      throw new MediaError(
+        'DOWNLOAD_HTTP_ERROR',
+        'descarga',
+        `No se pudo descargar el archivo desde ChatGPT/origen (HTTP ${resp.status}). Si el enlace temporal expiró, vuelva a adjuntar el archivo.`,
+      );
+    }
+    const declared = Number(resp.headers.get('content-length') || '0');
+    if (declared > maxBytes) {
+      throw new MediaError(
+        'FILE_TOO_LARGE',
+        'validacion',
+        `El archivo pesa ${(declared / 1048576).toFixed(1)} MB y el máximo es ${Math.round(maxBytes / 1048576)} MB.`,
+      );
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    if (resp.body) {
+      const reader = resp.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw new MediaError(
+            'FILE_TOO_LARGE',
+            'validacion',
+            `El archivo supera el máximo de ${Math.round(maxBytes / 1048576)} MB.`,
+          );
+        }
+        chunks.push(value);
+      }
+    }
+    const bytes = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      bytes.set(c, off);
+      off += c.byteLength;
+    }
+    return { bytes, contentType: resp.headers.get('content-type') };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function persistIncomingMediaToStorage(
   supabase: any,
   companyId: string,
   body: any,
-): Promise<{ publicUrl: string | null; isVideo: boolean }> {
-  const candidate = extractImageCandidate(body);
-  if (!candidate.url && !candidate.base64) {
-    return { publicUrl: null, isVideo: false };
-  }
+): Promise<PersistedMedia | null> {
+  const candidate = extractMediaCandidate(body);
+  if (!candidate.url && !candidate.base64) return null;
 
   let bytes: Uint8Array;
-  let mimeType = candidate.mimeType || 'image/png';
+  let declaredMime = candidate.mimeType || 'image/png';
+  let reuseUrl: string | null = null;
 
   if (candidate.base64) {
     try {
       bytes = decodeBase64(candidate.base64);
     } catch {
-      throw new Error(
-        'El contenido Base64 de la imagen está incompleto o malformado. Envía el archivo mediante `image_file` en lugar de transcribir Base64.',
+      throw new MediaError(
+        'BASE64_INVALID',
+        'recepcion',
+        'El contenido Base64 está incompleto o malformado. Envíe el archivo mediante `image_file` o `video_file` en lugar de transcribir Base64.',
       );
     }
-    if (bytes.byteLength > MAX_MEDIA_BYTES) {
-      throw new Error('La imagen excede el límite de 15 MB.');
+    if (bytes.byteLength > MEDIA_LIMITS.maxImageBytes) {
+      throw new MediaError('FILE_TOO_LARGE', 'validacion', 'El contenido Base64 excede el límite de 15 MB. Use `video_file` para videos.');
     }
   } else {
     const url = candidate.url!;
-    // Reuse existing permanent public Supabase Storage URL cleanly without re-uploading
-    if (url.includes('/storage/v1/object/public/')) {
-      return {
-        publicUrl: url,
-        isVideo: mimeType.includes('video') || /\.mp4(\?|$)/i.test(url),
-      };
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25_000);
-    try {
-      const resp = await fetch(url, { signal: controller.signal });
-      if (!resp.ok) {
-        throw new Error(`No se pudo descargar el archivo desde ChatGPT/origen (HTTP ${resp.status}).`);
-      }
-      const respType = resp.headers.get('content-type');
-      if (respType && !respType.includes('octet-stream')) {
-        mimeType = respType.split(';')[0].trim();
-      }
-      const arr = new Uint8Array(await resp.arrayBuffer());
-      if (arr.byteLength > MAX_MEDIA_BYTES) {
-        throw new Error('El archivo multimedia supera el límite máximo de 15 MB.');
-      }
-      bytes = arr;
-    } finally {
-      clearTimeout(timer);
+    if (url.includes('/storage/v1/object/public/')) reuseUrl = url;
+    const dl = await downloadWithLimit(url, MEDIA_LIMITS.maxVideoBytes);
+    bytes = dl.bytes;
+    if (dl.contentType && !dl.contentType.includes('octet-stream')) {
+      declaredMime = dl.contentType.split(';')[0].trim();
     }
   }
 
-  const ext = extensionFromMime(mimeType, candidate.fileName);
-  const isVideo = ext === 'mp4' || ext === 'mov' || ext === 'webm' || mimeType.startsWith('video/');
-  const rand = Math.random().toString(36).slice(2, 8);
-  const filePath = `social/${companyId}/planning-${Date.now()}-${rand}.${ext}`;
+  if (bytes.byteLength === 0) {
+    throw new MediaError('FILE_EMPTY', 'recepcion', 'El archivo recibido está vacío (0 bytes).');
+  }
 
+  // El tipo real se determina por los bytes del archivo, no solo por el MIME declarado.
+  const sniffed = sniffMediaBytes(bytes);
+  let kind: 'image' | 'video';
+  let mimeType: string;
+  if (sniffed.kind !== 'unknown') {
+    kind = sniffed.kind;
+    mimeType = sniffed.mimeType!;
+  } else if (declaredMime.startsWith('video/') || declaredMime.startsWith('image/')) {
+    kind = declaredMime.startsWith('video/') ? 'video' : 'image';
+    mimeType = declaredMime;
+  } else {
+    throw new MediaError(
+      'UNSUPPORTED_MEDIA',
+      'validacion',
+      `Formato no soportado (${declaredMime}). Se aceptan PNG, JPG, WEBP, MP4 y MOV.`,
+    );
+  }
+
+  if (kind === 'image' && bytes.byteLength > MEDIA_LIMITS.maxImageBytes) {
+    throw new MediaError('FILE_TOO_LARGE', 'validacion', 'La imagen excede el límite de 15 MB.');
+  }
+
+  const video = kind === 'video' && mimeType !== 'video/webm' ? inspectMp4(bytes) : kind === 'video' ? { durationSec: null, width: null, height: null } : null;
+  const sha256 = await sha256OfBytes(bytes);
+  const ext = sniffed.ext || extensionForMime(mimeType);
+  const baseName = String(candidate.fileName || '').replace(/\.[a-z0-9]{2,5}$/i, '') || (kind === 'video' ? 'reel' : 'flyer');
+  const fileName = `${baseName}.${ext}`;
+
+  if (reuseUrl) {
+    return { publicUrl: reuseUrl, kind, mimeType, fileName, sizeBytes: bytes.byteLength, sha256, video, storageStatus: 'reused_existing' };
+  }
+
+  // Ruta determinística por contenido: el mismo archivo no se duplica en Storage.
+  const filePath = `social/${companyId}/planning-${sha256.slice(0, 20)}.${ext}`;
   const { error: upErr } = await supabase.storage
     .from('marketing_assets')
     .upload(filePath, bytes, {
@@ -259,14 +360,14 @@ async function persistIncomingMediaToStorage(
     });
 
   if (upErr) {
-    throw new Error(`Error guardando multimedia en Storage: ${upErr.message}`);
+    throw new MediaError('STORAGE_UPLOAD_FAILED', 'almacenamiento', `Error guardando el archivo en Storage: ${upErr.message}`);
   }
 
   const {
     data: { publicUrl },
   } = supabase.storage.from('marketing_assets').getPublicUrl(filePath);
 
-  return { publicUrl, isVideo };
+  return { publicUrl, kind, mimeType, fileName, sizeBytes: bytes.byteLength, sha256, video, storageStatus: 'stored' };
 }
 
 async function dispatchMetaPublish(
@@ -447,7 +548,7 @@ async function execCreateOrPublishPost(
   serviceKey: string,
   auth: BridgeAuth,
   body: Record<string, any>,
-) {
+): Promise<Record<string, any>> {
   const caption = String(body.caption || '').trim();
   if (!caption) {
     return { ok: false, status: 400, error: 'El texto (caption) es obligatorio.' };
@@ -499,22 +600,86 @@ async function execCreateOrPublishPost(
     };
   }
 
-  let media: { publicUrl: string | null; isVideo: boolean };
+  let media: PersistedMedia | null;
   try {
     media = await persistIncomingMediaToStorage(supabase, auth.companyId, body);
   } catch (mediaErr: any) {
+    console.error('[arias-social-bridge][media]', mediaErr?.code || 'MEDIA_ERROR', mediaErr?.message);
     return {
       ok: false,
       status: 400,
-      error: mediaErr?.message || 'Error procesando la imagen del flyer.',
+      error_code: mediaErr?.code || 'MEDIA_ERROR',
+      stage: mediaErr?.stage || 'recepcion',
+      storage_status: 'not_stored',
+      schedule_status: 'not_scheduled',
+      error: mediaErr?.message || 'Error procesando el archivo multimedia.',
     };
   }
-  if (!media.publicUrl) {
+  if (!media) {
     return {
       ok: false,
       status: 400,
+      error_code: 'NO_MEDIA_RECEIVED',
+      stage: 'recepcion',
+      storage_status: 'not_stored',
+      schedule_status: 'not_scheduled',
       error:
-        'No recibí el archivo de imagen/flyer. Pasa el archivo en `image_file` (file_id + download_url), `openaiFileIdRefs` o `image_url`.',
+        'No recibí ningún archivo descargable. Para imágenes use `image_file`; para videos MP4/Reels use `video_file` (file_id + download_url). En el conector MCP, `openaiFileIdRefs` no trae enlace de descarga.',
+      received_fields: Object.keys(body || {}).filter((k) => /file|url|base64|openai/i.test(k)),
+    };
+  }
+
+  const typeDecision = resolvePlanningContentType({
+    kind: media.kind,
+    video: media.video,
+    requestedPostType: body.post_type,
+    requestedMediaType: body.media_type,
+  });
+  if (!typeDecision.ok) {
+    return {
+      ok: false,
+      status: 400,
+      error_code: 'MEDIA_VALIDATION_FAILED',
+      stage: 'validacion',
+      file_name: media.fileName,
+      media_type: media.kind,
+      video: media.video,
+      storage_status: media.storageStatus,
+      schedule_status: 'not_scheduled',
+      error: (typeDecision as { ok: false; error: string }).error,
+    };
+  }
+  const contentType = typeDecision.contentType;
+
+  // Prevención de duplicados: mismo archivo + misma fecha programada (o publicado/borrador en las últimas 24 h).
+  const { data: sameMediaPosts } = await supabase
+    .from('social_posts')
+    .select('id, status, scheduled_at, created_at')
+    .eq('company_id', auth.companyId)
+    .eq('content_url', media.publicUrl)
+    .is('deleted_at', null)
+    .in('status', ['draft', 'scheduled', 'publishing', 'published']);
+  const requestedIso = mode === 'schedule' ? schedCheck.iso : null;
+  const dayAgo = Date.now() - 24 * 3600 * 1000;
+  const duplicate = (sameMediaPosts || []).find((p: any) =>
+    requestedIso
+      ? p.scheduled_at && new Date(p.scheduled_at).toISOString() === requestedIso
+      : new Date(p.created_at).getTime() >= dayAgo,
+  );
+  if (duplicate) {
+    return {
+      ok: false,
+      status: 409,
+      error_code: 'DUPLICATE_POST',
+      stage: 'validacion',
+      existing_post_id: duplicate.id,
+      existing_status: duplicate.status,
+      existing_scheduled_at: duplicate.scheduled_at,
+      existing_scheduled_at_el_salvador: formatElSalvadorTime(duplicate.scheduled_at),
+      file_name: media.fileName,
+      storage_status: media.storageStatus,
+      schedule_status: 'not_scheduled',
+      error: 'Este mismo archivo ya está en Planning para esa fecha (o se creó en las últimas 24 h). No se creó un duplicado.',
     };
   }
 
@@ -535,7 +700,7 @@ async function execCreateOrPublishPost(
     .insert({
       company_id: auth.companyId,
       content_url: media.publicUrl,
-      content_type: media.isVideo ? 'video' : 'image',
+      content_type: contentType,
       captions: captionsObj,
       platforms: distinctPlatforms,
       target_account_ids: resolvedTargets,
@@ -551,8 +716,31 @@ async function execCreateOrPublishPost(
     .single();
 
   if (insErr || !created) {
-    return { ok: false, status: 500, error: insErr?.message || 'Error creando publicación' };
+    return {
+      ok: false,
+      status: 500,
+      error_code: 'DB_INSERT_FAILED',
+      stage: 'programacion',
+      file_name: media.fileName,
+      content_url: media.publicUrl,
+      storage_status: media.storageStatus,
+      schedule_status: 'not_scheduled',
+      error: insErr?.message || 'Error creando publicación',
+    };
   }
+
+  const mediaSummary = {
+    file_name: media.fileName,
+    media_type: media.kind,
+    mime_type: media.mimeType,
+    post_type: contentType === 'reel' ? 'reel' : 'feed',
+    content_type: contentType,
+    size_mb: Math.round((media.sizeBytes / 1048576) * 100) / 100,
+    duration_seconds: media.video?.durationSec ?? null,
+    dimensions: media.video && media.video.width ? `${media.video.width}x${media.video.height}` : null,
+    storage_status: media.storageStatus,
+    warnings: typeDecision.warnings,
+  };
 
   if (mode === 'publish_now') {
     const pubRes = await dispatchMetaPublish(supabaseUrl, serviceKey, supabase, created);
@@ -561,6 +749,9 @@ async function execCreateOrPublishPost(
       status: 200,
       post_id: created.id,
       post_status: pubRes.success ? 'published' : 'failed',
+      schedule_status: pubRes.success ? 'published' : 'publish_failed',
+      ...mediaSummary,
+      platforms: distinctPlatforms,
       content_url: media.publicUrl,
       targets: resolvedTargets,
       error: pubRes.partialError,
@@ -575,14 +766,18 @@ async function execCreateOrPublishPost(
     status: 200,
     post_id: created.id,
     post_status: created.status,
+    schedule_status: created.status === 'scheduled' ? 'scheduled' : 'draft',
+    ...mediaSummary,
+    platforms: distinctPlatforms,
     scheduled_at: created.scheduled_at,
+    scheduled_at_el_salvador: formatElSalvadorTime(created.scheduled_at),
     content_url: media.publicUrl,
     targets: resolvedTargets,
     permission_downgraded: permissionDowngraded,
     message: permissionDowngraded
       ? 'Tu token no tiene permiso de publicación directa, por lo que se guardó como Borrador en Planning para aprobación del administrador.'
       : created.status === 'scheduled'
-      ? `Programado en Arias CRM Planning para ${created.scheduled_at} en ${resolvedTargets.map((t) => t.account_name || t.platform).join(', ')}.`
+      ? `${contentType === 'reel' ? 'Reel' : contentType === 'video' ? 'Video' : 'Publicación'} programado en Arias CRM Planning para ${formatElSalvadorTime(created.scheduled_at)} (hora El Salvador) en ${resolvedTargets.map((t) => t.account_name || t.platform).join(', ')}.`
       : 'Guardado como Borrador en Arias CRM Planning.',
   };
 }
