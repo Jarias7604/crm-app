@@ -9,8 +9,9 @@ const V25_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b
 const V26_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v26_shots';
 const V27_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/18d31319-6008-443a-b629-920f8269d595/scratch/sop_v27_shots';
 const V28_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/c88ff3e7-61d0-4f8b-bfe3-c864a6420729/scratch/sop_v28_shots';
+const V29_SHOTS = 'C:/Users/jaria/.gemini/antigravity/brain/af9ce7ed-61a1-468f-9324-a66c6a5e9279/scratch/sop_v29_shots';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_Social_Planning_Conector_ChatGPT_CRM.pdf');
-const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/c88ff3e7-61d0-4f8b-bfe3-c864a6420729/scratch/scratch_sop_social_planning.html';
+const TMP_HTML = 'C:/Users/jaria/.gemini/antigravity/brain/af9ce7ed-61a1-468f-9324-a66c6a5e9279/scratch/scratch_sop_social_planning.html';
 
 function resolveChromePath() {
   const candidates = [
@@ -65,6 +66,10 @@ const v28Campanas = loadShot(V28_SHOTS, 'v28_01_campanas_meta_capi.png');
 const v28Recs = loadShot(V28_SHOTS, 'v28_02_recomendaciones_score.png');
 const v28CapiConfig = loadShot(V28_SHOTS, 'v28_03_capi_modal_config.png');
 const v28CapiLogs = loadShot(V28_SHOTS, 'v28_04_capi_modal_logs.png');
+const v29TarjetasReels = loadShot(V29_SHOTS, 'v29_01_planning_tarjetas_reels.png');
+const v29ModalVideoThumb = loadShot(V29_SHOTS, 'v29_02_modal_video_thumbnail_studio.png');
+const v29ModalMultiIa = loadShot(V29_SHOTS, 'v29_03_modal_conectar_ia_mcp.png');
+const v29ListaReels = loadShot(V29_SHOTS, 'v29_04_planning_lista_reels.png');
 
 const commonHead = (title) => `<!DOCTYPE html>
 <html lang="es">
@@ -197,9 +202,9 @@ const hdr = (code = 'SOP-COM-2026-04 | Uso interno') => `
     <span class="doc-code">${code}</span>
   </div>`;
 
-const ftr = (page, total = 20) => `
+const ftr = (page, total = 22) => `
   <div class="footer-rule">
-    <span>Marketing y Redes Sociales / Versión 2.8 · Score Meta Oficial, CAPI para CRM Multi-Tenant SaaS y Recomendaciones</span>
+    <span>Marketing y Redes Sociales / Versión 2.9 · Portadas Automáticas Reels, Modal YouTube Studio y Conector Multi-IA (ChatGPT · Claude · MCP)</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -217,8 +222,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <div class="kicker" style="margin-top:24px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-04</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">2.8 · Score de Oportunidad Meta + Recomendaciones Oficiales y Meta Conversions API (CAPI) Multi-Tenant SaaS</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">3 de diciembre de 2026</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">2.9 · Portadas Automáticas de Reels, Modal Reproductor estilo YouTube Studio y Conector SaaS Multi-IA (ChatGPT · Claude · MCP)</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">6 de diciembre de 2026</td></tr>
         <tr><td class="kv-key">URL Servidor MCP</td><td class="kv-val"><code>https://www.ariascrm.com/mcp</code> (Streamable HTTP + PKCE S256)</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Arias Defense Components LLC (flag <code>ai_content_studio_enabled</code>)</td></tr>
         <tr><td class="kv-key">Relación operativa</td><td class="kv-val">Extiende Social Media Hub y Reportes BI sin alterar conexiones actuales</td></tr>
@@ -238,7 +243,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       <p class="body-p" style="color:#475569;">Distribución prevista: Dirección, Marketing y Administración SaaS.</p>
     </div>
   </div>
-  ${ftr(1, 20)}
+  ${ftr(1, 22)}
 </section>
 
 <!-- PAGE 2: 01 / MARCO OPERATIVO -->
@@ -301,7 +306,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <p class="body-p"><strong>Resultado esperado:</strong> flujo completo desde la creación en ChatGPT hasta publicación o programación visual en Calendario por Horas, con vista previa real antes de publicar.</p>
     <p class="body-p"><strong>Aislamiento SaaS:</strong> cualquier empresa con <code>ai_content_studio_enabled = false</code> no visualiza el módulo ni puede autorizar ChatGPT (HTTP 403 en servidor).</p>
   </div>
-  ${ftr(2, 20)}
+  ${ftr(2, 22)}
 </section>
 
 <!-- PAGE 3: 02 / CONFIGURACIÓN -->
@@ -367,7 +372,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <h3 class="sub-h">Criterio multi-empresa y costo \$0 API</h3>
     <p class="body-p">La generación visual se ejecuta con el motor nativo de <strong>ChatGPT Plus (\$20/mes)</strong> conectado mediante <em>Plugins → Custom MCP server</em> (<code>https://www.ariascrm.com/mcp</code>), sin gasto adicional de API de imágenes y preservando intacto el módulo clásico <strong>Social Media Hub</strong> (<code>/marketing/social</code>).</p>
   </div>
-  ${ftr(3, 20)}
+  ${ftr(3, 22)}
 </section>
 
 <!-- PAGE 4: 03 / EJECUCIÓN -->
@@ -399,21 +404,21 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="step-hdr"><span class="num">01 ·</span> Vincular todos los canales necesarios (Iclesia, Arias Defense o clientes SaaS)</div>
     <p class="body-p">En <strong>Planning → Conexiones</strong>, pulsar <strong>+ Conectar canal de YouTube</strong>, elegir la cuenta Google y seleccionar el canal (ej. <em>Iclesia</em>). Repetir 1 vez para agregar otro canal (ej. <em>Arias Defense Components</em>) sin configurar llaves ni APIs manuales.</p>
   </div>
-  ${ftr(4, 20)}
+  ${ftr(4, 22)}
 </section>
 
 <!-- PAGE 5: 04 / CONTROL OPERATIVO Y SUPERVISIÓN -->
 <section class="page">
   <div>
-    <div class="top-rule" style="margin-bottom:14px;">
+    <div class="top-rule" style="margin-bottom:10px;">
       <span class="brand">ARIAS GROUP</span>
       <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
     </div>
     <div class="kicker">04 / CONTROL OPERATIVO Y SUPERVISIÓN</div>
-    <h1 class="sec-h1" style="font-size:20px;">Estados, verificación y control documental</h1>
-    <p class="lead-p" style="margin-bottom:8px;">Interpretación de indicadores en Lista/Calendario y lista de chequeo semanal para Dirección.</p>
+    <h1 class="sec-h1" style="font-size:19px;">Estados, verificación y control documental</h1>
+    <p class="lead-p" style="margin-bottom:6px;">Interpretación de indicadores en Lista/Calendario y lista de chequeo semanal para Dirección.</p>
 
-    <table class="inst" style="margin-bottom:9px;">
+    <table class="inst" style="margin-bottom:6px;font-size:9px;">
       <thead>
         <tr>
           <th style="width:20%;">Estado visible</th>
@@ -450,8 +455,8 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
 
-    <h3 class="sub-h" style="margin:6px 0 4px 0;">Lista de verificación semanal</h3>
-    <table class="inst" style="margin-bottom:6px;">
+    <h3 class="sub-h" style="margin:5px 0 3px 0;">Lista de verificación semanal</h3>
+    <table class="inst" style="margin-bottom:4px;font-size:9px;">
       <thead>
         <tr><th style="width:26%;">Control</th><th style="width:48%;">Criterio de verificación</th><th style="width:26%;">Resultado</th></tr>
       </thead>
@@ -460,31 +465,32 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><td><strong>Continuidad editorial</strong></td><td>Numeración de episodios AI + LEAN™ continua sin duplicados en <em>Lista</em>.</td><td>[ ] Conforme &nbsp; [ ] Revisar</td></tr>
       </tbody>
     </table>
-    <p class="body-p" style="color:#475569;margin-bottom:6px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
+    <p class="body-p" style="color:#475569;margin-bottom:4px;font-size:9.2px;">Registro de revisión: Fecha _______________ &nbsp;&nbsp;&nbsp; Responsable _____________________________</p>
 
-    <h3 class="sub-h" style="margin:6px 0 4px 0;">Cuatro reglas de oro</h3>
-    <ul class="rules-list" style="margin:4px 0 8px 0;">
-      <li style="margin-bottom:3px;"><strong>01.</strong> Nunca re-crear en herramientas externas como Metricool lo que ya diseñó ChatGPT Plus; enviarlo directo vía MCP.</li>
-      <li style="margin-bottom:3px;"><strong>02.</strong> Revisar siempre la pestaña <strong>Vista previa en vivo</strong> antes de lanzar o programar publicaciones multicuenta.</li>
-      <li style="margin-bottom:3px;"><strong>03.</strong> Confirmar la hora local El Salvador (<code>-06:00</code>) en la barra superior antes de programar en la grilla horaria.</li>
-      <li style="margin-bottom:3px;"><strong>04.</strong> No alterar el módulo clásico <code>Social Media Hub (/marketing/social)</code>; operar toda la planificación en <code>Planning</code>.</li>
+    <h3 class="sub-h" style="margin:4px 0 3px 0;">Cuatro reglas de oro</h3>
+    <ul class="rules-list" style="margin:2px 0 6px 0;">
+      <li style="margin-bottom:2px;font-size:9.2px;"><strong>01.</strong> Nunca re-crear en herramientas externas como Metricool lo que ya diseñó ChatGPT o Claude; enviarlo directo vía MCP.</li>
+      <li style="margin-bottom:2px;font-size:9.2px;"><strong>02.</strong> Revisar siempre la pestaña <strong>Vista previa en vivo</strong> (y la portada <strong>Thumbnail</strong> en Reels/Videos) antes de lanzar publicaciones multicuenta.</li>
+      <li style="margin-bottom:2px;font-size:9.2px;"><strong>03.</strong> Confirmar la hora local El Salvador (<code>-06:00</code>) en la barra superior antes de programar en la grilla horaria.</li>
+      <li style="margin-bottom:2px;font-size:9.2px;"><strong>04.</strong> No alterar el módulo clásico <code>Social Media Hub (/marketing/social)</code>; operar toda la planificación en <code>Planning</code>.</li>
     </ul>
 
-    <h3 class="sub-h" style="margin:5px 0 4px 0;">Historial documental</h3>
-    <table class="inst" style="margin-bottom:0;font-size:8.4px;">
+    <h3 class="sub-h" style="margin:4px 0 3px 0;">Historial documental</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.0px;">
       <thead>
-        <tr><th style="width:22%;">Versión / fecha</th><th style="width:54%;">Descripción</th><th style="width:24%;">Estado</th></tr>
+        <tr><th style="width:20%;">Versión / fecha</th><th style="width:58%;">Descripción</th><th style="width:22%;">Estado</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>2.8 / 3 Dic. 2026</strong></td><td><strong>Score Meta Oficial + CAPI Multi-Tenant SaaS:</strong> lectura en vivo de <code>opportunity_score</code> (<code>83/100</code>) y <code>/recommendations</code> (<code>+11 pts</code>), filtro <em>Meta oficial</em>, botón <em>Aplicar en Meta</em>, modal <strong>Meta CAPI para CRM</strong> (crear Dataset 1-clic, trigger no bloqueante + cron 2 min con <code>lead_id</code> + SHA-256 <code>em</code>/<code>ph</code>, prueba + backfill 7d + bitácora) y auto-refresco JWT <code>401</code>.</td><td><strong>Vigente en producción</strong></td></tr>
-        <tr><td>2.7 / 30 Nov. 2026</td><td><strong>Motor de Recomendaciones Paso 3:</strong> pestaña <em>Recomendaciones</em> + franja ejecutiva, fugas sin doble conteo, escalado <code>+20%</code>, relevo <code>\$5/día</code>, <em>read-back</em> en Meta y <strong>Bitácora auditable</strong> + descarte 7d.</td><td>Superada por v2.8</td></tr>
-        <tr><td>2.6 / 30 Nov. 2026</td><td><strong>Control Operativo Paso 2:</strong> rendimiento por Conjunto y Anuncio con atribución CRM/ROAS, etiquetas <em>Ganador/Revisar</em>, pausa individual y editor <code>\$2–\$500/día</code> con sync 15m.</td><td>Superada por v2.7</td></tr>
-        <tr><td>2.4–2.5 / 30 Nov. 2026</td><td><strong>Blindaje Paso 1:</strong> activación segura, <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido 15m, alertas WhatsApp, <code>x-cron-secret</code> + RBAC Admin y borrador v2 <code>\$5/día</code>.</td><td>Superada por v2.6</td></tr>
-        <tr><td>1.8–2.3 / 28 Nov. 2026</td><td>Rediseño <em>Rendimiento comercial</em>, <em>Solo Meta Ads</em>, alcance deduplicado, CPL Leads, tarjetas 1-clic a <code>/leads</code> y panel <em>Erróneos + Sin contactar</em>.</td><td>Superada por v2.4</td></tr>
+        <tr><td style="padding:5px 8px;"><strong>2.9 / 6 Dic. 2026</strong></td><td style="padding:5px 8px;"><strong>Portadas Automáticas Reels + Modal YouTube Studio + Conector Multi-IA SaaS:</strong> <code>SocialMediaThumbnail</code> en Tarjetas/Horas/Lista/Eliminados, auto-extracción y persistencia de <code>thumbnail_url</code> en Storage, reproductor 9:16 con 3 fotogramas y <em>Usar frame</em>, <code>cover_url</code> IG + <code>thumbnails/set</code> YT, detección <code>Claude/ChatGPT/MCP/API</code> e <strong>Invariante 16</strong>.</td><td style="padding:5px 8px;"><strong>Vigente en producción</strong></td></tr>
+        <tr><td style="padding:5px 8px;">2.8 / 3 Dic. 2026</td><td style="padding:5px 8px;"><strong>Score Meta Oficial + CAPI Multi-Tenant SaaS:</strong> <code>opportunity_score</code> (<code>83/100</code>), <code>/recommendations</code> (<code>+11 pts</code>), modal <strong>Meta CAPI para CRM</strong> (Dataset 1-clic, trigger no bloqueante + cron 2m con <code>lead_id</code> + SHA-256, backfill 7d + bitácora) y auto-refresco JWT <code>401</code>.</td><td style="padding:5px 8px;">Superada por v2.9</td></tr>
+        <tr><td style="padding:5px 8px;">2.7 / 30 Nov. 2026</td><td style="padding:5px 8px;"><strong>Motor de Recomendaciones Paso 3:</strong> pestaña <em>Recomendaciones</em> + franja ejecutiva, fugas sin doble conteo, escalado <code>+20%</code>, relevo <code>\$5/día</code>, <em>read-back</em> en Meta y <strong>Bitácora auditable</strong> + descarte 7d.</td><td style="padding:5px 8px;">Superada por v2.8</td></tr>
+        <tr><td style="padding:5px 8px;">2.6 / 30 Nov. 2026</td><td style="padding:5px 8px;"><strong>Control Operativo Paso 2:</strong> rendimiento por Conjunto y Anuncio con atribución CRM/ROAS, etiquetas <em>Ganador/Revisar</em>, pausa individual y editor <code>\$2–\$500/día</code> con sync 15m.</td><td style="padding:5px 8px;">Superada por v2.7</td></tr>
+        <tr><td style="padding:5px 8px;">2.4–2.5 / 30 Nov. 2026</td><td style="padding:5px 8px;"><strong>Blindaje Paso 1:</strong> activación segura, <code>\$0</code>/rechazados, saldo <em>lifetime</em> histórico, latido 15m, alertas WhatsApp, <code>x-cron-secret</code> + RBAC Admin y borrador v2 <code>\$5/día</code>.</td><td style="padding:5px 8px;">Superada por v2.6</td></tr>
+        <tr><td style="padding:5px 8px;">1.8–2.3 / 28 Nov. 2026</td><td style="padding:5px 8px;">Rediseño <em>Rendimiento comercial</em>, <em>Solo Meta Ads</em>, alcance deduplicado, CPL Leads, tarjetas 1-clic a <code>/leads</code> y panel <em>Erróneos + Sin contactar</em>.</td><td style="padding:5px 8px;">Superada por v2.4</td></tr>
       </tbody>
     </table>
   </div>
-  ${ftr(5, 20)}
+  ${ftr(5, 22)}
 </section>
 
 <!-- PAGE 6: 05 / PROCEDIMIENTO VISUAL (Calendario Horario + Lista) -->
@@ -519,7 +525,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 2. Tabla comercial con íconos oficiales por red, origen ChatGPT, indicador de estado y menú contextual.</div>
   </div>
-  ${ftr(6, 20)}
+  ${ftr(6, 22)}
 </section>
 
 <!-- PAGE 7: 06 / PROCEDIMIENTO VISUAL (Editor 2 Columnas + Conexiones) -->
@@ -554,7 +560,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 4. Panel de Conexiones actualizado con Facebook, Instagram, YouTube Multi-Canal y tarjeta activa Meta Ads.</div>
   </div>
-  ${ftr(7, 20)}
+  ${ftr(7, 22)}
 </section>
 
 <!-- PAGE 8: 07 / PROCEDIMIENTO VISUAL (Eliminados + Modal ChatGPT MCP) -->
@@ -588,7 +594,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 6. Modal comercial del Conector ChatGPT Plus con enlace MCP único y control de permisos por integrante.</div>
   </div>
-  ${ftr(8, 20)}
+  ${ftr(8, 22)}
 </section>
 
 <!-- PAGE 9: 08 / PROCEDIMIENTO VISUAL (Configurar Plugin MCP y Autorizar OAuth en 1 clic) -->
@@ -623,7 +629,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 8. Pantalla oficial de consentimiento OAuth 2.1 garantizando aislamiento estricto multi-empresa.</div>
   </div>
-  ${ftr(9, 20)}
+  ${ftr(9, 22)}
 </section>
 
 <!-- PAGE 10: 09 / PROCEDIMIENTO VISUAL (Plugin Conectado, Prueba Real & Privacidad) -->
@@ -655,7 +661,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 10. Consulta real ejecutada desde ChatGPT Plus devolviendo las páginas conectadas de Arias Defense.</div>
   </div>
-  ${ftr(10, 20)}
+  ${ftr(10, 22)}
 </section>
 
 <!-- PAGE 11: 10 / PROCEDIMIENTO VISUAL (Resumen & ROI Estilo Metricool + Salud Operativa Erróneos + Ventas & Cohorte CRM) -->
@@ -688,7 +694,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 12. Auditoría exacta de cierres con detección automática de inconsistencias entre fecha de ingreso CRM y fecha de cierre.</div>
   </div>
-  ${ftr(11, 20)}
+  ${ftr(11, 22)}
 </section>
 
 <!-- PAGE 12: 11 / PROCEDIMIENTO VISUAL (Campañas Meta Desktop + Detalle + Móvil) -->
@@ -727,7 +733,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 14. Detalle de Campaña (izquierda) con trazabilidad de leads erróneos y válidos, y vista móvil nativa (derecha).</div>
   </div>
-  ${ftr(12, 20)}
+  ${ftr(12, 22)}
 </section>
 
 <!-- PAGE 13: 12 / REPORTES BI Y FÓRMULAS ROI -->
@@ -767,7 +773,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     <div class="privacy-title" style="margin-top:4px;">Control de privacidad y seguridad</div>
     <p class="body-p" style="color:#475569;margin-bottom:0;">Las capturas fueron tomadas sin exponer credenciales ni tokens publicitarios. Las acciones de escritura en Meta (activar/pausar campañas y editar reglas de protección) exigen rol <strong>Admin</strong> (<code>super_admin</code> / <code>company_admin</code>) y los crons automáticos se autentican mediante secreto interno <code>x-cron-secret</code> en esquema privado. Uso exclusivo de Arias Defense Components LLC.</p>
   </div>
-  ${ftr(13, 20)}
+  ${ftr(13, 22)}
 </section>
 
 <!-- PAGE 14: 13 / LATIDO DEL MONITOR, INVERSIÓN COHERENTE Y SALDO HISTÓRICO REAL -->
@@ -806,7 +812,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 17. Desglose con saldo histórico real (izquierda) y panel Detalle con <code>Quedan \$64.97 · gastado total \$622.48</code> y 4 AdSets (derecha).</div>
   </div>
-  ${ftr(14, 20)}
+  ${ftr(14, 22)}
 </section>
 
 <!-- PAGE 15: 14 / MONITOR WHATSAPP, LANZADOR $5/DÍA Y BLINDAJE DE SEGURIDAD PASO 1 -->
@@ -850,7 +856,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(15, 20)}
+  ${ftr(15, 22)}
 </section>
 
 <!-- PAGE 16: 15 / CONTROL POR CONJUNTO, ANUNCIO Y PRESUPUESTO SIN ABRIR META (PASO 2) -->
@@ -892,7 +898,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(16, 20)}
+  ${ftr(16, 22)}
 </section>
 
 <!-- PAGE 17: 16 / MOTOR DE RECOMENDACIONES META + CRM (PASO 3) -->
@@ -967,7 +973,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
     </div>
     <div class="fig-cap" style="text-align:center;margin-bottom:0;">Figura 20. Franja ejecutiva en Resumen y ROI (izquierda) y Centro completo de Recomendaciones con 6 hallazgos reales Meta + CRM (derecha).</div>
   </div>
-  ${ftr(17, 20)}
+  ${ftr(17, 22)}
 </section>
 
 <!-- PAGE 18: 17 / ACCIONES EN 1 CLIC, BITÁCORA AUDITABLE Y REGLAS DEL MOTOR (PASO 3) -->
@@ -1010,7 +1016,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(18, 20)}
+  ${ftr(18, 22)}
 </section>
 
 <!-- PAGE 19: 18 / SCORE DE OPORTUNIDAD Y RECOMENDACIONES OFICIALES DE META -->
@@ -1094,7 +1100,7 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
       </tbody>
     </table>
   </div>
-  ${ftr(19, 20)}
+  ${ftr(19, 22)}
 </section>
 
 <!-- PAGE 20: 19 / META CONVERSIONS API (CAPI) PARA CRM — MULTI-TENANT SAAS -->
@@ -1136,10 +1142,136 @@ const html = `${commonHead('SOP-COM-2026-04 — Social Planning, Meta Ads ROI Es
         <tr><td><strong>Paso único en Meta (24–72h)</strong></td><td>Cuando Meta procesa los primeros eventos en <strong>Meta Events Manager → Orígenes de datos → tu Dataset → Configuración</strong>.</td><td>Elegir etapa objetivo del embudo (<code>QualifiedLead</code> o <code>Converted</code>) para habilitar <em>Clientes potenciales de conversión</em> y sumar <strong>+11 pts</strong>.</td></tr>
       </tbody>
     </table>
-    <div class="privacy-title" style="margin-top:6px;">Cláusula de privacidad y uso interno</div>
-    <p class="body-p" style="margin-bottom:0;font-size:8.6px;color:#475569;">Documento de uso exclusivo de Arias Group y administradores SaaS autorizados. Todos los datos personales enviados a Meta CAPI (<code>em</code>, <code>ph</code>) se transmiten exclusivamente cifrados en SHA-256 y bajo consentimiento de formularios Lead Ads propios de cada empresa cliente.</p>
   </div>
-  ${ftr(20, 20)}
+  ${ftr(20, 22)}
+</section>
+
+<!-- PAGE 21: 20 / PORTADAS AUTOMÁTICAS DE REELS Y MODAL ESTILO YOUTUBE STUDIO (v2.9) -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">20 / PORTADAS AUTOMÁTICAS DE REELS Y MODAL ESTILO YOUTUBE STUDIO (v2.9)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Miniaturas de Video sin Fricción y Reproductor en Vivo con Selector de Fotogramas</h1>
+    <p class="lead-p" style="margin-bottom:5px;">Los Reels y videos publicados desde <strong>Claude</strong>, <strong>ChatGPT</strong>, agentes MCP o el CRM se muestran siempre con portada real en <strong>Calendario (Tarjetas / Horas)</strong>, <strong>Lista</strong> y <strong>Eliminados</strong>. Si el agente IA no envía portada, Arias CRM extrae y guarda silenciosamente el primer fotograma JPG (~25 KB) en Supabase Storage.</p>
+
+    <div class="diagram-wrap" style="margin:4px 0 7px 0;">
+      <svg viewBox="0 0 680 112" width="100%" height="102" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrV29" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+          </marker>
+        </defs>
+        <rect x="6" y="16" width="144" height="78" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="78" y="37" text-anchor="middle" font-size="9.0" font-weight="800" fill="#0f172a">1. Agente IA o CRM</text>
+        <text x="78" y="52" text-anchor="middle" font-size="7.6" fill="#475569">Claude · ChatGPT · MCP</text>
+        <text x="78" y="65" text-anchor="middle" font-size="7.6" fill="#475569">Envía video_file (.mp4)</text>
+        <text x="78" y="78" text-anchor="middle" font-size="7.6" fill="#991B2B">thumbnail_url opcional</text>
+
+        <line x1="150" y1="55" x2="178" y2="55" stroke="#475569" stroke-width="1.3" marker-end="url(#arrV29)"/>
+
+        <rect x="182" y="16" width="154" height="78" rx="6" fill="#142136" stroke="#0f172a" stroke-width="1.2"/>
+        <text x="259" y="37" text-anchor="middle" font-size="9.0" font-weight="800" fill="#ffffff">2. Motor Auto-Portada</text>
+        <text x="259" y="52" text-anchor="middle" font-size="7.6" fill="#e2e8f0">Inspección MP4 9:16 (Reel)</text>
+        <text x="259" y="65" text-anchor="middle" font-size="7.6" fill="#e2e8f0">Auto-captura JPG al abrir</text>
+        <text x="259" y="78" text-anchor="middle" font-size="7.6" fill="#fca5a5">Persiste thumbnail_url</text>
+
+        <line x1="336" y1="55" x2="364" y2="55" stroke="#475569" stroke-width="1.3" marker-end="url(#arrV29)"/>
+
+        <rect x="368" y="10" width="146" height="40" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.2"/>
+        <text x="441" y="27" text-anchor="middle" font-size="8.4" font-weight="800" fill="#1d4ed8">Planning + Modal Studio</text>
+        <text x="441" y="40" text-anchor="middle" font-size="7.4" fill="#1e3a8a">3 frames + Usar frame + Upload</text>
+
+        <rect x="368" y="60" width="146" height="40" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+        <text x="441" y="77" text-anchor="middle" font-size="8.4" font-weight="800" fill="#065f46">Publicación Multi-Red</text>
+        <text x="441" y="90" text-anchor="middle" font-size="7.4" fill="#047857">IG cover_url + YT thumbnails/set</text>
+
+        <path d="M 514 30 L 534 30 L 534 55 L 548 55" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrV29)"/>
+        <path d="M 514 80 L 534 80 L 534 55" fill="none" stroke="#475569" stroke-width="1.3"/>
+
+        <rect x="552" y="16" width="122" height="78" rx="6" fill="#f8fafc" stroke="#991B2B" stroke-width="1.2"/>
+        <text x="613" y="37" text-anchor="middle" font-size="8.8" font-weight="800" fill="#0f172a">Cero Imágenes Rotas</text>
+        <text x="613" y="52" text-anchor="middle" font-size="7.5" fill="#475569">SocialMediaThumbnail</text>
+        <text x="613" y="65" text-anchor="middle" font-size="7.5" fill="#475569">Badge ▶ REEL / VIDEO</text>
+        <text x="613" y="78" text-anchor="middle" font-size="7.5" fill="#991B2B">Invariante 16 activo</text>
+      </svg>
+    </div>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">24 ·</span> Visualizar portadas de Reels en Tarjetas y elegir fotograma o portada en el Modal Studio</div>
+    <p class="body-p" style="margin-bottom:4px;">En <strong>Calendario → Tarjetas</strong> (izquierda), todos los Reels (<code>EPISODIO 24, 26, 27, 29</code> y <code>jj</code>) muestran su portada nítida con insignia <strong>▶ REEL</strong> y el botón superior <strong>Conectar IA (MCP)</strong>. Al abrir cualquier Reel (derecha), el modal ofrece el selector <strong>Portada / Thumbnail</strong> estilo YouTube Studio (<em>Subir portada</em>, portada <em>Activa</em> y 3 fotogramas sugeridos) junto al reproductor <strong>9:16</strong> real y el botón <strong>Usar frame</strong>.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v29TarjetasReels}" alt="Calendario Tarjetas con portadas reales de Reels y badge REEL en producción" />
+        <div class="callout-box" style="left:59.3%;top:13.3%;width:11.6%;height:4.2%;"><span class="callout-tag right">1. Conectar IA (MCP)</span></div>
+        <div class="callout-box" style="left:54.1%;top:37.5%;width:40.2%;height:30.8%;"><span class="callout-tag bottom right">2. Portadas Reels + ▶ REEL</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v29ModalVideoThumb}" alt="Modal Editar publicación estilo YouTube Studio con 3 fotogramas y reproductor 9:16" />
+        <div class="callout-box" style="left:15.4%;top:43.4%;width:36.8%;height:20.6%;"><span class="callout-tag">3. Portada + 3 fotogramas</span></div>
+        <div class="callout-box" style="left:56.0%;top:29.4%;width:27.0%;height:50.4%;"><span class="callout-tag bottom right">4. Video 9:16 + Usar frame</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 24. Vista Tarjetas en producción con portadas auto-generadas de Reels (izquierda) y modal estilo YouTube Studio con reproductor 9:16 y captura de fotograma (derecha).</div>
+
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Capas de Portadas (Thumbnails) y Sincronización Multi-Red</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.7px;">
+      <thead>
+        <tr><th style="width:24%;">Capa / Modalidad</th><th style="width:39%;">Comportamiento automático en Arias CRM</th><th style="width:37%;">Destino al publicar en redes</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Auto-Portada (Cero fricción)</strong></td><td>Cuando Claude, ChatGPT o un agente MCP sube solo el <code>.mp4</code>, Planning extrae el primer frame en segundo plano y persiste <code>thumbnail_url</code> en Supabase Storage.</td><td>Elimina esperas y evita que los agentes de IA necesiten <em>ffmpeg</em>; acelera la carga futura a ~25 KB por tarjeta.</td></tr>
+        <tr><td><strong>Modal YouTube Studio</strong></td><td>Al abrir el post, muestra 3 fotogramas sugeridos (<code>~12%</code>, <code>~48%</code>, <code>~80%</code>), permite subir imagen personalizada o pausar el video y pulsar <strong>Usar frame</strong>.</td><td>Guarda la portada elegida en <code>social_posts.thumbnail_url</code> con actualización inmediata en toda la suite.</td></tr>
+        <tr><td><strong>Sync Instagram y YouTube</strong></td><td><code>publish-instagram</code> envía <code>cover_url</code> al contenedor Reels (con reintento seguro sin portada si Meta rechaza proporción); <code>publish-youtube</code> aplica <code>thumbnails/set</code>.</td><td>Portada consistente entre el calendario CRM, el perfil de Instagram Reels y YouTube Studio sin trabajo duplicado.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(21, 22)}
+</section>
+
+<!-- PAGE 22: 21 / CONECTOR UNIVERSAL MULTI-IA (CHATGPT · CLAUDE · MCP) Y LISTA DE REELS (v2.9) -->
+<section class="page">
+  <div>
+    <div class="top-rule" style="margin-bottom:8px;">
+      <span class="brand">ARIAS GROUP</span>
+      <span class="doc-code">SOP-COM-2026-04 | Uso interno</span>
+    </div>
+    <div class="kicker">21 / CONECTOR UNIVERSAL MULTI-IA (CHATGPT · CLAUDE · MCP) Y LISTA DE REELS (v2.9)</div>
+    <h1 class="sec-h1" style="font-size:17.5px;">Arquitectura SaaS para Múltiples Agentes IA y Auditoría Visual en Lista</h1>
+    <p class="lead-p" style="margin-bottom:5px;">El mismo servidor MCP OAuth 2.1 (<code>https://www.ariascrm.com/mcp</code>) opera de forma nativa con <strong>ChatGPT Plus/Team</strong>, <strong>Claude (Web, Desktop y Cowork)</strong> y otros agentes MCP/API. El bridge detecta automáticamente el origen del cliente, valida videos MP4/MOV hasta 100 MB, previene duplicados por hash SHA-256 y etiqueta cada publicación en <strong>Tarjetas</strong> y <strong>Lista</strong>.</p>
+
+    <div class="step-hdr" style="margin-top:2px;"><span class="num">25 ·</span> Conectar ChatGPT o Claude en 1 clic y auditar miniaturas de Reels en la pestaña Lista</div>
+    <p class="body-p" style="margin-bottom:4px;">Pulsar <strong>Conectar IA (MCP)</strong> (izquierda) para copiar la URL oficial OAuth 2.1, revisar las guías rápidas para <strong>ChatGPT Plus / Team</strong>, <strong>Claude (Web / Desktop / Cowork)</strong> y <strong>Reels y Portadas Automáticas</strong>, y gestionar tokens de equipo. En <strong>Lista</strong> (derecha), cada fila de Reel exhibe su miniatura <code>48×48</code> con icono de reproducción, línea editorial y etiqueta de origen IA.</p>
+    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:center;margin:4px 0 3px 0;">
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v29ModalMultiIa}" alt="Modal Conector Universal de Agentes IA ChatGPT Claude MCP en producción" />
+        <div class="callout-box" style="left:25.4%;top:29.8%;width:48.1%;height:4.6%;"><span class="callout-tag right">1. URL MCP OAuth 2.1</span></div>
+        <div class="callout-box" style="left:25.4%;top:35.3%;width:48.1%;height:10.7%;"><span class="callout-tag bottom right">2. ChatGPT · Claude · Auto-Portadas</span></div>
+      </div>
+      <div class="shot-frame" style="width:49%;margin:0;">
+        <img src="${v29ListaReels}" alt="Pestaña Lista con miniaturas 48x48 de Reels, icono play y etiquetas de origen IA" />
+        <div class="callout-box" style="left:31.1%;top:35.6%;width:4.4%;height:56.8%;"><span class="callout-tag">3. Miniaturas ▶ Reels</span></div>
+        <div class="callout-box" style="left:44.8%;top:35.9%;width:4.8%;height:42.8%;"><span class="callout-tag" style="left:calc(100% + 4px);top:0;">4. Origen IA</span></div>
+      </div>
+    </div>
+    <div class="fig-cap" style="text-align:center;margin-bottom:5px;">Figura 25. Conector Universal Multi-IA con guía OAuth 2.1 para ChatGPT y Claude (izquierda) y pestaña Lista con miniaturas nítidas de Reels y etiquetas de origen (derecha).</div>
+
+    <h3 class="sub-h" style="margin:4px 0 4px 0;">Contrato Técnico Multi-IA y Blindaje Cero Regresiones (Invariante 16)</h3>
+    <table class="inst" style="margin-bottom:0;font-size:8.7px;">
+      <thead>
+        <tr><th style="width:24%;">Capacidad SaaS</th><th style="width:39%;">Especificación en <code>arias-social-bridge</code> y UI</th><th style="width:37%;">Control de calidad y seguridad</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Detección Multi-IA</strong></td><td><code>detectAiSource</code> clasifica automáticamente <code>Claude</code>, <code>ChatGPT</code>, <code>IA · MCP</code>, <code>API</code> o <code>CRM</code> vía parámetro <code>source</code>, <code>User-Agent</code> y etiqueta de token OAuth.</td><td>Cada cliente SaaS identifica qué agente produjo cada publicación en Tarjetas y Lista sin mezclar datos entre empresas.</td></tr>
+        <tr><td><strong>Contrato Reels + Portada</strong></td><td>Acepta <code>video_file</code> / <code>video_url</code> (MP4/MOV hasta 100 MB, 9:16 ≤90 s → <code>reel</code>) y campos opcionales <code>thumbnail_url</code> / <code>cover_url</code> / <code>thumbnail_base64</code>.</td><td>Verifica <em>magic bytes</em> binarios, inspecciona duración y dimensiones MP4 y bloquea duplicados (<code>HTTP 409</code>) por SHA-256.</td></tr>
+        <tr><td><strong>Renderizado Blindado</strong></td><td><code>SocialMediaThumbnail</code> unifica Tarjetas, Horas, Lista, Eliminados y Compositor; fallback visual elegante si un archivo externo falla.</td><td><strong>Invariante 16</strong> en <code>npm run verify:all</code> prohíbe etiquetas <code>&lt;img src=&#123;p.content_url&#125;&gt;</code> sin clasificar video/Reel (320 tests verdes).</td></tr>
+      </tbody>
+    </table>
+    <div class="privacy-title" style="margin-top:6px;">Cláusula de privacidad y uso interno</div>
+    <p class="body-p" style="margin-bottom:0;font-size:8.6px;color:#475569;">Documento de uso exclusivo de Arias Group y administradores SaaS autorizados. Todos los datos personales enviados a Meta CAPI (<code>em</code>, <code>ph</code>) se transmiten exclusivamente cifrados en SHA-256 y las sesiones OAuth 2.1 MCP (ChatGPT, Claude y clientes autorizados) operan con aislamiento estricto por <code>company_id</code> y revocación inmediata por token.</p>
+  </div>
+  ${ftr(22, 22)}
 </section>
 
 </body>
