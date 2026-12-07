@@ -166,7 +166,7 @@ test('6. Verifies PKCE S256 challenges, OAuth 2.1 metadata, and MCP tool definit
     ],
   );
   const createTool = mod.MCP_TOOL_DEFINITIONS.find((t) => t.name === 'create_or_publish_social_post');
-  assert.deepEqual(createTool?._meta?.['openai/fileParams'], ['image_file']);
+  assert.deepEqual(createTool?._meta?.['openai/fileParams'], ['image_file', 'video_file']);
   assert.ok(createTool?.inputSchema?.properties?.image_file);
   assert.ok(createTool?.inputSchema?.properties?.youtube_title);
 });
