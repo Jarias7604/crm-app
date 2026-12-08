@@ -21,6 +21,7 @@ import {
   evaluateQuotaStatus,
   inferDefaultVideoTags,
   isValidWorkerSecret,
+  resolveCommercialVoiceProfile,
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
   summarizeMetaWinningSignals,
@@ -358,14 +359,14 @@ async function generateAiBriefAndOptionalPhoto(params: {
         ? {
             reel_script: {
               voice_locale: safeKit.voice_locale || 'es-GT-AndresNeural',
-              estimated_duration_s: 30,
-              hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 22 CHARS'],
+              estimated_duration_s: 20,
+              hook_overlay: ['LINEA 1 MAX 20 CHARS', 'LINEA 2 MAX 18 CHARS'],
               scenes: [
-                { index: 1, narration: 'Pregunta gancho directa al cliente ideal', visual_cue: 'Toma comercial vertical de persona real en movimiento' },
-                { index: 2, narration: 'Dolor o necesidad concreta del día a día', visual_cue: 'Escena real del rubro en movimiento' },
-                { index: 3, narration: 'Solución clara con la marca', visual_cue: 'Escena moderna con personas sonriendo y tarjeta visual' },
-                { index: 4, narration: 'Beneficio tangible y transformación', visual_cue: 'Equipo o comunidad feliz obteniendo resultados' },
-                { index: 5, narration: 'CTA directo', visual_cue: 'Cierre de marca con logo oficial' },
+                { index: 1, narration: 'Frase gancho corta y potente (5 a 9 palabras, ej. En tu próxima demo, pregunta esto.)', visual_cue: 'Toma comercial vertical de persona real en movimiento' },
+                { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras, clara para tarjeta de cristal)', visual_cue: 'Escena real del rubro en movimiento' },
+                { index: 3, narration: 'Pregunta o beneficio concreto #2 (7 a 12 palabras, clara para tarjeta de cristal)', visual_cue: 'B-roll dinámico de operación en vivo' },
+                { index: 4, narration: 'Pregunta o ventaja clave #3 (7 a 12 palabras, clara para tarjeta de cristal)', visual_cue: 'Equipo o comunidad sonriendo en movimiento' },
+                { index: 5, narration: 'CTA comercial cálido y directo con el nombre de la marca (8 a 14 palabras)', visual_cue: 'Persona trabajando/sonriendo con botón CTA brillante' },
               ],
             },
           }
@@ -588,6 +589,143 @@ async function generateAiBriefAndOptionalPhoto(params: {
   }
 
   return { brief, llmTokens, estUsd, aiPowered };
+}
+
+async function synthesizeCommercialReelVoiceScenes(params: {
+  scenes: Array<{ index: number; narration: string }>;
+  voiceLocale?: string;
+  topic: string;
+  brandName: string;
+  tagline?: string;
+  tone?: string;
+}): Promise<{
+  preSynthesizedScenes: Array<{
+    index: number;
+    text: string;
+    audio_b64: string;
+    words?: Array<{ text: string; start: number; end: number }>;
+  }>;
+  musicMood: string;
+  voiceProvider: string;
+}> {
+  const profile = resolveCommercialVoiceProfile({
+    voiceLocale: params.voiceLocale,
+    topic: params.topic,
+    brandName: params.brandName,
+    tagline: params.tagline,
+    tone: params.tone,
+  });
+  const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
+  const groqKey = Deno.env.get('GROQ_API_KEY') || '';
+  if (!openAiKey || !params.scenes.length) {
+    return { preSynthesizedScenes: [], musicMood: profile.musicMood, voiceProvider: 'edge_tts_fallback' };
+  }
+
+  const toSpokenEs = (txt: string) =>
+    String(txt || '')
+      .replace(/\bERP\b/g, 'e erre pe')
+      .replace(/\bCRM\b/g, 'ce erre eme')
+      .replace(/\bDTE\b/g, 'de te e')
+      .replace(/\bPOS\b/g, 'punto de venta')
+      .replace(/\bSaaS\b/gi, 'sas');
+
+  const uint8ToBase64 = (bytes: Uint8Array) => {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  };
+
+  const results = await Promise.all(
+    params.scenes.map(async (sc, idx) => {
+      const cleanText = String(sc.narration || '').trim();
+      if (!cleanText) return null;
+      try {
+        const ttsRes = await fetch('https://api.openai.com/v1/audio/speech', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${openAiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini-tts',
+            voice: profile.openaiVoice,
+            input: toSpokenEs(cleanText),
+            instructions: profile.instructions,
+            response_format: 'mp3',
+            speed: profile.speed,
+          }),
+        });
+        if (!ttsRes.ok) {
+          console.warn('[creative-agent-engine] gpt-4o-mini-tts status:', ttsRes.status);
+          return null;
+        }
+        const mp3Bytes = new Uint8Array(await ttsRes.arrayBuffer());
+        if (mp3Bytes.byteLength < 1000) return null;
+
+        // Exact millisecond word timestamps via Groq whisper-large-v3-turbo (~0.25s, ultra-cheap)
+        let words: Array<{ text: string; start: number; end: number }> | undefined;
+        if (groqKey) {
+          try {
+            const fd = new FormData();
+            fd.append('file', new Blob([mp3Bytes], { type: 'audio/mpeg' }), `scene_${idx}.mp3`);
+            fd.append('model', 'whisper-large-v3-turbo');
+            fd.append('language', 'es');
+            fd.append('response_format', 'verbose_json');
+            fd.append('timestamp_granularities[]', 'word');
+            const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${groqKey}` },
+              body: fd,
+            });
+            if (wRes.ok) {
+              const wData = await wRes.json();
+              if (Array.isArray(wData?.words) && wData.words.length > 0) {
+                words = wData.words
+                  .map((w: any) => ({
+                    text: String(w.word || '').trim(),
+                    start: Number(w.start) || 0,
+                    end: Number(w.end) || 0,
+                  }))
+                  .filter((w: any) => w.text.length > 0);
+              }
+            }
+          } catch {
+            // Worker falls back cleanly to exact proportional word alignment using ffprobe duration
+          }
+        }
+
+        return {
+          index: sc.index || idx + 1,
+          text: cleanText,
+          audio_b64: uint8ToBase64(mp3Bytes),
+          ...(words ? { words } : {}),
+        };
+      } catch (e: any) {
+        console.warn('[creative-agent-engine] TTS scene failed:', e?.message || e);
+        return null;
+      }
+    }),
+  );
+
+  const valid = results.filter(Boolean) as Array<{
+    index: number;
+    text: string;
+    audio_b64: string;
+    words?: Array<{ text: string; start: number; end: number }>;
+  }>;
+
+  if (valid.length < params.scenes.length) {
+    // Only use pre-synthesized audio if all scenes succeeded cleanly; otherwise Cloud Run edge-tts guarantees continuity
+    return { preSynthesizedScenes: [], musicMood: profile.musicMood, voiceProvider: 'edge_tts_fallback' };
+  }
+  return {
+    preSynthesizedScenes: valid,
+    musicMood: profile.musicMood,
+    voiceProvider: `openai_gpt4o_mini_tts:${profile.openaiVoice}`,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -1311,12 +1449,32 @@ Deno.serve(async (req) => {
             const ts = Date.now();
             const mp4Path = `${targetCompanyId}/creative-agent/${insertedJob.id}/${ts}_reel_9_16_hd.mp4`;
             const coverPath = `${targetCompanyId}/creative-agent/${insertedJob.id}/${ts}_reel_9_16_cover.jpg`;
-            const [mp4Sign, coverSign] = await Promise.all([
+            const rawScenes = Array.isArray(brief?.reel_script?.scenes) && brief.reel_script.scenes.length > 0
+              ? brief.reel_script.scenes
+              : [
+                  { index: 1, narration: `${brief.headline || topic}.` },
+                  { index: 2, narration: brief.subheadline || 'Simplifique su operación diaria en tiempo real.' },
+                  { index: 3, narration: `${(brief.bullets || ['Más control', 'Menos errores']).join('. ')}.` },
+                  { index: 4, narration: `${brief.cta || brandKit.default_cta || 'Solicite su demostración'} hoy mismo.` },
+                ];
+
+            const [mp4Sign, coverSign, voiceSynth] = await Promise.all([
               adminClient.storage.from('marketing_assets').createSignedUploadUrl(mp4Path),
               adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath),
+              synthesizeCommercialReelVoiceScenes({
+                scenes: rawScenes,
+                voiceLocale: brandKit.voice_locale || brief?.reel_script?.voice_locale,
+                topic,
+                brandName: brandKit.name || 'Arias CRM',
+                tagline: brandKit.tagline || '',
+                tone: brandKit.tone || 'corporativo',
+              }),
             ]);
             const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
             const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
+
+            const reelStyle =
+              requestedVisualStyle === 'editorial_pro' ? 'executive_tablet_reel' : 'glass_cards_reel';
 
             const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
               method: 'POST',
@@ -1331,6 +1489,9 @@ Deno.serve(async (req) => {
                 custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : brief.background_image_url || null,
                 video_tags: brief.video_tags || inferDefaultVideoTags(topic, brandKit.name, brandKit.tagline),
                 meta_signals: metaSignals || '',
+                music_mood: voiceSynth.musicMood,
+                reel_style: reelStyle,
+                pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
                 brand_kit: brandKit,
                 brief,
                 callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
@@ -1351,25 +1512,28 @@ Deno.serve(async (req) => {
             }
           } catch (wErr: any) {
             const msg = String(wErr?.message || wErr || 'render_worker_dispatch_failed').slice(0, 380);
-            console.error('[creative-agent-engine] Render worker failed:', msg);
-            // Guard against double-refund if worker already sent webhook_render_complete failure
-            const { data: curr } = await adminClient
-              .from('creative_agent_jobs')
-              .select('status')
-              .eq('id', insertedJob.id)
-              .maybeSingle();
-            if (curr?.status === 'rendering_video') {
-              await adminClient
+            console.error('[creative-agent-engine] Render worker dispatch notice:', msg);
+            const isExplicitWorkerHttpFailure = msg.startsWith('Render worker HTTP ');
+            // Only fail/refund immediately on explicit Cloud Run HTTP errors; let Cloud Run's webhook_render_complete resolve slow renders cleanly
+            if (isExplicitWorkerHttpFailure) {
+              const { data: curr } = await adminClient
                 .from('creative_agent_jobs')
-                .update({ status: 'failed', error_message: msg, updated_at: new Date().toISOString() })
-                .eq('id', insertedJob.id);
-              await adminClient.rpc('refund_creative_agent_credits', {
-                p_company_id: targetCompanyId,
-                p_user_id: userId,
-                p_credits: effectiveCredits,
-                p_job_id: insertedJob.id,
-                p_reason: msg,
-              });
+                .select('status')
+                .eq('id', insertedJob.id)
+                .maybeSingle();
+              if (curr?.status === 'rendering_video') {
+                await adminClient
+                  .from('creative_agent_jobs')
+                  .update({ status: 'failed', error_message: msg, updated_at: new Date().toISOString() })
+                  .eq('id', insertedJob.id);
+                await adminClient.rpc('refund_creative_agent_credits', {
+                  p_company_id: targetCompanyId,
+                  p_user_id: userId,
+                  p_credits: effectiveCredits,
+                  p_job_id: insertedJob.id,
+                  p_reason: msg,
+                });
+              }
             }
           }
         })();

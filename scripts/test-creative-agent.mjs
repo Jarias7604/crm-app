@@ -493,3 +493,46 @@ test('17. Multi-industry HD moving-video engine maps SaaS industries cleanly and
   assert.equal(srvSrc.includes('resolveMovingVideoClips'), true, 'Worker must dynamically resolve moving commercial video clips');
   assert.equal(srvSrc.includes('/_local_clip/:jobId/:file'), true, 'Worker must stream normalized local clips safely');
 });
+
+test('18. Commercial Pro Audio v2.4 maps voices to gpt-4o-mini-tts actors, ships 8 studio audio assets, and renders GlassCardsAgencyReel916', async () => {
+  const { resolveCommercialVoiceProfile } = await helpersPromise;
+
+  const erpVoice = resolveCommercialVoiceProfile({
+    voiceLocale: 'es-GT-AndresNeural',
+    topic: 'Control de ventas e inventario',
+    brandName: 'ARIAS ERP',
+  });
+  assert.equal(erpVoice.openaiVoice, 'ash');
+  assert.equal(erpVoice.musicMood, 'corporate_pop');
+  assert.equal(erpVoice.instructions.includes('locutor comercial'), true);
+
+  const churchVoice = resolveCommercialVoiceProfile({
+    voiceLocale: 'es-GT-MartaNeural',
+    topic: 'Comunidad y eventos de iglesia',
+    brandName: 'Iclesia',
+  });
+  assert.equal(churchVoice.openaiVoice, 'coral');
+  assert.equal(churchVoice.musicMood, 'warm_inspiring');
+
+  const audioDir = path.resolve('services/creative-render-worker/assets/audio');
+  for (const fname of [
+    'music_corporate_pop.mp3',
+    'music_upbeat_acoustic.mp3',
+    'music_warm_inspiring.mp3',
+    'music_clean_piano.mp3',
+    'sfx_whoosh_1.mp3',
+    'sfx_whoosh_2.mp3',
+    'sfx_pop_1.mp3',
+    'sfx_pop_2.mp3',
+  ]) {
+    assert.equal(fs.existsSync(path.join(audioDir, fname)), true, `Missing bundled studio audio asset: ${fname}`);
+  }
+
+  const pySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
+  assert.equal(pySrc.includes('pre_synthesized_scenes'), true);
+  assert.equal(pySrc.includes('prepare_studio_music'), true);
+  assert.equal(pySrc.includes('prepare_studio_sfx'), true);
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('GlassCardsAgencyReel916'), true);
+});

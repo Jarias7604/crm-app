@@ -364,7 +364,7 @@ export async function renderReelJob(body: any): Promise<{
   const keywords = extractKeywords(brief);
   const voiceLocale = String(brandKit.voice_locale || brief?.reel_script?.voice_locale || 'es-GT-AndresNeural');
 
-  // 1. Synthesize neural voiceover + 118 BPM commercial music + SFX + -14 LUFS broadcast mastering
+  // 1. Studio audio mastering (pre-synthesized OpenAI gpt-4o-mini-tts commercial voice + real studio music & SFX, or edge-tts fallback)
   const audioInputPath = path.join(workDir, 'audio_input.json');
   const audioDir = path.join(workDir, 'audio');
   fs.writeFileSync(
@@ -372,15 +372,19 @@ export async function renderReelJob(body: any): Promise<{
     JSON.stringify({
       voice_locale: voiceLocale,
       scenes: rawScenes,
+      pre_synthesized_scenes: Array.isArray(body.pre_synthesized_scenes) ? body.pre_synthesized_scenes : [],
+      music_mood: String(body.music_mood || 'corporate_pop'),
       keywords,
       music_seed: Math.floor(Math.random() * 50) + 1,
     }),
     'utf8',
   );
 
-  await execFileAsync(PYTHON_BIN, [AUDIO_SCRIPT, audioInputPath, audioDir], {
+  const audioDoneAt = Date.now();
+  const audioStdout = await execFileAsync(PYTHON_BIN, [AUDIO_SCRIPT, audioInputPath, audioDir], {
     maxBuffer: 10 * 1024 * 1024,
   });
+  console.log(`[render-worker] Audio mastered in ${Math.round((Date.now() - audioDoneAt) / 1000)}s: ${String(audioStdout.stdout || '').trim().slice(0, 260)}`);
 
   const timings: NarrationTimings = JSON.parse(
     fs.readFileSync(path.join(audioDir, 'timings.json'), 'utf8'),
@@ -438,6 +442,7 @@ export async function renderReelJob(body: any): Promise<{
     keywords,
     photoDataUrls,
     videoClipUrls,
+    reelStyle: body.reel_style === 'executive_tablet_reel' ? 'executive_tablet_reel' : 'glass_cards_reel',
     timings,
   };
 
@@ -458,10 +463,17 @@ export async function renderReelJob(body: any): Promise<{
   const coverPath = path.join(workDir, 'cover_9_16.jpg');
   const finalMp4Path = path.join(workDir, 'final_reel.mp4');
 
+  const renderStartedAt = Date.now();
   await renderMedia({
     composition,
     serveUrl: BUNDLE_DIR,
     codec: 'h264',
+    scale: 2 / 3,
+    imageFormat: 'jpeg',
+    jpegQuality: 92,
+    pixelFormat: 'yuv420p',
+    crf: 19,
+    x264Preset: 'fast',
     outputLocation: rawVideoPath,
     inputProps: inputProps as unknown as Record<string, unknown>,
     muted: true,
@@ -469,6 +481,7 @@ export async function renderReelJob(body: any): Promise<{
     browserExecutable: BROWSER_EXEC,
     chromiumOptions: { disableWebSecurity: true },
   });
+  console.log(`[render-worker] renderMedia finished in ${Math.round((Date.now() - renderStartedAt) / 1000)}s (${composition.durationInFrames} frames @ 720x1280 HD, style=${inputProps.reelStyle})`);
 
   const coverComp = await selectComposition({
     serveUrl: BUNDLE_DIR,
@@ -489,7 +502,7 @@ export async function renderReelJob(body: any): Promise<{
     chromiumOptions: { disableWebSecurity: true },
   });
 
-  // 4. Mux H.264 High 4.1 + Broadcast -14 LUFS AAC 192k + faststart (Instagram/Facebook/Meta Ads ready!)
+  // 4. Zero-loss fast video copy + Broadcast -14 LUFS AAC 192k + faststart (Instagram/Facebook/Meta Ads ready!)
   await execFileAsync(FFMPEG_BIN, [
     '-y',
     '-v', 'error',
@@ -497,13 +510,7 @@ export async function renderReelJob(body: any): Promise<{
     '-i', mixWav,
     '-map', '0:v',
     '-map', '1:a',
-    '-c:v', 'libx264',
-    '-preset', 'fast',
-    '-crf', '20',
-    '-pix_fmt', 'yuv420p',
-    '-profile:v', 'high',
-    '-level', '4.1',
-    '-r', '30',
+    '-c:v', 'copy',
     '-c:a', 'aac',
     '-b:a', '192k',
     '-ar', '48000',
@@ -547,8 +554,9 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '2.3.0',
+    version: '2.4.0',
     moving_video_engine: true,
+    commercial_audio_engine: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
 });

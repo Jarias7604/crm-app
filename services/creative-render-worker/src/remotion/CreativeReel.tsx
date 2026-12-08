@@ -464,7 +464,327 @@ const KaraokeCaption: React.FC<{
   );
 };
 
-export const CreativeReel916: React.FC<ReelCompositionProps> = ({
+const STOP_WORDS = new Set([
+  'el', 'la', 'los', 'las', 'de', 'del', 'y', 'a', 'en', 'un', 'una', 'su', 'sus', 'tu', 'tus',
+  'mi', 'mis', 'que', 'con', 'se', 'lo', 'no', 'es', 'por', 'para', 'si', 'cada', 'le', 'o', 'sin',
+  'como', 'cómo', 'qué', 'que', 'al', 'este', 'esta', 'esto', 'aquí', 'aqui', 'usar', 'usarlo',
+]);
+
+const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
+  brand,
+  headline,
+  cta,
+  keywords,
+  photoDataUrls,
+  videoClipUrls,
+  timings,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const primary = brand.primary_color || '#A71929';
+  const secondary = brand.secondary_color || '#24070B';
+  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  const off = timings.offset ?? 0.22;
+
+  const sents = timings.sentences || [];
+  const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
+  const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
+
+  // Subtle camera punch on keywords
+  let punch = 0;
+  for (const w of timings.words || []) {
+    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
+    const atF = Math.round((w.start + off) * fps) - 2;
+    const d = frame - atF;
+    if (d >= 0 && d < 18) {
+      punch += Math.sin((Math.min(d, 5) / 5) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 5) / 6);
+    }
+  }
+  punch = Math.min(punch, 0.85);
+
+  const sceneSegments = sents.length > 0
+    ? sents.map((s, idx) => ({
+        idx,
+        text: s.text,
+        from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
+        to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : durationInFrames,
+        video: videos.length > 0 ? videos[idx % videos.length] : null,
+        photo: photos[idx % photos.length],
+        zoomIn: idx % 2 === 0,
+      }))
+    : [{ idx: 0, text: headline, from: 0, to: durationInFrames, video: videos[0] || null, photo: photos[0], zoomIn: true }];
+
+  const activeSegIdx = Math.max(
+    0,
+    sceneSegments.findIndex((seg, i) => frame >= seg.from && (i === sceneSegments.length - 1 || frame < sceneSegments[i + 1].from)),
+  );
+  const activeSeg = sceneSegments[activeSegIdx] || sceneSegments[0];
+  const segLocal = Math.max(0, frame - activeSeg.from);
+  const segLen = Math.max(15, activeSeg.to - activeSeg.from);
+  const isFirst = activeSegIdx === 0;
+  const isLast = sceneSegments.length > 1 && activeSegIdx === sceneSegments.length - 1;
+  const isMiddleCard = !isFirst && !isLast;
+
+  const cardEnter = spring({ frame: segLocal, fps, config: { damping: 14, stiffness: 130 } });
+  const cardExit = isLast
+    ? 1
+    : interpolate(segLocal, [Math.max(8, segLen - 8), segLen], [1, 0], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      });
+  const cardOp = clamp01(cardEnter * cardExit);
+  const ctaPulse = 1 + Math.sin(segLocal / 7) * 0.024;
+
+  // Pick 2-3 high-impact accent words inside each middle glass card (matching reference agency Reel style!)
+  const renderTwoToneWords = (sentenceText: string, baseColor: string, accentColor: string, startWordDelay = 0) => {
+    const tokens = String(sentenceText || '').trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return null;
+    // Highlight last 2 meaningful words (or explicit keyword match)
+    const accentIndices = new Set<number>();
+    tokens.forEach((tok, i) => {
+      if (keywords.some((k) => norm(k) === norm(tok))) accentIndices.add(i);
+    });
+    if (accentIndices.size === 0 || accentIndices.size > Math.ceil(tokens.length * 0.55)) {
+      accentIndices.clear();
+      const tailCount = tokens.length <= 4 ? 1 : 2;
+      for (let i = Math.max(1, tokens.length - tailCount); i < tokens.length; i++) {
+        if (!STOP_WORDS.has(norm(tokens[i])) || i === tokens.length - 1) accentIndices.add(i);
+      }
+    }
+    return tokens.map((tok, i) => {
+      const wOp = interpolate(segLocal, [startWordDelay + i * 2, startWordDelay + i * 2 + 6], [0, 1], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      });
+      const isAcc = accentIndices.has(i);
+      return (
+        <span
+          key={i}
+          style={{
+            color: isAcc ? accentColor : baseColor,
+            opacity: wOp,
+            display: 'inline-block',
+            marginRight: '0.24em',
+            transform: `translateY(${(1 - wOp) * 14}px)`,
+          }}
+        >
+          {tok}
+        </span>
+      );
+    });
+  };
+
+  const logoSrc = brand.logo_white_data_url || brand.logo_data_url;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+      {/* 1. Full-Bleed Bright HD Moving-People Video Clips all the way through final CTA! */}
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
+        {sceneSegments.map((seg, i) => {
+          const len = Math.max(15, seg.to - seg.from);
+          return (
+            <Sequence key={i} from={seg.from} durationInFrames={len}>
+              {seg.video ? (
+                <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              ) : (
+                <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              )}
+            </Sequence>
+          );
+        })}
+        {/* Light top & bottom cinema edge vignette ONLY — faces & center stay 100% vivid HD! */}
+        <AbsoluteFill
+          style={{
+            background: `linear-gradient(180deg, rgba(10,12,18,0.48) 0%, rgba(10,12,18,0) 18%, rgba(10,12,18,0) 60%, rgba(10,12,18,0.68) 100%)`,
+          }}
+        />
+      </AbsoluteFill>
+
+      {/* 2. Top-Center Floating Translucent Official White Brand Logo (exact agency Reel signature!) */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 96,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          pointerEvents: 'none',
+        }}
+      >
+        {logoSrc ? (
+          <Img
+            src={logoSrc}
+            style={{ height: 64, maxWidth: 360, objectFit: 'contain', opacity: 0.94 }}
+          />
+        ) : (
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: 800,
+              letterSpacing: 3,
+              color: 'rgba(255,255,255,0.95)',
+              textTransform: 'uppercase',
+            }}
+          >
+            {cleanName}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Scene 0 Hook — Giant Bold Lower-Left 2-Tone Typography directly over full-bleed bright moving footage */}
+      {isFirst && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 68,
+            right: 110,
+            bottom: 350,
+            opacity: cardOp,
+            transform: `translateY(${(1 - cardEnter) * 32}px)`,
+            fontSize: activeSeg.text.length > 42 ? 72 : 84,
+            fontWeight: 800,
+            lineHeight: 1.04,
+            letterSpacing: -2,
+            textShadow: '0 8px 28px rgba(0,0,0,0.58)',
+          }}
+        >
+          {renderTwoToneWords(activeSeg.text, '#FFFFFF', primary, 0)}
+        </div>
+      )}
+
+      {/* 4. Middle Scenes — Centered Frosted Translucent Glass Card over live moving B-roll (exact agency Reel signature!) */}
+      {isMiddleCard && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '0 94px',
+            paddingBottom: 80,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              minHeight: 700,
+              borderRadius: 54,
+              background: 'linear-gradient(155deg, rgba(255, 255, 255, 0.89) 0%, rgba(244, 247, 252, 0.82) 100%)',
+              border: '2.5px solid rgba(255, 255, 255, 0.94)',
+              boxShadow: '0 28px 68px rgba(10, 14, 24, 0.28), inset 0 2px 0 rgba(255, 255, 255, 0.96)',
+              padding: '74px 62px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              opacity: cardOp,
+              transform: `scale(${0.90 + 0.10 * cardEnter}) translateY(${(1 - cardEnter) * 28}px)`,
+            }}
+          >
+            <div
+              style={{
+                fontSize: activeSeg.text.length > 56 ? 56 : activeSeg.text.length > 42 ? 64 : 74,
+                fontWeight: 800,
+                lineHeight: 1.12,
+                letterSpacing: -1.8,
+                color: '#181B22',
+              }}
+            >
+              {renderTwoToneWords(activeSeg.text, '#181B22', primary, 2)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. Final CTA Scene — Glowing Glossy Pill Button with Arrow Circle floating directly over live moving footage (FB/IG Safe Zone!) */}
+      {isLast && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 64,
+            right: 64,
+            bottom: 330,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            gap: 28,
+            opacity: clamp01(cardEnter),
+            transform: `translateY(${(1 - cardEnter) * 34}px)`,
+          }}
+        >
+          <div
+            style={{
+              background: `linear-gradient(180deg, ${primary} 0%, ${secondary} 100%)`,
+              border: '3px solid rgba(255,255,255,0.78)',
+              borderRadius: 999,
+              padding: '28px 42px 28px 58px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 26,
+              boxShadow: `0 0 46px ${primary}BB, 0 18px 44px rgba(0,0,0,0.42)`,
+              transform: `scale(${ctaPulse})`,
+            }}
+          >
+            <span
+              style={{
+                fontSize: cta.length > 22 ? 42 : 48,
+                fontWeight: 800,
+                color: '#FFFFFF',
+                letterSpacing: -0.6,
+              }}
+            >
+              {cta.slice(0, 28)}
+            </span>
+            <div
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: 999,
+                border: '3px solid rgba(255,255,255,0.9)',
+                background: 'rgba(255,255,255,0.14)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#FFFFFF',
+                fontSize: 36,
+                fontWeight: 800,
+              }}
+            >
+              →
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: 800,
+              lineHeight: 1.12,
+              letterSpacing: -1.4,
+              color: '#FFFFFF',
+              textShadow: '0 6px 26px rgba(0,0,0,0.72)',
+              maxWidth: 880,
+            }}
+          >
+            {activeSeg.text.length <= 68 ? activeSeg.text : `${cleanName} · ${headline}`}
+          </div>
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+export const CreativeReel916: React.FC<ReelCompositionProps> = (props) => {
+  if (props.reelStyle !== 'executive_tablet_reel') {
+    return <GlassCardsAgencyReel916 {...props} />;
+  }
+  return <ExecutiveTabletReel916 {...props} />;
+};
+
+const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   brand,
   kicker,
   headline,

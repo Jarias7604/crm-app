@@ -954,3 +954,62 @@ export function buildDynamicPortraitPrompt(params: {
     `STRICT RULES: ABSOLUTELY ZERO text, ZERO letters, ZERO words, ZERO numbers, ZERO logos, ZERO watermarks, ZERO readable screens or signage anywhere in the image.`
   );
 }
+
+export interface CommercialVoiceProfile {
+  openaiVoice: 'ash' | 'onyx' | 'echo' | 'coral' | 'nova';
+  instructions: string;
+  musicMood: 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+  speed: number;
+}
+
+export function resolveCommercialVoiceProfile(params: {
+  voiceLocale?: string | null;
+  topic?: string;
+  brandName?: string;
+  tagline?: string;
+  tone?: string;
+}): CommercialVoiceProfile {
+  const loc = String(params.voiceLocale || 'es-GT-AndresNeural').toLowerCase();
+  const hay = `${params.topic || ''} ${params.brandName || ''} ${params.tagline || ''}`.toLowerCase();
+  const isChurchOrCommunity = /iglesia|iclesia|church|pastor|ministerio|comunidad|culto|diezmo|fe|familia/.test(hay);
+  const isHealthOrEdu = /clinic|medic|doctor|dental|dentist|farmacia|salud|escuela|academ|educac/.test(hay);
+  const isRetailOrFood = /tienda|restaur|cafe|café|cocina|comida|boutique|panader|reposter/.test(hay);
+
+  let openaiVoice: CommercialVoiceProfile['openaiVoice'] = 'ash';
+  if (loc.includes('marta') || loc.includes('lorena') || loc.includes('dalia') || loc.includes('coral')) {
+    openaiVoice = 'coral';
+  } else if (loc.includes('paloma') || loc.includes('ava') || loc.includes('nova')) {
+    openaiVoice = 'nova';
+  } else if (loc.includes('jorge') || loc.includes('onyx')) {
+    openaiVoice = 'onyx';
+  } else if (loc.includes('rodrigo') || loc.includes('echo')) {
+    openaiVoice = 'echo';
+  } else {
+    openaiVoice = 'ash';
+  }
+
+  const musicMood: CommercialVoiceProfile['musicMood'] = isChurchOrCommunity
+    ? 'warm_inspiring'
+    : isHealthOrEdu
+      ? 'clean_piano'
+      : isRetailOrFood
+        ? 'upbeat_acoustic'
+        : 'corporate_pop';
+
+  const deliveryStyle = isChurchOrCommunity
+    ? 'Voz cálida, inspiradora, cercana y esperanzadora con sonrisa genuina, ideal para comunidad y ministerio moderno.'
+    : 'Voz comercial latinoamericana cercana, segura, dinámica y persuasiva tipo anuncio moderno de televisión e Instagram Reels.';
+
+  const instructions =
+    `Actúa como locutor comercial profesional de estudio en Latinoamérica (acento español neutro centroamericano/mexicano natural). ` +
+    `${deliveryStyle} ` +
+    `Microfonía cercana con calidez de radio, ritmo ágil y fluido sin pausas robóticas, entonación ascendente natural en preguntas retóricas y energía amigable y convincente en el llamado a la acción final. ` +
+    `Cero tono monótono, cero tono de noticiero ni de GPS.`;
+
+  return {
+    openaiVoice,
+    instructions,
+    musicMood,
+    speed: isChurchOrCommunity ? 1.02 : 1.06,
+  };
+}

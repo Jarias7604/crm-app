@@ -347,10 +347,11 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
                 onChange={(e) => setForm((p) => ({ ...p, voice_locale: e.target.value }))}
                 className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-slate-800"
               >
-                <option value="es-GT-AndresNeural">Centroamérica Comercial (Andrés)</option>
-                <option value="es-GT-MartaNeural">Centroamérica Femenina (Marta)</option>
-                <option value="es-SV-RodrigoNeural">El Salvador (Rodrigo)</option>
-                <option value="es-MX-JorgeNeural">LATAM Neutro (Jorge)</option>
+                <option value="es-GT-AndresNeural">Comercial Masculina Cálida (Estudio IA)</option>
+                <option value="es-SV-RodrigoNeural">Comercial Masculina Dinámica (Estudio IA)</option>
+                <option value="es-MX-JorgeNeural">Comercial Ejecutiva Grave (Estudio IA)</option>
+                <option value="es-GT-MartaNeural">Comercial Femenina Cercana (Estudio IA)</option>
+                <option value="es-US-PalomaNeural">Comercial Femenina Moderna (Estudio IA)</option>
               </select>
             </div>
             <div>
