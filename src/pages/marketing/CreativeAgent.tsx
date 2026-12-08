@@ -505,10 +505,10 @@ export default function CreativeAgent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7FC] pb-12" data-testid="creative-agent-page">
+    <div className="min-h-screen bg-[#F6F7FC] pb-8" data-testid="creative-agent-page">
       {/* ── Top Swiss-Minimalist Header (mirrors SocialPlanning.tsx) ── */}
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-7 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0176D3] to-[#032D60] text-white flex items-center justify-center shadow-sm shrink-0">
               <Sparkles className="w-4 h-4" />
@@ -564,7 +564,7 @@ export default function CreativeAgent() {
         </div>
 
         {/* Clean single-line tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto">
+        <div className="max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-7 flex items-center gap-1 overflow-x-auto">
           {[
             { id: 'radar' as AgentTab, label: 'Radar & Cola', icon: Radar, count: radar.length },
             { id: 'studio' as AgentTab, label: 'Estudio Creativo', icon: Wand2, count: jobs.length },
@@ -602,7 +602,7 @@ export default function CreativeAgent() {
       </div>
 
       {/* ── Main Content Container ── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+      <div className="max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-7 pt-4 space-y-5">
         {/* ══════════════════════════ TAB 1: RADAR & COLA ══════════════════════════ */}
         {activeTab === 'radar' && (
           <div className="space-y-6">
@@ -848,14 +848,14 @@ export default function CreativeAgent() {
 
         {/* ══════════════════════════ TAB 2: ESTUDIO CREATIVO ══════════════════════════ */}
         {activeTab === 'studio' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left Builder Column */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left Builder Column — compact executive rhythm so Voice & Generate stay above the fold */}
             <form
               onSubmit={handleGenerate}
-              className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/90 p-5 space-y-4 h-fit"
+              className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/90 p-4 space-y-3 h-fit"
             >
               {/* Brand Kit Picker */}
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <label className="text-xs font-bold text-[#032D60]">1. Brand Kit (Identidad fija)</label>
@@ -883,7 +883,7 @@ export default function CreativeAgent() {
                   <select
                     value={selectedBrandKitId}
                     onChange={(e) => setSelectedBrandKitId(e.target.value)}
-                    className="flex-1 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                    className="flex-1 h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                   >
                     {brand_kits.map((k) => (
                       <option key={k.id} value={k.id}>
@@ -898,7 +898,7 @@ export default function CreativeAgent() {
                         setEditingKit(activeBrandKit);
                         setBrandModalOpen(true);
                       }}
-                      className="h-9 px-3 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      className="h-8 px-3 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[11px] font-semibold text-slate-700 cursor-pointer"
                     >
                       Editar
                     </button>
@@ -907,7 +907,7 @@ export default function CreativeAgent() {
               </div>
 
               {/* Format Visual Cards */}
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
                   <label className="text-xs font-bold text-[#032D60]">2. Formato creativo</label>
                   <SecurityHelpTip
@@ -916,7 +916,7 @@ export default function CreativeAgent() {
                     text="Flyers y Carruseles se componen al píxel en 1080×1350 con tu logo oficial. Reels 9:16 generan guión comercial, portada 1080×1920 y paquete listo para el Worker Remotion."
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {(['flyer_4_5', 'carousel_4_5', 'reel_9_16', 'brief_copy'] as CreativeFormat[]).map((fmt) => {
                     const spec = overview.credit_costs[fmt];
                     const active = format === fmt;
@@ -927,7 +927,7 @@ export default function CreativeAgent() {
                         key={fmt}
                         type="button"
                         onClick={() => setFormat(fmt)}
-                        className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                        className={`p-2 rounded-xl border text-left transition flex items-center gap-2 cursor-pointer ${
                           active
                             ? 'border-[#0176D3] bg-[#EEF5FC]/70 ring-1 ring-[#0176D3]/20'
                             : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -951,54 +951,56 @@ export default function CreativeAgent() {
               </div>
 
               {/* Topic & Product chips */}
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
-                {products.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {products.slice(0, 6).map((prod) => (
-                      <button
-                        key={prod.id}
-                        type="button"
-                        onClick={() => handleSelectProductChip(prod.name)}
-                        className="px-2 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 hover:border-[#0176D3] text-[10px] font-semibold text-slate-600 cursor-pointer"
-                      >
-                        + {prod.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
+                  {products.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {products.slice(0, 5).map((prod) => (
+                        <button
+                          key={prod.id}
+                          type="button"
+                          onClick={() => handleSelectProductChip(prod.name)}
+                          className="px-2 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 hover:border-[#0176D3] text-[10px] font-semibold text-slate-600 cursor-pointer"
+                        >
+                          + {prod.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <textarea
                   rows={2}
                   required
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
                   placeholder="Ej. Punto de venta ágil conectado a inventario y facturación DTE ante Hacienda"
-                  className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Objetivo comercial</label>
+                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">Objetivo comercial</label>
                   <input
                     value={objective}
                     onChange={(e) => setObjective(e.target.value)}
-                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800"
+                    className="w-full h-8 px-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Notas extra (opcional)</label>
+                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">Notas extra (opcional)</label>
                   <input
                     value={extraNotes}
                     onChange={(e) => setExtraNotes(e.target.value)}
                     placeholder="Ej. Enfoque a ferreterías o cafés"
-                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800"
+                    className="w-full h-8 px-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
                   />
                 </div>
               </div>
 
               {format !== 'brief_copy' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <label className="text-xs font-bold text-[#032D60]">4. Fotografía / Escena comercial</label>
@@ -1027,7 +1029,7 @@ export default function CreativeAgent() {
 
                   {/* Primary SaaS default card: 100% Unique AI Portrait per click */}
                   <div
-                    className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition ${
+                    className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 transition ${
                       generateAiBg && !selectedStockPhoto
                         ? 'bg-[#EEF5FC]/80 border-[#93C5FD]'
                         : 'bg-[#F8FAFC] border-slate-200/80'
@@ -1036,16 +1038,16 @@ export default function CreativeAgent() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
-                        <span className="text-[11px] font-bold text-[#032D60]">
+                        <span className="text-[11px] font-bold text-[#032D60] truncate">
                           {format === 'reel_9_16'
                             ? 'Video HD en movimiento + Portada IA única'
                             : 'Retrato IA único automático (por marca y Meta Ads)'}
                         </span>
                       </div>
-                      <p className="text-[10px] text-slate-600 mt-0.5 leading-snug">
+                      <p className="text-[10px] text-slate-600 leading-snug truncate">
                         {format === 'reel_9_16'
-                          ? 'Reels 1080×1920 con personas reales en movimiento según tu rubro + voz comercial y música.'
-                          : 'Genera una persona y escena nueva en cada clic adaptada a tu negocio. Cero caras repetidas entre clientes.'}
+                          ? 'Personas reales en movimiento + voz comercial y música.'
+                          : 'Persona y escena nueva en cada clic sin repetir caras.'}
                       </p>
                     </div>
                     <Switch
@@ -1176,7 +1178,7 @@ export default function CreativeAgent() {
                   )}
 
                   {format === 'reel_9_16' && (
-                    <div className="space-y-3 pt-1">
+                    <div className="space-y-2.5 pt-0.5">
                       {/* 5. Dual Voice Engine Switcher (Free Edge-TTS 10 cr. vs Premium ElevenLabs 14 cr. / +4 tokens) */}
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-1.5">
@@ -1187,11 +1189,11 @@ export default function CreativeAgent() {
                             text="Edge-TTS Neural (Rodrigo, Jorge, Gonzalo, Andrés, Dalia) no tiene costo externo y consume 10 créditos. ElevenLabs Pro usa locutores comerciales nativos de Latinoamérica y consume +4 tokens (14 cr. en total)."
                           />
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
                             onClick={() => setReelVoiceEngine('edge_tts')}
-                            className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer ${
                               reelVoiceEngine === 'edge_tts'
                                 ? 'border-[#0176D3] bg-[#EEF5FC]/80 ring-1 ring-[#0176D3]/25'
                                 : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -1199,18 +1201,18 @@ export default function CreativeAgent() {
                           >
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[11px] font-bold text-[#032D60]">Edge-TTS Neural</span>
-                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold shrink-0">
                                 Gratis · 10 cr.
                               </span>
                             </div>
-                            <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
-                              Rodrigo (SV), Jorge (MX), Gonzalo (CO), Andrés y Dalia ($0 externo).
+                            <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                              Rodrigo, Jorge, Gonzalo, Andrés, Dalia
                             </p>
                           </button>
                           <button
                             type="button"
                             onClick={() => setReelVoiceEngine('elevenlabs')}
-                            className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer ${
                               reelVoiceEngine === 'elevenlabs'
                                 ? 'border-violet-600 bg-violet-50/80 ring-1 ring-violet-600/25'
                                 : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -1218,12 +1220,12 @@ export default function CreativeAgent() {
                           >
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[11px] font-bold text-[#032D60]">ElevenLabs Pro</span>
-                              <span className="px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9.5px] font-extrabold">
+                              <span className="px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9.5px] font-extrabold shrink-0">
                                 +4 cr. · 14 cr.
                               </span>
                             </div>
-                            <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
-                              Locutores comerciales nativos LATAM en toma continua de estudio.
+                            <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                              Voces comerciales nativas LATAM
                             </p>
                           </button>
                         </div>
@@ -1232,7 +1234,7 @@ export default function CreativeAgent() {
                           <select
                             value={reelEdgeVoice}
                             onChange={(e) => setReelEdgeVoice(e.target.value)}
-                            className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                           >
                             <option value="es-SV-RodrigoNeural">Rodrigo — El Salvador (Comercial Natural · Gratis)</option>
                             <option value="es-MX-JorgeNeural">Jorge — México (Locutor Dinámico · Gratis)</option>
@@ -1244,7 +1246,7 @@ export default function CreativeAgent() {
                           <select
                             value={reelElevenLabsVoice}
                             onChange={(e) => setReelElevenLabsVoice(e.target.value)}
-                            className="w-full h-9 px-3 rounded-xl border border-violet-300 bg-violet-50/40 text-xs font-semibold text-slate-900"
+                            className="w-full h-8 px-2.5 rounded-xl border border-violet-300 bg-violet-50/40 text-xs font-semibold text-slate-900"
                           >
                             <option value="fernando_latam">Fernando Martínez — LATAM Persuasivo Pro (ElevenLabs · +4 cr.)</option>
                             <option value="enrique_mx">Enrique Mondragón — México Comercial Dinámico (ElevenLabs · +4 cr.)</option>
@@ -1255,50 +1257,50 @@ export default function CreativeAgent() {
                         )}
                       </div>
 
-                      {/* 6. Reel Style (Zoom + Focus Callouts vs Glass Cards vs Cinema KPI) + Commercial Music */}
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-bold text-[#032D60]">6. Estilo de Reel y música comercial</label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {[
-                            { id: 'executive_focus_reel' as const, label: 'Comercial Pro (Zoom + Enfoque + Karaoke)' },
-                            { id: 'glass_cards_reel' as const, label: 'Tarjetas Cristal Agencia' },
-                            { id: 'cinema_kpi_reel' as const, label: 'Impacto Cine + KPIs' },
-                          ].map((st) => (
-                            <button
-                              key={st.id}
-                              type="button"
-                              onClick={() => setReelStyle(st.id)}
-                              className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition ${
-                                reelStyle === st.id
-                                  ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/25'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                              }`}
-                            >
-                              {st.label}
-                            </button>
-                          ))}
+                      {/* 6. Reel Style + Commercial Music side-by-side (clean, zero scroll bloat) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#032D60] mb-1">
+                            6. Estilo de Reel
+                          </label>
+                          <select
+                            value={reelStyle}
+                            onChange={(e) =>
+                              setReelStyle(
+                                e.target.value as 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel',
+                              )
+                            }
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                          >
+                            <option value="executive_focus_reel">Comercial Pro (Zoom + Enfoque)</option>
+                            <option value="glass_cards_reel">Tarjetas Cristal Agencia</option>
+                            <option value="cinema_kpi_reel">Impacto Cine + KPIs</option>
+                          </select>
                         </div>
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {[
-                            { id: 'auto' as const, label: 'Música: Auto' },
-                            { id: 'corporate_pop' as const, label: 'Pop Corporativo' },
-                            { id: 'upbeat_acoustic' as const, label: 'Acústico' },
-                            { id: 'warm_inspiring' as const, label: 'Inspirador' },
-                            { id: 'clean_piano' as const, label: 'Piano Pro' },
-                          ].map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setReelMusicMood(m.id)}
-                              className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition ${
-                                reelMusicMood === m.id
-                                  ? 'border-slate-800 bg-slate-900 text-white'
-                                  : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:border-slate-300'
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#032D60] mb-1">
+                            Música comercial
+                          </label>
+                          <select
+                            value={reelMusicMood}
+                            onChange={(e) =>
+                              setReelMusicMood(
+                                e.target.value as
+                                  | 'auto'
+                                  | 'corporate_pop'
+                                  | 'upbeat_acoustic'
+                                  | 'warm_inspiring'
+                                  | 'clean_piano',
+                              )
+                            }
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                          >
+                            <option value="auto">Auto (según rubro)</option>
+                            <option value="corporate_pop">Pop Corporativo</option>
+                            <option value="upbeat_acoustic">Acústico Dinámico</option>
+                            <option value="warm_inspiring">Cálido Inspirador</option>
+                            <option value="clean_piano">Piano Pro</option>
+                          </select>
                         </div>
                       </div>
                     </div>
@@ -1339,8 +1341,8 @@ export default function CreativeAgent() {
               )}
             </form>
 
-            {/* Right Live Preview & Actions Stage */}
-            <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/90 p-5 flex flex-col gap-4">
+            {/* Right Live Preview & Actions Stage — wide & proportional, zero black pillarbox bars */}
+            <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 flex flex-col gap-3.5">
               {!selectedJob ? (
                 <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
                   <FormatVectorBadge format={format} active />
@@ -1407,43 +1409,57 @@ export default function CreativeAgent() {
                     </div>
                   </div>
 
-                  {/* Preview Grid: Visual + Copy/QA/Script */}
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                  {/* Preview Grid: Generous HD Visual Showcase (7 cols) + Copy/Script/QA (5 cols) */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                     {/* Visual frame */}
-                    <div className="md:col-span-6 space-y-2">
+                    <div className="md:col-span-7 space-y-2.5">
                       {previewUrls.length > 0 ? (
-                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900/5">
+                        <div className="rounded-2xl border border-slate-200/90 bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 flex flex-col items-center justify-center gap-2.5">
                           {isVideoAsset ? (
-                            <video
-                              src={activePreviewUrl}
-                              poster={selectedJob.thumbnail_url || undefined}
-                              controls
-                              playsInline
-                              className="w-full h-auto max-h-[430px] mx-auto bg-black"
-                            />
+                            <div className="w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">
+                              <video
+                                src={activePreviewUrl}
+                                poster={selectedJob.thumbnail_url || undefined}
+                                controls
+                                playsInline
+                                className="w-full h-full object-contain bg-slate-950"
+                              />
+                            </div>
+                          ) : selectedJob.format === 'reel_9_16' ? (
+                            <div className="w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">
+                              <img
+                                src={activePreviewUrl}
+                                alt={selectedJob.title}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
                           ) : (
                             <img
                               src={activePreviewUrl}
                               alt={selectedJob.title}
-                              className="w-full h-auto object-contain max-h-[430px] mx-auto"
+                              className="w-full h-auto max-h-[600px] xl:max-h-[660px] object-contain rounded-xl shadow-md mx-auto"
                             />
                           )}
                           {previewUrls.length > 1 && (
-                            <div className="absolute inset-x-2 bottom-2 flex items-center justify-between bg-slate-900/75 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-bold">
+                            <div className="w-full max-w-[360px] flex items-center justify-between bg-white border border-slate-200/90 text-[#032D60] px-3 py-1.5 rounded-xl text-[11px] font-bold shadow-xs">
                               <button
                                 type="button"
                                 onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
-                                className="p-0.5 hover:text-sky-300 cursor-pointer"
+                                disabled={safeSlideIdx === 0}
+                                className="p-0.5 text-slate-600 hover:text-[#0176D3] disabled:opacity-35 cursor-pointer"
                               >
                                 <ChevronLeft className="w-4 h-4" />
                               </button>
                               <span>
-                                Lámina {safeSlideIdx + 1} / {previewUrls.length}
+                                {isVideoAsset
+                                  ? `Video MP4 (${safeSlideIdx + 1} / ${previewUrls.length})`
+                                  : `Lámina ${safeSlideIdx + 1} / ${previewUrls.length}`}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setSlideIdx((i) => Math.min(previewUrls.length - 1, i + 1))}
-                                className="p-0.5 hover:text-sky-300 cursor-pointer"
+                                disabled={safeSlideIdx >= previewUrls.length - 1}
+                                className="p-0.5 text-slate-600 hover:text-[#0176D3] disabled:opacity-35 cursor-pointer"
                               >
                                 <ChevronRight className="w-4 h-4" />
                               </button>
@@ -1501,7 +1517,7 @@ export default function CreativeAgent() {
                     </div>
 
                     {/* Right detail column: Copy, Reel script, QA checks */}
-                    <div className="md:col-span-6 space-y-3 text-xs">
+                    <div className="md:col-span-5 space-y-3 text-xs">
                       <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-[#032D60]">Copy listo (FB / IG / Meta)</span>
@@ -1513,7 +1529,7 @@ export default function CreativeAgent() {
                             <Copy className="w-3 h-3" /> Copiar
                           </button>
                         </div>
-                        <p className="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">
+                        <p className="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed max-h-40 overflow-y-auto">
                           {selectedJob.brief_payload?.social_caption}
                         </p>
                       </div>
@@ -1539,7 +1555,7 @@ export default function CreativeAgent() {
                               <Copy className="w-3 h-3" /> Copiar
                             </button>
                           </div>
-                          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                             {selectedJob.brief_payload.reel_script.scenes.map((sc) => (
                               <div key={sc.index} className="bg-white rounded-lg border border-slate-200/70 p-2">
                                 <p className="text-[11px] font-semibold text-slate-800">
