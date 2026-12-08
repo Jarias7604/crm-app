@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { setFacebookVideoThumbnail } from "../_shared/facebookVideoThumbnail.ts";
 
 /**
  * 📘 PUBLISH-FACEBOOK Edge Function
@@ -205,17 +206,48 @@ Deno.serve(async (req) => {
         const success = !!fbResult.id && !fbResult.error;
         console.log(`[publish-facebook] ${success ? '✅' : '❌'} (${publishedAs}) Result:`, JSON.stringify(fbResult));
 
+        // 3b. Portada personalizada (best-effort, nunca hace fallar la publicación):
+        // Facebook no acepta portada al publicar un Reel, así que se aplica después con /{video-id}/thumbnails.
+        let thumbnailApplied: boolean | null = null;
+        let thumbnailError: string | null = null;
+        const rawThumbUrl = typeof post.thumbnail_url === 'string' ? post.thumbnail_url.trim() : '';
+        if (success && publishedAs !== 'photo' && rawThumbUrl) {
+            try {
+                const imgRes = await fetch(rawThumbUrl);
+                const ctype = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+                if (imgRes.ok && ctype.startsWith('image/')) {
+                    const bytes = new Uint8Array(await imgRes.arrayBuffer());
+                    const videoId = String(fbResult.video_id || fbResult.id);
+                    const thumbRes = await setFacebookVideoThumbnail(videoId, { bytes, mimeType: ctype }, pageToken, META_API_VERSION);
+                    thumbnailApplied = thumbRes.applied;
+                    thumbnailError = thumbRes.error || null;
+                } else {
+                    thumbnailApplied = false;
+                    thumbnailError = `No se pudo descargar la portada (HTTP ${imgRes.status}).`;
+                }
+            } catch (thumbErr: any) {
+                thumbnailApplied = false;
+                thumbnailError = thumbErr?.message || 'Error aplicando la portada';
+            }
+            if (!thumbnailApplied) console.warn('[publish-facebook] Custom thumbnail skipped:', thumbnailError);
+        }
+
         // 4. Update post results
         await supabase.from('social_posts').update({
             results: {
                 ...post.results,
                 facebook: success
-                    ? { post_id: fbResult.id, published_as: publishedAs, published_at: new Date().toISOString() }
+                    ? {
+                        post_id: fbResult.id,
+                        published_as: publishedAs,
+                        published_at: new Date().toISOString(),
+                        ...(thumbnailApplied !== null ? { thumbnail_applied: thumbnailApplied, thumbnail_error: thumbnailError } : {}),
+                    }
                     : { error: fbResult.error?.message || 'Unknown error', code: fbResult.error?.code }
             }
         }).eq('id', post_id);
 
-        return new Response(JSON.stringify({ success, result: fbResult }), {
+        return new Response(JSON.stringify({ success, result: fbResult, thumbnail_applied: thumbnailApplied, thumbnail_error: thumbnailError }), {
             headers: { ...cors, 'Content-Type': 'application/json' }
         });
 

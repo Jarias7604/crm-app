@@ -166,13 +166,14 @@ test('6. Verifies PKCE S256 challenges, OAuth 2.1 metadata, and MCP tool definit
   assert.equal(authMeta.registration_endpoint, 'https://www.ariascrm.com/oauth/register');
   assert.deepEqual(authMeta.code_challenge_methods_supported, ['S256']);
 
-  assert.equal(mod.MCP_TOOL_DEFINITIONS.length, 4);
+  assert.equal(mod.MCP_TOOL_DEFINITIONS.length, 5);
   assert.deepEqual(
     mod.MCP_TOOL_DEFINITIONS.map((t) => t.name),
     [
       'list_connected_social_pages',
       'get_content_memory',
       'create_or_publish_social_post',
+      'update_post_thumbnail',
       'delete_planned_post',
     ],
   );
