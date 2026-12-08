@@ -940,6 +940,46 @@ export const MCP_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'update_post_thumbnail',
+    description:
+      'Cambia la portada (thumbnail) de un Reel o video que ya existe en Arias CRM Planning, igual que el botón «Subir portada». Solo actualiza la portada: conserva el MP4, la descripción, las páginas y la fecha/hora, y no duplica ni vuelve a publicar. Si la publicación ya salió en Facebook, la portada del video publicado solo se cambia cuando apply_to_published=true (Instagram no permite cambiar la portada de un Reel ya publicado).',
+    _meta: {
+      'openai/fileParams': ['thumbnail_file'],
+    },
+    inputSchema: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      required: ['post_id'],
+      properties: {
+        post_id: {
+          type: 'string',
+          description: 'UUID de la publicación en Arias CRM Planning (lo devuelve create_or_publish_social_post o get_content_memory)',
+        },
+        thumbnail_file: {
+          type: 'object',
+          description: 'Imagen PNG o JPG de la portada (máx. 10 MB, idealmente 1080x1920). ChatGPT inyecta file_id y download_url automáticamente.',
+          properties: {
+            file_id: { type: 'string' },
+            download_url: { type: 'string' },
+            mime_type: { type: 'string' },
+            file_name: { type: 'string' },
+          },
+          required: ['file_id', 'download_url'],
+          additionalProperties: true,
+        },
+        thumbnail_url: {
+          type: 'string',
+          description: 'URL HTTPS pública de la portada PNG/JPG (alternativa a thumbnail_file)',
+        },
+        apply_to_published: {
+          type: 'boolean',
+          description:
+            'Solo para publicaciones ya publicadas: true = cambiar también la portada del video ya publicado en Facebook (sin republicar). Por defecto false (solo se actualiza en el CRM).',
+        },
+      },
+    },
+  },
+  {
     name: 'delete_planned_post',
     description: 'Mueve una publicación programada o borrador a Eliminados dentro de Planning (recuperable).',
     inputSchema: {

@@ -72,6 +72,7 @@ function makeFakeSupabase(db) {
     eq(c, v) { this.filters.push((r) => r[c] === v); return this; }
     is(c, v) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
     in(c, vs) { this.filters.push((r) => vs.includes(r[c])); return this; }
+    neq(c, v) { this.filters.push((r) => r[c] !== v); return this; }
     lte(c, v) { this.filters.push((r) => r[c] <= v); return this; }
     order() { return this; }
     limit(n) { this.lim = n; return this; }
@@ -142,12 +143,12 @@ async function freshDb() {
   };
 }
 
-async function callTool(db, args, token = 'arias_gpt_testA') {
+async function callTool(db, args, token = 'arias_gpt_testA', toolName = 'create_or_publish_social_post') {
   globalThis.__fakeSupabase = makeFakeSupabase(db);
   const req = new Request('https://x.supabase.co/functions/v1/arias-social-bridge/mcp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_or_publish_social_post', arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: toolName, arguments: args } }),
   });
   const res = await globalThis.__bridgeHandler(req);
   const rpc = await res.json();
@@ -202,6 +203,7 @@ test.before(async () => {
   });
   globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: 'https://fake.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fake-service-key' })[k] } };
   await import(pathToFileURL(outFile).href);
+  await esbuild.build({ entryPoints: [path.resolve('supabase/functions/_shared/facebookVideoThumbnail.ts')], bundle: true, platform: 'node', format: 'esm', outfile: path.join(tmpDir, 'fbthumb.mjs'), logLevel: 'silent' });
   bundle = await esbuild.build({ entryPoints: [path.join(BRIDGE_DIR, 'helpers.ts')], bundle: true, platform: 'node', format: 'esm', write: false });
   const helpersFile = path.join(tmpDir, 'helpers.mjs');
   fs.writeFileSync(helpersFile, bundle.outputFiles[0].text);
@@ -377,4 +379,160 @@ test('M10. publish_now nunca se ejecuta en estas pruebas: draft no llama a Meta'
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+// ── update_post_thumbnail ───────────────────────────────────────────────────
+const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), crypto.randomBytes(64)]);
+FILES['/cover.jpg'] = { bytes: JPG, type: 'image/jpeg' };
+FILES['/cover.png'] = { bytes: PNG, type: 'image/png' };
+FILES['/cover.webp'] = { bytes: WEBP, type: 'image/webp' };
+
+function seedPost(db, overrides = {}) {
+  const row = {
+    id: crypto.randomUUID(),
+    company_id: COMPANY_A,
+    status: 'scheduled',
+    content_type: 'reel',
+    content_url: 'https://fake.supabase.co/storage/v1/object/public/marketing_assets/social/company-a/planning-abc.mp4',
+    thumbnail_url: 'https://fake.supabase.co/storage/v1/object/public/marketing_assets/social/company-a/thumb-auto.jpg',
+    captions: { default: 'Caption original', facebook: 'Caption original' },
+    platforms: ['facebook', 'instagram'],
+    target_account_ids: [{ platform: 'facebook', account_id: 'fb-a' }, { platform: 'instagram', account_id: 'ig-a' }],
+    scheduled_at: '2026-12-10T16:00:00.000Z',
+    published_at: null,
+    results: {},
+    deleted_at: null,
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+  db.social_posts.push(row);
+  return row;
+}
+const thumb = (post_id, extra = {}) => ({ post_id, thumbnail_file: { file_id: 't1', download_url: `${baseUrl}/cover.jpg`, file_name: 'R01_PORTADA.jpg' }, ...extra });
+const callThumb = (db, args, token) => callTool(db, args, token, 'update_post_thumbnail');
+
+async function withGraphSpy(fn) {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://graph.facebook.com/')) {
+      const form = init?.body;
+      calls.push({ url: u, is_preferred: form?.get?.('is_preferred'), token: form?.get?.('access_token'), hasSource: Boolean(form?.get?.('source')) });
+      return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return origFetch(url, init);
+  };
+  try { return await fn(calls); } finally { globalThis.fetch = origFetch; }
+}
+
+test('T1. El esquema MCP expone update_post_thumbnail con thumbnail_file como archivo de ChatGPT', () => {
+  const tool = bundle.MCP_TOOL_DEFINITIONS.find((t) => t.name === 'update_post_thumbnail');
+  assert.ok(tool);
+  assert.deepEqual(tool._meta['openai/fileParams'], ['thumbnail_file']);
+  assert.deepEqual(tool.inputSchema.required, ['post_id']);
+  for (const k of ['thumbnail_file', 'thumbnail_url', 'apply_to_published']) assert.ok(tool.inputSchema.properties[k], k);
+});
+
+test('T2. Reel programado: cambia solo la portada y conserva video, caption, páginas y fecha', async () => {
+  const db = await freshDb();
+  const post = seedPost(db);
+  const before = JSON.parse(JSON.stringify(post));
+  const { result, isError } = await withGraphSpy(async (calls) => {
+    const r = await callThumb(db, thumb(post.id));
+    assert.equal(calls.length, 0, 'un post no publicado no llama a Facebook');
+    return r;
+  });
+  assert.equal(isError, false, JSON.stringify(result));
+  assert.equal(result.thumbnail_active_in_crm, true);
+  assert.equal(result.duplicated_or_republished, false);
+  assert.match(result.thumbnail_url, /\/social\/company-a\/thumb-[0-9a-f]{20}\.jpg$/);
+  assert.equal(result.previous_thumbnail_url, before.thumbnail_url);
+  assert.equal(result.preserved.scheduled_at_el_salvador, '2026-12-10T10:00:00-06:00');
+  assert.equal(result.platform_results.instagram.status, 'pending_publish');
+  assert.equal(result.platform_results.facebook.status, 'pending_publish');
+  assert.equal(db.social_posts.length, 1);
+  const after = db.social_posts[0];
+  for (const k of ['content_url', 'captions', 'platforms', 'target_account_ids', 'scheduled_at', 'status', 'content_type']) {
+    assert.deepEqual(after[k], before[k], k);
+  }
+  assert.equal(after.thumbnail_url, result.thumbnail_url);
+  assert.equal(db.__storage[0].contentType, 'image/jpeg');
+});
+
+test('T3. Acepta PNG por thumbnail_url y rechaza WEBP, video o falta de imagen con errores claros', async () => {
+  const db = await freshDb();
+  const post = seedPost(db, { status: 'draft', scheduled_at: null });
+  let r = await callThumb(db, { post_id: post.id, thumbnail_url: `${baseUrl}/cover.png` });
+  assert.equal(r.isError, false);
+  assert.equal(r.result.file_type, 'image/png');
+  r = await callThumb(db, { post_id: post.id, thumbnail_url: `${baseUrl}/cover.webp` });
+  assert.equal(r.result.error_code, 'UNSUPPORTED_THUMBNAIL');
+  r = await callThumb(db, { post_id: post.id, thumbnail_url: `${baseUrl}/reel.mp4` });
+  assert.equal(r.result.error_code, 'UNSUPPORTED_THUMBNAIL');
+  r = await callThumb(db, { post_id: post.id });
+  assert.equal(r.result.error_code, 'NO_THUMBNAIL_RECEIVED');
+  r = await callThumb(db, { thumbnail_url: `${baseUrl}/cover.png` });
+  assert.equal(r.result.error_code, 'POST_ID_REQUIRED');
+});
+
+test('T4. Rechaza posts de imagen, de otra empresa, eliminados o publicándose', async () => {
+  const db = await freshDb();
+  const img = seedPost(db, { content_type: 'image' });
+  const other = seedPost(db, { company_id: COMPANY_B });
+  const deleted = seedPost(db, { deleted_at: new Date().toISOString() });
+  const publishing = seedPost(db, { status: 'publishing' });
+  assert.equal((await callThumb(db, thumb(img.id))).result.error_code, 'NOT_A_VIDEO_POST');
+  assert.equal((await callThumb(db, thumb(other.id))).result.error_code, 'POST_NOT_FOUND');
+  assert.equal((await callThumb(db, thumb(deleted.id))).result.error_code, 'POST_NOT_FOUND');
+  assert.equal((await callThumb(db, thumb(publishing.id))).result.error_code, 'PUBLISH_IN_PROGRESS');
+  assert.equal(db.social_posts.find((p) => p.id === other.id).thumbnail_url.includes('thumb-auto'), true);
+});
+
+test('T5. Ya publicado: sin apply_to_published no toca Facebook; Instagram se informa como no soportado', async () => {
+  const db = await freshDb();
+  const post = seedPost(db, {
+    status: 'published',
+    published_at: new Date().toISOString(),
+    results: { 'facebook_fb-a': { success: true, result: { id: '1234567890' } }, instagram_ig: { success: true } },
+  });
+  await withGraphSpy(async (calls) => {
+    const r = await callThumb(db, thumb(post.id));
+    assert.equal(r.isError, false);
+    assert.equal(r.result.platform_results.facebook.status, 'not_applied');
+    assert.deepEqual(r.result.platform_results.facebook.video_ids, ['1234567890']);
+    assert.equal(r.result.platform_results.instagram.status, 'not_supported');
+    assert.equal(calls.length, 0);
+  });
+});
+
+test('T6. Ya publicado con apply_to_published=true: cambia la portada en Facebook vía /{video}/thumbnails sin republicar', async () => {
+  const db = await freshDb();
+  db.social_accounts[0].access_token = 'page-token-a';
+  const post = seedPost(db, {
+    status: 'published',
+    platforms: ['facebook'],
+    results: { 'facebook_fb-a': { success: true, result: { id: '1234567890' } }, facebook: { post_id: '1234567890', published_as: 'reel' } },
+  });
+  await withGraphSpy(async (calls) => {
+    const r = await callThumb(db, thumb(post.id, { apply_to_published: true }));
+    assert.equal(r.isError, false, JSON.stringify(r.result));
+    assert.equal(r.result.platform_results.facebook.status, 'applied');
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/v22\.0\/1234567890\/thumbnails$/);
+    assert.equal(calls[0].is_preferred, 'true');
+    assert.equal(calls[0].token, 'page-token-a');
+    assert.equal(calls[0].hasSource, true);
+    assert.ok(!calls.some((c) => /video_reels|\/videos|\/photos/.test(c.url)), 'no republica');
+  });
+  assert.equal(db.social_posts.length, 1);
+  assert.equal(db.social_posts[0].status, 'published');
+});
+
+test('T7. findFacebookVideoIds reconoce los formatos de results y omite fotos y errores', async () => {
+  const h = await import(pathToFileURL(path.join(tmpDir, 'fbthumb.mjs')).href);
+  assert.deepEqual(h.findFacebookVideoIds({ facebook: { post_id: '111', published_as: 'reel' } }), [{ account_id: null, video_id: '111' }]);
+  assert.deepEqual(h.findFacebookVideoIds({ facebook: { post_id: '9_222', published_as: 'photo' } }), []);
+  assert.deepEqual(h.findFacebookVideoIds({ 'facebook_fb-a': { success: false, error: 'x' } }), []);
+  assert.deepEqual(h.findFacebookVideoIds({ 'facebook_fb-a': { success: true, result: { id: '333' } }, facebook: { post_id: '333', published_as: 'video' } }), [{ account_id: 'fb-a', video_id: '333' }]);
 });
