@@ -536,3 +536,47 @@ test('18. Commercial Pro Audio v2.4 maps voices to gpt-4o-mini-tts actors, ships
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
   assert.equal(reelSrc.includes('GlassCardsAgencyReel916'), true);
 });
+
+test('19. Anti-OOM & Anti-Gibberish hardening: unwraps nested LLM JSON, keeps zero Spanish copy in image prompts, whole-word truncation & tight 20s Reel scripts', async () => {
+  const {
+    unwrapCreativeBriefJson,
+    truncateWholeWords,
+    buildDynamicPortraitPrompt,
+    buildFallbackCreativeBrief,
+    sanitizeAndScoreCreativeBrief,
+  } = await helpersPromise;
+
+  // Nested LLM wrapper is cleanly unwrapped
+  const unwrapped = unwrapCreativeBriefJson({
+    esquema_requerido: { headline: 'En tu próxima demo pregunta esto', bullets: ['Inventario real'] },
+  });
+  assert.equal(unwrapped?.headline, 'En tu próxima demo pregunta esto');
+
+  // Whole-word truncation NEVER cuts "ARIAS" into "AR"
+  const cut = truncateWholeWords('En tu próxima demo de Arias ERP pregunta esto', 24);
+  assert.equal(cut.endsWith(' AR'), false);
+  assert.equal(cut.length <= 24, true);
+
+  // Image prompt NEVER injects raw Spanish topic sentences or "promoting" (prevents garbled AI letters on photos)
+  const photoPrompt = buildDynamicPortraitPrompt({
+    topic: 'En tu próxima demo de Arias ERP pregunta esto: inventario real y facturación DTE Hacienda.',
+    brandName: 'ARIAS ERP',
+    primaryColor: '#A71929',
+    visualStyle: 'bright_wave',
+    diversitySeed: 2,
+  });
+  assert.equal(photoPrompt.toLowerCase().includes('próxima'), false);
+  assert.equal(photoPrompt.toLowerCase().includes('promoting'), false);
+  assert.equal(photoPrompt.includes('ZERO text'), true);
+
+  // Fallback & sanitized Reel scripts stay crisp (~19s, <=115 chars/scene) so Cloud Run never hits OOM on 42s scripts
+  const kit = { name: 'ARIAS ERP', primary_color: '#A71929', secondary_color: '#24070B', privacy_guard_enabled: true };
+  const fb = buildFallbackCreativeBrief('En tu próxima demo de Arias ERP pregunta esto: inventario real y DTE', 'Leads', 'reel_9_16', kit);
+  assert.equal(fb.reel_script.estimated_duration_s <= 22, true);
+  assert.equal(fb.reel_script.scenes.length, 4);
+  for (const sc of fb.reel_script.scenes) {
+    assert.equal(sc.narration.length <= 115, true);
+  }
+  const { brief: clean } = sanitizeAndScoreCreativeBrief(fb, kit, 'reel_9_16');
+  assert.equal(clean.reel_script.estimated_duration_s <= 26, true);
+});

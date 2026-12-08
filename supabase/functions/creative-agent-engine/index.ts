@@ -25,6 +25,7 @@ import {
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
   summarizeMetaWinningSignals,
+  unwrapCreativeBriefJson,
   type CreativeFormat,
   type CreativePermissionKey,
   type PlatformCloudBudgetEvaluation,
@@ -296,6 +297,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
   metaSignals?: string;
 }) {
   const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
+  const groqKey = Deno.env.get('GROQ_API_KEY') || '';
   const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
   const falKey = Deno.env.get('FAL_API_KEY') || '';
   const safeBrandName =
@@ -312,39 +314,40 @@ async function generateAiBriefAndOptionalPhoto(params: {
   const addr = safeKit.audience_address || 'usted';
   const sysPrompt =
     `Eres director creativo senior multi-industria para Centroamérica (El Salvador). ` +
-    `Responde ÚNICAMENTE con un objeto JSON válido sin markdown ni explicaciones. ` +
-    `Adapta 100% el vocabulario, la escena fotográfica y las escenas de video a la marca y rubro exacto del cliente (ej. iglesia/ministerio, clínica, restaurante, ferretería, ERP/software, tienda, etc.). ` +
-    `Usa trato de "${addr}", español natural centroamericano (cero anglicismos innecesarios), ` +
-    `titulares cortos y contundentes (≤ 44 caracteres) para diseño limpio sin desbordes. ` +
-    `NUNCA uses la palabra "General" como nombre de marca, ni incluyas teléfonos reales, DUI, correos ni nombres de clientes privados.`;
+    `Responde ÚNICAMENTE con un objeto JSON PLANO (sin envolverlo en ninguna clave padre como "esquema_requerido", "brief" o "data") y sin markdown. ` +
+    `Las claves de primer nivel DEBEN ser exactamente: headline, subheadline, kicker, bullets, cta, social_caption, hashtags, meta_ad_headline, meta_ad_primary_text, layout_variant, photo_art_direction, video_tags` +
+    `${params.format === 'carousel_4_5' ? ', slides' : ''}` +
+    `${params.format === 'reel_9_16' ? ', reel_script' : ''}. ` +
+    `Adapta 100% el vocabulario, la escena fotográfica y las escenas de video a la marca y rubro exacto del cliente. ` +
+    `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
+    `Para Reel 9:16 escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 17 a 21 segundos — NUNCA párrafos largos). ` +
+    `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
 
-  const userPrompt = JSON.stringify({
-    marca: safeBrandName,
-    tagline: safeKit.tagline || '',
-    tono: safeKit.tone || 'corporativo',
-    cta_preferido: safeKit.default_cta || 'Solicite su demostración',
-    formato: params.format,
-    estilo_visual: params.visualStyle || 'bright_wave',
-    tema: params.topic,
-    objetivo: params.objective,
-    notas_adicionales: params.extraNotes || '',
-    senales_meta_ads: params.metaSignals || '',
-    esquema_requerido: {
-      headline: 'máx 44 caracteres, gancho comercial directo',
-      subheadline: 'máx 110 caracteres, beneficio concreto',
-      kicker: 'máx 36 caracteres en mayúsculas',
-      bullets: ['3 beneficios concretos máx 34 caracteres cada uno'],
-      cta: 'máx 32 caracteres',
-      social_caption: 'copy persuasivo listo para Facebook + Instagram con llamado a la acción',
+  const userPrompt =
+    `Contexto del cliente:\n` +
+    `- Marca: ${safeBrandName}\n` +
+    `- Tagline: ${safeKit.tagline || 'N/A'}\n` +
+    `- Tono: ${safeKit.tone || 'corporativo'}\n` +
+    `- CTA preferido: ${safeKit.default_cta || 'Solicite su demostración'}\n` +
+    `- Formato: ${params.format}\n` +
+    `- Tema / Oferta: ${params.topic}\n` +
+    `- Objetivo: ${params.objective}\n` +
+    `${params.extraNotes ? `- Notas extra: ${params.extraNotes}\n` : ''}` +
+    `${params.metaSignals ? `- Señales ganadoras Meta Ads: ${params.metaSignals}\n` : ''}\n` +
+    `Devuelve un JSON plano con estas claves exactas:\n` +
+    JSON.stringify({
+      headline: 'máx 44 chars, gancho comercial directo',
+      subheadline: 'máx 110 chars, beneficio concreto',
+      kicker: 'máx 34 chars EN MAYÚSCULAS',
+      bullets: ['Beneficio 1 (≤34 chars)', 'Beneficio 2 (≤34 chars)', 'Beneficio 3 (≤34 chars)'],
+      cta: 'máx 28 chars',
+      social_caption: 'copy persuasivo listo para Facebook e Instagram',
       hashtags: ['#Marca', '#ElSalvador', '#EmpresasSV', '#Productividad'],
-      meta_ad_headline: 'máx 38 caracteres',
+      meta_ad_headline: 'máx 38 chars',
       meta_ad_primary_text: 'copy de conversión para Meta Ads',
-      layout_variant: 'hero_split | editorial_cards | showcase_dark',
-      photo_art_direction:
-        '1 frase en INGLÉS describiendo la escena fotográfica editorial real de esta industria exacta (ej. warm modern church welcome hall / busy dental clinic / sunlit retail boutique / executive office). CERO menciones a texto o logos.',
-      video_tags: [
-        '4 palabras simples en INGLÉS (1 palabra por tag) para buscar clips HD de personas reales en movimiento de esta industria exacta, ej. church, community, family, teamwork O store, office, meeting, smiling',
-      ],
+      layout_variant: 'hero_split',
+      photo_art_direction: 'ONE short English sentence describing ONLY the real-world sunlit interior setting (e.g. bright modern retail store with warm daylight bokeh). ZERO words like ad, poster, text, logo, or brand names.',
+      video_tags: ['4 simple 1-word English tags for Mixkit moving video clips, e.g. office, warehouse, store, teamwork'],
       ...(params.format === 'carousel_4_5'
         ? {
             slides: [
@@ -359,20 +362,19 @@ async function generateAiBriefAndOptionalPhoto(params: {
         ? {
             reel_script: {
               voice_locale: safeKit.voice_locale || 'es-GT-AndresNeural',
-              estimated_duration_s: 20,
-              hook_overlay: ['LINEA 1 MAX 20 CHARS', 'LINEA 2 MAX 18 CHARS'],
+              estimated_duration_s: 19,
+              hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 18 CHARS'],
               scenes: [
-                { index: 1, narration: 'Frase gancho corta y potente (5 a 9 palabras, ej. En tu próxima demo, pregunta esto.)', visual_cue: 'Toma comercial vertical de persona real en movimiento' },
-                { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras, clara para tarjeta de cristal)', visual_cue: 'Escena real del rubro en movimiento' },
-                { index: 3, narration: 'Pregunta o beneficio concreto #2 (7 a 12 palabras, clara para tarjeta de cristal)', visual_cue: 'B-roll dinámico de operación en vivo' },
-                { index: 4, narration: 'Pregunta o ventaja clave #3 (7 a 12 palabras, clara para tarjeta de cristal)', visual_cue: 'Equipo o comunidad sonriendo en movimiento' },
-                { index: 5, narration: 'CTA comercial cálido y directo con el nombre de la marca (8 a 14 palabras)', visual_cue: 'Persona trabajando/sonriendo con botón CTA brillante' },
+                { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento' },
+                { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video' },
+                { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro' },
+                { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo' },
+                { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante' },
               ],
             },
           }
         : {}),
-    },
-  });
+    });
 
   // 1) Try OpenAI gpt-4o-mini first
   if (openAiKey) {
@@ -398,19 +400,61 @@ async function generateAiBriefAndOptionalPhoto(params: {
         const content = data?.choices?.[0]?.message?.content;
         llmTokens = Number(data?.usage?.total_tokens) || 0;
         if (content) {
-          const parsed = JSON.parse(content);
-          brief = { ...brief, ...parsed };
-          aiPowered = true;
+          const unwrapped = unwrapCreativeBriefJson(JSON.parse(content));
+          if (unwrapped) {
+            brief = { ...brief, ...unwrapped };
+            aiPowered = true;
+          } else {
+            console.warn('[creative-agent-engine] OpenAI JSON missing expected keys');
+          }
         }
       } else {
-        console.warn('[creative-agent-engine] OpenAI status:', res.status);
+        console.warn('[creative-agent-engine] OpenAI status:', res.status, (await res.text().catch(() => '')).slice(0, 140));
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('[creative-agent-engine] OpenAI brief error:', e?.message || e);
     }
   }
 
-  // 2) Automatic Gemini 2.5 Flash fallback if OpenAI didn't succeed
+  // 2) Ultra-fast Groq llama-3.3-70b-versatile fallback (~0.5s!)
+  if (!aiPowered && groqKey) {
+    try {
+      const qRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${groqKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          temperature: 0.65,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (qRes.ok) {
+        const qData = await qRes.json();
+        const content = qData?.choices?.[0]?.message?.content;
+        llmTokens = Number(qData?.usage?.total_tokens) || 1000;
+        if (content) {
+          const unwrapped = unwrapCreativeBriefJson(JSON.parse(content));
+          if (unwrapped) {
+            brief = { ...brief, ...unwrapped };
+            aiPowered = true;
+          }
+        }
+      } else {
+        console.warn('[creative-agent-engine] Groq fallback status:', qRes.status);
+      }
+    } catch (qErr: any) {
+      console.warn('[creative-agent-engine] Groq fallback error:', qErr?.message || qErr);
+    }
+  }
+
+  // 3) Automatic Gemini 2.5 Flash fallback if OpenAI + Groq didn't succeed
   if (!aiPowered && geminiKey) {
     try {
       const gRes = await fetch(
@@ -419,7 +463,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: `${sysPrompt}\n\nDatos de entrada:\n${userPrompt}` }] }],
+            contents: [{ role: 'user', parts: [{ text: `${sysPrompt}\n\n${userPrompt}` }] }],
             generationConfig: {
               temperature: 0.65,
               responseMimeType: 'application/json',
@@ -432,15 +476,17 @@ async function generateAiBriefAndOptionalPhoto(params: {
         const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
         if (cleaned) {
-          const parsed = JSON.parse(cleaned);
-          brief = { ...brief, ...parsed };
-          llmTokens = Number(gData?.usageMetadata?.totalTokenCount) || 1200;
-          aiPowered = true;
+          const unwrapped = unwrapCreativeBriefJson(JSON.parse(cleaned));
+          if (unwrapped) {
+            brief = { ...brief, ...unwrapped };
+            llmTokens = Number(gData?.usageMetadata?.totalTokenCount) || 1200;
+            aiPowered = true;
+          }
         }
       } else {
         console.warn('[creative-agent-engine] Gemini fallback status:', gRes.status);
       }
-    } catch (gErr) {
+    } catch (gErr: any) {
       console.warn('[creative-agent-engine] Gemini fallback error:', gErr?.message || gErr);
     }
   }

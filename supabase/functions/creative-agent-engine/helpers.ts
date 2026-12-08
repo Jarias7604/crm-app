@@ -470,6 +470,32 @@ export function stripSensitivePii(text: string): { clean: string; redactedCount:
   return { clean, redactedCount: count };
 }
 
+export function truncateWholeWords(text: string, maxLen: number, ellipsis = ''): string {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const budget = Math.max(4, maxLen - ellipsis.length);
+  const sliced = clean.slice(0, budget);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(budget * 0.55) ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.replace(/[,:;.\-–—]+$/, '').trim()}${ellipsis}`;
+}
+
+export function unwrapCreativeBriefJson(parsed: any): Record<string, any> | null {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  if (typeof parsed.headline === 'string' || parsed.reel_script || Array.isArray(parsed.bullets)) {
+    return parsed;
+  }
+  for (const key of ['esquema_requerido', 'brief', 'creative', 'data', 'result', 'output', 'response', 'respuesta']) {
+    const nested = parsed[key];
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      if (typeof nested.headline === 'string' || nested.reel_script || Array.isArray(nested.bullets)) {
+        return nested;
+      }
+    }
+  }
+  return null;
+}
+
 export function sanitizeAndScoreCreativeBrief(
   raw: CreativeBriefPayload,
   brandKit: BrandKitLike,
@@ -480,10 +506,10 @@ export function sanitizeAndScoreCreativeBrief(
 
   const cleanStr = (s: string, maxLen: number): string => {
     const trimmed = String(s || '').replace(/\s+/g, ' ').trim();
-    if (!guardOn) return trimmed.slice(0, maxLen);
+    if (!guardOn) return truncateWholeWords(trimmed, maxLen);
     const res = stripSensitivePii(trimmed);
     piiRedactedCount += res.redactedCount;
-    return res.clean.slice(0, maxLen);
+    return truncateWholeWords(res.clean, maxLen);
   };
 
   const cleanBrandName =
@@ -528,14 +554,14 @@ export function sanitizeAndScoreCreativeBrief(
   const reel_script = raw.reel_script
     ? {
         voice_locale: raw.reel_script.voice_locale || 'es-GT-AndresNeural',
-        estimated_duration_s: Math.min(45, Math.max(15, Number(raw.reel_script.estimated_duration_s) || 30)),
+        estimated_duration_s: Math.min(26, Math.max(15, Number(raw.reel_script.estimated_duration_s) || 20)),
         hook_overlay: [
-          cleanStr(raw.reel_script.hook_overlay?.[0] || headline.slice(0, 26), 28),
-          cleanStr(raw.reel_script.hook_overlay?.[1] || cta.slice(0, 26), 28),
+          cleanStr(raw.reel_script.hook_overlay?.[0] || truncateWholeWords(headline, 24), 28),
+          cleanStr(raw.reel_script.hook_overlay?.[1] || truncateWholeWords(cta, 24), 28),
         ] as [string, string],
-        scenes: (raw.reel_script.scenes || []).slice(0, 6).map((sc, idx) => ({
+        scenes: (raw.reel_script.scenes || []).slice(0, 5).map((sc, idx) => ({
           index: idx + 1,
-          narration: cleanStr(sc.narration, 175),
+          narration: cleanStr(sc.narration, 115),
           visual_cue: cleanStr(sc.visual_cue, 120),
         })),
       }
@@ -641,7 +667,7 @@ export function buildFallbackCreativeBrief(
   const addr = brandKit.audience_address || 'usted';
   const pronoun = addr === 'tu' ? 'tu empresa' : addr === 'vos' ? 'tu negocio' : 'su empresa';
 
-  const headline = cleanTopic.length <= 44 ? cleanTopic : `${cleanTopic.slice(0, 41)}…`;
+  const headline = truncateWholeWords(cleanTopic, 44);
   const subheadline = `Centralice la operación de ${pronoun} con ${brand} y obtenga control real cada día.`;
   const bullets = [
     'Control en tiempo real',
@@ -663,7 +689,7 @@ export function buildFallbackCreativeBrief(
     cta,
     social_caption,
     hashtags: [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#EmpresasSV', '#ElSalvador', '#Productividad'],
-    meta_ad_headline: `${headline.slice(0, 28)} — ${brand}`.slice(0, 40),
+    meta_ad_headline: truncateWholeWords(`${truncateWholeWords(headline, 26)} — ${brand}`, 40),
     meta_ad_primary_text: social_caption,
     layout_variant: format === 'carousel_4_5' ? 'editorial_cards' : 'hero_split',
   };
@@ -702,35 +728,31 @@ export function buildFallbackCreativeBrief(
   }
 
   if (format === 'reel_9_16') {
+    const shortHook = truncateWholeWords(headline, 26);
     base.reel_script = {
       voice_locale: 'es-GT-AndresNeural',
-      estimated_duration_s: 30,
-      hook_overlay: [headline.toUpperCase().slice(0, 24), brand.toUpperCase().slice(0, 22)],
+      estimated_duration_s: 19,
+      hook_overlay: [shortHook.toUpperCase(), brand.toUpperCase().slice(0, 22)],
       scenes: [
         {
           index: 1,
-          narration: `Empresario, ¿todavía pierde tiempo y ventas por no tener el control completo de ${pronoun}?`,
-          visual_cue: 'Toma comercial vertical de gerente revisando operación en movimiento (PunchZoom).',
+          narration: `${shortHook}.`,
+          visual_cue: 'Toma comercial vertical de persona real sonriendo en movimiento.',
         },
         {
           index: 2,
-          narration: 'Cuando la información vive en archivos separados, los errores y los atrasos le cuestan dinero cada día.',
-          visual_cue: 'Transición dinámica hacia equipo buscando datos en escritorio.',
+          narration: `¿Cómo llevar el control real de ${pronoun} sin perder tiempo en procesos manuales?`,
+          visual_cue: 'Tarjeta traslúcida sobre escena real de operación en movimiento.',
         },
         {
           index: 3,
-          narration: `Con ${brand}, centralice toda su operación en una sola plataforma clara y en tiempo real.`,
-          visual_cue: 'Tablet 3D con interfaz limpia ilustrativa de la marca + recuadro de enfoque.',
+          narration: `Con ${brand}, todo se integra en vivo con orden, rapidez y cero errores.`,
+          visual_cue: 'Tarjeta traslúcida sobre equipo trabajando con resultados claros.',
         },
         {
           index: 4,
-          narration: `Tome decisiones con datos confiables, ahorre horas cada semana y haga crecer ${pronoun} con orden.`,
-          visual_cue: 'Zoom en indicadores clave + equipo sonriendo con resultados.',
-        },
-        {
-          index: 5,
-          narration: `${cta} hoy mismo y conozca cómo implementarlo en ${pronoun}.`,
-          visual_cue: 'Cierre de marca con logo oficial, paleta corporativa y botón CTA.',
+          narration: `Descubre ${brand}. ${cta} hoy mismo.`,
+          visual_cue: 'Cierre en movimiento con logo oficial y botón CTA brillante.',
         },
       ],
     };
@@ -916,6 +938,26 @@ export function inferDefaultVideoTags(topic: string, brandName = '', tagline = '
   return ['office', 'store', 'teamwork', 'meeting', 'smiling'];
 }
 
+function inferPureVisualEnvironment(topic: string, brandName = '', tagline = ''): string {
+  const hay = `${topic} ${brandName} ${tagline}`.toLowerCase();
+  if (/iglesia|iclesia|church|pastor|ministerio|fe|comunidad|culto|diezmo|congregac|cristian/.test(hay)) {
+    return 'sunlit modern church welcome lobby with warm wooden paneling, indoor greenery, and soft bokeh golden daylight';
+  }
+  if (/dental|dentist|odont|clinic|medic|doctor|salud|hospital|farmacia|paciente|laborat/.test(hay)) {
+    return 'bright immaculate modern medical clinic reception with soft natural window light and clean architectural depth';
+  }
+  if (/restaur|cafe|café|comida|cocina|chef|menu|bar|panader|pastel|reposter/.test(hay)) {
+    return 'warm upscale modern specialty cafe interior with soft sunlit bokeh, espresso bar blurred in the distance';
+  }
+  if (/bodega|ferreter|inventar|almacen|almacén|logistica|envio|despacho|stock|distrib/.test(hay)) {
+    return 'bright well-organized modern warehouse and retail distribution showroom with softly blurred shelving and natural daylight';
+  }
+  if (/tienda|pos|punto de venta|caja|comercio|boutique|moda|ropa|supermercado|retail/.test(hay)) {
+    return 'bright contemporary retail boutique interior with warm natural sunlight, clean shelves softly blurred in background';
+  }
+  return 'sunlit contemporary glass-walled executive office with warm wood accents, indoor plants, and creamy shallow depth-of-field bokeh';
+}
+
 export function buildDynamicPortraitPrompt(params: {
   topic: string;
   objective?: string;
@@ -930,28 +972,32 @@ export function buildDynamicPortraitPrompt(params: {
   const seed = Math.abs(Math.floor(params.diversitySeed ?? Date.now()));
   const persona = PORTRAIT_DIVERSITY_PERSONAS[seed % PORTRAIT_DIVERSITY_PERSONAS.length];
   const style = String(params.visualStyle || 'bright_wave');
-  const brand = String(params.brandName || '').trim();
-  const cleanBrand = brand && brand.toLowerCase() !== 'general' ? brand : 'Latin American modern business';
 
   const framingGuide =
     style === 'glass_cards'
-      ? 'COMPOSITION: Place the smiling person clearly on the LEFT 46% of the vertical frame facing the camera directly; keep the RIGHT 54% clean, softly blurred bokeh background with plenty of open space for floating UI cards.'
+      ? 'COMPOSITION: Place the smiling person clearly on the LEFT 46% of the vertical frame facing the camera directly; keep the RIGHT 54% clean, softly blurred bokeh background with open negative space.'
       : style === 'cinema_ribbon'
-        ? 'COMPOSITION: Full-bleed warm cinematic editorial portrait with the smiling person centered-right looking straight into the camera lens, crisp sharp focus on eyes, warm natural ambient depth, darker unobstructed lower third.'
-        : 'COMPOSITION: Place the smiling person clearly on the RIGHT 46% of the vertical frame facing the camera directly; keep the LEFT 54% bright, clean, softly out-of-focus light airy background space for graphic typography.';
+        ? 'COMPOSITION: Full-bleed warm cinematic editorial portrait with the smiling person centered looking straight into the camera lens, crisp sharp focus on eyes, warm natural ambient depth, clean darker blurred lower third.'
+        : 'COMPOSITION: Place the smiling person clearly on the RIGHT 46% of the vertical frame facing the camera directly; keep the LEFT 54% bright, clean, softly out-of-focus light airy background space.';
 
-  const sceneCore = params.artDirection && params.artDirection.trim().length > 16
-    ? params.artDirection.trim()
-    : `Authentic high-converting commercial advertising photography for "${cleanBrand}" promoting "${params.topic}"${params.tagline ? ` (${params.tagline})` : ''}. Setting matches the exact real-world business environment of this topic.`;
+  // Sanitize artDirection to ensure NO quoted words, brand titles, or poster/ad words ever trigger rendered text in gpt-image-1/Flux
+  const sanitizedArt = String(params.artDirection || '')
+    .replace(/["'«»“”]/g, '')
+    .replace(/\b(ad|ads|poster|flyer|banner|headline|title|text|logo|watermark|brand|caption|slogan|erp|crm|dte)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const sceneCore = sanitizedArt.length >= 24 && /^[a-zA-Z0-9\s,.\-()/]+$/.test(sanitizedArt)
+    ? sanitizedArt.slice(0, 180)
+    : inferPureVisualEnvironment(params.topic, params.brandName || '', params.tagline || '');
 
   return (
-    `Ultra-realistic editorial commercial DSLR photograph (85mm f/1.8 lens, natural skin texture, genuine warm smile, direct eye contact, crisp lighting, NO plastic AI skin). ` +
+    `Pure unedited candid DSLR portrait photograph (Canon EOS R5, 85mm f/1.8 lens, natural skin texture, genuine warm smile, direct eye contact, crisp studio-natural daylight, zero plastic skin). ` +
     `Subject: ${persona}. ` +
-    `Scene & industry context: ${sceneCore}. ` +
-    `${params.metaSignals ? `Commercial campaign focus: ${params.metaSignals.slice(0, 140)}. ` : ''}` +
+    `Background environment: ${sceneCore}. ` +
     `${framingGuide} ` +
-    `Subtle color harmony complementary to brand color ${params.primaryColor || '#0176D3'} in environment/accents without looking artificial. ` +
-    `STRICT RULES: ABSOLUTELY ZERO text, ZERO letters, ZERO words, ZERO numbers, ZERO logos, ZERO watermarks, ZERO readable screens or signage anywhere in the image.`
+    `Subtle ambient wardrobe or background color harmony near ${params.primaryColor || '#0176D3'}. ` +
+    `CRITICAL PHOTOGRAPHY RULE: Pure raw photograph ONLY — ABSOLUTELY ZERO text, ZERO letters, ZERO words, ZERO numbers, ZERO subtitles, ZERO overlays, ZERO signs, ZERO screens with text, ZERO graphics, ZERO watermarks anywhere in the frame.`
   );
 }
 

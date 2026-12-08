@@ -1322,61 +1322,60 @@ async function renderReelCover9x16(params: {
     drawCoverPhoto(ctx, photoImg, 0, 0, width, height, 0.5, 0.22);
   }
   const vig = ctx.createLinearGradient(0, 0, 0, height);
-  vig.addColorStop(0, 'rgba(18, 6, 10, 0.62)');
-  vig.addColorStop(0.32, 'rgba(18, 6, 10, 0.34)');
-  vig.addColorStop(0.65, 'rgba(18, 6, 10, 0.80)');
-  vig.addColorStop(1, 'rgba(12, 4, 8, 0.96)');
+  vig.addColorStop(0, 'rgba(12, 10, 14, 0.56)');
+  vig.addColorStop(0.20, 'rgba(12, 10, 14, 0.04)');
+  vig.addColorStop(0.56, 'rgba(12, 10, 14, 0.08)');
+  vig.addColorStop(0.76, 'rgba(12, 6, 10, 0.78)');
+  vig.addColorStop(1, 'rgba(10, 4, 8, 0.96)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, width, height);
 
-  drawCurvedBrandRibbon(ctx, width, 1300, primary, secondary);
+  // Clean Agency GlassCards 9:16 Cover — ZERO tablet covering the person's face!
   drawBrandLockup(ctx, brandKit, logoImg, logoWhiteImg, 68, 92, 'dark_pill');
 
-  let y = 320;
+  // Lower-third kicker pill + bold 2-tone agency headline + subheadline + glowing pill CTA (FB/IG safe zone)
   const kickerTxt = kicker.toUpperCase().slice(0, 36);
-  ctx.font = '800 21px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const kickerPillW = Math.min(width - 136, Math.max(210, ctx.measureText(kickerTxt).width + 52));
-  drawRoundedRect(ctx, 68, y - 34, kickerPillW, 46, 23);
+  ctx.font = '800 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const kickerPillW = Math.min(width - 136, Math.max(200, ctx.measureText(kickerTxt).width + 52));
+  drawRoundedRect(ctx, 68, 1045, kickerPillW, 46, 23);
   ctx.fillStyle = primary;
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(kickerTxt, 94, y - 4);
+  ctx.fillText(kickerTxt, 94, 1075);
 
-  y += 105;
-  ctx.font = '900 84px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const lines = wrapTextLines(ctx, headline.toUpperCase(), width - 136, 3);
+  const headSize = headline.length > 42 ? 68 : 78;
+  ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  const lines = wrapTextLines(ctx, headline, width - 136, 3);
+  let y = 1172;
+  const lineH = Math.round(headSize * 1.12);
   lines.forEach((ln, idx) => {
     const isAccent = idx === lines.length - 1 && lines.length > 1;
     if (isAccent) {
       const tw = ctx.measureText(ln).width;
-      drawRoundedRect(ctx, 56, y - 74, Math.min(width - 112, tw + 34), 94, 18);
+      drawRoundedRect(ctx, 56, y - Math.round(headSize * 0.88), Math.min(width - 112, tw + 34), Math.round(headSize * 1.12), 18);
       ctx.fillStyle = rgba(primary, 0.92);
       ctx.fill();
     }
     ctx.fillStyle = '#FFFFFF';
-    ctx.shadowColor = 'rgba(0,0,0,0.48)';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = 'rgba(0,0,0,0.58)';
+    ctx.shadowBlur = 18;
     ctx.fillText(ln, isAccent ? 72 : 68, y);
     ctx.shadowBlur = 0;
-    y += 98;
+    y += lineH;
   });
 
-  const tabletY = Math.min(890, Math.max(y + 38, 820));
-  drawSoftwareTabletMockup(ctx, 110, tabletY, 860, 560, brandKit, -1.6, { topic: headline });
-
   ctx.font = '600 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#E2E8F0';
-  ctx.textAlign = 'center';
-  const subLines = wrapTextLines(ctx, subheadline, width - 140, 3);
-  const subStartY = subLines.length >= 3 ? 1496 : 1520;
-  subLines.forEach((ln, i) => ctx.fillText(ln, width / 2, subStartY + i * 42));
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.94)';
+  const subLines = wrapTextLines(ctx, subheadline, width - 140, 2);
+  const subStartY = Math.min(1485, Math.max(y + 18, 1410));
+  subLines.forEach((ln, i) => ctx.fillText(ln, 68, subStartY + i * 42));
 
-  drawGlossyPillCta(ctx, 130, 1648, width - 260, 108, cta.toUpperCase(), primary, secondary, true);
+  drawGlossyPillCta(ctx, 96, 1595, width - 192, 108, cta.toUpperCase(), primary, secondary, true);
 
   ctx.font = '600 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
   ctx.textAlign = 'center';
-  ctx.fillText('Portada 9:16 HD · Imagen ilustrativa', width / 2, 1828);
+  ctx.fillText('Portada 9:16 HD · Imagen ilustrativa', width / 2, 1785);
   ctx.textAlign = 'left';
 
   return new Promise((resolve, reject) => {
@@ -1465,7 +1464,7 @@ export async function renderCreativeAssetsLocally(
     const blob = await renderReelCover9x16({
       brandKit,
       kicker: brief.kicker || brandKit.name,
-      headline: brief.reel_script?.hook_overlay?.join(' ') || brief.headline,
+      headline: brief.headline,
       subheadline: brief.subheadline,
       cta: brief.cta,
       photoImg,
