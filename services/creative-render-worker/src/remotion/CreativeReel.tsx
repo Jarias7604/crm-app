@@ -6,6 +6,7 @@ import '@fontsource/plus-jakarta-sans/800.css';
 import {
   AbsoluteFill,
   Img,
+  OffthreadVideo,
   Sequence,
   interpolate,
   spring,
@@ -127,7 +128,8 @@ const AnimatedTablet3D: React.FC<{
   fps: number;
   durationFrames: number;
   top?: number;
-}> = ({ brand, localFrame, fps, durationFrames, top = 500 }) => {
+  contextText?: string;
+}> = ({ brand, localFrame, fps, durationFrames, top = 500, contextText = '' }) => {
   const enter = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 110 } });
   const exit = interpolate(localFrame, [Math.max(10, durationFrames - 12), durationFrames], [1, 0], {
     extrapolateLeft: 'clamp',
@@ -136,6 +138,32 @@ const AnimatedTablet3D: React.FC<{
   const op = Math.min(enter, exit);
   const floatY = Math.sin(localFrame / 18) * 6;
   const cleanName = (brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias').slice(0, 14);
+  const hay = `${brand.name || ''} ${brand.tagline || ''} ${contextText}`.toLowerCase();
+  const isChurch = /iglesia|iclesia|church|ministerio|pastor|comunidad|culto|diezmo|congregac/.test(hay);
+  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+  const isErp = /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
+  const sidebarItems = isChurch
+    ? ['Comunidad', 'Miembros', 'Eventos', 'Grupos', 'Ofrendas']
+    : isHealth
+      ? ['Citas hoy', 'Pacientes', 'Expedientes', 'Recetas', 'Seguimiento']
+      : isErp
+        ? ['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes']
+        : ['Inicio', 'Clientes', 'Servicios', 'Agenda', 'Resultados'];
+  const headerTitle = isChurch ? 'Panel Ministerial' : isHealth ? 'Agenda Clínica' : 'Resumen Ejecutivo';
+  const kpi1 = isChurch
+    ? { label: 'Miembros activos', val: '1,240', delta: '+14%' }
+    : isHealth
+      ? { label: 'Citas confirmadas', val: '98.5%', delta: '+22%' }
+      : isErp
+        ? { label: 'Ventas del día', val: '$12,480', delta: '+18%' }
+        : { label: 'Crecimiento', val: '+34%', delta: 'Mensual' };
+  const kpi2 = isChurch
+    ? { label: 'Asistencia', val: '96.2%', delta: 'En alza' }
+    : isHealth
+      ? { label: 'Satisfacción', val: '4.9 ★', delta: 'Óptimo' }
+      : isErp
+        ? { label: 'Stock exacto', val: '99.4%', delta: 'Al día' }
+        : { label: 'Cumplimiento', val: '99.2%', delta: 'Al día' };
   const bars = [0.42, 0.56, 0.50, 0.72, 0.64, 0.85, 0.96];
 
   return (
@@ -189,7 +217,7 @@ const AnimatedTablet3D: React.FC<{
           >
             Panel en vivo
           </div>
-          {['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes'].map((lbl) => (
+          {sidebarItems.map((lbl) => (
             <div key={lbl} style={{ color: '#94A3B8', fontSize: 15, fontWeight: 600, padding: '6px 14px' }}>
               {lbl}
             </div>
@@ -199,7 +227,7 @@ const AnimatedTablet3D: React.FC<{
         {/* Main Content */}
         <div style={{ flex: 1, padding: '24px 26px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontSize: 23, fontWeight: 800, color: '#0F172A' }}>Resumen Ejecutivo</div>
+            <div style={{ fontSize: 23, fontWeight: 800, color: '#0F172A' }}>{headerTitle}</div>
             <div
               style={{
                 background: '#DCFCE7',
@@ -224,10 +252,10 @@ const AnimatedTablet3D: React.FC<{
                 padding: '16px 18px',
               }}
             >
-              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>Ventas del día</div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>{kpi1.label}</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
-                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>$12,480</span>
-                <span style={{ fontSize: 16, fontWeight: 800, color: brand.primary_color }}>+18%</span>
+                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>{kpi1.val}</span>
+                <span style={{ fontSize: 16, fontWeight: 800, color: brand.primary_color }}>{kpi1.delta}</span>
               </div>
             </div>
             <div
@@ -239,10 +267,10 @@ const AnimatedTablet3D: React.FC<{
                 padding: '16px 18px',
               }}
             >
-              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>Stock exacto</div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>{kpi2.label}</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
-                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>99.4%</span>
-                <span style={{ fontSize: 16, fontWeight: 800, color: '#059669' }}>Al día</span>
+                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>{kpi2.val}</span>
+                <span style={{ fontSize: 16, fontWeight: 800, color: '#059669' }}>{kpi2.delta}</span>
               </div>
             </div>
           </div>
@@ -446,6 +474,7 @@ export const CreativeReel916: React.FC<ReelCompositionProps> = ({
   cta,
   keywords,
   photoDataUrls,
+  videoClipUrls,
   timings,
 }) => {
   const frame = useCurrentFrame();
@@ -473,26 +502,29 @@ export const CreativeReel916: React.FC<ReelCompositionProps> = ({
   }
   punch = Math.min(punch, 1.0);
 
-  // Scene segments for background commercial photography
+  // Scene segments for REAL HD moving-people commercial video clips (with photo fallback if offline)
+  const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
   const sceneSegments = sents.length > 0
     ? sents.map((s, idx) => ({
         from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
         to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : outroStartFrame + 10,
+        video: videos.length > 0 ? videos[idx % videos.length] : null,
         photo: photos[idx % photos.length],
         zoomIn: idx % 2 === 0,
       }))
-    : [{ from: 0, to: outroStartFrame + 10, photo: photos[0], zoomIn: true }];
+    : [{ from: 0, to: outroStartFrame + 10, video: videos[0] || null, photo: photos[0], zoomIn: true }];
 
   const hookEndFrame =
     sents.length > 1
       ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps))
       : Math.round(fps * 4.0);
 
-  // Split the main middle span cleanly into Act A (3D Software Tablet) and Act B (3 Benefit Pills) for any 4-6 scene script
+  // Give moving-people scenes open breathing room first, then cleanly bring in Act A (Tablet 3D) & Act B (Benefit Pills)
   const middleSpan = Math.max(60, outroStartFrame - hookEndFrame);
-  const midSplit = hookEndFrame + Math.round(middleSpan * 0.56);
-  const tabletStart = hookEndFrame + 6;
+  const openFootageEnd = hookEndFrame + Math.round(middleSpan * 0.28);
+  const midSplit = openFootageEnd + Math.round((outroStartFrame - openFootageEnd) * 0.54);
+  const tabletStart = openFootageEnd;
   const tabletEnd = midSplit;
   const pillsStart = midSplit + 6;
   const pillsEnd = outroStartFrame - 6;
@@ -529,20 +561,24 @@ export const CreativeReel916: React.FC<ReelCompositionProps> = ({
 
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
-      {/* 1. Background Commercial Photography with Smooth Crossfades & Keyword PunchZoom */}
-      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
+      {/* 1. Background REAL HD Moving-People Video Clips with Smooth Crossfades & Keyword PunchZoom */}
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.065})` }}>
         {sceneSegments.map((seg, i) => {
           const len = Math.max(15, seg.to - seg.from);
           return (
             <Sequence key={i} from={seg.from} durationInFrames={len}>
-              <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              {seg.video ? (
+                <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              ) : (
+                <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              )}
             </Sequence>
           );
         })}
-        {/* Deep cinema contrast veil */}
+        {/* Clear-center broadcast cinema veil: keeps moving people's faces 100% vivid while protecting top/bottom readability */}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, ${secondary}C8 0%, ${secondary}66 36%, ${secondary}99 72%, ${secondary}EE 100%)`,
+            background: `linear-gradient(180deg, ${secondary}78 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 54%, ${secondary}D4 100%)`,
           }}
         />
       </AbsoluteFill>
@@ -626,13 +662,14 @@ export const CreativeReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
-      {/* 4. Centerpiece Animated 3D Software Tablet Mockup */}
+      {/* 4. Centerpiece Animated 3D Brand Tablet Mockup */}
       {tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4 && (
         <AnimatedTablet3D
           brand={brand}
           localFrame={frame - tabletStart}
           fps={fps}
           durationFrames={tabletEnd - tabletStart}
+          contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
         />
       )}
 
@@ -741,6 +778,37 @@ export const CreativeReel916: React.FC<ReelCompositionProps> = ({
           </div>
         </AbsoluteFill>
       )}
+    </AbsoluteFill>
+  );
+};
+
+const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: boolean }> = ({
+  src,
+  len,
+  zoomIn,
+  first,
+}) => {
+  const f = useCurrentFrame();
+  const k = f / Math.max(1, len);
+  const scale = zoomIn ? 1.03 + 0.08 * k : 1.11 - 0.07 * k;
+  const tx = (zoomIn ? -1 : 1) * 14 * k;
+  const fadeIn = first ? 1 : interpolate(f, [0, 9], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const fadeOut = interpolate(f, [Math.max(10, len - 9), len], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  return (
+    <AbsoluteFill style={{ opacity: Math.min(fadeIn, fadeOut) }}>
+      <OffthreadVideo
+        src={src}
+        muted
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          transform: `translateX(${tx}px) scale(${scale})`,
+        }}
+      />
     </AbsoluteFill>
   );
 };
@@ -854,7 +922,14 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         )}
       </div>
 
-      <AnimatedTablet3D brand={brand} localFrame={40} fps={30} durationFrames={900} top={740} />
+      <AnimatedTablet3D
+        brand={brand}
+        localFrame={40}
+        fps={30}
+        durationFrames={900}
+        top={740}
+        contextText={`${headline} ${subheadline}`}
+      />
 
       <div
         style={{

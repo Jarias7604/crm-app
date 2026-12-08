@@ -12,7 +12,6 @@ import {
   ExternalLink,
   Film,
   Gauge,
-  Image as ImageIcon,
   Layers,
   Loader2,
   Lock,
@@ -121,7 +120,9 @@ export default function CreativeAgent() {
   const [visualStyle, setVisualStyle] = useState<CreativeVisualStyle>('auto');
   const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
-  const [generateAiBg, setGenerateAiBg] = useState(false);
+  // True multi-tenant SaaS default: generate a 100% unique AI human portrait on every click!
+  const [generateAiBg, setGenerateAiBg] = useState(true);
+  const [showQuickBank, setShowQuickBank] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [sourceRec, setSourceRec] = useState<CreativeRadarItem | null>(null);
 
@@ -234,6 +235,16 @@ export default function CreativeAgent() {
     setGenerating(true);
     setLocalPreviews([]);
     setSlideIdx(0);
+    // Pre-resolve concrete agency style so AI Photographer frames the person on the exact matching side (left/right/full)!
+    const styleCycle: Array<Exclude<CreativeVisualStyle, 'auto'>> = [
+      'bright_wave',
+      'glass_cards',
+      'cinema_ribbon',
+      'editorial_pro',
+    ];
+    const resolvedStyleForRun: Exclude<CreativeVisualStyle, 'auto'> =
+      visualStyle === 'auto' ? styleCycle[variationSeed % styleCycle.length] : visualStyle;
+
     try {
       const res = await creativeAgentService.generateCreative({
         companyId: overview.company.id,
@@ -243,7 +254,8 @@ export default function CreativeAgent() {
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
         customPhotoUrl: selectedStockPhoto || null,
-        generateAiBackground: generateAiBg,
+        generateAiBackground: !selectedStockPhoto && generateAiBg,
+        visualStyle: resolvedStyleForRun,
         triggerSource: sourceRec
           ? sourceRec.source === 'planning_gap'
             ? 'planning_gap'
@@ -263,8 +275,8 @@ export default function CreativeAgent() {
           const rendered = await renderCreativeAssetsLocally(format, finalJob.brief_payload, activeBrandKit, {
             topic: topic.trim(),
             objective: objective.trim(),
-            customPhotoUrl: selectedStockPhoto || null,
-            visualStyle,
+            customPhotoUrl: selectedStockPhoto || finalJob.brief_payload?.background_image_url || null,
+            visualStyle: resolvedStyleForRun,
             variationSeed,
           });
           setVariationSeed((v) => v + 1);
@@ -974,14 +986,14 @@ export default function CreativeAgent() {
               </div>
 
               {format !== 'brief_copy' && (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <label className="text-xs font-bold text-[#032D60]">4. Fotografía comercial</label>
+                      <label className="text-xs font-bold text-[#032D60]">4. Fotografía / Escena comercial</label>
                       <SecurityHelpTip
                         align="left"
-                        title="Fotografía comercial de agencia"
-                        text="Elige una escena profesional del banco integrado (o déjalo en Auto para elegirla según tu tema). También puedes subir tu propia foto o activar foto generada por IA."
+                        title="Retratos IA únicos por marca y campaña Meta"
+                        text="Por defecto la IA crea una persona y escena 100% nueva en cada clic según tu Brand Kit, rubro, tema, estilo visual y datos de Meta Ads (nunca repite caras entre empresas clientes). Para Reels 9:16 busca automáticamente videos HD reales de personas en movimiento de tu industria."
                       />
                     </div>
                     <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer">
@@ -1001,97 +1013,152 @@ export default function CreativeAgent() {
                     </label>
                   </div>
 
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {/* Primary SaaS default card: 100% Unique AI Portrait per click */}
+                  <div
+                    className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition ${
+                      generateAiBg && !selectedStockPhoto
+                        ? 'bg-[#EEF5FC]/80 border-[#93C5FD]'
+                        : 'bg-[#F8FAFC] border-slate-200/80'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
+                        <span className="text-[11px] font-bold text-[#032D60]">
+                          {format === 'reel_9_16'
+                            ? 'Video HD en movimiento + Portada IA única'
+                            : 'Retrato IA único automático (por marca y Meta Ads)'}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-600 mt-0.5 leading-snug">
+                        {format === 'reel_9_16'
+                          ? 'Reels 1080×1920 con personas reales en movimiento según tu rubro + voz comercial y música.'
+                          : 'Genera una persona y escena nueva en cada clic adaptada a tu negocio. Cero caras repetidas entre clientes.'}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={generateAiBg && !selectedStockPhoto}
+                      onChange={(val) => {
+                        setGenerateAiBg(val);
+                        if (val) {
+                          setSelectedStockPhoto('');
+                          setShowQuickBank(false);
+                        } else {
+                          setShowQuickBank(true);
+                        }
+                      }}
+                    />
+                  </div>
+
+                  {/* Show uploaded photo preview badge if user uploaded their own image */}
+                  {selectedStockPhoto && !selectedStockPhoto.startsWith('/creative-stock/') && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={selectedStockPhoto}
+                          alt="Foto propia"
+                          className="w-8 h-8 rounded-lg object-cover border border-emerald-200 shrink-0"
+                        />
+                        <span className="text-[10.5px] font-bold text-emerald-800 truncate">
+                          Foto propia activa para esta pieza
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStockPhoto('');
+                          setGenerateAiBg(true);
+                        }}
+                        className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
+                      >
+                        Volver a IA
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Optional instant quick-stock bank toggle (never forced by default) */}
+                  <div>
                     <button
                       type="button"
-                      onClick={() => setSelectedStockPhoto('')}
-                      className={`shrink-0 w-16 h-14 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
-                        !selectedStockPhoto
-                          ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/30'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                      }`}
+                      onClick={() => setShowQuickBank((v) => !v)}
+                      className="text-[10.5px] font-semibold text-slate-500 hover:text-[#0176D3] cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Auto
+                      {showQuickBank ? '▾ Ocultar banco rápido de respaldo' : '▸ O elegir foto rápida del banco de respaldo (sin espera IA)'}
                     </button>
-                    {CURATED_STOCK_BANK.map((st) => {
-                      const active = selectedStockPhoto === st.src;
-                      return (
+                    {showQuickBank && (
+                      <div className="flex items-center gap-2 overflow-x-auto pt-2 pb-1">
                         <button
-                          key={st.id}
                           type="button"
-                          title={st.label}
                           onClick={() => {
-                            setSelectedStockPhoto(st.src);
-                            setGenerateAiBg(false);
+                            setSelectedStockPhoto('');
+                            setGenerateAiBg(true);
                           }}
-                          className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
-                            active
-                              ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
-                              : 'border-slate-200 opacity-85 hover:opacity-100'
+                          className={`shrink-0 w-16 h-14 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                            !selectedStockPhoto && generateAiBg
+                              ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/30'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                           }`}
                         >
-                          <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
-                          <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                            {st.label.split(' / ')[0]}
-                          </span>
+                          <Sparkles className="w-3.5 h-3.5" />
+                          IA Única
                         </button>
-                      );
-                    })}
+                        {CURATED_STOCK_BANK.map((st) => {
+                          const active = selectedStockPhoto === st.src;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              title={st.label}
+                              onClick={() => {
+                                setSelectedStockPhoto(st.src);
+                                setGenerateAiBg(false);
+                              }}
+                              className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                                active
+                                  ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
+                                  : 'border-slate-200 opacity-85 hover:opacity-100'
+                              }`}
+                            >
+                              <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                              <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                {st.label.split(' / ')[0]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
-                    <div className="space-y-2.5 pt-1">
-                      {/* 5. Visual Agency Style Selector */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <label className="text-xs font-bold text-[#032D60]">5. Estilo visual de agencia</label>
-                          <SecurityHelpTip
-                            align="left"
-                            title="4 estilos comerciales que rotan solos"
-                            text="En modo Auto (Variado) cada arte cambia de composición (Retrato Cine con cinta 3D, Comercial + Ola, Tarjetas Cristal o Corporativo) para que tu feed nunca se vea repetitivo."
-                          />
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {CREATIVE_VISUAL_STYLES.map((st) => {
-                            const active = visualStyle === st.id;
-                            return (
-                              <button
-                                key={st.id}
-                                type="button"
-                                title={st.desc}
-                                onClick={() => setVisualStyle(st.id)}
-                                className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition ${
-                                  active
-                                    ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/25'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                                }`}
-                              >
-                                {st.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
-                          <span className="text-[11px] font-semibold text-slate-700">
-                            Crear foto nueva con IA (opcional)
-                          </span>
-                          <SecurityHelpTip
-                            title="Fondo fotográfico sin texto"
-                            text="Si activas esta opción, la IA genera una escena fotográfica exclusiva (sin letras) y encima aplicamos tu plantilla editorial con logo, tablet 3D y tipografía exacta."
-                          />
-                        </div>
-                        <Switch
-                          checked={generateAiBg}
-                          onChange={(val) => {
-                            setGenerateAiBg(val);
-                            if (val) setSelectedStockPhoto('');
-                          }}
+                    <div className="space-y-1.5 pt-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <label className="text-xs font-bold text-[#032D60]">5. Estilo visual de agencia</label>
+                        <SecurityHelpTip
+                          align="left"
+                          title="4 estilos comerciales que rotan solos"
+                          text="En modo Auto (Variado) cada arte cambia de composición (Retrato Cine con cinta 3D, Comercial + Ola, Tarjetas Cristal o Corporativo) y le indica a la IA en qué lado encuadrar a la persona para un acabado de agencia."
                         />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CREATIVE_VISUAL_STYLES.map((st) => {
+                          const active = visualStyle === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              title={st.desc}
+                              onClick={() => setVisualStyle(st.id)}
+                              className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition ${
+                                active
+                                  ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/25'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1106,7 +1173,12 @@ export default function CreativeAgent() {
               >
                 {generating ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Produciendo pieza y pasando QA…
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {format === 'reel_9_16'
+                      ? 'Creando guión y despachando Reel HD con gente en movimiento…'
+                      : generateAiBg && !selectedStockPhoto
+                        ? 'Creando retrato humano único con IA + diseño HD (~10 s)…'
+                        : 'Produciendo pieza y pasando QA…'}
                   </>
                 ) : (
                   <>
@@ -1147,6 +1219,11 @@ export default function CreativeAgent() {
                         {typeof selectedJob.qa_score === 'number' && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
                             <CheckCircle2 className="w-3 h-3" /> QA {selectedJob.qa_score}/100
+                          </span>
+                        )}
+                        {selectedJob.brief_payload?.ai_photo_provider && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 text-[10px] font-bold">
+                            <Sparkles className="w-3 h-3" /> Retrato IA único
                           </span>
                         )}
                       </div>

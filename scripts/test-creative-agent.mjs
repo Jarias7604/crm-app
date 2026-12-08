@@ -431,3 +431,65 @@ test('15. Agency visual style resolver adapts to portrait framing, rotates acros
   const { brief: clean } = sanitizeAndScoreCreativeBrief(brief, kit, 'flyer_4_5');
   assert.equal(clean.kicker, 'SOLUCIÓN INTEGRAL PARA SU EMPRESA');
 });
+
+test('16. Multi-tenant AI portrait engine adapts framing per style, rotates human personas, and injects Meta winning signals', async () => {
+  const { buildDynamicPortraitPrompt, summarizeMetaWinningSignals } = await helpersPromise;
+
+  const metaSig = summarizeMetaWinningSignals([
+    {
+      payload: {
+        campaigns: [
+          { campaign_name: 'LEADS_ALWAYS_ON_SV', leads: 18, cost_per_lead: 4.14 },
+          { campaign_name: 'AWARENESS_OLD', leads: 2, cost_per_lead: 14.5 },
+        ],
+        recommendations: [{ title: 'Agregar video vertical 9:16 con audio' }],
+      },
+    },
+  ]);
+  assert.equal(metaSig.includes('LEADS_ALWAYS_ON_SV'), true);
+  assert.equal(metaSig.includes('$4.14 CPL'), true);
+
+  const pLeft = buildDynamicPortraitPrompt({
+    topic: 'Gestión de miembros y diezmos para iglesias',
+    brandName: 'Iclesia',
+    primaryColor: '#6D28D9',
+    visualStyle: 'glass_cards',
+    artDirection: 'Warm welcoming modern church community center with natural light',
+    metaSignals: metaSig,
+    diversitySeed: 0,
+  });
+  const pRight = buildDynamicPortraitPrompt({
+    topic: 'Punto de venta ágil',
+    brandName: 'ARIAS ERP',
+    primaryColor: '#A71929',
+    visualStyle: 'bright_wave',
+    diversitySeed: 1,
+  });
+  assert.equal(pLeft.includes('LEFT 46%'), true);
+  assert.equal(pLeft.includes('ZERO text'), true);
+  assert.equal(pLeft.includes('modern church community center'), true);
+  assert.equal(pRight.includes('RIGHT 46%'), true);
+  assert.notEqual(pLeft, pRight);
+});
+
+test('17. Multi-industry HD moving-video engine maps SaaS industries cleanly and Cloud Run Remotion uses OffthreadVideo', async () => {
+  const { inferDefaultVideoTags } = await helpersPromise;
+
+  const churchTags = inferDefaultVideoTags('Organiza tu iglesia y comunidad', 'Iclesia');
+  assert.equal(churchTags.includes('church'), true);
+  assert.equal(churchTags.includes('community'), true);
+
+  const clinicTags = inferDefaultVideoTags('Agenda médica y citas dentales', 'Clínica Sonrisa');
+  assert.equal(clinicTags.includes('doctor') || clinicTags.includes('dentist'), true);
+
+  const restTags = inferDefaultVideoTags('Pedidos rápidos para restaurante y café', 'Café Central');
+  assert.equal(restTags.includes('restaurant'), true);
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('OffthreadVideo'), true, 'Cloud Run Reel must render real moving-people video clips via OffthreadVideo');
+  assert.equal(reelSrc.includes('Panel Ministerial'), true, '3D tablet must adapt dynamically for non-ERP SaaS tenants like churches');
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('resolveMovingVideoClips'), true, 'Worker must dynamically resolve moving commercial video clips');
+  assert.equal(srvSrc.includes('/_local_clip/:jobId/:file'), true, 'Worker must stream normalized local clips safely');
+});

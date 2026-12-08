@@ -55,6 +55,10 @@ export interface CreativeBriefPayload {
   meta_ad_headline: string;
   meta_ad_primary_text: string;
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
+  visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
+  photo_art_direction?: string;
+  video_tags?: string[];
+  ai_photo_provider?: 'openai_gpt_image' | 'fal_flux' | 'openai_dalle3' | 'fallback_stock' | null;
   ai_powered?: boolean;
   background_image_url?: string | null;
   slides?: Array<{
@@ -318,6 +322,7 @@ export const creativeAgentService = {
     extraNotes?: string;
     customPhotoUrl?: string | null;
     generateAiBackground?: boolean;
+    visualStyle?: string;
     triggerSource?: 'manual' | 'meta_recommendation' | 'planning_gap' | 'autopilot';
     sourceRecommendationKey?: string | null;
     sourceCampaignId?: string | null;
@@ -332,7 +337,8 @@ export const creativeAgentService = {
       objective: params.objective,
       extra_notes: params.extraNotes || '',
       custom_photo_url: params.customPhotoUrl || null,
-      generate_ai_background: Boolean(params.generateAiBackground),
+      generate_ai_background: params.generateAiBackground !== false,
+      visual_style: params.visualStyle || 'bright_wave',
       trigger_source: params.triggerSource || 'manual',
       source_recommendation_key: params.sourceRecommendationKey || null,
       source_campaign_id: params.sourceCampaignId || null,

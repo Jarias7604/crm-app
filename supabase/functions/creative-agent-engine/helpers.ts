@@ -423,6 +423,10 @@ export interface CreativeBriefPayload {
   meta_ad_headline: string;
   meta_ad_primary_text: string;
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
+  visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
+  photo_art_direction?: string;
+  video_tags?: string[];
+  ai_photo_provider?: 'openai_gpt_image' | 'fal_flux' | 'openai_dalle3' | 'fallback_stock' | null;
   slides?: Array<{
     slide_number: number;
     kicker: string;
@@ -551,6 +555,17 @@ export function sanitizeAndScoreCreativeBrief(
     meta_ad_headline,
     meta_ad_primary_text,
     layout_variant: raw.layout_variant || 'hero_split',
+    ...(raw.visual_style ? { visual_style: raw.visual_style } : {}),
+    ...(raw.photo_art_direction ? { photo_art_direction: cleanStr(raw.photo_art_direction, 240) } : {}),
+    ...(Array.isArray(raw.video_tags) && raw.video_tags.length > 0
+      ? {
+          video_tags: raw.video_tags
+            .map((t) => String(t || '').toLowerCase().replace(/[^a-z-]/g, '').trim())
+            .filter((t) => t.length >= 3 && t.length <= 24)
+            .slice(0, 6),
+        }
+      : {}),
+    ...(raw.ai_photo_provider ? { ai_photo_provider: raw.ai_photo_provider } : {}),
     ...(slides ? { slides } : {}),
     ...(reel_script ? { reel_script } : {}),
     background_image_url: raw.background_image_url || null,
@@ -831,4 +846,111 @@ export function evaluatePlatformCloudBudget(
     status,
     canDispatchVideo,
   };
+}
+
+const PORTRAIT_DIVERSITY_PERSONAS = [
+  'confident smiling Latin American woman in her early 30s with warm eye contact, smart-casual tailored blazer',
+  'friendly smiling Latin American man in his late 30s with authentic warm expression, crisp modern shirt',
+  'charismatic smiling Latin American businesswoman in her 40s with natural expression, modern executive attire',
+  'approachable smiling Latin American entrepreneur man in his early 30s, contemporary business-casual outfit',
+  'warm smiling young Latin American professional woman in her late 20s, natural daylight glow and authentic smile',
+  'trustworthy smiling Latin American senior advisor in his mid-40s with modern glasses and polished look',
+];
+
+export function summarizeMetaWinningSignals(cacheRows: any[] | null | undefined): string {
+  if (!Array.isArray(cacheRows) || cacheRows.length === 0) return '';
+  const highlights: string[] = [];
+  for (const row of cacheRows) {
+    const p = row?.payload;
+    if (!p || typeof p !== 'object') continue;
+    const campaigns = Array.isArray(p.campaigns) ? p.campaigns : [];
+    const winners = campaigns
+      .filter((c: any) => Number(c?.leads || c?.results || 0) > 0)
+      .sort((a: any, b: any) => (Number(a?.cost_per_lead || 999) - Number(b?.cost_per_lead || 999)))
+      .slice(0, 2);
+    for (const c of winners) {
+      const name = String(c.campaign_name || c.name || '').trim();
+      const cpl = Number(c.cost_per_lead || 0);
+      const leads = Number(c.leads || c.results || 0);
+      if (name) {
+        highlights.push(
+          cpl > 0
+            ? `Campaña ganadora Meta "${name}" (${leads} leads, $${cpl.toFixed(2)} CPL)`
+            : `Campaña activa Meta "${name}" (${leads} resultados)`,
+        );
+      }
+    }
+    const recs = Array.isArray(p.recommendations) ? p.recommendations.slice(0, 2) : [];
+    for (const r of recs) {
+      const title = String(r?.title || '').trim();
+      if (title) highlights.push(`Recomendación Meta: ${title}`);
+    }
+    if (highlights.length >= 3) break;
+  }
+  return highlights.slice(0, 3).join(' | ');
+}
+
+export function inferDefaultVideoTags(topic: string, brandName = '', tagline = ''): string[] {
+  const hay = `${topic} ${brandName} ${tagline}`.toLowerCase();
+  if (/iglesia|iclesia|church|pastor|ministerio|fe|comunidad|culto|diezmo|congregac|cristian/.test(hay)) {
+    return ['church', 'community', 'family', 'teamwork', 'smiling'];
+  }
+  if (/dental|dentist|odont|clinic|medic|doctor|salud|hospital|farmacia|paciente|laborat/.test(hay)) {
+    return ['doctor', 'dentist', 'family', 'office', 'smiling'];
+  }
+  if (/restaur|cafe|café|comida|cocina|chef|menu|bar|panader|pastel|reposter/.test(hay)) {
+    return ['restaurant', 'coffee', 'store', 'smiling', 'teamwork'];
+  }
+  if (/bodega|ferreter|inventar|almacen|almacén|logistica|envio|despacho|stock|distrib/.test(hay)) {
+    return ['warehouse', 'store', 'office', 'teamwork', 'smiling'];
+  }
+  if (/tienda|pos|punto de venta|caja|comercio|boutique|moda|ropa|supermercado|retail/.test(hay)) {
+    return ['store', 'shopping', 'office', 'smiling', 'teamwork'];
+  }
+  if (/contab|contador|dte|hacienda|factura|impuesto|fiscal|finanz|abogad|legal|inmobil|seguro/.test(hay)) {
+    return ['office', 'meeting', 'teamwork', 'business', 'smiling'];
+  }
+  if (/gimnasio|fitness|deporte|entren|escuela|academ|colegio|curso|educac/.test(hay)) {
+    return ['teamwork', 'community', 'office', 'smiling', 'family'];
+  }
+  return ['office', 'store', 'teamwork', 'meeting', 'smiling'];
+}
+
+export function buildDynamicPortraitPrompt(params: {
+  topic: string;
+  objective?: string;
+  brandName?: string;
+  tagline?: string;
+  primaryColor?: string;
+  visualStyle?: string;
+  artDirection?: string;
+  metaSignals?: string;
+  diversitySeed?: number;
+}): string {
+  const seed = Math.abs(Math.floor(params.diversitySeed ?? Date.now()));
+  const persona = PORTRAIT_DIVERSITY_PERSONAS[seed % PORTRAIT_DIVERSITY_PERSONAS.length];
+  const style = String(params.visualStyle || 'bright_wave');
+  const brand = String(params.brandName || '').trim();
+  const cleanBrand = brand && brand.toLowerCase() !== 'general' ? brand : 'Latin American modern business';
+
+  const framingGuide =
+    style === 'glass_cards'
+      ? 'COMPOSITION: Place the smiling person clearly on the LEFT 46% of the vertical frame facing the camera directly; keep the RIGHT 54% clean, softly blurred bokeh background with plenty of open space for floating UI cards.'
+      : style === 'cinema_ribbon'
+        ? 'COMPOSITION: Full-bleed warm cinematic editorial portrait with the smiling person centered-right looking straight into the camera lens, crisp sharp focus on eyes, warm natural ambient depth, darker unobstructed lower third.'
+        : 'COMPOSITION: Place the smiling person clearly on the RIGHT 46% of the vertical frame facing the camera directly; keep the LEFT 54% bright, clean, softly out-of-focus light airy background space for graphic typography.';
+
+  const sceneCore = params.artDirection && params.artDirection.trim().length > 16
+    ? params.artDirection.trim()
+    : `Authentic high-converting commercial advertising photography for "${cleanBrand}" promoting "${params.topic}"${params.tagline ? ` (${params.tagline})` : ''}. Setting matches the exact real-world business environment of this topic.`;
+
+  return (
+    `Ultra-realistic editorial commercial DSLR photograph (85mm f/1.8 lens, natural skin texture, genuine warm smile, direct eye contact, crisp lighting, NO plastic AI skin). ` +
+    `Subject: ${persona}. ` +
+    `Scene & industry context: ${sceneCore}. ` +
+    `${params.metaSignals ? `Commercial campaign focus: ${params.metaSignals.slice(0, 140)}. ` : ''}` +
+    `${framingGuide} ` +
+    `Subtle color harmony complementary to brand color ${params.primaryColor || '#0176D3'} in environment/accents without looking artificial. ` +
+    `STRICT RULES: ABSOLUTELY ZERO text, ZERO letters, ZERO words, ZERO numbers, ZERO logos, ZERO watermarks, ZERO readable screens or signage anywhere in the image.`
+  );
 }

@@ -560,9 +560,14 @@ function drawSoftwareTabletMockup(
   h: number,
   brandKit: CreativeBrandKit,
   angleDeg = -2.2,
+  contextHints?: { topic?: string; bullets?: string[] },
 ) {
   const primary = brandKit.primary_color || '#A71929';
   const brandLabel = (brandKit.name && brandKit.name.toLowerCase() !== 'general' ? brandKit.name : 'Arias').slice(0, 14);
+  const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
+  const isErpOrCommerce = /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
+  const isChurch = /iglesia|iclesia|church|ministerio|pastor|comunidad|culto|diezmo|congregac|fe/.test(hay);
+  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
 
   const baseW = 476;
   const baseH = 336;
@@ -613,7 +618,13 @@ function drawSoftwareTabletMockup(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText('Panel en vivo', sx + 16, sy + 56);
 
-  const menuItems = ['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes'];
+  const menuItems = isChurch
+    ? ['Comunidad', 'Miembros', 'Eventos', 'Grupos', 'Ofrendas']
+    : isHealth
+      ? ['Citas hoy', 'Pacientes', 'Expedientes', 'Recetas', 'Seguimiento']
+      : isErpOrCommerce
+        ? ['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes']
+        : ['Panel Principal', 'Clientes', 'Servicios', 'Agenda', 'Resultados'];
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 10.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   menuItems.forEach((lbl, idx) => {
@@ -624,7 +635,7 @@ function drawSoftwareTabletMockup(
   const mw = sw - sideW - 28;
   ctx.font = '800 15px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#0F172A';
-  ctx.fillText('Resumen Ejecutivo', mx, sy + 28);
+  ctx.fillText(isChurch ? 'Panel Ministerial' : isHealth ? 'Agenda Clínica' : 'Resumen Ejecutivo', mx, sy + 28);
 
   drawRoundedRect(ctx, mx + mw - 86, sy + 13, 86, 20, 10);
   ctx.fillStyle = '#DCFCE7';
@@ -637,10 +648,25 @@ function drawSoftwareTabletMockup(
 
   const kpiW = (mw - 10) / 2;
   const kpiH = 56;
-  const kpis = [
-    { label: 'Ventas del día', value: '$12,480', delta: '+18%', accent: primary },
-    { label: 'Stock exacto', value: '99.4%', delta: 'Al día', accent: '#059669' },
-  ];
+  const kpis = isChurch
+    ? [
+        { label: 'Miembros activos', value: '1,240', delta: '+14%', accent: primary },
+        { label: 'Asistencia', value: '96.2%', delta: 'En alza', accent: '#059669' },
+      ]
+    : isHealth
+      ? [
+          { label: 'Citas confirmadas', value: '98.5%', delta: '+22%', accent: primary },
+          { label: 'Satisfacción', value: '4.9 ★', delta: 'Óptimo', accent: '#059669' },
+        ]
+      : isErpOrCommerce
+        ? [
+            { label: 'Ventas del día', value: '$12,480', delta: '+18%', accent: primary },
+            { label: 'Stock exacto', value: '99.4%', delta: 'Al día', accent: '#059669' },
+          ]
+        : [
+            { label: 'Crecimiento', value: '+34%', delta: 'Mensual', accent: primary },
+            { label: 'Cumplimiento', value: '99.2%', delta: 'Al día', accent: '#059669' },
+          ];
   kpis.forEach((k, idx) => {
     const kx = mx + idx * (kpiW + 10);
     const ky = sy + 44;
@@ -896,11 +922,11 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
   drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 56, 48, 'light_clean');
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  // 4. Upper-left bold 2-tone editorial headline (exact Photo 3 energy!)
-  let cy = 228;
-  const headSize = 68;
+  // 4. Upper-left bold 2-tone editorial headline (auto-fits so even 52-char headlines NEVER clip with "...")
+  let cy = 224;
+  const headSize = p.headline.length > 42 ? 52 : p.headline.length > 32 ? 60 : 68;
   ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const headLines = wrapTextLines(ctx, p.headline, 540, 3);
+  const headLines = wrapTextLines(ctx, p.headline, 540, 4);
   headLines.forEach((line, idx) => {
     ctx.fillStyle = idx === headLines.length - 1 && headLines.length > 1 ? primary : '#111827';
     ctx.fillText(line, 56, cy);
@@ -929,7 +955,7 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
   });
 
   // 6. Lower-left angled 3D Software Terminal / Tablet Mockup
-  drawSoftwareTabletMockup(ctx, 44, 678, 520, 368, p.brandKit, 1.8);
+  drawSoftwareTabletMockup(ctx, 44, 678, 520, 368, p.brandKit, 1.8, { topic: p.headline, bullets: p.bullets });
 
   // 7. Lower-right Frosted Glass White Card with 3 Circular Vector-Icon Benefits (exact Photo 3!)
   const cardX = 626;
@@ -962,11 +988,13 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
     ctx.restore();
     drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], cardX + 66, ry, 42, primary);
 
-    ctx.font = '800 25px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    const bFontSize = b.length > 26 ? 21 : 24;
+    ctx.font = `800 ${bFontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
     ctx.fillStyle = '#0F172A';
-    const bLines = wrapTextLines(ctx, b, cardW - 148, 2);
-    const baseTextY = bLines.length === 1 ? ry + 8 : ry - 4;
-    bLines.forEach((bl, li) => ctx.fillText(bl, cardX + 122, baseTextY + li * 30));
+    const bLines = wrapTextLines(ctx, b, cardW - 144, 3);
+    const lineStep = bFontSize + 5;
+    const baseTextY = ry - ((bLines.length - 1) * lineStep) / 2 + bFontSize * 0.32;
+    bLines.forEach((bl, li) => ctx.fillText(bl, cardX + 122, baseTextY + li * lineStep));
   });
 
   // 8. Full-width Dramatic Sweeping Curved Brand Wave across the bottom (exact Photo 3!)
@@ -1218,7 +1246,7 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
     ctx.restore();
   });
 
-  drawSoftwareTabletMockup(ctx, 558, pillTop + 10, 474, 334, p.brandKit, -2.0);
+  drawSoftwareTabletMockup(ctx, 558, pillTop + 10, 474, 334, p.brandKit, -2.0, { topic: p.headline, bullets: p.bullets });
 
   const footerY = height - 152;
   ctx.fillStyle = '#FFFFFF';
@@ -1334,7 +1362,7 @@ async function renderReelCover9x16(params: {
   });
 
   const tabletY = Math.min(890, Math.max(y + 38, 820));
-  drawSoftwareTabletMockup(ctx, 110, tabletY, 860, 560, brandKit, -1.6);
+  drawSoftwareTabletMockup(ctx, 110, tabletY, 860, 560, brandKit, -1.6, { topic: headline });
 
   ctx.font = '600 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#E2E8F0';

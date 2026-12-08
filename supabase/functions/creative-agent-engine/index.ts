@@ -12,15 +12,18 @@ import {
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
   EST_REAL_COST_PER_CLOUD_REEL_USD,
+  buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
   detectCreativeOpportunities,
   evaluateCreativeAgentAccess,
   evaluatePlatformCloudBudget,
   evaluateQuotaStatus,
+  inferDefaultVideoTags,
   isValidWorkerSecret,
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
+  summarizeMetaWinningSignals,
   type CreativeFormat,
   type CreativePermissionKey,
   type PlatformCloudBudgetEvaluation,
@@ -255,16 +258,45 @@ async function maybeDispatchBudgetAlarms(
   }
 }
 
+async function uploadGeneratedPortraitBytes(
+  adminClient: ReturnType<typeof createClient>,
+  companyId: string,
+  bytes: Uint8Array,
+  contentType = 'image/png',
+): Promise<string | null> {
+  try {
+    const ext = contentType.includes('jpeg') || contentType.includes('jpg') ? 'jpg' : 'png';
+    const path = `${companyId}/creative-agent/portraits/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await adminClient.storage.from('marketing_assets').upload(path, bytes, {
+      contentType,
+      upsert: true,
+    });
+    if (error) {
+      console.warn('[creative-agent-engine] Portrait storage upload error:', error.message);
+      return null;
+    }
+    return adminClient.storage.from('marketing_assets').getPublicUrl(path).data?.publicUrl || null;
+  } catch (e: any) {
+    console.warn('[creative-agent-engine] Portrait upload exception:', e?.message || e);
+    return null;
+  }
+}
+
 async function generateAiBriefAndOptionalPhoto(params: {
+  adminClient: ReturnType<typeof createClient>;
+  companyId: string;
   topic: string;
   objective: string;
   format: CreativeFormat;
   brandKit: Record<string, any>;
   extraNotes?: string;
   generateAiBackground?: boolean;
+  visualStyle?: string;
+  metaSignals?: string;
 }) {
   const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
   const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
+  const falKey = Deno.env.get('FAL_API_KEY') || '';
   const safeBrandName =
     params.brandKit?.name && String(params.brandKit.name).trim().toLowerCase() !== 'general'
       ? String(params.brandKit.name).trim()
@@ -278,8 +310,9 @@ async function generateAiBriefAndOptionalPhoto(params: {
 
   const addr = safeKit.audience_address || 'usted';
   const sysPrompt =
-    `Eres director creativo senior B2B para Centroamérica (El Salvador). ` +
+    `Eres director creativo senior multi-industria para Centroamérica (El Salvador). ` +
     `Responde ÚNICAMENTE con un objeto JSON válido sin markdown ni explicaciones. ` +
+    `Adapta 100% el vocabulario, la escena fotográfica y las escenas de video a la marca y rubro exacto del cliente (ej. iglesia/ministerio, clínica, restaurante, ferretería, ERP/software, tienda, etc.). ` +
     `Usa trato de "${addr}", español natural centroamericano (cero anglicismos innecesarios), ` +
     `titulares cortos y contundentes (≤ 44 caracteres) para diseño limpio sin desbordes. ` +
     `NUNCA uses la palabra "General" como nombre de marca, ni incluyas teléfonos reales, DUI, correos ni nombres de clientes privados.`;
@@ -290,13 +323,15 @@ async function generateAiBriefAndOptionalPhoto(params: {
     tono: safeKit.tone || 'corporativo',
     cta_preferido: safeKit.default_cta || 'Solicite su demostración',
     formato: params.format,
+    estilo_visual: params.visualStyle || 'bright_wave',
     tema: params.topic,
     objetivo: params.objective,
     notas_adicionales: params.extraNotes || '',
+    senales_meta_ads: params.metaSignals || '',
     esquema_requerido: {
       headline: 'máx 44 caracteres, gancho comercial directo',
       subheadline: 'máx 110 caracteres, beneficio concreto',
-      kicker: 'máx 26 caracteres en mayúsculas',
+      kicker: 'máx 36 caracteres en mayúsculas',
       bullets: ['3 beneficios concretos máx 34 caracteres cada uno'],
       cta: 'máx 32 caracteres',
       social_caption: 'copy persuasivo listo para Facebook + Instagram con llamado a la acción',
@@ -304,6 +339,11 @@ async function generateAiBriefAndOptionalPhoto(params: {
       meta_ad_headline: 'máx 38 caracteres',
       meta_ad_primary_text: 'copy de conversión para Meta Ads',
       layout_variant: 'hero_split | editorial_cards | showcase_dark',
+      photo_art_direction:
+        '1 frase en INGLÉS describiendo la escena fotográfica editorial real de esta industria exacta (ej. warm modern church welcome hall / busy dental clinic / sunlit retail boutique / executive office). CERO menciones a texto o logos.',
+      video_tags: [
+        '4 palabras simples en INGLÉS (1 palabra por tag) para buscar clips HD de personas reales en movimiento de esta industria exacta, ej. church, community, family, teamwork O store, office, meeting, smiling',
+      ],
       ...(params.format === 'carousel_4_5'
         ? {
             slides: [
@@ -321,10 +361,10 @@ async function generateAiBriefAndOptionalPhoto(params: {
               estimated_duration_s: 30,
               hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 22 CHARS'],
               scenes: [
-                { index: 1, narration: 'Pregunta gancho directa al empresario', visual_cue: 'Toma comercial vertical en movimiento' },
-                { index: 2, narration: 'Dolor operativo concreto', visual_cue: 'Escena de negocio con procesos manuales' },
-                { index: 3, narration: 'Solución con la marca', visual_cue: 'Tablet 3D limpia con módulos clave' },
-                { index: 4, narration: 'Beneficio medible', visual_cue: 'Equipo sonriendo con resultados' },
+                { index: 1, narration: 'Pregunta gancho directa al cliente ideal', visual_cue: 'Toma comercial vertical de persona real en movimiento' },
+                { index: 2, narration: 'Dolor o necesidad concreta del día a día', visual_cue: 'Escena real del rubro en movimiento' },
+                { index: 3, narration: 'Solución clara con la marca', visual_cue: 'Escena moderna con personas sonriendo y tarjeta visual' },
+                { index: 4, narration: 'Beneficio tangible y transformación', visual_cue: 'Equipo o comunidad feliz obteniendo resultados' },
                 { index: 5, narration: 'CTA directo', visual_cue: 'Cierre de marca con logo oficial' },
               ],
             },
@@ -404,37 +444,146 @@ async function generateAiBriefAndOptionalPhoto(params: {
     }
   }
 
-  // 3) Optional clean commercial background photography via gpt-image-1 (NO baked-in text)
-  if (openAiKey && params.generateAiBackground && (params.format === 'flyer_4_5' || params.format === 'carousel_4_5')) {
-    try {
-      const bgPrompt =
-        `Editorial commercial photography for a Latin American business advertising campaign about "${params.topic}". ` +
-        `Warm natural daylight, modern clean environment, confident smiling Central American business owner or executive on the right side, ` +
-        `generous clean light negative space on the left for graphic typography. ` +
-        `CRITICAL: ABSOLUTELY NO text, NO letters, NO numbers, NO watermarks, NO logos anywhere in the image.`;
-      const imgRes = await fetch('https://api.openai.com/v1/images/generations', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${openAiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'gpt-image-1',
-          prompt: bgPrompt,
-          size: '1024x1536',
-          quality: 'medium',
-        }),
-      });
-      if (imgRes.ok) {
-        const imgData = await imgRes.json();
-        const b64 = imgData?.data?.[0]?.b64_json;
-        const url = imgData?.data?.[0]?.url;
-        if (b64) brief.background_image_url = `data:image/png;base64,${b64}`;
-        else if (url) brief.background_image_url = url;
-        estUsd = Number((estUsd + 0.04).toFixed(4));
+  // Ensure video_tags always exist for multi-industry Cloud Run moving-people Reels
+  if (!Array.isArray(brief.video_tags) || brief.video_tags.length === 0) {
+    brief.video_tags = inferDefaultVideoTags(params.topic, safeBrandName, safeKit.tagline || '');
+  }
+  if (params.visualStyle && ['cinema_ribbon', 'bright_wave', 'glass_cards', 'editorial_pro'].includes(params.visualStyle)) {
+    brief.visual_style = params.visualStyle as any;
+  }
+
+  // 3) Dynamic Bespoke AI Portrait Photography (DEFAULT ON for SaaS multi-tenant uniqueness!)
+  //    Tier 1: OpenAI gpt-image-1 (exact framing & DSLR realism) -> Tier 2: fal.ai Flux Schnell (fast fallback) -> Tier 3: dall-e-3
+  if (params.generateAiBackground && params.format !== 'brief_copy') {
+    const bgPrompt = buildDynamicPortraitPrompt({
+      topic: params.topic,
+      objective: params.objective,
+      brandName: safeBrandName,
+      tagline: safeKit.tagline || '',
+      primaryColor: safeKit.primary_color || '#0176D3',
+      visualStyle: params.visualStyle || 'bright_wave',
+      artDirection: brief.photo_art_direction,
+      metaSignals: params.metaSignals,
+      diversitySeed: Date.now() + Math.floor(Math.random() * 1000),
+    });
+
+    let generatedBytes: Uint8Array | null = null;
+    let generatedContentType = 'image/png';
+    let photoProvider: 'openai_gpt_image' | 'fal_flux' | 'openai_dalle3' | null = null;
+
+    // Tier 1: OpenAI gpt-image-1 (quality: medium = ~$0.04, razor-sharp photorealism & framing accuracy)
+    if (openAiKey && !generatedBytes) {
+      try {
+        const imgRes = await fetch('https://api.openai.com/v1/images/generations', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${openAiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'gpt-image-1',
+            prompt: bgPrompt,
+            size: '1024x1536',
+            quality: 'medium',
+          }),
+        });
+        if (imgRes.ok) {
+          const imgData = await imgRes.json();
+          const b64 = imgData?.data?.[0]?.b64_json;
+          if (b64) {
+            generatedBytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+            generatedContentType = 'image/png';
+            photoProvider = 'openai_gpt_image';
+            estUsd = Number((estUsd + 0.04).toFixed(4));
+          }
+        } else {
+          console.warn('[creative-agent-engine] gpt-image-1 status:', imgRes.status);
+        }
+      } catch (e: any) {
+        console.warn('[creative-agent-engine] gpt-image-1 error:', e?.message || e);
       }
-    } catch (imgErr) {
-      console.warn('[creative-agent-engine] Optional AI background skipped:', imgErr?.message || imgErr);
+    }
+
+    // Tier 2: fal.ai Flux Schnell (already configured via FAL_API_KEY, ~$0.003, ~2s)
+    if (falKey && !generatedBytes) {
+      try {
+        const falRes = await fetch('https://fal.run/fal-ai/flux/schnell', {
+          method: 'POST',
+          headers: {
+            Authorization: `Key ${falKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            prompt: bgPrompt,
+            image_size: { width: 1024, height: 1280 },
+            num_inference_steps: 4,
+            num_images: 1,
+            enable_safety_checker: true,
+          }),
+        });
+        if (falRes.ok) {
+          const falData = await falRes.json();
+          const imgUrl = falData?.images?.[0]?.url;
+          if (imgUrl && String(imgUrl).startsWith('https://')) {
+            const dl = await fetch(imgUrl);
+            if (dl.ok) {
+              generatedBytes = new Uint8Array(await dl.arrayBuffer());
+              generatedContentType = dl.headers.get('content-type') || 'image/jpeg';
+              photoProvider = 'fal_flux';
+              estUsd = Number((estUsd + 0.005).toFixed(4));
+            }
+          }
+        } else {
+          console.warn('[creative-agent-engine] fal.ai Flux status:', falRes.status);
+        }
+      } catch (e: any) {
+        console.warn('[creative-agent-engine] fal.ai Flux error:', e?.message || e);
+      }
+    }
+
+    // Tier 3: OpenAI dall-e-3 fallback
+    if (openAiKey && !generatedBytes) {
+      try {
+        const dRes = await fetch('https://api.openai.com/v1/images/generations', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${openAiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'dall-e-3',
+            prompt: bgPrompt,
+            size: '1024x1792',
+            quality: 'standard',
+            response_format: 'b64_json',
+          }),
+        });
+        if (dRes.ok) {
+          const dData = await dRes.json();
+          const b64 = dData?.data?.[0]?.b64_json;
+          if (b64) {
+            generatedBytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+            generatedContentType = 'image/png';
+            photoProvider = 'openai_dalle3';
+            estUsd = Number((estUsd + 0.04).toFixed(4));
+          }
+        }
+      } catch (e: any) {
+        console.warn('[creative-agent-engine] dall-e-3 fallback error:', e?.message || e);
+      }
+    }
+
+    if (generatedBytes && generatedBytes.byteLength > 2000) {
+      const uploadedUrl = await uploadGeneratedPortraitBytes(
+        params.adminClient,
+        params.companyId,
+        generatedBytes,
+        generatedContentType,
+      );
+      if (uploadedUrl) {
+        brief.background_image_url = uploadedUrl;
+        brief.ai_photo_provider = photoProvider;
+      }
     }
   }
 
@@ -1068,13 +1217,47 @@ Deno.serve(async (req) => {
     }
 
     try {
+      // Load Meta Ads winning signals for this tenant (best-effort; empty when standalone)
+      let metaSignals = '';
+      try {
+        const { data: metaRows } = await adminClient
+          .from('meta_ads_insights_cache')
+          .select('payload, expires_at')
+          .eq('company_id', targetCompanyId)
+          .order('expires_at', { ascending: false })
+          .limit(3);
+        metaSignals = summarizeMetaWinningSignals(metaRows || []);
+      } catch {
+        // Standalone company without Meta cache
+      }
+      if (body.source_campaign_name) {
+        metaSignals = `${metaSignals ? `${metaSignals} | ` : ''}Campaña origen: ${String(body.source_campaign_name).slice(0, 80)}`;
+      }
+
+      const explicitCustomPhoto = body.custom_photo_url ? String(body.custom_photo_url).trim() : '';
+      // True multi-tenant SaaS default: generate a 100% unique AI portrait unless user picked/uploaded an explicit photo or explicitly opted out
+      const shouldGenerateAiPhoto =
+        format !== 'brief_copy' &&
+        !explicitCustomPhoto &&
+        body.generate_ai_background !== false;
+
+      const requestedVisualStyle =
+        typeof body.visual_style === 'string' &&
+        ['cinema_ribbon', 'bright_wave', 'glass_cards', 'editorial_pro'].includes(body.visual_style)
+          ? body.visual_style
+          : 'bright_wave';
+
       const { brief: rawBrief, llmTokens, estUsd, aiPowered } = await generateAiBriefAndOptionalPhoto({
+        adminClient,
+        companyId: targetCompanyId,
         topic,
         objective,
         format,
         brandKit,
         extraNotes: body.extra_notes ? String(body.extra_notes) : '',
-        generateAiBackground: Boolean(body.generate_ai_background),
+        generateAiBackground: shouldGenerateAiPhoto,
+        visualStyle: requestedVisualStyle,
+        metaSignals,
       });
 
       const { brief, qa } = sanitizeAndScoreCreativeBrief(rawBrief, brandKit, format);
@@ -1145,7 +1328,9 @@ Deno.serve(async (req) => {
                 job_id: insertedJob.id,
                 company_id: targetCompanyId,
                 topic,
-                custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : null,
+                custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : brief.background_image_url || null,
+                video_tags: brief.video_tags || inferDefaultVideoTags(topic, brandKit.name, brandKit.tagline),
+                meta_signals: metaSignals || '',
                 brand_kit: brandKit,
                 brief,
                 callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,

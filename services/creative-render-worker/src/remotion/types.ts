@@ -44,5 +44,6 @@ export interface ReelCompositionProps {
   cta: string;
   keywords: string[];
   photoDataUrls: string[];
+  videoClipUrls?: string[];
   timings: NarrationTimings;
 }

@@ -19,6 +19,7 @@ const DEFAULT_PROPS: ReelCompositionProps = {
   cta: 'Solicite su demostración',
   keywords: ['control', 'ventas', 'inventario', 'ERP', 'DTE'],
   photoDataUrls: [],
+  videoClipUrls: [],
   timings: {
     voice: 'es-GT-AndresNeural',
     offset: 0.25,
