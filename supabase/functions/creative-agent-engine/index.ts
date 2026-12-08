@@ -106,13 +106,38 @@ async function loadPlatformCloudBudgetState(adminClient: ReturnType<typeof creat
 }
 
 async function sendBudgetAlarmEmail(params: {
+  adminClient: ReturnType<typeof createClient>;
+  companyId?: string;
   to: string;
   kind: 'warning' | 'hard_stopped' | 'test';
   evaluation: PlatformCloudBudgetEvaluation;
-}): Promise<boolean> {
-  const resendKey = Deno.env.get('RESEND_API_KEY') || '';
-  if (!resendKey || !params.to) return false;
-  const senderEmail = Deno.env.get('RESEND_SENDER_EMAIL') || 'notificaciones@ariascrm.com';
+}): Promise<{ sent: boolean; error?: string }> {
+  let apiKey = '';
+  let senderEmail = '';
+  let senderName = 'Arias CRM · FinOps';
+
+  // Read Arias Group's verified Resend integration from marketing_integrations first (same pattern as client-requests-portal)
+  try {
+    let q = params.adminClient
+      .from('marketing_integrations')
+      .select('settings')
+      .eq('provider', 'resend')
+      .eq('is_active', true);
+    if (params.companyId) q = q.eq('company_id', params.companyId);
+    const { data: intRow } = await q.limit(1).maybeSingle();
+    const s = (intRow?.settings || null) as Record<string, string> | null;
+    if (s?.apiKey) {
+      apiKey = String(s.apiKey).trim();
+      senderEmail = String(s.senderEmail || s.from_email || '').trim();
+      senderName = String(s.senderName || 'Arias CRM · FinOps').trim();
+    }
+  } catch {
+    // Fallback to env secret below
+  }
+
+  if (!apiKey) apiKey = Deno.env.get('RESEND_API_KEY') || '';
+  if (!senderEmail) senderEmail = Deno.env.get('RESEND_SENDER_EMAIL') || 'notificaciones@ariascrm.com';
+  if (!apiKey || !params.to) return { sent: false, error: 'RESEND_API_KEY no configurada' };
   const e = params.evaluation;
   const subject =
     params.kind === 'hard_stopped'
@@ -156,23 +181,37 @@ async function sendBudgetAlarmEmail(params: {
       </div>
     </div>`;
 
-  try {
+  const trySend = async (fromAddr: string) => {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${resendKey}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: `Arias CRM · FinOps <${senderEmail}>`,
+        from: `${senderName} <${fromAddr}>`,
         to: [params.to],
         subject,
         html,
       }),
     });
-    return res.ok;
-  } catch {
-    return false;
+    if (res.ok) return { ok: true, error: '' };
+    const txt = await res.text().catch(() => '');
+    console.error('[creative-agent-engine] Resend error:', res.status, fromAddr, txt);
+    return { ok: false, error: txt.slice(0, 180) };
+  };
+
+  try {
+    const first = await trySend(senderEmail);
+    if (first.ok) return { sent: true };
+    // Fallback if domain isn't verified on Resend yet
+    if (senderEmail !== 'onboarding@resend.dev') {
+      const fb = await trySend('onboarding@resend.dev');
+      if (fb.ok) return { sent: true };
+    }
+    return { sent: false, error: first.error };
+  } catch (err: any) {
+    return { sent: false, error: String(err?.message || err) };
   }
 }
 
@@ -180,21 +219,34 @@ async function maybeDispatchBudgetAlarms(
   adminClient: ReturnType<typeof createClient>,
   row: PlatformCloudBudgetRow,
   evaluation: PlatformCloudBudgetEvaluation,
+  companyId?: string,
 ) {
   if (!evaluation.emailAlertsEnabled || !evaluation.alertEmail) return;
   const month = currentMonthKey();
 
   if (evaluation.status === 'hard_stopped' && row.last_hard_stop_month !== month) {
-    const sent = await sendBudgetAlarmEmail({ to: evaluation.alertEmail, kind: 'hard_stopped', evaluation });
-    if (sent) {
+    const res = await sendBudgetAlarmEmail({
+      adminClient,
+      companyId,
+      to: evaluation.alertEmail,
+      kind: 'hard_stopped',
+      evaluation,
+    });
+    if (res.sent) {
       await adminClient
         .from('creative_agent_platform_budget')
         .update({ last_hard_stop_month: month, updated_at: new Date().toISOString() })
         .eq('id', 'global');
     }
   } else if (evaluation.status === 'warning' && row.last_warning_month !== month) {
-    const sent = await sendBudgetAlarmEmail({ to: evaluation.alertEmail, kind: 'warning', evaluation });
-    if (sent) {
+    const res = await sendBudgetAlarmEmail({
+      adminClient,
+      companyId,
+      to: evaluation.alertEmail,
+      kind: 'warning',
+      evaluation,
+    });
+    if (res.sent) {
       await adminClient
         .from('creative_agent_platform_budget')
         .update({ last_warning_month: month, updated_at: new Date().toISOString() })
@@ -974,7 +1026,7 @@ Deno.serve(async (req) => {
     // 0) Global Super-Admin Cloud Budget Hard Stop BEFORE spending a single cent on Cloud Run
     const cloudBudgetState = await loadPlatformCloudBudgetState(adminClient);
     if (format === 'reel_9_16' && workerUrlPrecheck && !cloudBudgetState.evaluation.canDispatchVideo) {
-      await maybeDispatchBudgetAlarms(adminClient, cloudBudgetState.row, cloudBudgetState.evaluation);
+      await maybeDispatchBudgetAlarms(adminClient, cloudBudgetState.row, cloudBudgetState.evaluation, targetCompanyId);
       return json(
         {
           ok: false,
@@ -1168,7 +1220,7 @@ Deno.serve(async (req) => {
       // Check & dispatch 80% / 100% FinOps email alarms asynchronously (deduplicated once/month)
       try {
         const postBudget = await loadPlatformCloudBudgetState(adminClient);
-        await maybeDispatchBudgetAlarms(adminClient, postBudget.row, postBudget.evaluation);
+        await maybeDispatchBudgetAlarms(adminClient, postBudget.row, postBudget.evaluation, targetCompanyId);
       } catch {
         // Non-blocking alert telemetry
       }
@@ -1419,18 +1471,24 @@ Deno.serve(async (req) => {
 
     const refreshed = await loadPlatformCloudBudgetState(adminClient);
     let testAlertSent = false;
+    let testAlertError = '';
     if (body.send_test_alert === true) {
-      testAlertSent = await sendBudgetAlarmEmail({
+      const r = await sendBudgetAlarmEmail({
+        adminClient,
+        companyId: targetCompanyId,
         to: refreshed.evaluation.alertEmail,
         kind: 'test',
         evaluation: refreshed.evaluation,
       });
+      testAlertSent = r.sent;
+      testAlertError = r.error || '';
     }
 
     return json({
       ok: true,
       cloud_budget: { ...savedBudget, evaluation: refreshed.evaluation },
       test_alert_sent: testAlertSent,
+      ...(testAlertError ? { test_alert_error: testAlertError } : {}),
     });
   }
 
