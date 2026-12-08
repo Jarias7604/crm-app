@@ -25,6 +25,7 @@ import {
   type TargetAccountRef,
   type VideoInfo,
 } from './helpers.ts';
+import { FB_THUMBNAIL_MAX_BYTES, findFacebookVideoIds, setFacebookVideoThumbnail } from '../_shared/facebookVideoThumbnail.ts';
 
 const PUBLIC_ORIGIN = 'https://www.ariascrm.com';
 
@@ -854,6 +855,219 @@ async function execCreateOrPublishPost(
   };
 }
 
+const THUMBNAIL_MAX_BYTES = FB_THUMBNAIL_MAX_BYTES;
+
+/**
+ * update_post_thumbnail: cambia solo la portada de un Reel/video existente (igual que «Subir portada»).
+ * Conserva content_url, captions, páginas y scheduled_at; nunca crea ni republica la publicación.
+ */
+async function execUpdatePostThumbnail(
+  supabase: any,
+  auth: BridgeAuth,
+  body: Record<string, any>,
+): Promise<Record<string, any>> {
+  const postId = String(body.post_id || '').trim();
+  if (!postId) {
+    return { ok: false, status: 400, error_code: 'POST_ID_REQUIRED', error: 'post_id es obligatorio.' };
+  }
+
+  const { data: post, error: postErr } = await supabase
+    .from('social_posts')
+    .select('id, company_id, status, content_type, content_url, thumbnail_url, captions, platforms, target_account_ids, scheduled_at, published_at, results, deleted_at')
+    .eq('id', postId)
+    .eq('company_id', auth.companyId)
+    .maybeSingle();
+  if (postErr) return { ok: false, status: 500, error_code: 'DB_READ_FAILED', error: postErr.message };
+  if (!post || post.deleted_at) {
+    return { ok: false, status: 404, error_code: 'POST_NOT_FOUND', error: 'No encontré esa publicación en Planning de esta empresa (o está en Eliminados).' };
+  }
+  if (post.content_type !== 'reel' && post.content_type !== 'video') {
+    return {
+      ok: false,
+      status: 400,
+      error_code: 'NOT_A_VIDEO_POST',
+      error: `La publicación es de tipo "${post.content_type}". La portada personalizada solo aplica a Reels y videos.`,
+    };
+  }
+  if (post.status === 'publishing') {
+    return {
+      ok: false,
+      status: 409,
+      error_code: 'PUBLISH_IN_PROGRESS',
+      error: 'La publicación se está publicando en este momento. Intente de nuevo en un minuto.',
+    };
+  }
+
+  // Descargar y validar la imagen (solo PNG/JPG, máx. 10 MB por límite de Facebook).
+  const candidate = extractThumbnailCandidate(body);
+  if (!candidate.url && !candidate.base64) {
+    return {
+      ok: false,
+      status: 400,
+      error_code: 'NO_THUMBNAIL_RECEIVED',
+      error: 'No recibí la imagen de portada. Envíela en `thumbnail_file` (file_id + download_url) o en `thumbnail_url`.',
+    };
+  }
+  let bytes: Uint8Array;
+  try {
+    if (candidate.base64) {
+      bytes = decodeBase64(candidate.base64);
+    } else {
+      bytes = (await downloadWithLimit(candidate.url!, THUMBNAIL_MAX_BYTES)).bytes;
+    }
+  } catch (e: any) {
+    return {
+      ok: false,
+      status: 400,
+      error_code: e?.code || 'THUMBNAIL_DOWNLOAD_FAILED',
+      error: e?.code === 'FILE_TOO_LARGE' ? 'La portada supera 10 MB (límite de Facebook).' : e?.message || 'No se pudo descargar la portada.',
+    };
+  }
+  if (bytes.byteLength > THUMBNAIL_MAX_BYTES) {
+    return { ok: false, status: 400, error_code: 'FILE_TOO_LARGE', error: 'La portada supera 10 MB (límite de Facebook).' };
+  }
+  const sniffed = sniffMediaBytes(bytes);
+  if (sniffed.mimeType !== 'image/png' && sniffed.mimeType !== 'image/jpeg') {
+    return {
+      ok: false,
+      status: 400,
+      error_code: 'UNSUPPORTED_THUMBNAIL',
+      error: `La portada debe ser PNG o JPG (se recibió ${sniffed.mimeType || 'un formato desconocido'}).`,
+    };
+  }
+
+  const previousThumbnailUrl: string | null = post.thumbnail_url || null;
+  const sha256 = await sha256OfBytes(bytes);
+  const filePath = `social/${auth.companyId}/thumb-${sha256.slice(0, 20)}.${sniffed.ext}`;
+  const { error: upErr } = await supabase.storage
+    .from('marketing_assets')
+    .upload(filePath, bytes, { contentType: sniffed.mimeType, cacheControl: '31536000', upsert: true });
+  if (upErr) {
+    return { ok: false, status: 500, error_code: 'STORAGE_UPLOAD_FAILED', error: `Error guardando la portada en Storage: ${upErr.message}` };
+  }
+  const {
+    data: { publicUrl: thumbnailUrl },
+  } = supabase.storage.from('marketing_assets').getPublicUrl(filePath);
+
+  // Solo se toca thumbnail_url (y updated_at). Nada más cambia en la publicación.
+  const { data: updated, error: updErr } = await supabase
+    .from('social_posts')
+    .update({ thumbnail_url: thumbnailUrl, updated_at: new Date().toISOString() })
+    .eq('id', post.id)
+    .eq('company_id', auth.companyId)
+    .neq('status', 'publishing')
+    .select('id, status, content_url, thumbnail_url, scheduled_at, platforms')
+    .maybeSingle();
+  if (updErr) return { ok: false, status: 500, error_code: 'DB_UPDATE_FAILED', error: updErr.message };
+  if (!updated) {
+    return { ok: false, status: 409, error_code: 'PUBLISH_IN_PROGRESS', error: 'La publicación cambió de estado mientras se actualizaba. Intente de nuevo.' };
+  }
+
+  const platforms: string[] = Array.isArray(post.platforms) ? post.platforms : [];
+  const platformResults: Record<string, any> = {};
+  const isPublished = post.status === 'published';
+
+  if (!isPublished) {
+    for (const p of platforms) {
+      platformResults[p] = {
+        status: 'pending_publish',
+        message:
+          p === 'instagram'
+            ? 'Se enviará como portada (cover_url) al publicar el Reel.'
+            : p === 'facebook'
+            ? 'Se aplicará como portada del video justo después de publicarlo en Facebook.'
+            : p === 'youtube'
+            ? 'Se subirá como miniatura personalizada al publicar en YouTube.'
+            : 'Se usará al publicar.',
+      };
+    }
+  } else {
+    const applyToPublished = body.apply_to_published === true || String(body.apply_to_published).toLowerCase() === 'true';
+    for (const p of platforms) {
+      if (p === 'instagram') {
+        platformResults.instagram = {
+          status: 'not_supported',
+          message: 'Instagram no permite cambiar por API la portada de un Reel ya publicado. Debe cambiarse en la app de Instagram.',
+        };
+      } else if (p === 'youtube') {
+        platformResults.youtube = {
+          status: 'not_applied',
+          message: 'La miniatura del video ya publicado en YouTube no se cambia desde esta función; puede cambiarse en YouTube Studio.',
+        };
+      } else if (p === 'facebook') {
+        const videos = findFacebookVideoIds(post.results);
+        if (!applyToPublished) {
+          platformResults.facebook = {
+            status: 'not_applied',
+            message: 'Ya está publicado en Facebook. Para cambiar también la portada del video publicado (sin republicar), vuelva a llamar con apply_to_published=true.',
+            video_ids: videos.map((v) => v.video_id),
+          };
+          continue;
+        }
+        if (videos.length === 0) {
+          platformResults.facebook = { status: 'failed', message: 'No encontré el ID del video publicado en Facebook en los resultados de la publicación.' };
+          continue;
+        }
+        const { data: fbAccounts } = await supabase
+          .from('social_accounts')
+          .select('account_id, access_token, is_default')
+          .eq('company_id', auth.companyId)
+          .eq('platform', 'facebook')
+          .eq('is_active', true);
+        const targetIds = (Array.isArray(post.target_account_ids) ? post.target_account_ids : [])
+          .filter((t: any) => t?.platform === 'facebook')
+          .map((t: any) => String(t.account_id));
+        const perVideo: any[] = [];
+        for (const v of videos) {
+          const acct =
+            (fbAccounts || []).find((a: any) => v.account_id && String(a.account_id) === v.account_id) ||
+            (fbAccounts || []).find((a: any) => targetIds.includes(String(a.account_id))) ||
+            (fbAccounts || []).find((a: any) => a.is_default) ||
+            (fbAccounts || [])[0];
+          if (!acct?.access_token) {
+            perVideo.push({ video_id: v.video_id, applied: false, error: 'No hay token activo de la página de Facebook.' });
+            continue;
+          }
+          const r = await setFacebookVideoThumbnail(v.video_id, { bytes, mimeType: sniffed.mimeType }, acct.access_token);
+          perVideo.push(r);
+        }
+        const allOk = perVideo.every((r) => r.applied);
+        platformResults.facebook = {
+          status: allOk ? 'applied' : perVideo.some((r) => r.applied) ? 'partial' : 'failed',
+          message: allOk
+            ? 'Portada actualizada en el video ya publicado en Facebook, sin republicar.'
+            : 'Facebook no aceptó el cambio de portada en todos los videos; vea el detalle.',
+          videos: perVideo,
+        };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    post_id: post.id,
+    post_status: post.status,
+    thumbnail_url: thumbnailUrl,
+    previous_thumbnail_url: previousThumbnailUrl,
+    thumbnail_active_in_crm: true,
+    file_type: sniffed.mimeType,
+    size_kb: Math.round(bytes.byteLength / 1024),
+    preserved: {
+      content_url: post.content_url,
+      caption_unchanged: true,
+      platforms,
+      scheduled_at: post.scheduled_at,
+      scheduled_at_el_salvador: formatElSalvadorTime(post.scheduled_at),
+    },
+    duplicated_or_republished: false,
+    platform_results: platformResults,
+    message: isPublished
+      ? 'Portada actualizada en Arias CRM. Vea platform_results para el estado en cada red.'
+      : 'Portada personalizada activa en Arias CRM Planning. Se usará al publicar; el video, la descripción, las páginas y la fecha no cambiaron.',
+  };
+}
+
 async function execDeletePost(supabase: any, auth: BridgeAuth, postId: string) {
   const cleanId = String(postId || '').trim();
   if (!cleanId) return { ok: false, status: 400, error: 'post_id requerido' };
@@ -1186,6 +1400,8 @@ serve(async (req: Request) => {
               referer: req.headers.get('referer'),
               isMcp: true,
             });
+          } else if (toolName === 'update_post_thumbnail') {
+            toolResult = await execUpdatePostThumbnail(supabase, mcpAuth, toolArgs);
           } else if (toolName === 'delete_planned_post') {
             toolResult = await execDeletePost(supabase, mcpAuth, String(toolArgs.post_id || ''));
           } else {
@@ -1267,6 +1483,13 @@ serve(async (req: Request) => {
         },
         res.status || 200,
       );
+    }
+
+    // ── REST: POST /posts/:id/thumbnail ─────────────────────────────────────
+    if (req.method === 'POST' && /^\/posts\/[^/]+\/thumbnail$/.test(subpath)) {
+      const postId = subpath.split('/')[2];
+      const res = await execUpdatePostThumbnail(supabase, auth, { ...body, post_id: postId });
+      return json(res, res.status || 200);
     }
 
     // ── REST: DELETE /posts/:id ─────────────────────────────────────────────
