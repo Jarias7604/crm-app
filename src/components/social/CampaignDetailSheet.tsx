@@ -1283,9 +1283,19 @@ export function CampaignDetailSheet({
                                                                     </span>
                                                                 )}
                                                                 {ad.performance_tag === 'issue' && (
-                                                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9.5px] font-bold">
-                                                                        Error Meta
-                                                                    </span>
+                                                                    (() => {
+                                                                        const eff = String(ad.effective_status || '').toUpperCase();
+                                                                        const isPending = eff === 'PENDING_REVIEW' || eff === 'IN_PROCESS';
+                                                                        return isPending ? (
+                                                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9.5px] font-bold">
+                                                                                {eff === 'IN_PROCESS' ? 'En proceso' : 'En revisión'}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9.5px] font-bold">
+                                                                                Error Meta
+                                                                            </span>
+                                                                        );
+                                                                    })()
                                                                 )}
                                                                 {ad.performance_tag === 'paused' && (
                                                                     <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[9.5px] font-semibold">
@@ -1301,9 +1311,12 @@ export function CampaignDetailSheet({
                                                                     className={`text-[10px] font-semibold mt-0.5 ${
                                                                         ad.performance_tag === 'winner'
                                                                             ? 'text-emerald-700'
-                                                                            : ad.performance_tag === 'loser' || ad.performance_tag === 'issue'
-                                                                              ? 'text-rose-700'
-                                                                              : 'text-slate-500'
+                                                                            : ad.performance_tag === 'issue' &&
+                                                                                ['PENDING_REVIEW', 'IN_PROCESS'].includes(String(ad.effective_status || '').toUpperCase())
+                                                                              ? 'text-amber-700'
+                                                                              : ad.performance_tag === 'loser' || ad.performance_tag === 'issue'
+                                                                                ? 'text-rose-700'
+                                                                                : 'text-slate-500'
                                                                     }`}
                                                                 >
                                                                     {ad.performance_reason}

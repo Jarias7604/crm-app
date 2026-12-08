@@ -1,0 +1,261 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+function loadTsModule(relPath) {
+  const abs = path.resolve(relPath);
+  const src = fs.readFileSync(abs, 'utf8');
+  const transpiled = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(transpiled, 'utf8').toString('base64')}`;
+  return import(dataUrl);
+}
+
+const helpersPromise = loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+const metaHelpersPromise = loadTsModule('supabase/functions/meta-ads-insights/helpers.ts');
+const permNormPromise = loadTsModule('src/utils/permissionNormalizer.ts');
+
+test('1. 3-Layer RBAC is fail-closed: only super_admin has default access; Patricia/Grecia & other admins require explicit license + grant', async () => {
+  const { evaluateCreativeAgentAccess } = await helpersPromise;
+
+  // Super Admin always allowed regardless of company allowed_permissions
+  assert.equal(
+    evaluateCreativeAgentAccess({ role: 'super_admin' }, [], 'creative_agent.admin').allowed,
+    true,
+  );
+
+  // Unlicensed company: even company_admin with explicit true permission is DENIED
+  assert.equal(
+    evaluateCreativeAgentAccess(
+      { role: 'company_admin', permissions: { 'creative_agent.view': true } },
+      ['leads', 'social_planning'],
+      'creative_agent.view',
+    ).allowed,
+    false,
+  );
+
+  // Licensed company, but collaborator/admin has NOT been explicitly toggled ON -> DENIED ("Solo Jimmy" default)
+  assert.equal(
+    evaluateCreativeAgentAccess(
+      { role: 'company_admin', permissions: { leads: true } },
+      ['leads', 'creative_agent'],
+      'creative_agent.view',
+    ).allowed,
+    false,
+  );
+
+  // Explicit false override in profile.permissions ALWAYS wins (PROTECTION_PROTOCOL.md)
+  assert.equal(
+    evaluateCreativeAgentAccess(
+      { role: 'sales_agent', permissions: { 'creative_agent.view': false, 'creative_agent.generate': true } },
+      ['creative_agent'],
+      'creative_agent.generate',
+    ).allowed,
+    false,
+  );
+
+  // Explicitly granted Patricia/Grecia switch -> ALLOWED for view & generate, DENIED for admin
+  const patricia = {
+    role: 'sales_agent',
+    permissions: { 'creative_agent.view': true, 'creative_agent.generate': true },
+  };
+  assert.equal(evaluateCreativeAgentAccess(patricia, ['creative_agent'], 'creative_agent.view').allowed, true);
+  assert.equal(evaluateCreativeAgentAccess(patricia, ['creative_agent'], 'creative_agent.generate').allowed, true);
+  assert.equal(evaluateCreativeAgentAccess(patricia, ['creative_agent'], 'creative_agent.admin').allowed, false);
+
+  // Agency-scoped external collaborator is strictly blocked
+  assert.equal(
+    evaluateCreativeAgentAccess(
+      { role: 'sales_agent', is_agency_scoped: true, permissions: { 'creative_agent.view': true } },
+      ['creative_agent'],
+      'creative_agent.view',
+    ).allowed,
+    false,
+  );
+});
+
+test('2. buildMemberCreativePermissionSnapshot preserves all unrelated permissions and cascades view=false cleanly', async () => {
+  const { buildMemberCreativePermissionSnapshot } = await helpersPromise;
+
+  const base = { leads: true, calendar: false, quotes: true };
+  const granted = buildMemberCreativePermissionSnapshot(base, { 'creative_agent.generate': true });
+  assert.equal(granted.leads, true);
+  assert.equal(granted.calendar, false);
+  assert.equal(granted.quotes, true);
+  assert.equal(granted['creative_agent.view'], true);
+  assert.equal(granted['creative_agent.generate'], true);
+  assert.equal(granted['creative_agent.publish'], false);
+  assert.equal(granted['creative_agent.admin'], false);
+
+  const revoked = buildMemberCreativePermissionSnapshot(granted, { 'creative_agent.view': false });
+  assert.equal(revoked.leads, true);
+  assert.equal(revoked['creative_agent.view'], false);
+  assert.equal(revoked['creative_agent.generate'], false);
+  assert.equal(revoked['creative_agent.publish'], false);
+  assert.equal(revoked['creative_agent.admin'], false);
+});
+
+test('3. Standalone vs Integrated SaaS capabilities adapt cleanly when a tenant has Creative Agent WITHOUT Planning', async () => {
+  const { resolveTenantCapabilities } = await helpersPromise;
+
+  const standalone = resolveTenantCapabilities(['creative_agent'], false, false);
+  assert.equal(standalone.mode, 'standalone');
+  assert.equal(standalone.hasPlanning, false);
+  assert.equal(standalone.hasMetaAds, false);
+  assert.deepEqual(standalone.destinations, ['download', 'library']);
+
+  const withMetaOnly = resolveTenantCapabilities(['creative_agent'], true, false);
+  assert.equal(withMetaOnly.mode, 'creative_and_meta');
+  assert.deepEqual(withMetaOnly.destinations, ['download', 'library', 'meta_zero_extra']);
+
+  const withPlanningOnly = resolveTenantCapabilities(['creative_agent', 'social_planning'], false, false);
+  assert.equal(withPlanningOnly.mode, 'creative_and_planning');
+  assert.deepEqual(withPlanningOnly.destinations, ['download', 'library', 'planning']);
+
+  const fullSuite = resolveTenantCapabilities(['creative_agent', 'social_planning'], true, false);
+  assert.equal(fullSuite.mode, 'full_suite');
+  assert.deepEqual(fullSuite.destinations, ['download', 'library', 'planning', 'meta_zero_extra']);
+});
+
+test('4. Credit quota evaluator enforces hard limits, computes equivalents, and reflects 20%-lower LATAM pricing tiers', async () => {
+  const { evaluateQuotaStatus, CREATIVE_SAAS_PLANS, CREATIVE_EXTRA_REFILL_PACK } = await helpersPromise;
+
+  // Verify 20%-lower SaaS pricing tiers (Super Admin guide)
+  const starter = CREATIVE_SAAS_PLANS.find((p) => p.tier === 'starter');
+  const pro = CREATIVE_SAAS_PLANS.find((p) => p.tier === 'pro');
+  const ent = CREATIVE_SAAS_PLANS.find((p) => p.tier === 'enterprise');
+  assert.equal(starter.priceUsdMonthly, 39);
+  assert.equal(starter.monthlyCredits, 60);
+  assert.equal(pro.priceUsdMonthly, 79);
+  assert.equal(pro.monthlyCredits, 200);
+  assert.equal(ent.priceUsdMonthly, 159);
+  assert.equal(ent.monthlyCredits, 500);
+  assert.equal(CREATIVE_EXTRA_REFILL_PACK.priceUsd, 23);
+
+  const healthy = evaluateQuotaStatus({ monthly_credits_limit: 200, credits_used_this_month: 20, is_unlimited: false }, 10);
+  assert.equal(healthy.level, 'healthy');
+  assert.equal(healthy.canAfford, true);
+  assert.equal(healthy.remaining, 180);
+  assert.equal(healthy.equivalents.reels, 18);
+  assert.equal(healthy.equivalents.flyers, 90);
+
+  const blocked = evaluateQuotaStatus({ monthly_credits_limit: 60, credits_used_this_month: 55, is_unlimited: false }, 10);
+  assert.equal(blocked.canAfford, false);
+  assert.equal(blocked.level, 'exceeded');
+
+  const unlim = evaluateQuotaStatus({ is_unlimited: true, credits_used_this_month: 999 }, 10);
+  assert.equal(unlim.canAfford, true);
+  assert.equal(unlim.level, 'unlimited');
+});
+
+test('5. Privacy Guard redacts Salvadoran phones, DUI, and emails while scoring QA deterministically', async () => {
+  const { buildFallbackCreativeBrief, sanitizeAndScoreCreativeBrief } = await helpersPromise;
+
+  const kit = {
+    name: 'ARIAS ERP',
+    primary_color: '#A71929',
+    secondary_color: '#24070B',
+    privacy_guard_enabled: true,
+    default_cta: 'Solicite su demostración',
+  };
+
+  const dirty = buildFallbackCreativeBrief('Facturación DTE', 'Leads B2B', 'flyer_4_5', kit);
+  dirty.social_caption += ' Llama al 7721-6696 o escribe a cliente@ejemplo.com DUI 05943411-7';
+
+  const { brief, qa } = sanitizeAndScoreCreativeBrief(dirty, kit, 'flyer_4_5');
+  assert.equal(brief.social_caption.includes('7721-6696'), false);
+  assert.equal(brief.social_caption.includes('05943411-7'), false);
+  assert.equal(brief.social_caption.includes('cliente@ejemplo.com'), false);
+  assert.equal(qa.piiRedactedCount, 3);
+  assert.equal(qa.score, 80); // 4/5 checks passed (privacy flagged redactions)
+});
+
+test('6. Radar detects Meta 9:16 Reels, Carousel, Fatigue, and Planning gaps accurately', async () => {
+  const { detectCreativeOpportunities } = await helpersPromise;
+
+  const ops = detectCreativeOpportunities(
+    [
+      {
+        key: 'meta_916',
+        source: 'meta_official',
+        title: 'Agregar video vertical 9:16 con audio para Reels',
+        summary: 'Optimiza reels para -8% CPL',
+        campaign_id: '123',
+        campaign_name: 'ALWAYS_ON',
+      },
+      {
+        key: 'meta_car',
+        source: 'meta_official',
+        title: 'Probar formato carrusel con varias tarjetas',
+        summary: 'Mejora retención',
+        campaign_id: '123',
+      },
+    ],
+    2,
+    true,
+  );
+
+  assert.equal(ops.length, 3);
+  assert.equal(ops[0].recommendedFormat, 'reel_9_16');
+  assert.equal(ops[1].recommendedFormat, 'carousel_4_5');
+  assert.equal(ops[2].source, 'planning_gap');
+
+  // Without Planning, planning_gap is NOT emitted
+  const standaloneOps = detectCreativeOpportunities([], 0, false);
+  assert.equal(standaloneOps.length, 0);
+});
+
+test('7. permissionNormalizer enforces fail-closed licensing for creative_agent.*', async () => {
+  const { isPermissionAllowedByCompanyLicense } = await permNormPromise;
+
+  assert.equal(isPermissionAllowedByCompanyLicense('creative_agent.view', []), false);
+  assert.equal(isPermissionAllowedByCompanyLicense('creative_agent.view', ['marketing', 'social_planning']), false);
+  assert.equal(isPermissionAllowedByCompanyLicense('creative_agent.generate', ['leads', 'creative_agent']), true);
+});
+
+test('8. Meta PENDING_REVIEW / IN_PROCESS ads render as non-blocking warning (NEVER red pause_entity)', async () => {
+  const { buildMetaAdsRecommendations } = await metaHelpersPromise;
+
+  const res = buildMetaAdsRecommendations({
+    campaigns: [
+      {
+        campaign_id: 'camp1',
+        campaign_name: 'CLIENTES_POTENCIAL_LEADS_ALWAYS_ON_SV',
+        normalized_status: 'active',
+        spend: 54.51,
+        delivery_issues: [
+          {
+            level: 'ad',
+            id: '999000111',
+            name: 'Reel 9:16 ERP - Toma el control de tu negocio',
+            effective_status: 'PENDING_REVIEW',
+            severity: 'warning',
+            message: 'En revisión de Meta',
+          },
+        ],
+      },
+    ],
+    bundles: [],
+    lead_quality: null,
+  });
+
+  const rec = res.recommendations.find((r) => r.entity_id === '999000111');
+  assert.ok(rec, 'Expected informational review card');
+  assert.equal(rec.category, 'warning');
+  assert.equal(rec.severity, 'medium');
+  assert.equal(rec.rule_code, 'meta_pending_review');
+  assert.equal(rec.action_type, 'open_detail');
+  assert.equal(rec.is_live_meta_action, false);
+  assert.equal(rec.title.includes('En revisión de Meta'), true);
+});
+
+test('9. Phase-2 Render Worker callback secret uses constant-time comparison and rejects empty/wrong secrets', async () => {
+  const { isValidWorkerSecret } = await helpersPromise;
+  assert.equal(isValidWorkerSecret('', ''), false);
+  assert.equal(isValidWorkerSecret('abc', 'abd'), false);
+  assert.equal(isValidWorkerSecret('super-secret-token-123', 'super-secret-token-123'), true);
+});

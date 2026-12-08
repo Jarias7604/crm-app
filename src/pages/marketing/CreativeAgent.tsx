@@ -1,0 +1,1347 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Bot,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  ExternalLink,
+  Film,
+  Gauge,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Lock,
+  Palette,
+  Plus,
+  Radar,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Wand2,
+  Zap,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../../auth/AuthProvider';
+import { SecurityHelpTip } from '../../components/ui/SecurityHelpTip';
+import Switch from '../../components/ui/Switch';
+import {
+  AutopilotShieldIllustration,
+  CreativeFlowIllustration,
+  FormatVectorBadge,
+} from '../../components/creative-agent/CreativeIllustrations';
+import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
+import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAccessTab';
+import {
+  renderCreativeAssetsLocally,
+  type RenderedCreativeAsset,
+} from '../../components/creative-agent/creativeCompositor';
+import {
+  creativeAgentService,
+  type CreativeBrandKit,
+  type CreativeFormat,
+  type CreativeJob,
+  type CreativeOverviewResponse,
+  type CreativeRadarItem,
+  type CreativeRules,
+} from '../../services/creativeAgentService';
+
+type AgentTab = 'radar' | 'studio' | 'autopilot' | 'access';
+
+const SUITE_MODE_BADGE: Record<
+  string,
+  { label: string; desc: string; cls: string }
+> = {
+  full_suite: {
+    label: 'Suite Completa (Meta + Planning)',
+    desc: 'Conectado a recomendaciones de Meta Ads ($0 extra), Social Planning (FB + IG) y descarga HD.',
+    cls: 'bg-[#EEF5FC] text-[#0176D3] border-[#C6DEF7]',
+  },
+  creative_and_meta: {
+    label: 'Creative + Meta Ads',
+    desc: 'Lee recomendaciones de Meta y envía anuncios con $0 extra sin requerir Social Planning.',
+    cls: 'bg-[#EEF5FC] text-[#0176D3] border-[#C6DEF7]',
+  },
+  creative_and_planning: {
+    label: 'Creative + Planning',
+    desc: 'Genera creativos y prográmalos directo en Facebook + Instagram en 1 clic.',
+    cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  },
+  standalone: {
+    label: 'Modo Independiente',
+    desc: 'Opera 100% autónomo sin requerir Planning ni Meta Ads: descarga HD, copia el copy y guarda en tu biblioteca.',
+    cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+};
+
+const QUICK_STANDALONE_TEMPLATES = [
+  {
+    title: 'Control total de tu operación',
+    objective: 'Captar prospectos B2B solicitando demostración',
+    format: 'flyer_4_5' as CreativeFormat,
+    tag: 'Flyer Conversión',
+  },
+  {
+    title: '4 señales de que pierdes dinero con procesos manuales',
+    objective: 'Educar y posicionar autoridad en carrusel',
+    format: 'carousel_4_5' as CreativeFormat,
+    tag: 'Carrusel 4 láminas',
+  },
+  {
+    title: 'Por qué elegir una solución completa y no a medias',
+    objective: 'Video vertical 9:16 para Reels y Meta Ads',
+    format: 'reel_9_16' as CreativeFormat,
+    tag: 'Reel 9:16 HD',
+  },
+];
+
+export default function CreativeAgent() {
+  const { profile } = useAuth();
+  const [activeTab, setActiveTab] = useState<AgentTab>('radar');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [overview, setOverview] = useState<CreativeOverviewResponse | null>(null);
+
+  // Studio generation state
+  const [selectedBrandKitId, setSelectedBrandKitId] = useState<string>('');
+  const [format, setFormat] = useState<CreativeFormat>('flyer_4_5');
+  const [topic, setTopic] = useState('');
+  const [objective, setObjective] = useState('Captar clientes potenciales calificados');
+  const [extraNotes, setExtraNotes] = useState('');
+  const [generateAiBg, setGenerateAiBg] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [sourceRec, setSourceRec] = useState<CreativeRadarItem | null>(null);
+
+  // Active preview job + rendered local assets
+  const [selectedJob, setSelectedJob] = useState<CreativeJob | null>(null);
+  const [localPreviews, setLocalPreviews] = useState<RenderedCreativeAsset[]>([]);
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  // Brand Kit Modal
+  const [brandModalOpen, setBrandModalOpen] = useState(false);
+  const [editingKit, setEditingKit] = useState<Partial<CreativeBrandKit> | null>(null);
+  const [savingKit, setSavingKit] = useState(false);
+
+  // Autopilot rules draft
+  const [rulesDraft, setRulesDraft] = useState<CreativeRules | null>(null);
+  const [savingRules, setSavingRules] = useState(false);
+
+  // Schedule to Planning Modal (ONLY when capabilities.hasPlanning)
+  const [planningJob, setPlanningJob] = useState<CreativeJob | null>(null);
+  const [scheduleDatetime, setScheduleDatetime] = useState(() => {
+    const d = new Date(Date.now() + 24 * 3600_000);
+    return `${d.toISOString().slice(0, 10)}T10:00`;
+  });
+  const [schedulingPlanning, setSchedulingPlanning] = useState(false);
+
+  const loadOverview = useCallback(
+    async (silent = false) => {
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
+        setOverview(res);
+        setRulesDraft(res.rules);
+        setSelectedBrandKitId((prev) =>
+          prev && res.brand_kits.some((k) => k.id === prev)
+            ? prev
+            : res.brand_kits.find((k) => k.is_default)?.id || res.brand_kits[0]?.id || '',
+        );
+        setSelectedJob((prev) => {
+          if (prev) {
+            const refreshed = res.jobs.find((j) => j.id === prev.id);
+            if (refreshed) return refreshed;
+          }
+          return res.jobs[0] || null;
+        });
+      } catch (e: any) {
+        toast.error(e?.message || 'No se pudo cargar Creative Agent');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [profile?.company_id],
+  );
+
+  useEffect(() => {
+    loadOverview(false);
+  }, [loadOverview]);
+
+  const activeBrandKit = useMemo(
+    () =>
+      overview?.brand_kits.find((k) => k.id === selectedBrandKitId) ||
+      overview?.brand_kits[0] ||
+      null,
+    [overview?.brand_kits, selectedBrandKitId],
+  );
+
+  const handleLaunchFromRadar = (rec: CreativeRadarItem) => {
+    setSourceRec(rec);
+    setFormat(rec.recommendedFormat);
+    setTopic(rec.suggestedTopic);
+    setObjective(rec.impactLabel);
+    setActiveTab('studio');
+    toast.success('Brief precargado desde el Radar. Revisa y haz clic en Generar.');
+  };
+
+  const handleGenerate = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!overview || !activeBrandKit) return;
+    if (!topic.trim()) {
+      toast.error('Escribe qué producto, oferta o beneficio deseas promocionar');
+      return;
+    }
+
+    setGenerating(true);
+    setLocalPreviews([]);
+    setSlideIdx(0);
+    try {
+      const res = await creativeAgentService.generateCreative({
+        companyId: overview.company.id,
+        brandKitId: activeBrandKit.id,
+        format,
+        topic: topic.trim(),
+        objective: objective.trim(),
+        extraNotes: extraNotes.trim(),
+        generateAiBackground: generateAiBg,
+        triggerSource: sourceRec
+          ? sourceRec.source === 'planning_gap'
+            ? 'planning_gap'
+            : 'meta_recommendation'
+          : 'manual',
+        sourceRecommendationKey: sourceRec?.key || null,
+        sourceCampaignId: sourceRec?.campaignId || null,
+        sourceCampaignName: sourceRec?.campaignName || null,
+      });
+
+      let finalJob = res.job;
+      setSelectedJob(finalJob);
+
+      // Deterministic HD vector composition (Flyer 4:5, 4-slide Carousel, or 9:16 Reel Cover)
+      if (format !== 'brief_copy') {
+        try {
+          const rendered = await renderCreativeAssetsLocally(format, finalJob.brief_payload, activeBrandKit);
+          setLocalPreviews(rendered);
+          // Persist HD rendered images to Supabase Storage for Planning / Meta / Re-download
+          const uploadedUrls: string[] = [];
+          for (const asset of rendered) {
+            const url = await creativeAgentService.uploadRenderedBlob(
+              overview.company.id,
+              finalJob.id,
+              asset.fileName,
+              asset.blob,
+            );
+            uploadedUrls.push(url);
+          }
+          if (uploadedUrls.length > 0) {
+            const upd = await creativeAgentService.updateJobAssets(
+              overview.company.id,
+              finalJob.id,
+              uploadedUrls,
+              uploadedUrls[0],
+            );
+            finalJob = upd.job;
+            setSelectedJob(finalJob);
+          }
+        } catch (renderErr: any) {
+          console.warn('[CreativeAgent] HD upload fallback to local preview:', renderErr?.message);
+        }
+      }
+
+      toast.success(
+        `Pieza generada con QA ${res.qa.score}/100 (-${finalJob.credits_charged} créditos)`,
+      );
+      setSourceRec(null);
+      await loadOverview(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Error generando creativo');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleSaveBrandKit = async (kit: Partial<CreativeBrandKit>) => {
+    if (!overview) return;
+    setSavingKit(true);
+    try {
+      const res = await creativeAgentService.saveBrandKit(overview.company.id, kit);
+      toast.success(`Brand Kit "${res.brand_kit.name}" guardado`);
+      setBrandModalOpen(false);
+      setSelectedBrandKitId(res.brand_kit.id);
+      await loadOverview(true);
+    } catch (e: any) {
+      toast.error(e?.message || 'Error guardando Brand Kit');
+    } finally {
+      setSavingKit(false);
+    }
+  };
+
+  const handleSaveRules = async () => {
+    if (!overview || !rulesDraft) return;
+    setSavingRules(true);
+    try {
+      await creativeAgentService.saveRules(overview.company.id, rulesDraft);
+      toast.success('Configuración de Piloto Automático guardada');
+      await loadOverview(true);
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudieron guardar las reglas');
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const handleSchedulePlanning = async () => {
+    if (!overview || !planningJob) return;
+    setSchedulingPlanning(true);
+    try {
+      const isoSv = `${scheduleDatetime}:00-06:00`;
+      await creativeAgentService.sendToPlanning({
+        companyId: overview.company.id,
+        jobId: planningJob.id,
+        scheduledFor: isoSv,
+        caption: planningJob.brief_payload?.social_caption || planningJob.title,
+        platforms: ['facebook', 'instagram'],
+      });
+      toast.success('Programado en Social Planning (FB + IG, Schedule date)');
+      setPlanningJob(null);
+      await loadOverview(true);
+    } catch (e: any) {
+      toast.error(e?.message || 'Error programando en Planning');
+    } finally {
+      setSchedulingPlanning(false);
+    }
+  };
+
+  const handleCopyText = (text: string, label = 'Copy') => {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} copiado al portapapeles`);
+  };
+
+  const handleDownloadUrl = (url: string, name: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.target = '_blank';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const handleArchiveJob = async (jobId: string) => {
+    if (!overview) return;
+    try {
+      await creativeAgentService.archiveJob(overview.company.id, jobId);
+      if (selectedJob?.id === jobId) setSelectedJob(null);
+      toast.success('Pieza archivada');
+      await loadOverview(true);
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo archivar');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3 text-slate-500">
+        <Loader2 className="w-7 h-7 animate-spin text-[#0176D3]" />
+        <p className="text-xs font-semibold">Cargando CRM Creative Agent…</p>
+      </div>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <div className="max-w-lg mx-auto my-16 rounded-2xl bg-white border border-slate-200 p-8 text-center space-y-3">
+        <Lock className="w-8 h-8 text-slate-400 mx-auto" />
+        <h2 className="text-base font-bold text-[#032D60]">Acceso no disponible</h2>
+        <p className="text-xs text-slate-500">
+          No pudimos inicializar Creative Agent para tu sesión actual. Verifica tus permisos o recarga la página.
+        </p>
+        <button
+          type="button"
+          onClick={() => loadOverview(false)}
+          className="px-4 py-2 rounded-xl bg-[#0176D3] text-white text-xs font-semibold cursor-pointer"
+        >
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  const { capabilities, quota, viewer, radar, jobs, brand_kits, products } = overview;
+  const qEval = quota.evaluation;
+  const suiteMeta = SUITE_MODE_BADGE[capabilities.mode] || SUITE_MODE_BADGE.standalone;
+
+  const previewUrls =
+    selectedJob && Array.isArray(selectedJob.output_urls) && selectedJob.output_urls.length > 0
+      ? selectedJob.output_urls
+      : localPreviews.map((p) => p.previewDataUrl);
+
+  const safeSlideIdx = previewUrls.length > 0 ? Math.min(slideIdx, previewUrls.length - 1) : 0;
+
+  return (
+    <div className="min-h-screen bg-[#F6F7FC] pb-12" data-testid="creative-agent-page">
+      {/* ── Top Swiss-Minimalist Header (mirrors SocialPlanning.tsx) ── */}
+      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0176D3] to-[#032D60] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-base font-black text-[#032D60] tracking-tight truncate">
+                  Creative Agent
+                </h1>
+                <SecurityHelpTip
+                  align="left"
+                  title="CRM Creative Agent SaaS"
+                  text="Agente creativo autónomo con identidad fija por Brand Kit. Genera Flyers 4:5, Carruseles y paquetes de Reels 9:16 con calidad profesional, QA automático y candado $0 extra."
+                  bullets={[
+                    'Funciona 100% independiente aunque la empresa no tenga Social Planning',
+                    'Si tienes Planning, programa en FB + IG en 1 clic',
+                    'Si tienes Meta Ads, responde a recomendaciones con $0 extra',
+                  ]}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 truncate">
+                {overview.company.name} · Producción creativa profesional bajo control de créditos y RBAC
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${suiteMeta.cls}`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-current" />
+              {suiteMeta.label}
+              <SecurityHelpTip title={suiteMeta.label} text={suiteMeta.desc} />
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('access')}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-slate-200 hover:border-[#0176D3] text-[11px] font-bold text-[#032D60] cursor-pointer"
+            >
+              <Gauge className="w-3.5 h-3.5 text-[#0176D3]" />
+              {qEval.isUnlimited ? 'Créditos: Ilimitado' : `${qEval.remaining} / ${qEval.totalLimit} cr.`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => loadOverview(true)}
+              disabled={refreshing}
+              title="Actualizar datos"
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#0176D3]' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Clean single-line tabs */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto">
+          {[
+            { id: 'radar' as AgentTab, label: 'Radar & Cola', icon: Radar, count: radar.length },
+            { id: 'studio' as AgentTab, label: 'Estudio Creativo', icon: Wand2, count: jobs.length },
+            { id: 'autopilot' as AgentTab, label: 'Piloto Automático', icon: Bot },
+            { id: 'access' as AgentTab, label: 'Consumo & Accesos', icon: ShieldCheck },
+          ].map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`creative-tab-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'border-[#0176D3] text-[#0176D3]'
+                    : 'border-transparent text-slate-500 hover:text-[#032D60]'
+                }`}
+              >
+                <tab.icon className="w-3.5 h-3.5" />
+                {tab.label}
+                {typeof tab.count === 'number' && tab.count > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                      active ? 'bg-[#0176D3] text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── Main Content Container ── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {/* ══════════════════════════ TAB 1: RADAR & COLA ══════════════════════════ */}
+        {activeTab === 'radar' && (
+          <div className="space-y-6">
+            {/* Hero architectural visual card */}
+            <div className="rounded-2xl bg-white border border-slate-200/90 p-5 sm:p-6 flex flex-col lg:flex-row items-center justify-between gap-6">
+              <div className="space-y-2.5 max-w-xl">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EEF5FC] text-[#0176D3] text-[10.5px] font-bold">
+                  <Sparkles className="w-3 h-3" />
+                  Motor Creativo Profesional · Cero texto deformado · Cero PII
+                </div>
+                <h2 className="text-lg font-black text-[#032D60] leading-snug">
+                  Convierte recomendaciones de Meta y objetivos comerciales en piezas listas para publicar
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {capabilities.mode === 'standalone'
+                    ? 'Tu empresa opera en Modo Independiente: crea Flyers 4:5, Carruseles y paquetes de Reels 9:16 con tu Brand Kit oficial y descárgalos en HD sin necesitar Social Planning.'
+                    : 'El radar lee tus campañas de Meta Ads y huecos en Planning para proponerte exactamente el formato que baja tu costo por lead (con $0 de gasto adicional en pauta).'}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('studio')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold cursor-pointer shadow-xs"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" /> Abrir Estudio Creativo
+                  </button>
+                  {viewer.can_admin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingKit(activeBrandKit || null);
+                        setBrandModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#0176D3] text-slate-700 text-xs font-semibold cursor-pointer"
+                    >
+                      <Palette className="w-3.5 h-3.5 text-[#0176D3]" /> Configurar Brand Kit
+                    </button>
+                  )}
+                </div>
+              </div>
+              <CreativeFlowIllustration mode={capabilities.mode} />
+            </div>
+
+            {/* Detected Radar Opportunities */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-[#032D60]">
+                    Oportunidades detectadas ({radar.length})
+                  </h3>
+                  <SecurityHelpTip
+                    align="left"
+                    title="Radar inteligente"
+                    text="Detecta automáticamente recomendaciones de Meta (ej. video 9:16 con audio, fatiga creativa, carrusel) y vacíos de contenido en Planning."
+                  />
+                </div>
+              </div>
+
+              {radar.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {radar.map((rec) => (
+                    <div
+                      key={rec.key}
+                      className="rounded-2xl bg-white border border-slate-200/90 p-4 flex flex-col justify-between gap-3 hover:border-[#93C5FD] transition"
+                    >
+                      <div className="flex items-start gap-3">
+                        <FormatVectorBadge format={rec.recommendedFormat} active />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] text-[10px] font-bold">
+                              {rec.badge}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                              {rec.impactLabel}
+                            </span>
+                          </div>
+                          <h4 className="text-xs font-bold text-slate-900 leading-snug">{rec.title}</h4>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">{rec.summary}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2.5 border-t border-slate-100">
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          Consumo: <strong className="text-[#032D60]">{rec.creditCost} créditos</strong>
+                        </span>
+                        {viewer.can_generate && (
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchFromRadar(rec)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" /> Generar solución
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                /* Standalone / Clean empty radar -> Instant Quick-Start templates */
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  {QUICK_STANDALONE_TEMPLATES.map((tpl) => (
+                    <div
+                      key={tpl.title}
+                      className="rounded-2xl bg-white border border-slate-200/90 p-4 flex flex-col justify-between gap-3 hover:border-[#93C5FD] transition"
+                    >
+                      <div className="flex items-start gap-3">
+                        <FormatVectorBadge format={tpl.format} />
+                        <div className="space-y-1">
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                            {tpl.tag}
+                          </span>
+                          <h4 className="text-xs font-bold text-[#032D60]">{tpl.title}</h4>
+                          <p className="text-[11px] text-slate-500">{tpl.objective}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                        <span className="text-[10.5px] font-semibold text-slate-500">
+                          {overview.credit_costs[tpl.format].credits} créditos
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormat(tpl.format);
+                            setTopic(tpl.title);
+                            setObjective(tpl.objective);
+                            setActiveTab('studio');
+                          }}
+                          className="text-[11px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                        >
+                          Usar plantilla →
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Recent Generated Library */}
+            <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[#032D60]">Biblioteca reciente ({jobs.length})</h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('studio')}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0176D3] hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Nueva pieza
+                </button>
+              </div>
+              {jobs.length === 0 ? (
+                <div className="p-10 text-center text-slate-400 space-y-2">
+                  <Sparkles className="w-7 h-7 mx-auto opacity-35" />
+                  <p className="text-xs font-semibold text-slate-500">
+                    Aún no has generado piezas con Creative Agent.
+                  </p>
+                  <p className="text-[11px]">
+                    Haz clic en «Abrir Estudio Creativo» o elige una oportunidad arriba para crear tu primer Flyer, Carrusel o Reel.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-5">
+                  {jobs.slice(0, 8).map((job) => (
+                    <div
+                      key={job.id}
+                      className="rounded-2xl border border-slate-200/90 overflow-hidden bg-[#FAFBFD] flex flex-col hover:border-[#93C5FD] transition"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedJob(job);
+                          setLocalPreviews([]);
+                          setSlideIdx(0);
+                          setActiveTab('studio');
+                        }}
+                        className="relative aspect-[4/5] bg-slate-100 overflow-hidden cursor-pointer group"
+                      >
+                        {job.thumbnail_url ? (
+                          <img
+                            src={job.thumbnail_url}
+                            alt={job.title}
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-slate-400">
+                            <FormatVectorBadge format={job.format} active />
+                            <p className="text-[11px] font-bold text-[#032D60] mt-2 line-clamp-2">{job.title}</p>
+                          </div>
+                        )}
+                        {typeof job.qa_score === 'number' && (
+                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-white/95 text-emerald-700 text-[10px] font-black shadow-sm">
+                            QA {job.qa_score}
+                          </span>
+                        )}
+                        <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-full bg-[#032D60]/90 text-white text-[9.5px] font-bold">
+                          {overview.credit_costs[job.format]?.label}
+                        </span>
+                      </button>
+                      <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 line-clamp-1">{job.title}</p>
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            {new Date(job.created_at).toLocaleDateString('es-SV', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}{' '}
+                            · -{job.credits_charged} cr.
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedJob(job);
+                              setLocalPreviews([]);
+                              setSlideIdx(0);
+                              setActiveTab('studio');
+                            }}
+                            className="text-[11px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                          >
+                            Ver / Exportar
+                          </button>
+                          {viewer.can_admin && (
+                            <button
+                              type="button"
+                              onClick={() => handleArchiveJob(job.id)}
+                              title="Archivar"
+                              className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════ TAB 2: ESTUDIO CREATIVO ══════════════════════════ */}
+        {activeTab === 'studio' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left Builder Column */}
+            <form
+              onSubmit={handleGenerate}
+              className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/90 p-5 space-y-4 h-fit"
+            >
+              {/* Brand Kit Picker */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs font-bold text-[#032D60]">1. Brand Kit (Identidad fija)</label>
+                    <SecurityHelpTip
+                      align="left"
+                      title="Identidad bloqueada por marca"
+                      text="Cada Brand Kit fija logo oficial, colores y voz. Puedes tener varios Brand Kits dentro de tu empresa (ej. ARIAS ERP, Iclesia, AI + LEAN)."
+                    />
+                  </div>
+                  {viewer.can_admin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingKit(null);
+                        setBrandModalOpen(true);
+                      }}
+                      className="text-[11px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                    >
+                      + Nuevo Kit
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={selectedBrandKitId}
+                    onChange={(e) => setSelectedBrandKitId(e.target.value)}
+                    className="flex-1 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                  >
+                    {brand_kits.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.name} ({k.primary_color})
+                      </option>
+                    ))}
+                  </select>
+                  {viewer.can_admin && activeBrandKit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingKit(activeBrandKit);
+                        setBrandModalOpen(true);
+                      }}
+                      className="h-9 px-3 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Editar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Format Visual Cards */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs font-bold text-[#032D60]">2. Formato creativo</label>
+                  <SecurityHelpTip
+                    align="left"
+                    title="Formatos profesionales"
+                    text="Flyers y Carruseles se componen al píxel en 1080×1350 con tu logo oficial. Reels 9:16 generan guión comercial, portada 1080×1920 y paquete listo para el Worker Remotion."
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['flyer_4_5', 'carousel_4_5', 'reel_9_16', 'brief_copy'] as CreativeFormat[]).map((fmt) => {
+                    const spec = overview.credit_costs[fmt];
+                    const active = format === fmt;
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => setFormat(fmt)}
+                        className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                          active
+                            ? 'border-[#0176D3] bg-[#EEF5FC]/70 ring-1 ring-[#0176D3]/20'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <FormatVectorBadge format={fmt} active={active} />
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold text-[#032D60] truncate">{spec.label}</p>
+                          <p className="text-[10px] text-slate-500">{spec.credits} cr. · {spec.dimensions}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Topic & Product chips */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
+                {products.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {products.slice(0, 6).map((prod) => (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        onClick={() => setTopic(`Control total con ${prod.name}`)}
+                        className="px-2 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 hover:border-[#0176D3] text-[10px] font-semibold text-slate-600 cursor-pointer"
+                      >
+                        + {prod.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <textarea
+                  rows={2}
+                  required
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="Ej. Punto de venta ágil conectado a inventario y facturación DTE ante Hacienda"
+                  className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Objetivo comercial</label>
+                  <input
+                    value={objective}
+                    onChange={(e) => setObjective(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Notas extra (opcional)</label>
+                  <input
+                    value={extraNotes}
+                    onChange={(e) => setExtraNotes(e.target.value)}
+                    placeholder="Ej. Enfoque a ferreterías o cafés"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800"
+                  />
+                </div>
+              </div>
+
+              {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
+                <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Generar fotografía comercial IA de fondo
+                    </span>
+                    <SecurityHelpTip
+                      title="Fondo fotográfico sin texto"
+                      text="Si activas esta opción, la IA crea una foto comercial limpia (sin letras) y encima aplicamos tu plantilla vectorial oficial con logo y tipografía exacta."
+                    />
+                  </div>
+                  <Switch checked={generateAiBg} onChange={setGenerateAiBg} />
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < overview.credit_costs[format].credits)}
+                data-testid="creative-generate-btn"
+                className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 shadow-sm"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Produciendo pieza y pasando QA…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" /> Generar {overview.credit_costs[format].label} (
+                    {overview.credit_costs[format].credits} cr.)
+                  </>
+                )}
+              </button>
+
+              {!qEval.isUnlimited && qEval.remaining < overview.credit_costs[format].credits && (
+                <p className="text-[11px] font-semibold text-rose-600 text-center">
+                  Créditos insuficientes este mes ({qEval.remaining} disponibles). Solicita recarga o ampliación de plan.
+                </p>
+              )}
+            </form>
+
+            {/* Right Live Preview & Actions Stage */}
+            <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/90 p-5 flex flex-col gap-4">
+              {!selectedJob ? (
+                <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
+                  <FormatVectorBadge format={format} active />
+                  <h3 className="text-sm font-bold text-[#032D60]">Vista previa en alta definición</h3>
+                  <p className="text-xs text-slate-500 max-w-sm">
+                    Completa el brief a la izquierda y presiona <strong>Generar</strong> para componer tu pieza con el Brand Kit oficial y pasar la auditoría QA automática.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] text-[10px] font-bold">
+                          {overview.credit_costs[selectedJob.format]?.label}
+                        </span>
+                        {typeof selectedJob.qa_score === 'number' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" /> QA {selectedJob.qa_score}/100
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-black text-[#032D60] mt-1 truncate">{selectedJob.title}</h3>
+                    </div>
+
+                    {/* Smart Destination Buttons (adapts to standalone vs Planning vs Meta!) */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {previewUrls[safeSlideIdx] && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDownloadUrl(
+                              previewUrls[safeSlideIdx],
+                              `${selectedJob.format}_${safeSlideIdx + 1}.jpg`,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Descargar HD
+                        </button>
+                      )}
+                      {capabilities.hasPlanning && viewer.can_publish && (
+                        <button
+                          type="button"
+                          onClick={() => setPlanningJob(selectedJob)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          <Calendar className="w-3.5 h-3.5" /> Programar en Planning
+                        </button>
+                      )}
+                      {capabilities.hasMetaAds && viewer.can_publish && (
+                        <Link
+                          to="/marketing/planning?tab=analytics"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] hover:bg-[#DCEBFA] text-[11px] font-bold"
+                        >
+                          <Zap className="w-3.5 h-3.5" /> Meta Ads ($0 extra)
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Preview Grid: Visual + Copy/QA/Script */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    {/* Visual frame */}
+                    <div className="md:col-span-6 space-y-2">
+                      {previewUrls.length > 0 ? (
+                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+                          <img
+                            src={previewUrls[safeSlideIdx]}
+                            alt={selectedJob.title}
+                            className="w-full h-auto object-contain max-h-[430px] mx-auto"
+                          />
+                          {previewUrls.length > 1 && (
+                            <div className="absolute inset-x-2 bottom-2 flex items-center justify-between bg-slate-900/75 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
+                                className="p-0.5 hover:text-sky-300 cursor-pointer"
+                              >
+                                <ChevronLeft className="w-4 h-4" />
+                              </button>
+                              <span>
+                                Lámina {safeSlideIdx + 1} / {previewUrls.length}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSlideIdx((i) => Math.min(previewUrls.length - 1, i + 1))}
+                                className="p-0.5 hover:text-sky-300 cursor-pointer"
+                              >
+                                <ChevronRight className="w-4 h-4" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-400">
+                          <Layers className="w-7 h-7 mx-auto mb-2 opacity-40" />
+                          <p className="text-xs font-semibold text-slate-600">Solo texto / Copy IA</p>
+                        </div>
+                      )}
+
+                      {selectedJob.format === 'reel_9_16' && (
+                        <div className="rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] p-3 text-[11px] text-[#032D60] flex items-start gap-2">
+                          <Film className="w-4 h-4 text-[#0176D3] shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-bold">
+                              {overview.worker_configured
+                                ? 'Render Remotion HD conectado en nube'
+                                : 'Paquete Reel 9:16 listo (Portada HD + Guión cronometrado)'}
+                            </p>
+                            <p className="text-[10.5px] text-slate-600">
+                              {overview.worker_configured
+                                ? 'El video .mp4 con voz, música y SFX aparecerá aquí automáticamente al terminar.'
+                                : 'Portada 1080×1920 y guión comercial listos. Al conectar el Worker Remotion Cloud (Fase 2), el .mp4 se renderiza 100% solo.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right detail column: Copy, Reel script, QA checks */}
+                    <div className="md:col-span-6 space-y-3 text-xs">
+                      <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-[#032D60]">Copy listo (FB / IG / Meta)</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(selectedJob.brief_payload?.social_caption || '', 'Copy')}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" /> Copiar
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">
+                          {selectedJob.brief_payload?.social_caption}
+                        </p>
+                      </div>
+
+                      {selectedJob.brief_payload?.reel_script?.scenes && (
+                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-[#032D60]">
+                              Guión comercial ({selectedJob.brief_payload.reel_script.estimated_duration_s}s)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyText(
+                                  selectedJob.brief_payload.reel_script!.scenes
+                                    .map((s) => `${s.index}. ${s.narration}`)
+                                    .join('\n'),
+                                  'Guión',
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" /> Copiar
+                            </button>
+                          </div>
+                          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                            {selectedJob.brief_payload.reel_script.scenes.map((sc) => (
+                              <div key={sc.index} className="bg-white rounded-lg border border-slate-200/70 p-2">
+                                <p className="text-[11px] font-semibold text-slate-800">
+                                  {sc.index}. {sc.narration}
+                                </p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">{sc.visual_cue}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedJob.qa_report?.checks && (
+                        <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-1.5">
+                          <p className="text-[11px] font-bold text-[#032D60]">Auditoría QA automática</p>
+                          {selectedJob.qa_report.checks.map((ck) => (
+                            <div key={ck.id} className="flex items-center justify-between gap-2 text-[10.5px]">
+                              <span className="flex items-center gap-1.5 text-slate-700">
+                                <Check
+                                  className={`w-3.5 h-3.5 ${ck.ok ? 'text-emerald-600' : 'text-amber-500'}`}
+                                />
+                                {ck.label}
+                              </span>
+                              <span className="text-slate-400 font-medium">{ck.detail}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════ TAB 3: PILOTO AUTOMÁTICO ══════════════════════════ */}
+        {activeTab === 'autopilot' && rulesDraft && (
+          <div className="space-y-5">
+            {/* Immutable Financial Guardrail Banner */}
+            <div className="rounded-2xl bg-white border border-[#C6DEF7] p-5 flex flex-col sm:flex-row items-center gap-5">
+              <AutopilotShieldIllustration />
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-black text-[#032D60]">
+                    Candado Financiero Inviolable: $0 Extra en Pauta Pagada
+                  </h3>
+                  <SecurityHelpTip
+                    title="Protección de presupuesto Meta Ads"
+                    text="El Creative Agent jamás puede crear presupuestos nuevos ni incrementar tu gasto diario en Meta. Solo puede proponer o rotar creativos dentro de conjuntos ya aprobados por ti."
+                  />
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Todo nuevo tenant inicia en modo <strong>Apagado</strong>. Recomendamos iniciar en{' '}
+                  <strong>Copiloto (Aprobar en 1 clic)</strong> para validar las primeras piezas antes de encender el modo autónomo.
+                </p>
+              </div>
+            </div>
+
+            {/* 3 Mode Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[
+                {
+                  id: 'off' as const,
+                  title: 'Apagado (Manual)',
+                  badge: 'Predeterminado',
+                  desc: 'Solo genera piezas cuando tú haces clic en el Estudio o en el Radar. Cero automatización en segundo plano.',
+                },
+                {
+                  id: 'copilot' as const,
+                  title: 'Copiloto (Aprobar en 1 clic)',
+                  badge: 'Recomendado',
+                  desc: 'Cuando Meta pida un 9:16 o detecte fatiga, prepara el creativo y lo deja listo/pausado para tu aprobación rápida.',
+                },
+                {
+                  id: 'autonomous' as const,
+                  title: 'Autónomo ($0 extra)',
+                  badge: 'Avanzado',
+                  desc: 'Genera, valida QA ≥ 80% y publica en conjuntos existentes con $0 extra respetando tu tope semanal y de créditos.',
+                },
+              ].map((m) => {
+                const selected = rulesDraft.mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={!viewer.can_admin}
+                    onClick={() => setRulesDraft((r) => (r ? { ...r, mode: m.id } : r))}
+                    className={`rounded-2xl border p-4 text-left transition space-y-2 cursor-pointer disabled:opacity-65 ${
+                      selected
+                        ? 'bg-[#EEF5FC]/70 border-[#0176D3] ring-2 ring-[#0176D3]/15'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-[#032D60]">{m.title}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          selected ? 'bg-[#0176D3] text-white' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {m.badge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{m.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Granular Guardrail Controls */}
+            <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/70">
+                  <div>
+                    <p className="font-bold text-[#032D60]">Tope máximo de piezas por semana</p>
+                    <p className="text-[10.5px] text-slate-500">Evita consumir tu cuota mensual en pocos días.</p>
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    disabled={!viewer.can_admin}
+                    value={rulesDraft.max_assets_per_week}
+                    onChange={(e) =>
+                      setRulesDraft((r) =>
+                        r ? { ...r, max_assets_per_week: Math.max(1, Math.min(50, parseInt(e.target.value || '5', 10) || 5)) } : r,
+                      )
+                    }
+                    className="w-20 h-9 px-2.5 rounded-xl border border-slate-200 bg-white font-bold text-center text-slate-800"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/70">
+                  <div>
+                    <p className="font-bold text-[#032D60]">Pausar automático al llegar al % de cuota</p>
+                    <p className="text-[10.5px] text-slate-500">Reserva un margen final para solicitudes manuales.</p>
+                  </div>
+                  <input
+                    type="number"
+                    min={50}
+                    max={100}
+                    disabled={!viewer.can_admin}
+                    value={rulesDraft.pause_at_quota_pct}
+                    onChange={(e) =>
+                      setRulesDraft((r) =>
+                        r ? { ...r, pause_at_quota_pct: Math.max(50, Math.min(100, parseInt(e.target.value || '90', 10) || 90)) } : r,
+                      )
+                    }
+                    className="w-20 h-9 px-2.5 rounded-xl border border-slate-200 bg-white font-bold text-center text-slate-800"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/70">
+                  <div>
+                    <p className="font-bold text-[#032D60]">Exigir QA Visual + Cero PII aprobado (≥ 80)</p>
+                    <p className="text-[10.5px] text-slate-500">Ninguna pieza sale si falla legibilidad o privacidad.</p>
+                  </div>
+                  <Switch
+                    checked={rulesDraft.require_visual_qa_pass}
+                    onChange={(val) =>
+                      viewer.can_admin && setRulesDraft((r) => (r ? { ...r, require_visual_qa_pass: val } : r))
+                    }
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/70">
+                  <div>
+                    <p className="font-bold text-[#032D60]">Estado inicial al subir anuncio Meta ($0 extra)</p>
+                    <p className="text-[10.5px] text-slate-500">Pausado te permite revisar; Activo entra a revisión Meta.</p>
+                  </div>
+                  <select
+                    disabled={!viewer.can_admin || !capabilities.hasMetaAds}
+                    value={rulesDraft.default_meta_ad_status}
+                    onChange={(e) =>
+                      setRulesDraft((r) =>
+                        r ? { ...r, default_meta_ad_status: e.target.value as 'PAUSED' | 'ACTIVE' } : r,
+                      )
+                    }
+                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800 disabled:opacity-50"
+                  >
+                    <option value="PAUSED">Pausado (Revisar)</option>
+                    <option value="ACTIVE">Activo ($0 extra)</option>
+                  </select>
+                </div>
+              </div>
+
+              {viewer.can_admin && (
+                <div className="flex justify-end pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    disabled={savingRules}
+                    onClick={handleSaveRules}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {savingRules && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Guardar configuración de Piloto
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════ TAB 4: CONSUMO & ACCESOS ══════════════════════════ */}
+        {activeTab === 'access' && (
+          <QuotaAndAccessTab overview={overview} onRefresh={() => loadOverview(true)} />
+        )}
+      </div>
+
+      {/* Brand Kit Editor Modal */}
+      <BrandKitModal
+        open={brandModalOpen}
+        initial={editingKit}
+        saving={savingKit}
+        onClose={() => setBrandModalOpen(false)}
+        onSave={handleSaveBrandKit}
+      />
+
+      {/* Schedule to Social Planning Modal (strictly Schedule Date, NEVER Publish Now) */}
+      {planningJob && capabilities.hasPlanning && (
+        <div className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#032D60]">Programar en Social Planning</h3>
+              <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] text-[10px] font-bold">
+                FB + IG · Schedule date
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Se guardará como publicación <strong>Programada</strong> en hora de El Salvador (-06:00), nunca como publicación inmediata.
+            </p>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
+              <input
+                type="datetime-local"
+                value={scheduleDatetime}
+                onChange={(e) => setScheduleDatetime(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+              <Link
+                to="/marketing/planning"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:underline"
+              >
+                Abrir Planning <ExternalLink className="w-3 h-3" />
+              </Link>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPlanningJob(null)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={schedulingPlanning}
+                  onClick={handleSchedulePlanning}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {schedulingPlanning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Guardar programación
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

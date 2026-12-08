@@ -39,6 +39,9 @@ export const MODULE_LICENSE_MAP: Record<string, string> = {
     social:          'social_planning',
     planning:        'social_planning',
 
+    // CRM Creative Agent (módulo SaaS independiente con cuotas de créditos)
+    creative_agent:  'creative_agent',
+
     // Finance / Finanzas
     finanzas:        'finanzas',
     finance:         'finanzas',
@@ -87,6 +90,12 @@ export function isPermissionAllowedByCompanyLicense(
     permissionKey: string,
     rawCompanyLicense?: string[] | null
 ): boolean {
+    // Fail-closed strict SaaS module: creative_agent MUST be explicitly licensed per company
+    if (permissionKey.toLowerCase().startsWith('creative_agent')) {
+        if (!rawCompanyLicense || rawCompanyLicense.length === 0) return false;
+        return rawCompanyLicense.map(k => String(k).trim().toLowerCase()).includes('creative_agent');
+    }
+
     // Fail-open guardrail: If company license is undefined or empty, do not lock out permissions
     if (!rawCompanyLicense || rawCompanyLicense.length === 0) {
         return true;

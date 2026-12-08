@@ -35,7 +35,8 @@ import {
     Copy,
     Lock,
     Mail,
-    ArrowUpDown
+    ArrowUpDown,
+    Sparkles
 } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -51,6 +52,7 @@ const MODULES_CONFIG: Array<{ key: string; label: string; icon: any; color: stri
     { key: 'calendar', label: 'Agenda Global', icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50', help: 'Calendario comercial, seguimientos programados y sincronización con Google/Outlook.' },
     { key: 'marketing', label: 'Marketing Hub', icon: Megaphone, color: 'text-rose-600', bg: 'bg-rose-50', help: 'Campañas, formularios Meta Ads y herramientas de prospección.' },
     { key: 'social_planning', label: 'Social Planning', icon: Calendar, color: 'text-purple-600', bg: 'bg-purple-50', help: 'Módulo independiente de calendario de publicaciones, aprobación de posts y redes sociales. Se combina con Roles y Permisos.' },
+    { key: 'creative_agent', label: 'Creative Agent IA', icon: Sparkles, color: 'text-[#0176D3]', bg: 'bg-[#EEF5FC]', help: 'Mini-módulo SaaS independiente de producción creativa (Flyers, Carruseles, Reels 9:16) con cuota mensual de créditos y control por Roles y Permisos. Apagado por defecto.' },
     { key: 'chat', label: 'Chat WhatsApp', icon: MessageSquare, color: 'text-green-600', bg: 'bg-green-50', help: 'Bandeja multiusuario de WhatsApp dentro del CRM. Si está apagado, la empresa igual puede capturar Leads desde Integraciones sin ver el módulo Chat.' },
     { key: 'branding', label: 'Marca de Empresa', icon: Building, color: 'text-slate-600', bg: 'bg-slate-50', help: 'Logo, colores corporativos y personalización visual de propuestas.' },
     { key: 'pricing', label: 'Config. CRM', icon: Tag, color: 'text-cyan-600', bg: 'bg-cyan-50' },

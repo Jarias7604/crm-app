@@ -107,6 +107,15 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/ai-chat-processor/index.ts"
 
+[functions.creative-agent-engine]
+enabled = true
+# Validates Supabase Auth JWT in code via callerClient.auth.getUser() (ES256-safe),
+# enforces 3-layer SaaS RBAC + atomic monthly credit quotas, and authenticates optional
+# Phase-2 Remotion render-worker callbacks via x-creative-worker-secret.
+verify_jwt = false
+entrypoint = "./functions/creative-agent-engine/index.ts"
+
+
 
 
 

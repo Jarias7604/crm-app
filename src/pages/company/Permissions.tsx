@@ -2,7 +2,7 @@ import {
     Shield, Loader2, ChevronDown, ChevronRight, Plus, Trash2, Users, Info,
     Building, Target, MessageSquare, Megaphone, Calendar, LayoutDashboard,
     FileText, Layers, CreditCard, BarChart3, Headset, AlertTriangle, CheckCircle2,
-    Settings2, Lock, Unlock
+    Settings2, Lock, Unlock, Sparkles
 } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
@@ -30,6 +30,7 @@ const CATEGORY_ICONS: Record<string, any> = {
     'Dashboard':     LayoutDashboard,
     'Marketing':     Megaphone,
     'Social Planning': Calendar,
+    'Creative Agent': Sparkles,
     'Mensajes':      MessageSquare,
     'Cotizaciones':  FileText,
     'Proyectos':     Layers,

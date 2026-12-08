@@ -4020,6 +4020,7 @@ export type MetaRecommendationCategory = 'critical' | 'opportunity' | 'warning' 
 
 export type MetaRecommendationRuleCode =
   | 'delivery_issue'
+  | 'meta_pending_review'
   | 'ad_burning_no_leads'
   | 'ad_high_cpl_bleed'
   | 'adset_high_cpl_bleed'
@@ -4302,25 +4303,34 @@ export function buildMetaAdsRecommendations(input: {
 
   const hasAnyActiveCampaign = (input.campaigns || []).some((c) => c.normalized_status === 'active');
 
-  // ── 1. Delivery Issues (DISAPPROVED / WITH_ISSUES / BILLING) ─────────────────
+  // ── 1. Delivery Issues (DISAPPROVED / WITH_ISSUES / BILLING) vs Normal Review ──
   for (const camp of input.campaigns || []) {
     const issues = camp.delivery_issues || [];
     if (issues.length === 0) continue;
     const crit = issues.find((i) => i.severity === 'critical') || issues[0];
+    const effUpper = String(crit.effective_status || '').toUpperCase();
+    const isNormalMetaReview =
+      crit.severity === 'warning' && (effUpper === 'PENDING_REVIEW' || effUpper === 'IN_PROCESS');
     const isCompleted = camp.normalized_status === 'completed';
-    const canPauseAd = !isCompleted && crit.level === 'ad' && /^\d+$/.test(crit.id);
+    const canPauseAd = !isNormalMetaReview && !isCompleted && crit.level === 'ad' && /^\d+$/.test(crit.id);
     pushRec({
       key: `delivery_issue:${crit.level}:${crit.id}`,
-      rule_code: 'delivery_issue',
-      category: 'critical',
-      severity: 'critical',
-      priority_score: 98,
+      rule_code: isNormalMetaReview ? 'meta_pending_review' : 'delivery_issue',
+      category: isNormalMetaReview ? 'warning' : 'critical',
+      severity: isNormalMetaReview ? 'medium' : 'critical',
+      priority_score: isNormalMetaReview ? 42 : 98,
       source: 'meta_crm',
-      title: `Entrega bloqueada en Meta: ${crit.name}`,
-      summary: `${crit.message}. Revisa o reemplaza este creativo para no frenar la entrega de "${camp.campaign_name}".`,
+      title: isNormalMetaReview
+        ? `En revisión de Meta: ${crit.name}`
+        : `Entrega bloqueada en Meta: ${crit.name}`,
+      summary: isNormalMetaReview
+        ? `${crit.message}. Es el proceso normal de aprobación de Meta para anuncios recién subidos; no necesitas pausarlo.`
+        : `${crit.message}. Revisa o reemplaza este creativo para no frenar la entrega de "${camp.campaign_name}".`,
       why_numbers: [
         `Estado Meta: ${crit.effective_status}`,
-        `${issues.length} alerta${issues.length === 1 ? '' : 's'} de entrega`,
+        isNormalMetaReview
+          ? 'Revisión normal en curso'
+          : `${issues.length} alerta${issues.length === 1 ? '' : 's'} de entrega`,
         `Gastado período: $${camp.spend.toFixed(2)}`,
       ],
       entity_type: crit.level,
@@ -4331,7 +4341,11 @@ export function buildMetaAdsRecommendations(input: {
       campaign_status: camp.normalized_status || 'other',
       thumbnail_url: camp.thumbnail_url || null,
       action_type: canPauseAd ? 'pause_entity' : 'open_detail',
-      action_label: canPauseAd ? 'Pausar anuncio con error' : 'Ver detalle en CRM',
+      action_label: canPauseAd
+        ? 'Pausar anuncio con error'
+        : isNormalMetaReview
+          ? 'Ver estado en CRM'
+          : 'Ver detalle en CRM',
       is_live_meta_action: canPauseAd,
       current_value_label: canPauseAd ? crit.effective_status : null,
       target_value_label: canPauseAd ? 'PAUSADO' : null,

@@ -1,0 +1,1048 @@
+// @ts-nocheck
+// CRM Creative Agent SaaS Engine
+// Security model:
+//   - JWT validated in code via callerClient.auth.getUser() (ES256-safe)
+//   - 3-Layer RBAC: Company License ('creative_agent') + Granular Profile Snapshot + Atomic SQL Credit Quota
+//   - Zero-regression isolation: never mutates WhatsApp/Evolution, Lead Qualifier, Auth core, or live paid budgets.
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  CREATIVE_CREDIT_COSTS,
+  CREATIVE_EXTRA_REFILL_PACK,
+  CREATIVE_PERMISSION_KEYS,
+  CREATIVE_SAAS_PLANS,
+  buildFallbackCreativeBrief,
+  buildMemberCreativePermissionSnapshot,
+  detectCreativeOpportunities,
+  evaluateCreativeAgentAccess,
+  evaluateQuotaStatus,
+  isValidWorkerSecret,
+  resolveTenantCapabilities,
+  sanitizeAndScoreCreativeBrief,
+  type CreativeFormat,
+  type CreativePermissionKey,
+} from './helpers.ts';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-creative-worker-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+function json(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+function slugify(input: string): string {
+  return (
+    String(input || 'brand')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'brand'
+  );
+}
+
+async function generateAiBriefAndOptionalPhoto(params: {
+  topic: string;
+  objective: string;
+  format: CreativeFormat;
+  brandKit: Record<string, any>;
+  extraNotes?: string;
+  generateAiBackground?: boolean;
+}) {
+  const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
+  let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, params.brandKit);
+  let llmTokens = 0;
+  let estUsd = CREATIVE_CREDIT_COSTS[params.format].estUsd;
+  let aiPowered = false;
+
+  if (openAiKey) {
+    try {
+      const addr = params.brandKit.audience_address || 'usted';
+      const sysPrompt =
+        `Eres director creativo senior B2B para Centroamérica (El Salvador). ` +
+        `Responde ÚNICAMENTE con un objeto JSON válido sin markdown. ` +
+        `Usa trato de "${addr}", español natural centroamericano (cero anglicismos innecesarios), ` +
+        `titulares cortos y contundentes (≤ 46 caracteres) para diseño limpio sin desbordes. ` +
+        `NUNCA incluyas números de teléfono reales, DUI, correos ni nombres de clientes privados.`;
+
+      const userPrompt = JSON.stringify({
+        marca: params.brandKit.name,
+        tagline: params.brandKit.tagline || '',
+        tono: params.brandKit.tone || 'corporativo',
+        cta_preferido: params.brandKit.default_cta || 'Solicite su demostración',
+        formato: params.format,
+        tema: params.topic,
+        objetivo: params.objective,
+        notas_adicionales: params.extraNotes || '',
+        esquema_requerido: {
+          headline: 'máx 46 caracteres',
+          subheadline: 'máx 115 caracteres',
+          kicker: 'máx 28 caracteres en mayúsculas',
+          bullets: ['3 beneficios cortos máx 42 caracteres cada uno'],
+          cta: 'máx 36 caracteres',
+          social_caption: 'copy listo para Facebook + Instagram con llamado a la acción',
+          hashtags: ['#Tag1', '#Tag2', '#Tag3', '#Tag4'],
+          meta_ad_headline: 'máx 38 caracteres',
+          meta_ad_primary_text: 'copy persuasivo para Meta Ads',
+          layout_variant: 'hero_split | editorial_cards | showcase_dark',
+          ...(params.format === 'carousel_4_5'
+            ? {
+                slides: [
+                  { slide_number: 1, kicker: '...', headline: '...', body: '...', highlight: '...' },
+                  { slide_number: 2, kicker: '...', headline: '...', body: '...', highlight: '...' },
+                  { slide_number: 3, kicker: '...', headline: '...', body: '...', highlight: '...' },
+                  { slide_number: 4, kicker: '...', headline: '...', body: '...', highlight: '...' },
+                ],
+              }
+            : {}),
+          ...(params.format === 'reel_9_16'
+            ? {
+                reel_script: {
+                  voice_locale: params.brandKit.voice_locale || 'es-GT-AndresNeural',
+                  estimated_duration_s: 30,
+                  hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 22 CHARS'],
+                  scenes: [
+                    { index: 1, narration: 'Pregunta gancho', visual_cue: 'Escena comercial 1' },
+                    { index: 2, narration: 'Dolor del negocio', visual_cue: 'Escena comercial 2' },
+                    { index: 3, narration: 'Solución con la marca', visual_cue: 'Demostración limpia' },
+                    { index: 4, narration: 'Beneficio medible', visual_cue: 'Equipo feliz / resultados' },
+                    { index: 5, narration: 'CTA directo', visual_cue: 'Cierre de marca' },
+                  ],
+                },
+              }
+            : {}),
+        },
+      });
+
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openAiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          temperature: 0.65,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const content = data?.choices?.[0]?.message?.content;
+        llmTokens = Number(data?.usage?.total_tokens) || 0;
+        if (content) {
+          const parsed = JSON.parse(content);
+          brief = { ...brief, ...parsed };
+          aiPowered = true;
+        }
+      }
+    } catch (e) {
+      console.warn('[creative-agent-engine] OpenAI brief fallback:', e?.message || e);
+    }
+
+    // Optional clean commercial background photography (NO baked-in text so logo & typography stay crisp)
+    if (params.generateAiBackground && (params.format === 'flyer_4_5' || params.format === 'carousel_4_5')) {
+      try {
+        const bgPrompt =
+          `Editorial commercial photography for a Latin American business advertising campaign about "${params.topic}". ` +
+          `Warm natural lighting, modern clean environment, confident smiling Central American business owner or executive, ` +
+          `subtle color accent harmony with ${params.brandKit.primary_color || '#0176D3'}, generous clean negative space on the left for graphic overlay. ` +
+          `CRITICAL: ABSOLUTELY NO text, NO letters, NO numbers, NO watermarks, NO logos anywhere in the image.`;
+        const imgRes = await fetch('https://api.openai.com/v1/images/generations', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${openAiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'gpt-image-1',
+            prompt: bgPrompt,
+            size: '1024x1536',
+            quality: 'medium',
+          }),
+        });
+        if (imgRes.ok) {
+          const imgData = await imgRes.json();
+          const b64 = imgData?.data?.[0]?.b64_json;
+          const url = imgData?.data?.[0]?.url;
+          if (b64) {
+            brief.background_image_url = `data:image/png;base64,${b64}`;
+          } else if (url) {
+            brief.background_image_url = url;
+          }
+          estUsd = Number((estUsd + 0.04).toFixed(4));
+        }
+      } catch (imgErr) {
+        console.warn('[creative-agent-engine] Optional AI background skipped:', imgErr?.message || imgErr);
+      }
+    }
+  }
+
+  return { brief, llmTokens, estUsd, aiPowered };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
+
+  if (!supabaseUrl || !serviceKey) {
+    return json({ ok: false, error: 'Missing Supabase server configuration' }, 500);
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  let body: Record<string, any> = {};
+  try {
+    body = await req.json();
+  } catch {
+    return json({ ok: false, error: 'Invalid JSON payload' }, 400);
+  }
+
+  const action = String(body.action || '').trim();
+
+  // ── Phase-2 Cloud Render Worker Callback (authenticated via x-creative-worker-secret) ──
+  if (action === 'webhook_render_complete') {
+    const expectedSecret = Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '';
+    const providedSecret = req.headers.get('x-creative-worker-secret') || '';
+    if (!isValidWorkerSecret(providedSecret, expectedSecret)) {
+      return json({ ok: false, error: 'Unauthorized worker callback' }, 401);
+    }
+
+    const jobId = String(body.job_id || '').trim();
+    if (!jobId) return json({ ok: false, error: 'Missing job_id' }, 400);
+
+    const status = body.success === false ? 'failed' : 'ready';
+    const patch: Record<string, any> = {
+      status,
+      updated_at: new Date().toISOString(),
+    };
+    if (Array.isArray(body.output_urls)) patch.output_urls = body.output_urls;
+    if (body.thumbnail_url) patch.thumbnail_url = String(body.thumbnail_url);
+    if (typeof body.qa_score === 'number') patch.qa_score = Math.max(0, Math.min(100, Math.round(body.qa_score)));
+    if (body.error_message) patch.error_message = String(body.error_message).slice(0, 400);
+
+    const { data: updated, error } = await adminClient
+      .from('creative_agent_jobs')
+      .update(patch)
+      .eq('id', jobId)
+      .select('id, company_id, created_by, credits_charged')
+      .single();
+
+    if (error || !updated) {
+      return json({ ok: false, error: error?.message || 'Job not found' }, 404);
+    }
+
+    if (status === 'failed' && Number(updated.credits_charged) > 0) {
+      await adminClient.rpc('refund_creative_agent_credits', {
+        p_company_id: updated.company_id,
+        p_user_id: updated.created_by,
+        p_credits: Number(updated.credits_charged),
+        p_job_id: updated.id,
+        p_reason: patch.error_message || 'render_worker_failed',
+      });
+    }
+
+    return json({ ok: true, job_id: updated.id, status });
+  }
+
+  // ── Authenticate User via JWT (callerClient.auth.getUser()) ────────────────────────────
+  const authHeader = req.headers.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return json({ ok: false, error: 'Missing Authorization Bearer token' }, 401);
+  }
+
+  const callerClient = createClient(supabaseUrl, anonKey || serviceKey, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: userRes, error: userErr } = await callerClient.auth.getUser();
+  if (userErr || !userRes?.user) {
+    return json({ ok: false, error: 'Invalid or expired session' }, 401);
+  }
+  const userId = userRes.user.id;
+
+  const { data: profile, error: profErr } = await adminClient
+    .from('profiles')
+    .select('id, company_id, role, is_platform_owner, permissions, full_name, email')
+    .eq('id', userId)
+    .single();
+
+  if (profErr || !profile) {
+    return json({ ok: false, error: 'User profile not found' }, 403);
+  }
+
+  const isSuperAdmin = profile.role === 'super_admin' || Boolean(profile.is_platform_owner);
+  const requestedCompanyId = String(body.company_id || '').trim();
+  const targetCompanyId =
+    isSuperAdmin && requestedCompanyId ? requestedCompanyId : String(profile.company_id || '');
+
+  if (!targetCompanyId) {
+    return json({ ok: false, error: 'No active company context' }, 400);
+  }
+
+  // Verify agency-scoped collaborators cannot access Creative Agent
+  let isAgencyScoped = false;
+  if (!isSuperAdmin) {
+    const { data: agencyRow } = await adminClient
+      .from('social_agency_access')
+      .select('id, is_active')
+      .eq('company_id', targetCompanyId)
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .maybeSingle();
+    isAgencyScoped = Boolean(agencyRow?.id);
+  }
+
+  const { data: company, error: compErr } = await adminClient
+    .from('companies')
+    .select('id, name, logo_url, primary_color, allowed_permissions, license_status')
+    .eq('id', targetCompanyId)
+    .single();
+
+  if (compErr || !company) {
+    return json({ ok: false, error: 'Company not found' }, 404);
+  }
+
+  const ACTION_PERMISSION_MAP: Record<string, CreativePermissionKey> = {
+    get_overview: 'creative_agent.view',
+    list_jobs: 'creative_agent.view',
+    save_brand_kit: 'creative_agent.admin',
+    delete_brand_kit: 'creative_agent.admin',
+    save_rules: 'creative_agent.admin',
+    generate_creative: 'creative_agent.generate',
+    update_job_assets: 'creative_agent.generate',
+    archive_job: 'creative_agent.admin',
+    send_to_planning: 'creative_agent.publish',
+    toggle_member_access: 'creative_agent.admin',
+    admin_set_company_quota: 'creative_agent.admin',
+    admin_list_all_quotas: 'creative_agent.admin',
+  };
+
+  const requiredPerm = ACTION_PERMISSION_MAP[action];
+  if (!requiredPerm) {
+    return json({ ok: false, error: `Unknown action: ${action}` }, 400);
+  }
+
+  const access = evaluateCreativeAgentAccess(
+    {
+      role: profile.role,
+      is_platform_owner: profile.is_platform_owner,
+      permissions: profile.permissions,
+      is_agency_scoped: isAgencyScoped,
+    },
+    company.allowed_permissions,
+    requiredPerm,
+  );
+
+  if (!access.allowed) {
+    return json({ ok: false, error: 'Acceso restringido al módulo Creative Agent', reason: access.reason }, 403);
+  }
+
+  // Super-Admin-only actions
+  if ((action === 'admin_set_company_quota' || action === 'admin_list_all_quotas') && !isSuperAdmin) {
+    return json({ ok: false, error: 'Solo Super Admin puede gestionar cuotas globales y precios SaaS' }, 403);
+  }
+
+  // ── ACTION: get_overview ───────────────────────────────────────────────────────────────
+  if (action === 'get_overview') {
+    // Ensure default quota row exists (unlimited for Arias / super_admin's home company if none yet)
+    await adminClient
+      .from('creative_agent_quotas')
+      .upsert(
+        {
+          company_id: targetCompanyId,
+          plan_tier: isSuperAdmin && targetCompanyId === profile.company_id ? 'unlimited' : 'starter',
+          is_unlimited: isSuperAdmin && targetCompanyId === profile.company_id,
+          monthly_credits_limit: 60,
+        },
+        { onConflict: 'company_id', ignoreDuplicates: true },
+      );
+
+    await adminClient
+      .from('creative_agent_rules')
+      .upsert({ company_id: targetCompanyId, mode: 'off' }, { onConflict: 'company_id', ignoreDuplicates: true });
+
+    const [
+      brandKitsRes,
+      quotaRes,
+      rulesRes,
+      jobsRes,
+      ledgerRes,
+      metaAcctRes,
+      metaRecCacheRes,
+      planningCountRes,
+      membersRes,
+      productsRes,
+    ] = await Promise.all([
+      adminClient
+        .from('creative_agent_brand_kits')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .order('is_default', { ascending: false })
+        .order('updated_at', { ascending: false }),
+      adminClient
+        .from('creative_agent_quotas')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .single(),
+      adminClient
+        .from('creative_agent_rules')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .single(),
+      adminClient
+        .from('creative_agent_jobs')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .neq('status', 'archived')
+        .order('created_at', { ascending: false })
+        .limit(40),
+      adminClient
+        .from('creative_agent_usage_ledger')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .order('created_at', { ascending: false })
+        .limit(30),
+      adminClient
+        .from('meta_ad_accounts')
+        .select('id, account_id, account_name')
+        .eq('company_id', targetCompanyId)
+        .limit(5),
+      adminClient
+        .from('meta_ads_insights_cache')
+        .select('payload, updated_at')
+        .eq('company_id', targetCompanyId)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      adminClient
+        .from('social_posts')
+        .select('id', { count: 'exact', head: true })
+        .eq('company_id', targetCompanyId)
+        .eq('status', 'scheduled')
+        .gte('scheduled_for', new Date().toISOString())
+        .lte('scheduled_for', new Date(Date.now() + 10 * 86400_000).toISOString()),
+      adminClient
+        .from('profiles')
+        .select('id, full_name, email, role, avatar_url, permissions, is_active')
+        .eq('company_id', targetCompanyId)
+        .order('full_name', { ascending: true }),
+      adminClient
+        .from('lead_products')
+        .select('id, name, description')
+        .eq('company_id', targetCompanyId)
+        .eq('is_active', true)
+        .limit(20),
+    ]);
+
+    let brandKits = brandKitsRes.data || [];
+    // Auto-seed initial Brand Kit from company Branding if empty
+    if (brandKits.length === 0) {
+      const seedKit = {
+        company_id: targetCompanyId,
+        name: company.name || 'Mi Marca',
+        slug: slugify(company.name || 'mi-marca'),
+        is_default: true,
+        primary_color: company.primary_color || '#0176D3',
+        secondary_color: '#032D60',
+        accent_color: '#EEF5FC',
+        surface_color: '#FFFFFF',
+        logo_url: company.logo_url || null,
+        tagline: `Soluciones profesionales de ${company.name || 'nuestra empresa'}`,
+        default_cta: 'Solicite su demostración',
+        privacy_guard_enabled: true,
+        created_by: userId,
+      };
+      const { data: createdKit } = await adminClient
+        .from('creative_agent_brand_kits')
+        .insert(seedKit)
+        .select('*')
+        .single();
+      if (createdKit) brandKits = [createdKit];
+    }
+
+    const hasMetaAds = Array.isArray(metaAcctRes.data) && metaAcctRes.data.length > 0;
+    const capabilities = resolveTenantCapabilities(company.allowed_permissions, hasMetaAds, isSuperAdmin);
+    const cachedRecs =
+      metaRecCacheRes.data?.payload?.recommendations ||
+      metaRecCacheRes.data?.payload?.meta_recommendations ||
+      [];
+    const radar = detectCreativeOpportunities(
+      Array.isArray(cachedRecs) ? cachedRecs : [],
+      Number(planningCountRes.count) || 0,
+      capabilities.hasPlanning,
+    );
+
+    const quotaRow = quotaRes.data || null;
+    const quotaEval = evaluateQuotaStatus(quotaRow, 0);
+
+    // Super Admin global tenant telemetry (STRICTLY invisible to non-super-admins)
+    let superAdminOverview: Record<string, any> | null = null;
+    if (isSuperAdmin) {
+      const [allCompsRes, allQuotasRes] = await Promise.all([
+        adminClient
+          .from('companies')
+          .select('id, name, license_status, allowed_permissions')
+          .order('name', { ascending: true }),
+        adminClient.from('creative_agent_quotas').select('*'),
+      ]);
+      const qMap = new Map((allQuotasRes.data || []).map((q: any) => [q.company_id, q]));
+      superAdminOverview = {
+        pricing_guide: CREATIVE_SAAS_PLANS,
+        refill_pack: CREATIVE_EXTRA_REFILL_PACK,
+        tenants: (allCompsRes.data || []).map((c: any) => {
+          const q = qMap.get(c.id) || null;
+          const allowed = Array.isArray(c.allowed_permissions) ? c.allowed_permissions : [];
+          return {
+            company_id: c.id,
+            company_name: c.name,
+            license_status: c.license_status,
+            creative_agent_enabled: allowed.includes('creative_agent'),
+            planning_enabled: allowed.includes('social_planning'),
+            plan_tier: q?.plan_tier || 'starter',
+            is_unlimited: Boolean(q?.is_unlimited),
+            monthly_credits_limit: Number(q?.monthly_credits_limit ?? 60),
+            bonus_credits: Number(q?.bonus_credits ?? 0),
+            credits_used_this_month: Number(q?.credits_used_this_month ?? 0),
+            monthly_tokens_used: Number(q?.monthly_tokens_used ?? 0),
+            monthly_estimated_cost_usd: Number(q?.monthly_estimated_cost_usd ?? 0),
+            reset_at: q?.reset_at || null,
+          };
+        }),
+      };
+    }
+
+    const canAdmin = isSuperAdmin || profile.permissions?.['creative_agent.admin'] === true;
+    const canGenerate = isSuperAdmin || profile.permissions?.['creative_agent.generate'] === true || canAdmin;
+    const canPublish = isSuperAdmin || profile.permissions?.['creative_agent.publish'] === true || canAdmin;
+
+    return json({
+      ok: true,
+      company: {
+        id: company.id,
+        name: company.name,
+        logo_url: company.logo_url,
+        primary_color: company.primary_color,
+      },
+      viewer: {
+        is_super_admin: isSuperAdmin,
+        can_generate: canGenerate,
+        can_publish: canPublish,
+        can_admin: canAdmin,
+      },
+      capabilities,
+      credit_costs: CREATIVE_CREDIT_COSTS,
+      quota: {
+        ...(quotaRow || {}),
+        evaluation: quotaEval,
+        // Only Super Admin sees exact provider token/USD telemetry
+        ...(isSuperAdmin ? {} : { monthly_tokens_used: undefined, monthly_estimated_cost_usd: undefined }),
+      },
+      brand_kits: brandKits,
+      rules: rulesRes.data || { mode: 'off', max_assets_per_week: 5, pause_at_quota_pct: 90, default_meta_ad_status: 'PAUSED' },
+      radar,
+      jobs: jobsRes.data || [],
+      ledger: (ledgerRes.data || []).map((row: any) => ({
+        ...row,
+        ...(isSuperAdmin ? {} : { llm_tokens: undefined, estimated_cost_usd: undefined }),
+      })),
+      team_members: canAdmin ? (membersRes.data || []) : [],
+      products: productsRes.data || [],
+      worker_configured: Boolean(Deno.env.get('CREATIVE_RENDER_WORKER_URL')),
+      super_admin_overview: superAdminOverview,
+    });
+  }
+
+  // ── ACTION: save_brand_kit ─────────────────────────────────────────────────────────────
+  if (action === 'save_brand_kit') {
+    const kit = body.brand_kit || {};
+    const name = String(kit.name || '').trim();
+    if (!name) return json({ ok: false, error: 'El nombre del Brand Kit es obligatorio' }, 400);
+
+    const payload: Record<string, any> = {
+      company_id: targetCompanyId,
+      name: name.slice(0, 80),
+      slug: slugify(kit.slug || name),
+      is_default: Boolean(kit.is_default),
+      primary_color: /^#[0-9a-f]{6}$/i.test(String(kit.primary_color || '')) ? kit.primary_color : '#0176D3',
+      secondary_color: /^#[0-9a-f]{6}$/i.test(String(kit.secondary_color || '')) ? kit.secondary_color : '#032D60',
+      accent_color: /^#[0-9a-f]{6}$/i.test(String(kit.accent_color || '')) ? kit.accent_color : '#EEF5FC',
+      surface_color: /^#[0-9a-f]{6}$/i.test(String(kit.surface_color || '')) ? kit.surface_color : '#FFFFFF',
+      logo_url: kit.logo_url ? String(kit.logo_url).trim() : null,
+      logo_white_url: kit.logo_white_url ? String(kit.logo_white_url).trim() : null,
+      font_family: String(kit.font_family || 'Plus Jakarta Sans').slice(0, 60),
+      voice_locale: String(kit.voice_locale || 'es-GT-AndresNeural').slice(0, 48),
+      tone: String(kit.tone || 'corporativo').slice(0, 32),
+      audience_address: ['usted', 'vos', 'tu'].includes(String(kit.audience_address)) ? kit.audience_address : 'usted',
+      tagline: kit.tagline ? String(kit.tagline).slice(0, 140) : null,
+      default_cta: String(kit.default_cta || 'Solicite su demostración').slice(0, 60),
+      privacy_guard_enabled: kit.privacy_guard_enabled !== false,
+      value_props: Array.isArray(kit.value_props) ? kit.value_props.slice(0, 6) : [],
+      updated_at: new Date().toISOString(),
+    };
+
+    if (payload.is_default) {
+      await adminClient
+        .from('creative_agent_brand_kits')
+        .update({ is_default: false })
+        .eq('company_id', targetCompanyId);
+    }
+
+    let saved: any = null;
+    if (kit.id) {
+      const { data, error } = await adminClient
+        .from('creative_agent_brand_kits')
+        .update(payload)
+        .eq('id', kit.id)
+        .eq('company_id', targetCompanyId)
+        .select('*')
+        .single();
+      if (error) return json({ ok: false, error: error.message }, 400);
+      saved = data;
+    } else {
+      payload.created_by = userId;
+      const { data, error } = await adminClient
+        .from('creative_agent_brand_kits')
+        .insert(payload)
+        .select('*')
+        .single();
+      if (error) return json({ ok: false, error: error.message }, 400);
+      saved = data;
+    }
+
+    return json({ ok: true, brand_kit: saved });
+  }
+
+  // ── ACTION: save_rules ─────────────────────────────────────────────────────────────────
+  if (action === 'save_rules') {
+    const r = body.rules || {};
+    const mode = ['off', 'copilot', 'autonomous'].includes(String(r.mode)) ? String(r.mode) : 'off';
+    const payload = {
+      company_id: targetCompanyId,
+      mode,
+      allow_zero_extra_meta_push: Boolean(r.allow_zero_extra_meta_push),
+      allow_planning_autofill: Boolean(r.allow_planning_autofill),
+      max_assets_per_week: Math.min(50, Math.max(1, Number(r.max_assets_per_week) || 5)),
+      pause_at_quota_pct: Math.min(100, Math.max(50, Number(r.pause_at_quota_pct) || 90)),
+      require_visual_qa_pass: r.require_visual_qa_pass !== false,
+      default_brand_kit_id: r.default_brand_kit_id || null,
+      default_meta_ad_status: r.default_meta_ad_status === 'ACTIVE' ? 'ACTIVE' : 'PAUSED',
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    };
+
+    const { data, error } = await adminClient
+      .from('creative_agent_rules')
+      .upsert(payload, { onConflict: 'company_id' })
+      .select('*')
+      .single();
+
+    if (error) return json({ ok: false, error: error.message }, 400);
+    return json({ ok: true, rules: data });
+  }
+
+  // ── ACTION: generate_creative ──────────────────────────────────────────────────────────
+  if (action === 'generate_creative') {
+    const format = String(body.format || 'flyer_4_5') as CreativeFormat;
+    if (!CREATIVE_CREDIT_COSTS[format]) {
+      return json({ ok: false, error: 'Formato creativo no soportado' }, 400);
+    }
+
+    const topic = String(body.topic || '').trim();
+    if (!topic) return json({ ok: false, error: 'Describe el tema o producto a promocionar' }, 400);
+
+    const objective = String(body.objective || 'Generar prospectos calificados').trim();
+    const triggerSource = ['manual', 'meta_recommendation', 'planning_gap', 'autopilot'].includes(String(body.trigger_source))
+      ? String(body.trigger_source)
+      : 'manual';
+
+    // Load Brand Kit
+    let brandKit: any = null;
+    if (body.brand_kit_id) {
+      const { data } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('*')
+        .eq('id', body.brand_kit_id)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      brandKit = data;
+    }
+    if (!brandKit) {
+      const { data } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .order('is_default', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      brandKit = data || {
+        name: company.name || 'Mi Marca',
+        primary_color: company.primary_color || '#0176D3',
+        secondary_color: '#032D60',
+        privacy_guard_enabled: true,
+      };
+    }
+
+    const costSpec = CREATIVE_CREDIT_COSTS[format];
+    const actionType = format === 'brief_copy' ? 'radar_brief' : format;
+
+    // 1) Atomic server-side credit reservation BEFORE calling AI providers
+    const { data: chargeRes, error: chargeErr } = await adminClient.rpc('consume_creative_agent_credits', {
+      p_company_id: targetCompanyId,
+      p_user_id: userId,
+      p_action_type: actionType,
+      p_credits: costSpec.credits,
+      p_llm_tokens: 0,
+      p_cost_usd: costSpec.estUsd,
+      p_job_id: null,
+      p_metadata: { topic: topic.slice(0, 120), format, trigger_source: triggerSource },
+    });
+
+    if (chargeErr) {
+      return json({ ok: false, error: `Error validando cuota de créditos: ${chargeErr.message}` }, 500);
+    }
+
+    if (!chargeRes?.ok) {
+      return json(
+        {
+          ok: false,
+          code: 'QUOTA_EXCEEDED',
+          error: 'Cuota mensual de Creative Agent alcanzada. Contacta a tu administrador o solicita una recarga de créditos.',
+          quota: chargeRes,
+        },
+        402,
+      );
+    }
+
+    try {
+      const { brief: rawBrief, llmTokens, estUsd, aiPowered } = await generateAiBriefAndOptionalPhoto({
+        topic,
+        objective,
+        format,
+        brandKit,
+        extraNotes: body.extra_notes ? String(body.extra_notes) : '',
+        generateAiBackground: Boolean(body.generate_ai_background),
+      });
+
+      const { brief, qa } = sanitizeAndScoreCreativeBrief(rawBrief, brandKit, format);
+
+      // Optional dispatch to Phase-2 Remotion Cloud Worker for Reels 9:16
+      let jobStatus: string = 'ready';
+      let workerJobId: string | null = null;
+      const workerUrl = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
+      const workerSecret = Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '';
+
+      const { data: insertedJob, error: insErr } = await adminClient
+        .from('creative_agent_jobs')
+        .insert({
+          company_id: targetCompanyId,
+          brand_kit_id: brandKit.id || null,
+          created_by: userId,
+          trigger_source: triggerSource,
+          format,
+          status: jobStatus,
+          title: brief.headline || topic.slice(0, 80),
+          objective,
+          source_recommendation_key: body.source_recommendation_key || null,
+          source_campaign_id: body.source_campaign_id || null,
+          source_campaign_name: body.source_campaign_name || null,
+          brief_payload: { ...brief, ai_powered: aiPowered },
+          qa_score: qa.score,
+          qa_report: qa,
+          credits_charged: costSpec.credits,
+          llm_tokens_used: llmTokens,
+          estimated_cost_usd: estUsd,
+        })
+        .select('*')
+        .single();
+
+      if (insErr || !insertedJob) {
+        throw new Error(insErr?.message || 'No se pudo guardar el trabajo creativo');
+      }
+
+      if (format === 'reel_9_16' && workerUrl) {
+        try {
+          const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-creative-worker-secret': workerSecret,
+            },
+            body: JSON.stringify({
+              job_id: insertedJob.id,
+              company_id: targetCompanyId,
+              brand_kit: brandKit,
+              brief,
+              callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
+            }),
+          });
+          if (wRes.ok) {
+            const wData = await wRes.json();
+            workerJobId = String(wData?.worker_job_id || insertedJob.id);
+            jobStatus = 'rendering_video';
+            await adminClient
+              .from('creative_agent_jobs')
+              .update({ status: jobStatus, render_worker_job_id: workerJobId })
+              .eq('id', insertedJob.id);
+            insertedJob.status = jobStatus;
+            insertedJob.render_worker_job_id = workerJobId;
+          }
+        } catch (wErr) {
+          console.warn('[creative-agent-engine] Render worker dispatch skipped:', wErr?.message || wErr);
+        }
+      }
+
+      // Also log into unified ai_usage_logs for company-wide telemetry (best-effort)
+      if (llmTokens > 0) {
+        try {
+          await adminClient.from('ai_usage_logs').insert({
+            company_id: targetCompanyId,
+            feature: 'creative_agent',
+            total_tokens: llmTokens,
+            estimated_cost_usd: estUsd,
+          });
+          await adminClient
+            .from('creative_agent_quotas')
+            .update({
+              monthly_tokens_used: (Number(chargeRes.monthly_tokens_used) || 0) + llmTokens,
+            })
+            .eq('company_id', targetCompanyId);
+        } catch {
+          // Non-blocking telemetry
+        }
+      }
+
+      return json({
+        ok: true,
+        job: insertedJob,
+        qa,
+        quota: chargeRes,
+      });
+    } catch (genErr: any) {
+      // Automatic credit refund if generation fails
+      await adminClient.rpc('refund_creative_agent_credits', {
+        p_company_id: targetCompanyId,
+        p_user_id: userId,
+        p_credits: costSpec.credits,
+        p_job_id: null,
+        p_reason: genErr?.message || 'generation_failed',
+      });
+      return json({ ok: false, error: genErr?.message || 'Error generando pieza creativa (créditos reembolsados)' }, 500);
+    }
+  }
+
+  // ── ACTION: update_job_assets (persist HD composited PNG/JPG URLs from Studio canvas) ──
+  if (action === 'update_job_assets') {
+    const jobId = String(body.job_id || '').trim();
+    const outputUrls = Array.isArray(body.output_urls)
+      ? body.output_urls.map((u: any) => String(u)).filter((u: string) => u.startsWith('https://'))
+      : [];
+    const thumbnailUrl = body.thumbnail_url && String(body.thumbnail_url).startsWith('https://')
+      ? String(body.thumbnail_url)
+      : outputUrls[0] || null;
+
+    if (!jobId || outputUrls.length === 0) {
+      return json({ ok: false, error: 'Missing job_id or valid HTTPS output_urls' }, 400);
+    }
+
+    const { data, error } = await adminClient
+      .from('creative_agent_jobs')
+      .update({
+        output_urls: outputUrls,
+        thumbnail_url: thumbnailUrl,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .select('*')
+      .single();
+
+    if (error) return json({ ok: false, error: error.message }, 400);
+    return json({ ok: true, job: data });
+  }
+
+  // ── ACTION: archive_job ────────────────────────────────────────────────────────────────
+  if (action === 'archive_job') {
+    const jobId = String(body.job_id || '').trim();
+    if (!jobId) return json({ ok: false, error: 'Missing job_id' }, 400);
+    const { error } = await adminClient
+      .from('creative_agent_jobs')
+      .update({ status: 'archived', updated_at: new Date().toISOString() })
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId);
+    if (error) return json({ ok: false, error: error.message }, 400);
+    return json({ ok: true });
+  }
+
+  // ── ACTION: send_to_planning (STRICTLY scheduled, NEVER Publish Now!) ──────────────────
+  if (action === 'send_to_planning') {
+    const allowed = Array.isArray(company.allowed_permissions) ? company.allowed_permissions : [];
+    if (!isSuperAdmin && !allowed.includes('social_planning')) {
+      return json({ ok: false, error: 'Tu empresa no tiene habilitado el módulo Social Planning.' }, 403);
+    }
+
+    const jobId = String(body.job_id || '').trim();
+    const scheduledFor = String(body.scheduled_for || '').trim();
+    if (!jobId || !scheduledFor) {
+      return json({ ok: false, error: 'Selecciona fecha y hora de programación (nunca publicación inmediata sin revisar).' }, 400);
+    }
+
+    const { data: job, error: jobErr } = await adminClient
+      .from('creative_agent_jobs')
+      .select('*')
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .single();
+
+    if (jobErr || !job) return json({ ok: false, error: 'Pieza creativa no encontrada' }, 404);
+
+    const mediaUrl = (Array.isArray(job.output_urls) && job.output_urls[0]) || job.thumbnail_url || null;
+    if (!mediaUrl) {
+      return json({ ok: false, error: 'Primero renderiza o adjunta el archivo visual antes de programar en Planning.' }, 400);
+    }
+
+    const caption = String(body.caption || job.brief_payload?.social_caption || job.title || '').trim();
+    const platforms = Array.isArray(body.platforms) && body.platforms.length > 0 ? body.platforms : ['facebook', 'instagram'];
+    const targetAccounts = Array.isArray(body.target_accounts) ? body.target_accounts : [];
+    const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl);
+
+    const { data: post, error: postErr } = await adminClient
+      .from('social_posts')
+      .insert({
+        company_id: targetCompanyId,
+        created_by: userId,
+        content: caption,
+        content_url: mediaUrl,
+        thumbnail_url: job.thumbnail_url || (!isVideo ? mediaUrl : null),
+        media_type: isVideo ? 'reel' : 'image',
+        platforms,
+        target_accounts: targetAccounts,
+        status: 'scheduled',
+        scheduled_for: scheduledFor,
+        episode_label: `CREATIVE ${job.format === 'reel_9_16' ? 'REEL' : job.format === 'carousel_4_5' ? 'CARRUSEL' : 'FLYER'}`,
+        topic_short: String(job.title || '').slice(0, 60),
+        ai_source: 'creative_agent',
+      })
+      .select('id, scheduled_for, status')
+      .single();
+
+    if (postErr || !post) {
+      return json({ ok: false, error: postErr?.message || 'No se pudo programar en Social Planning' }, 400);
+    }
+
+    await adminClient
+      .from('creative_agent_jobs')
+      .update({
+        status: 'published_planning',
+        planning_post_id: post.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', job.id);
+
+    return json({ ok: true, planning_post: post });
+  }
+
+  // ── ACTION: toggle_member_access (1-click Patricia / Grecia RBAC honoring PROTECTION_PROTOCOL.md) ──
+  if (action === 'toggle_member_access') {
+    const memberId = String(body.member_id || '').trim();
+    const updates = body.permissions || {};
+    if (!memberId) return json({ ok: false, error: 'Missing member_id' }, 400);
+
+    const { data: targetMember, error: mErr } = await adminClient
+      .from('profiles')
+      .select('id, company_id, role, permissions')
+      .eq('id', memberId)
+      .eq('company_id', targetCompanyId)
+      .single();
+
+    if (mErr || !targetMember) {
+      return json({ ok: false, error: 'Colaborador no encontrado en esta empresa' }, 404);
+    }
+
+    if (targetMember.role === 'super_admin' && !isSuperAdmin) {
+      return json({ ok: false, error: 'No puedes modificar permisos de Super Admin' }, 403);
+    }
+
+    const nextSnapshot = buildMemberCreativePermissionSnapshot(targetMember.permissions, updates);
+
+    const { error: updErr } = await adminClient
+      .from('profiles')
+      .update({ permissions: nextSnapshot })
+      .eq('id', memberId)
+      .eq('company_id', targetCompanyId);
+
+    if (updErr) return json({ ok: false, error: updErr.message }, 400);
+    return json({ ok: true, member_id: memberId, permissions: nextSnapshot });
+  }
+
+  // ── ACTION: admin_set_company_quota (STRICTLY Super Admin ONLY) ────────────────────────
+  if (action === 'admin_set_company_quota') {
+    const quotaCompanyId = String(body.target_company_id || targetCompanyId).trim();
+    const planTier = ['starter', 'pro', 'enterprise', 'custom', 'unlimited'].includes(String(body.plan_tier))
+      ? String(body.plan_tier)
+      : 'starter';
+    const isUnlimited = planTier === 'unlimited' || Boolean(body.is_unlimited);
+    const monthlyCreditsLimit = Math.max(0, Math.min(100000, Number(body.monthly_credits_limit ?? 60)));
+    const bonusCredits = Math.max(0, Math.min(100000, Number(body.bonus_credits ?? 0)));
+
+    const { data: savedQuota, error: qErr } = await adminClient
+      .from('creative_agent_quotas')
+      .upsert(
+        {
+          company_id: quotaCompanyId,
+          plan_tier: planTier,
+          is_unlimited: isUnlimited,
+          monthly_credits_limit: monthlyCreditsLimit,
+          bonus_credits: bonusCredits,
+          updated_by: userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'company_id' },
+      )
+      .select('*')
+      .single();
+
+    if (qErr) return json({ ok: false, error: qErr.message }, 400);
+
+    // Optional toggle of 'creative_agent' inside companies.allowed_permissions in the same atomic action
+    if (typeof body.enable_module === 'boolean') {
+      const { data: compRow } = await adminClient
+        .from('companies')
+        .select('allowed_permissions')
+        .eq('id', quotaCompanyId)
+        .single();
+      const currentAllowed = Array.isArray(compRow?.allowed_permissions) ? compRow.allowed_permissions : [];
+      const nextAllowed = body.enable_module
+        ? Array.from(new Set([...currentAllowed, 'creative_agent']))
+        : currentAllowed.filter((k: string) => k !== 'creative_agent');
+      await adminClient
+        .from('companies')
+        .update({ allowed_permissions: nextAllowed })
+        .eq('id', quotaCompanyId);
+    }
+
+    return json({ ok: true, quota: savedQuota });
+  }
+
+  return json({ ok: false, error: 'Unhandled action' }, 400);
+});

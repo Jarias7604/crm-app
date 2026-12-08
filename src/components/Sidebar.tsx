@@ -626,6 +626,29 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
         });
     }
 
+    // Independent CRM Creative Agent SaaS module (fail-closed: Super Admin only by default; requires explicit company license + user permission)
+    const isSuperPlatform = profile?.role === 'super_admin' || Boolean((profile as any)?.is_platform_owner);
+    const hasCreativeCompanyLicense =
+        isSuperPlatform ||
+        (Array.isArray(company?.allowed_permissions) && company.allowed_permissions.includes('creative_agent'));
+    const userCreativePerms = (profile?.permissions || {}) as Record<string, any>;
+    const hasCreativeUserPerm =
+        isSuperPlatform ||
+        (userCreativePerms['creative_agent.view'] !== false &&
+            (userCreativePerms['creative_agent.view'] === true ||
+                userCreativePerms['creative_agent.generate'] === true ||
+                userCreativePerms['creative_agent.publish'] === true ||
+                userCreativePerms['creative_agent.admin'] === true));
+    if (!isAgencyScoped && hasCreativeCompanyLicense && hasCreativeUserPerm) {
+        navigation.push({
+            id: 'creative-agent',
+            name: 'Creative Agent',
+            href: '/creative-agent',
+            icon: Sparkles,
+            current: location.pathname.startsWith('/creative-agent'),
+        });
+    }
+
     const configSubItemsRaw = [
         { name: t('sidebar.companyBrand'), href: '/company/branding', icon: Building, current: location.pathname === '/company/branding', permissionKey: 'branding' },
         { name: t('sidebar.integrations'), href: '/company/integrations', icon: Network, current: location.pathname.startsWith('/company/integrations'), permissionKey: 'branding' },

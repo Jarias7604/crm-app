@@ -75,6 +75,7 @@ const FlyerStudio       = lazy(() => import('./pages/marketing/FlyerStudio'));
 const TestFlyer         = lazy(() => import('./pages/marketing/TestFlyer'));
 const SocialHub         = lazy(() => import('./pages/marketing/SocialHub'));
 const SocialPlanning    = lazy(() => import('./pages/marketing/SocialPlanning'));
+const CreativeAgent     = lazy(() => import('./pages/marketing/CreativeAgent'));
 const ChatGptAuthorize  = lazy(() => import('./pages/integrations/ChatGptAuthorize'));
 const AiCreditsAdmin    = lazy(() => import('./pages/marketing/AiCreditsAdmin'));
 const SocialAccounts    = lazy(() => import('./pages/company/SocialAccounts'));
@@ -349,6 +350,33 @@ function SocialHubAccessRoute() {
   return <Outlet />;
 }
 
+function CreativeAgentAccessRoute() {
+  const { profile, loading: authLoading } = useAuth();
+  const { isAgencyScoped, loading: agencyLoading } = useSocialAgencyAccess();
+
+  if (authLoading || agencyLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#0176D3]" />
+      </div>
+    );
+  }
+  if (!profile) return <Navigate to="/login" replace />;
+  if (isAgencyScoped) return <Navigate to="/marketing/planning" replace />;
+  if (profile.role === 'super_admin' || (profile as any).is_platform_owner) return <Outlet />;
+
+  const p = (profile.permissions || {}) as Record<string, any>;
+  if (p['creative_agent.view'] === false) return <Navigate to="/dashboard" replace />;
+  const allowed =
+    p['creative_agent.view'] === true ||
+    p['creative_agent.generate'] === true ||
+    p['creative_agent.publish'] === true ||
+    p['creative_agent.admin'] === true;
+
+  if (!allowed) return <Navigate to="/dashboard" replace />;
+  return <Outlet />;
+}
+
 function ChatAccessRoute() {
   const { profile, loading } = useAuth();
   if (loading) {
@@ -495,6 +523,11 @@ function App() {
                   <Route element={<SocialHubAccessRoute />}>
                     <Route path="/marketing/social" element={<SocialHub />} />
                     <Route path="/marketing/planning" element={<SocialPlanning />} />
+                  </Route>
+
+                  {/* Standalone CRM Creative Agent SaaS Module (works independently even without Social Planning or Marketing Hub) */}
+                  <Route element={<CreativeAgentAccessRoute />}>
+                    <Route path="/creative-agent" element={<CreativeAgent />} />
                   </Route>
 
                   <Route path="/marketing/chat" element={<Navigate to="/support/chat" replace />} />

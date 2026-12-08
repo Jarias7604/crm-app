@@ -1,0 +1,380 @@
+import { supabase } from './supabase';
+
+export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel_9_16';
+export type CreativePermissionKey =
+  | 'creative_agent.view'
+  | 'creative_agent.generate'
+  | 'creative_agent.publish'
+  | 'creative_agent.admin';
+export type CreativePlanTier = 'starter' | 'pro' | 'enterprise' | 'custom' | 'unlimited';
+export type CreativeSuiteMode = 'standalone' | 'creative_and_planning' | 'creative_and_meta' | 'full_suite';
+
+export interface CreativeBrandKit {
+  id: string;
+  company_id: string;
+  name: string;
+  slug: string;
+  is_default: boolean;
+  primary_color: string;
+  secondary_color: string;
+  accent_color: string;
+  surface_color: string;
+  logo_url?: string | null;
+  logo_white_url?: string | null;
+  font_family: string;
+  voice_locale: string;
+  tone: string;
+  audience_address: 'usted' | 'vos' | 'tu';
+  tagline?: string | null;
+  default_cta: string;
+  privacy_guard_enabled: boolean;
+  value_props: string[];
+  updated_at?: string;
+}
+
+export interface CreativeRules {
+  company_id?: string;
+  mode: 'off' | 'copilot' | 'autonomous';
+  allow_zero_extra_meta_push: boolean;
+  allow_planning_autofill: boolean;
+  max_assets_per_week: number;
+  pause_at_quota_pct: number;
+  require_visual_qa_pass: boolean;
+  default_brand_kit_id?: string | null;
+  default_meta_ad_status: 'PAUSED' | 'ACTIVE';
+}
+
+export interface CreativeBriefPayload {
+  headline: string;
+  subheadline: string;
+  kicker: string;
+  bullets: string[];
+  cta: string;
+  social_caption: string;
+  hashtags: string[];
+  meta_ad_headline: string;
+  meta_ad_primary_text: string;
+  layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
+  ai_powered?: boolean;
+  background_image_url?: string | null;
+  slides?: Array<{
+    slide_number: number;
+    kicker: string;
+    headline: string;
+    body: string;
+    highlight: string;
+  }>;
+  reel_script?: {
+    voice_locale: string;
+    estimated_duration_s: number;
+    hook_overlay: [string, string];
+    scenes: Array<{
+      index: number;
+      narration: string;
+      visual_cue: string;
+    }>;
+  };
+}
+
+export interface CreativeQaReport {
+  score: number;
+  passed: boolean;
+  checks: Array<{ id: string; label: string; ok: boolean; detail: string }>;
+  piiRedactedCount: number;
+}
+
+export interface CreativeJob {
+  id: string;
+  company_id: string;
+  brand_kit_id?: string | null;
+  created_by?: string | null;
+  trigger_source: 'manual' | 'meta_recommendation' | 'planning_gap' | 'autopilot';
+  format: CreativeFormat;
+  status: string;
+  title: string;
+  objective?: string | null;
+  source_recommendation_key?: string | null;
+  source_campaign_id?: string | null;
+  source_campaign_name?: string | null;
+  brief_payload: CreativeBriefPayload;
+  output_urls: string[];
+  thumbnail_url?: string | null;
+  qa_score?: number | null;
+  qa_report?: CreativeQaReport | null;
+  credits_charged: number;
+  llm_tokens_used?: number;
+  estimated_cost_usd?: number;
+  planning_post_id?: string | null;
+  meta_ad_id?: string | null;
+  render_worker_job_id?: string | null;
+  error_message?: string | null;
+  created_at: string;
+}
+
+export interface CreativeRadarItem {
+  key: string;
+  source: 'meta_official' | 'meta_crm' | 'planning_gap';
+  recommendedFormat: CreativeFormat;
+  badge: string;
+  title: string;
+  summary: string;
+  impactLabel: string;
+  campaignId: string | null;
+  campaignName: string | null;
+  suggestedTopic: string;
+  creditCost: number;
+}
+
+export interface CreativeQuotaEvaluation {
+  isUnlimited: boolean;
+  totalLimit: number;
+  used: number;
+  remaining: number;
+  pctUsed: number;
+  level: 'unlimited' | 'healthy' | 'warning' | 'critical' | 'exceeded';
+  canAfford: boolean;
+  equivalents: { flyers: number; carousels: number; reels: number };
+}
+
+export interface CreativeTeamMember {
+  id: string;
+  full_name: string | null;
+  email: string;
+  role: string;
+  avatar_url?: string | null;
+  permissions?: Record<string, boolean> | null;
+  is_active?: boolean;
+}
+
+export interface CreativeSaasPlanGuide {
+  tier: CreativePlanTier;
+  name: string;
+  priceUsdMonthly: number;
+  monthlyCredits: number;
+  examplePack: string;
+  estProviderCostUsd: number;
+  estGrossMarginPct: number;
+}
+
+export interface SuperAdminTenantQuotaRow {
+  company_id: string;
+  company_name: string;
+  license_status: string;
+  creative_agent_enabled: boolean;
+  planning_enabled: boolean;
+  plan_tier: CreativePlanTier;
+  is_unlimited: boolean;
+  monthly_credits_limit: number;
+  bonus_credits: number;
+  credits_used_this_month: number;
+  monthly_tokens_used: number;
+  monthly_estimated_cost_usd: number;
+  reset_at: string | null;
+}
+
+export interface CreativeOverviewResponse {
+  ok: boolean;
+  company: { id: string; name: string; logo_url?: string | null; primary_color?: string | null };
+  viewer: {
+    is_super_admin: boolean;
+    can_generate: boolean;
+    can_publish: boolean;
+    can_admin: boolean;
+  };
+  capabilities: {
+    mode: CreativeSuiteMode;
+    hasPlanning: boolean;
+    hasMetaAds: boolean;
+    destinations: Array<'download' | 'library' | 'planning' | 'meta_zero_extra'>;
+  };
+  credit_costs: Record<CreativeFormat, { credits: number; estUsd: number; label: string; dimensions: string }>;
+  quota: {
+    plan_tier?: CreativePlanTier;
+    monthly_credits_limit?: number;
+    credits_used_this_month?: number;
+    bonus_credits?: number;
+    is_unlimited?: boolean;
+    monthly_tokens_used?: number;
+    monthly_estimated_cost_usd?: number;
+    reset_at?: string;
+    evaluation: CreativeQuotaEvaluation;
+  };
+  brand_kits: CreativeBrandKit[];
+  rules: CreativeRules;
+  radar: CreativeRadarItem[];
+  jobs: CreativeJob[];
+  ledger: Array<{
+    id: string;
+    action_type: string;
+    credits_delta: number;
+    llm_tokens?: number;
+    estimated_cost_usd?: number;
+    metadata?: Record<string, any>;
+    created_at: string;
+  }>;
+  team_members: CreativeTeamMember[];
+  products: Array<{ id: string; name: string; description?: string | null }>;
+  worker_configured: boolean;
+  super_admin_overview: {
+    pricing_guide: CreativeSaasPlanGuide[];
+    refill_pack: { priceUsd: number; credits: number; examplePack: string; estProviderCostUsd: number };
+    tenants: SuperAdminTenantQuotaRow[];
+  } | null;
+}
+
+async function invokeCreativeEngine<T = any>(payload: Record<string, any>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('creative-agent-engine', {
+    body: payload,
+  });
+  if (error) {
+    throw new Error(error.message || 'Error de comunicación con Creative Agent');
+  }
+  if (!data?.ok) {
+    const err = new Error(data?.error || 'Operación no completada en Creative Agent') as Error & {
+      code?: string;
+      quota?: any;
+    };
+    err.code = data?.code;
+    err.quota = data?.quota;
+    throw err;
+  }
+  return data as T;
+}
+
+export const creativeAgentService = {
+  async getOverview(companyId?: string): Promise<CreativeOverviewResponse> {
+    return invokeCreativeEngine<CreativeOverviewResponse>({
+      action: 'get_overview',
+      ...(companyId ? { company_id: companyId } : {}),
+    });
+  },
+
+  async saveBrandKit(companyId: string, brandKit: Partial<CreativeBrandKit>): Promise<{ brand_kit: CreativeBrandKit }> {
+    return invokeCreativeEngine({
+      action: 'save_brand_kit',
+      company_id: companyId,
+      brand_kit: brandKit,
+    });
+  },
+
+  async saveRules(companyId: string, rules: Partial<CreativeRules>): Promise<{ rules: CreativeRules }> {
+    return invokeCreativeEngine({
+      action: 'save_rules',
+      company_id: companyId,
+      rules,
+    });
+  },
+
+  async generateCreative(params: {
+    companyId: string;
+    brandKitId?: string;
+    format: CreativeFormat;
+    topic: string;
+    objective: string;
+    extraNotes?: string;
+    generateAiBackground?: boolean;
+    triggerSource?: 'manual' | 'meta_recommendation' | 'planning_gap' | 'autopilot';
+    sourceRecommendationKey?: string | null;
+    sourceCampaignId?: string | null;
+    sourceCampaignName?: string | null;
+  }): Promise<{ job: CreativeJob; qa: CreativeQaReport; quota: any }> {
+    return invokeCreativeEngine({
+      action: 'generate_creative',
+      company_id: params.companyId,
+      brand_kit_id: params.brandKitId,
+      format: params.format,
+      topic: params.topic,
+      objective: params.objective,
+      extra_notes: params.extraNotes || '',
+      generate_ai_background: Boolean(params.generateAiBackground),
+      trigger_source: params.triggerSource || 'manual',
+      source_recommendation_key: params.sourceRecommendationKey || null,
+      source_campaign_id: params.sourceCampaignId || null,
+      source_campaign_name: params.sourceCampaignName || null,
+    });
+  },
+
+  async uploadRenderedBlob(companyId: string, jobId: string, fileName: string, blob: Blob): Promise<string> {
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const path = `${companyId}/creative-agent/${jobId}/${Date.now()}_${safeName}`;
+    const buckets = ['social-media', 'marketing-assets', 'public'];
+    for (const bucket of buckets) {
+      const { error } = await supabase.storage.from(bucket).upload(path, blob, {
+        contentType: blob.type || 'image/jpeg',
+        upsert: true,
+      });
+      if (!error) {
+        const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+        if (data?.publicUrl) return data.publicUrl;
+      }
+    }
+    throw new Error('No se pudo guardar el archivo renderizado en Storage.');
+  },
+
+  async updateJobAssets(companyId: string, jobId: string, outputUrls: string[], thumbnailUrl?: string): Promise<{ job: CreativeJob }> {
+    return invokeCreativeEngine({
+      action: 'update_job_assets',
+      company_id: companyId,
+      job_id: jobId,
+      output_urls: outputUrls,
+      thumbnail_url: thumbnailUrl || outputUrls[0],
+    });
+  },
+
+  async archiveJob(companyId: string, jobId: string): Promise<void> {
+    await invokeCreativeEngine({
+      action: 'archive_job',
+      company_id: companyId,
+      job_id: jobId,
+    });
+  },
+
+  async sendToPlanning(params: {
+    companyId: string;
+    jobId: string;
+    scheduledFor: string;
+    caption?: string;
+    platforms?: string[];
+  }): Promise<{ planning_post: { id: string; scheduled_for: string; status: string } }> {
+    return invokeCreativeEngine({
+      action: 'send_to_planning',
+      company_id: params.companyId,
+      job_id: params.jobId,
+      scheduled_for: params.scheduledFor,
+      caption: params.caption,
+      platforms: params.platforms || ['facebook', 'instagram'],
+    });
+  },
+
+  async toggleMemberAccess(
+    companyId: string,
+    memberId: string,
+    permissions: Partial<Record<CreativePermissionKey, boolean>>,
+  ): Promise<{ member_id: string; permissions: Record<string, boolean> }> {
+    return invokeCreativeEngine({
+      action: 'toggle_member_access',
+      company_id: companyId,
+      member_id: memberId,
+      permissions,
+    });
+  },
+
+  async adminSetCompanyQuota(params: {
+    targetCompanyId: string;
+    planTier: CreativePlanTier;
+    monthlyCreditsLimit: number;
+    bonusCredits?: number;
+    isUnlimited?: boolean;
+    enableModule?: boolean;
+  }): Promise<{ quota: any }> {
+    return invokeCreativeEngine({
+      action: 'admin_set_company_quota',
+      target_company_id: params.targetCompanyId,
+      plan_tier: params.planTier,
+      monthly_credits_limit: params.monthlyCreditsLimit,
+      bonus_credits: params.bonusCredits ?? 0,
+      is_unlimited: Boolean(params.isUnlimited),
+      ...(typeof params.enableModule === 'boolean' ? { enable_module: params.enableModule } : {}),
+    });
+  },
+};

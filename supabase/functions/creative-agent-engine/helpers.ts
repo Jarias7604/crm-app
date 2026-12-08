@@ -1,0 +1,726 @@
+// Pure, zero-dependency domain helpers for CRM Creative Agent SaaS
+// Shared between Edge Function runtime (Deno) and automated regression tests (Node).
+
+export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel_9_16';
+export type CreativePermissionKey =
+  | 'creative_agent.view'
+  | 'creative_agent.generate'
+  | 'creative_agent.publish'
+  | 'creative_agent.admin';
+
+export type CreativePlanTier = 'starter' | 'pro' | 'enterprise' | 'custom' | 'unlimited';
+export type CreativeSuiteMode = 'standalone' | 'creative_and_planning' | 'creative_and_meta' | 'full_suite';
+
+export const CREATIVE_PERMISSION_KEYS: CreativePermissionKey[] = [
+  'creative_agent.view',
+  'creative_agent.generate',
+  'creative_agent.publish',
+  'creative_agent.admin',
+];
+
+export const CREATIVE_CREDIT_COSTS: Record<CreativeFormat, { credits: number; estUsd: number; label: string; dimensions: string }> = {
+  brief_copy:   { credits: 1,  estUsd: 0.01, label: 'Análisis & Copy IA',       dimensions: 'Texto + Ángulos' },
+  flyer_4_5:    { credits: 2,  estUsd: 0.08, label: 'Flyer Profesional 4:5',    dimensions: '1080 × 1350 px' },
+  carousel_4_5: { credits: 5,  estUsd: 0.18, label: 'Carrusel (4 láminas 4:5)', dimensions: '4 × 1080 × 1350 px' },
+  reel_9_16:    { credits: 10, estUsd: 0.25, label: 'Reel 9:16 HD (30 s)',      dimensions: '1080 × 1920 px' },
+};
+
+// Super Admin ONLY pricing reference (20% more competitive for El Salvador / LATAM SMB market)
+export const CREATIVE_SAAS_PLANS: Array<{
+  tier: CreativePlanTier;
+  name: string;
+  priceUsdMonthly: number;
+  monthlyCredits: number;
+  examplePack: string;
+  estProviderCostUsd: number;
+  estGrossMarginPct: number;
+}> = [
+  {
+    tier: 'starter',
+    name: 'Starter PYME',
+    priceUsdMonthly: 39,
+    monthlyCredits: 60,
+    examplePack: '20 Flyers + 2 Reels (o 30 Flyers)',
+    estProviderCostUsd: 2.2,
+    estGrossMarginPct: 94,
+  },
+  {
+    tier: 'pro',
+    name: 'Pro / Growth',
+    priceUsdMonthly: 79,
+    monthlyCredits: 200,
+    examplePack: '40 Flyers + 10 Reels + 4 Carruseles',
+    estProviderCostUsd: 6.5,
+    estGrossMarginPct: 92,
+  },
+  {
+    tier: 'enterprise',
+    name: 'Enterprise / Multimarca',
+    priceUsdMonthly: 159,
+    monthlyCredits: 500,
+    examplePack: '80 Flyers + 25 Reels + 18 Carruseles + Piloto Automático',
+    estProviderCostUsd: 16.0,
+    estGrossMarginPct: 90,
+  },
+  {
+    tier: 'unlimited',
+    name: 'Interno (Arias Group)',
+    priceUsdMonthly: 0,
+    monthlyCredits: 0,
+    examplePack: 'Uso interno ilimitado con telemetría de costo real',
+    estProviderCostUsd: 0,
+    estGrossMarginPct: 100,
+  },
+];
+
+export const CREATIVE_EXTRA_REFILL_PACK = {
+  priceUsd: 23,
+  credits: 80,
+  examplePack: '+40 Flyers o +8 Reels adicionales',
+  estProviderCostUsd: 2.5,
+};
+
+export interface CallerAccessContext {
+  role?: string | null;
+  is_platform_owner?: boolean | null;
+  permissions?: Record<string, any> | null;
+  is_agency_scoped?: boolean | null;
+}
+
+export interface AccessEvaluation {
+  allowed: boolean;
+  isSuperAdmin: boolean;
+  reason?: string;
+}
+
+/**
+ * 3-Layer fail-closed SaaS RBAC check honoring PROTECTION_PROTOCOL.md:
+ *  - Super Admin / Platform Owner always allowed.
+ *  - External agency collaborators are blocked by default.
+ *  - Non-super-admin MUST belong to a company with 'creative_agent' in allowed_permissions.
+ *  - Individual profile.permissions snapshot is ABSOLUTE LAW: explicit false always denies,
+ *    and missing/undefined defaults to FALSE (fail-closed) so nobody gets unintended access.
+ */
+export function evaluateCreativeAgentAccess(
+  caller: CallerAccessContext | null | undefined,
+  companyAllowedPermissions: string[] | null | undefined,
+  requiredPermission: CreativePermissionKey,
+): AccessEvaluation {
+  if (!caller) {
+    return { allowed: false, isSuperAdmin: false, reason: 'unauthenticated' };
+  }
+
+  const isSuperAdmin =
+    caller.role === 'super_admin' || Boolean(caller.is_platform_owner);
+
+  if (isSuperAdmin) {
+    return { allowed: true, isSuperAdmin: true };
+  }
+
+  if (caller.is_agency_scoped) {
+    return { allowed: false, isSuperAdmin: false, reason: 'agency_scoped_forbidden' };
+  }
+
+  const normalizedLicense = Array.isArray(companyAllowedPermissions)
+    ? companyAllowedPermissions.map((k) => String(k || '').trim().toLowerCase())
+    : [];
+
+  if (!normalizedLicense.includes('creative_agent')) {
+    return { allowed: false, isSuperAdmin: false, reason: 'module_not_licensed' };
+  }
+
+  const perms = (caller.permissions && typeof caller.permissions === 'object')
+    ? caller.permissions
+    : {};
+
+  // PROTECTION_PROTOCOL.md: explicit false on view or required key always blocks
+  if (perms['creative_agent.view'] === false || perms[requiredPermission] === false) {
+    return { allowed: false, isSuperAdmin: false, reason: 'permission_revoked_override' };
+  }
+
+  if (requiredPermission === 'creative_agent.view') {
+    const hasAnyCreativePerm = CREATIVE_PERMISSION_KEYS.some((k) => perms[k] === true);
+    return hasAnyCreativePerm
+      ? { allowed: true, isSuperAdmin: false }
+      : { allowed: false, isSuperAdmin: false, reason: 'permission_not_granted' };
+  }
+
+  if (perms[requiredPermission] === true || perms['creative_agent.admin'] === true) {
+    return { allowed: true, isSuperAdmin: false };
+  }
+
+  return { allowed: false, isSuperAdmin: false, reason: 'permission_not_granted' };
+}
+
+export interface TenantCapabilities {
+  mode: CreativeSuiteMode;
+  hasPlanning: boolean;
+  hasMetaAds: boolean;
+  destinations: Array<'download' | 'library' | 'planning' | 'meta_zero_extra'>;
+}
+
+export function resolveTenantCapabilities(
+  companyAllowedPermissions: string[] | null | undefined,
+  hasMetaAdsConnection: boolean,
+  isSuperAdmin: boolean,
+): TenantCapabilities {
+  const allowed = Array.isArray(companyAllowedPermissions)
+    ? companyAllowedPermissions.map((k) => String(k || '').trim().toLowerCase())
+    : [];
+
+  const hasPlanning = isSuperAdmin || allowed.includes('social_planning');
+  const hasMetaAds = Boolean(hasMetaAdsConnection);
+
+  const destinations: Array<'download' | 'library' | 'planning' | 'meta_zero_extra'> = [
+    'download',
+    'library',
+  ];
+  if (hasPlanning) destinations.push('planning');
+  if (hasMetaAds) destinations.push('meta_zero_extra');
+
+  let mode: CreativeSuiteMode = 'standalone';
+  if (hasPlanning && hasMetaAds) mode = 'full_suite';
+  else if (hasMetaAds) mode = 'creative_and_meta';
+  else if (hasPlanning) mode = 'creative_and_planning';
+
+  return { mode, hasPlanning, hasMetaAds, destinations };
+}
+
+export interface QuotaRowLike {
+  plan_tier?: string | null;
+  monthly_credits_limit?: number | null;
+  credits_used_this_month?: number | null;
+  bonus_credits?: number | null;
+  is_unlimited?: boolean | null;
+  monthly_tokens_used?: number | null;
+  monthly_estimated_cost_usd?: number | null;
+  reset_at?: string | null;
+}
+
+export interface QuotaEvaluation {
+  isUnlimited: boolean;
+  totalLimit: number;
+  used: number;
+  remaining: number;
+  pctUsed: number;
+  level: 'unlimited' | 'healthy' | 'warning' | 'critical' | 'exceeded';
+  canAfford: boolean;
+  equivalents: {
+    flyers: number;
+    carousels: number;
+    reels: number;
+  };
+}
+
+export function evaluateQuotaStatus(
+  quota: QuotaRowLike | null | undefined,
+  requestedCredits = 0,
+): QuotaEvaluation {
+  const isUnlimited = Boolean(quota?.is_unlimited);
+  const used = Math.max(0, Number(quota?.credits_used_this_month) || 0);
+  const baseLimit = Math.max(0, Number(quota?.monthly_credits_limit ?? 60));
+  const bonus = Math.max(0, Number(quota?.bonus_credits) || 0);
+  const totalLimit = baseLimit + bonus;
+
+  if (isUnlimited) {
+    return {
+      isUnlimited: true,
+      totalLimit,
+      used,
+      remaining: 999999,
+      pctUsed: 0,
+      level: 'unlimited',
+      canAfford: true,
+      equivalents: { flyers: 9999, carousels: 9999, reels: 9999 },
+    };
+  }
+
+  const remaining = Math.max(0, totalLimit - used);
+  const pctUsed = totalLimit > 0 ? Math.min(100, Math.round((used / totalLimit) * 100)) : 100;
+  const canAfford = used + Math.max(0, requestedCredits) <= totalLimit;
+
+  let level: QuotaEvaluation['level'] = 'healthy';
+  if (remaining <= 0 || !canAfford) level = 'exceeded';
+  else if (pctUsed >= 90) level = 'critical';
+  else if (pctUsed >= 75) level = 'warning';
+
+  return {
+    isUnlimited: false,
+    totalLimit,
+    used,
+    remaining,
+    pctUsed,
+    level,
+    canAfford,
+    equivalents: {
+      flyers: Math.floor(remaining / CREATIVE_CREDIT_COSTS.flyer_4_5.credits),
+      carousels: Math.floor(remaining / CREATIVE_CREDIT_COSTS.carousel_4_5.credits),
+      reels: Math.floor(remaining / CREATIVE_CREDIT_COSTS.reel_9_16.credits),
+    },
+  };
+}
+
+/**
+ * Updates only the 4 creative_agent.* keys in a member's permissions snapshot
+ * without ever wiping or mutating any other CRM permission (PROTECTION_PROTOCOL.md).
+ */
+export function buildMemberCreativePermissionSnapshot(
+  existingPermissions: Record<string, any> | null | undefined,
+  updates: Partial<Record<CreativePermissionKey, boolean>>,
+): Record<string, boolean> {
+  const snapshot: Record<string, boolean> = {};
+  if (existingPermissions && typeof existingPermissions === 'object') {
+    for (const [k, v] of Object.entries(existingPermissions)) {
+      snapshot[k] = Boolean(v);
+    }
+  }
+
+  const nextView =
+    updates['creative_agent.view'] !== undefined
+      ? Boolean(updates['creative_agent.view'])
+      : Boolean(snapshot['creative_agent.view']);
+
+  if (!nextView && updates['creative_agent.view'] === false) {
+    // Turning off view cascades all creative_agent.* permissions to explicit false
+    for (const key of CREATIVE_PERMISSION_KEYS) {
+      snapshot[key] = false;
+    }
+    return snapshot;
+  }
+
+  let anySubEnabled = false;
+  for (const key of CREATIVE_PERMISSION_KEYS) {
+    if (updates[key] !== undefined) {
+      snapshot[key] = Boolean(updates[key]);
+    } else if (snapshot[key] === undefined) {
+      snapshot[key] = false;
+    }
+    if (key !== 'creative_agent.view' && snapshot[key] === true) {
+      anySubEnabled = true;
+    }
+  }
+
+  if (anySubEnabled) {
+    snapshot['creative_agent.view'] = true;
+  }
+
+  return snapshot;
+}
+
+export interface CreativeRadarOpportunity {
+  key: string;
+  source: 'meta_official' | 'meta_crm' | 'planning_gap';
+  recommendedFormat: CreativeFormat;
+  badge: string;
+  title: string;
+  summary: string;
+  impactLabel: string;
+  campaignId: string | null;
+  campaignName: string | null;
+  suggestedTopic: string;
+  creditCost: number;
+}
+
+export function detectCreativeOpportunities(
+  metaRecommendations: Array<Record<string, any>> | null | undefined,
+  planningScheduledNext10Days: number,
+  hasPlanning: boolean,
+): CreativeRadarOpportunity[] {
+  const out: CreativeRadarOpportunity[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const rec of metaRecommendations || []) {
+    const title = String(rec?.title || '').trim();
+    const summary = String(rec?.summary || '').trim();
+    const code = String(rec?.rule_code || rec?.type || '').toLowerCase();
+    const text = `${title} ${summary} ${code}`.toLowerCase();
+
+    let recommendedFormat: CreativeFormat | null = null;
+    let badge = 'Recomendación Meta';
+    let impactLabel = 'Mejora de CPL estimada';
+
+    if (text.includes('9:16') || text.includes('reels') || text.includes('video vertical')) {
+      recommendedFormat = 'reel_9_16';
+      badge = 'Meta Oficial · Video 9:16';
+      impactLabel = 'Hasta -8% en costo por resultado';
+    } else if (text.includes('carrusel') || text.includes('carousel') || text.includes('varias tarjetas')) {
+      recommendedFormat = 'carousel_4_5';
+      badge = 'Meta · Carrusel';
+      impactLabel = 'Mayor interacción y retención';
+    } else if (
+      text.includes('fatiga') ||
+      text.includes('rotar anuncio') ||
+      text.includes('replicar creativo ganador') ||
+      code.includes('fatigue') ||
+      code.includes('winner_relay')
+    ) {
+      recommendedFormat = 'flyer_4_5';
+      badge = code.includes('fatigue') ? 'Fatiga creativa' : 'Relevo ganador ($0 extra)';
+      impactLabel = 'Renueva frecuencia y protege CPL';
+    }
+
+    if (!recommendedFormat) continue;
+    const key = String(rec?.key || `${recommendedFormat}:${rec?.campaign_id || title.slice(0, 24)}`);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    out.push({
+      key,
+      source: rec?.source === 'meta_official' ? 'meta_official' : 'meta_crm',
+      recommendedFormat,
+      badge,
+      title: title || 'Oportunidad creativa detectada en Meta',
+      summary: summary || 'Genera una nueva pieza profesional alineada a tu Brand Kit y cárgala con $0 extra.',
+      impactLabel,
+      campaignId: rec?.campaign_id ? String(rec.campaign_id) : null,
+      campaignName: rec?.campaign_name ? String(rec.campaign_name) : null,
+      suggestedTopic: title.replace(/^[^:]+:\s*/, '').slice(0, 80) || 'Propuesta de valor principal',
+      creditCost: CREATIVE_CREDIT_COSTS[recommendedFormat].credits,
+    });
+  }
+
+  if (hasPlanning && planningScheduledNext10Days < 4) {
+    out.push({
+      key: 'planning_gap:next_10_days',
+      source: 'planning_gap',
+      recommendedFormat: 'flyer_4_5',
+      badge: 'Calendario Planning',
+      title: `Solo tienes ${planningScheduledNext10Days} publicaciones programadas en los próximos 10 días`,
+      summary: 'Genera Flyers 4:5 o Carruseles profesionales con tu Brand Kit y prográmalos en Facebook + Instagram en 1 clic.',
+      impactLabel: 'Presencia orgánica constante',
+      campaignId: null,
+      campaignName: null,
+      suggestedTopic: 'Beneficio clave de tu solución + prueba de valor',
+      creditCost: CREATIVE_CREDIT_COSTS.flyer_4_5.credits,
+    });
+  }
+
+  return out;
+}
+
+export interface BrandKitLike {
+  name: string;
+  primary_color?: string | null;
+  secondary_color?: string | null;
+  accent_color?: string | null;
+  logo_url?: string | null;
+  logo_white_url?: string | null;
+  tone?: string | null;
+  audience_address?: string | null;
+  default_cta?: string | null;
+  privacy_guard_enabled?: boolean | null;
+  tagline?: string | null;
+}
+
+export interface CreativeBriefPayload {
+  headline: string;
+  subheadline: string;
+  kicker: string;
+  bullets: string[];
+  cta: string;
+  social_caption: string;
+  hashtags: string[];
+  meta_ad_headline: string;
+  meta_ad_primary_text: string;
+  layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
+  slides?: Array<{
+    slide_number: number;
+    kicker: string;
+    headline: string;
+    body: string;
+    highlight: string;
+  }>;
+  reel_script?: {
+    voice_locale: string;
+    estimated_duration_s: number;
+    hook_overlay: [string, string];
+    scenes: Array<{
+      index: number;
+      narration: string;
+      visual_cue: string;
+    }>;
+  };
+  background_image_url?: string | null;
+}
+
+export interface QaReport {
+  score: number;
+  passed: boolean;
+  checks: Array<{ id: string; label: string; ok: boolean; detail: string }>;
+  piiRedactedCount: number;
+}
+
+const PII_PHONE_RX = /(?:\+?503[\s.-]?)?\b[267]\d{3}[\s.-]?\d{4}\b/g;
+const PII_DUI_RX = /\b\d{8}-\d\b/g;
+const PII_EMAIL_RX = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+
+export function stripSensitivePii(text: string): { clean: string; redactedCount: number } {
+  let count = 0;
+  let clean = String(text || '');
+  for (const rx of [PII_DUI_RX, PII_EMAIL_RX, PII_PHONE_RX]) {
+    clean = clean.replace(rx, () => {
+      count += 1;
+      return '[dato protegido]';
+    });
+  }
+  return { clean, redactedCount: count };
+}
+
+export function sanitizeAndScoreCreativeBrief(
+  raw: CreativeBriefPayload,
+  brandKit: BrandKitLike,
+  format: CreativeFormat,
+): { brief: CreativeBriefPayload; qa: QaReport } {
+  const guardOn = brandKit.privacy_guard_enabled !== false;
+  let piiRedactedCount = 0;
+
+  const cleanStr = (s: string, maxLen: number): string => {
+    const trimmed = String(s || '').replace(/\s+/g, ' ').trim();
+    if (!guardOn) return trimmed.slice(0, maxLen);
+    const res = stripSensitivePii(trimmed);
+    piiRedactedCount += res.redactedCount;
+    return res.clean.slice(0, maxLen);
+  };
+
+  const headline = cleanStr(raw.headline || brandKit.name, 58);
+  const subheadline = cleanStr(raw.subheadline || brandKit.tagline || '', 130);
+  const kicker = cleanStr(raw.kicker || brandKit.name.toUpperCase(), 32);
+  const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite su demostración', 42);
+  const bullets = (Array.isArray(raw.bullets) ? raw.bullets : [])
+    .map((b) => cleanStr(String(b), 52))
+    .filter(Boolean)
+    .slice(0, 3);
+
+  const cleanLong = (s: string): string => {
+    const trimmed = String(s || '').trim();
+    if (!guardOn) return trimmed;
+    const res = stripSensitivePii(trimmed);
+    piiRedactedCount += res.redactedCount;
+    return res.clean;
+  };
+
+  const social_caption = cleanLong(String(raw.social_caption || ''));
+  const meta_ad_headline = cleanStr(raw.meta_ad_headline || headline, 42);
+  const meta_ad_primary_text = cleanLong(String(raw.meta_ad_primary_text || raw.social_caption || ''));
+
+  const slides = Array.isArray(raw.slides)
+    ? raw.slides.slice(0, 5).map((sl, idx) => ({
+        slide_number: idx + 1,
+        kicker: cleanStr(sl.kicker || `PASO ${idx + 1}`, 28),
+        headline: cleanStr(sl.headline || headline, 54),
+        body: cleanStr(sl.body || subheadline, 120),
+        highlight: cleanStr(sl.highlight || cta, 40),
+      }))
+    : undefined;
+
+  const reel_script = raw.reel_script
+    ? {
+        voice_locale: raw.reel_script.voice_locale || 'es-GT-AndresNeural',
+        estimated_duration_s: Math.min(45, Math.max(15, Number(raw.reel_script.estimated_duration_s) || 30)),
+        hook_overlay: [
+          cleanStr(raw.reel_script.hook_overlay?.[0] || headline.slice(0, 26), 28),
+          cleanStr(raw.reel_script.hook_overlay?.[1] || cta.slice(0, 26), 28),
+        ] as [string, string],
+        scenes: (raw.reel_script.scenes || []).slice(0, 6).map((sc, idx) => ({
+          index: idx + 1,
+          narration: cleanStr(sc.narration, 175),
+          visual_cue: cleanStr(sc.visual_cue, 120),
+        })),
+      }
+    : undefined;
+
+  const brief: CreativeBriefPayload = {
+    headline,
+    subheadline,
+    kicker,
+    bullets: bullets.length > 0 ? bullets : ['Resultados medibles', 'Implementación guiada', 'Soporte local'],
+    cta,
+    social_caption,
+    hashtags: (Array.isArray(raw.hashtags) ? raw.hashtags : [])
+      .map((h) => (String(h).startsWith('#') ? String(h) : `#${String(h)}`).replace(/\s+/g, ''))
+      .slice(0, 6),
+    meta_ad_headline,
+    meta_ad_primary_text,
+    layout_variant: raw.layout_variant || 'hero_split',
+    ...(slides ? { slides } : {}),
+    ...(reel_script ? { reel_script } : {}),
+    background_image_url: raw.background_image_url || null,
+  };
+
+  const checks = [
+    {
+      id: 'headline_fit',
+      label: 'Titular sin desborde visual',
+      ok: brief.headline.length >= 8 && brief.headline.length <= 54,
+      detail: `${brief.headline.length} caracteres (óptimo ≤ 54)`,
+    },
+    {
+      id: 'cta_clarity',
+      label: 'Llamado a la acción claro',
+      ok: brief.cta.length >= 6 && brief.cta.length <= 42,
+      detail: brief.cta,
+    },
+    {
+      id: 'brand_colors',
+      label: 'Paleta oficial de Brand Kit aplicada',
+      ok: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')),
+      detail: String(brandKit.primary_color || 'Por defecto'),
+    },
+    {
+      id: 'privacy_guard',
+      label: 'Protección de datos privados (Cero PII)',
+      ok: piiRedactedCount === 0,
+      detail: piiRedactedCount === 0 ? 'Sin teléfonos, DUI ni correos expuestos' : `${piiRedactedCount} dato(s) protegido(s) automáticamente`,
+    },
+    {
+      id: 'format_completeness',
+      label: 'Estructura completa del formato',
+      ok:
+        format === 'carousel_4_5'
+          ? Boolean(brief.slides && brief.slides.length >= 3)
+          : format === 'reel_9_16'
+            ? Boolean(brief.reel_script && brief.reel_script.scenes.length >= 4)
+            : brief.bullets.length >= 2 && brief.social_caption.length >= 40,
+      detail:
+        format === 'carousel_4_5'
+          ? `${brief.slides?.length || 0} láminas estructuradas`
+          : format === 'reel_9_16'
+            ? `${brief.reel_script?.scenes.length || 0} escenas narradas (~${brief.reel_script?.estimated_duration_s || 30}s)`
+            : `${brief.bullets.length} pilares de valor + copy listo`,
+    },
+  ];
+
+  const passedCount = checks.filter((c) => c.ok).length;
+  const score = Math.round((passedCount / checks.length) * 100);
+
+  return {
+    brief,
+    qa: {
+      score,
+      passed: score >= 80,
+      checks,
+      piiRedactedCount,
+    },
+  };
+}
+
+export function buildFallbackCreativeBrief(
+  topic: string,
+  objective: string,
+  format: CreativeFormat,
+  brandKit: BrandKitLike,
+): CreativeBriefPayload {
+  const brand = brandKit.name || 'Tu Marca';
+  const cleanTopic = String(topic || 'Tome el control de su negocio').trim();
+  const cta = brandKit.default_cta || 'Solicite su demostración';
+  const addr = brandKit.audience_address || 'usted';
+  const pronoun = addr === 'tu' ? 'tu empresa' : addr === 'vos' ? 'tu negocio' : 'su empresa';
+
+  const headline = cleanTopic.length <= 44 ? cleanTopic : `${cleanTopic.slice(0, 41)}…`;
+  const subheadline = `Centralice la operación de ${pronoun} con ${brand} y obtenga control real cada día.`;
+  const bullets = [
+    'Control en tiempo real',
+    'Menos errores manuales',
+    'Acompañamiento local',
+  ];
+
+  const social_caption =
+    `${headline}\n\n` +
+    `Con ${brand}, transforme la operación diaria de ${pronoun}: procesos ordenados, cifras claras al instante y resultados medibles.\n\n` +
+    `${cta}. Imagen ilustrativa.\n\n` +
+    `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #EmpresasSV #ElSalvador #Crecimiento`;
+
+  const base: CreativeBriefPayload = {
+    headline,
+    subheadline,
+    kicker: brand.toUpperCase(),
+    bullets,
+    cta,
+    social_caption,
+    hashtags: [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#EmpresasSV', '#ElSalvador', '#Productividad'],
+    meta_ad_headline: `${headline.slice(0, 28)} — ${brand}`.slice(0, 40),
+    meta_ad_primary_text: social_caption,
+    layout_variant: format === 'carousel_4_5' ? 'editorial_cards' : 'hero_split',
+  };
+
+  if (format === 'carousel_4_5') {
+    base.slides = [
+      {
+        slide_number: 1,
+        kicker: brand.toUpperCase(),
+        headline,
+        body: `Descubra cómo ${brand} elimina el desorden operativo desde el primer día.`,
+        highlight: 'Deslice para ver cómo funciona →',
+      },
+      {
+        slide_number: 2,
+        kicker: 'EL PROBLEMA ACTUAL',
+        headline: 'Procesos manuales frenan sus ventas',
+        body: 'Hojas sueltas, demoras y falta de visibilidad cuestan dinero cada semana.',
+        highlight: 'Recupere el control hoy',
+      },
+      {
+        slide_number: 3,
+        kicker: 'LA SOLUCIÓN INTEGRADA',
+        headline: 'Todo conectado en una sola plataforma',
+        body: 'Operación, reportes en vivo y seguimiento automatizado sin doble trabajo.',
+        highlight: 'Cifras claras en 1 clic',
+      },
+      {
+        slide_number: 4,
+        kicker: 'EMPIECE HOY',
+        headline: `Dé el siguiente paso con ${brand}`,
+        body: `Implementación guiada y soporte real para el equipo de ${pronoun}.`,
+        highlight: cta,
+      },
+    ];
+  }
+
+  if (format === 'reel_9_16') {
+    base.reel_script = {
+      voice_locale: 'es-GT-AndresNeural',
+      estimated_duration_s: 30,
+      hook_overlay: [headline.toUpperCase().slice(0, 24), brand.toUpperCase().slice(0, 22)],
+      scenes: [
+        {
+          index: 1,
+          narration: `Empresario, ¿todavía pierde tiempo y ventas por no tener el control completo de ${pronoun}?`,
+          visual_cue: 'Toma comercial vertical de gerente revisando operación en movimiento (PunchZoom).',
+        },
+        {
+          index: 2,
+          narration: 'Cuando la información vive en archivos separados, los errores y los atrasos le cuestan dinero cada día.',
+          visual_cue: 'Transición dinámica hacia equipo buscando datos en escritorio.',
+        },
+        {
+          index: 3,
+          narration: `Con ${brand}, centralice toda su operación en una sola plataforma clara y en tiempo real.`,
+          visual_cue: 'Tablet 3D con interfaz limpia ilustrativa de la marca + recuadro de enfoque.',
+        },
+        {
+          index: 4,
+          narration: `Tome decisiones con datos confiables, ahorre horas cada semana y haga crecer ${pronoun} con orden.`,
+          visual_cue: 'Zoom en indicadores clave + equipo sonriendo con resultados.',
+        },
+        {
+          index: 5,
+          narration: `${cta} hoy mismo y conozca cómo implementarlo en ${pronoun}.`,
+          visual_cue: 'Cierre de marca con logo oficial, paleta corporativa y botón CTA.',
+        },
+      ],
+    };
+  }
+
+  return base;
+}
+
+export function isValidWorkerSecret(provided: string | null | undefined, expected: string | null | undefined): boolean {
+  const a = String(provided || '').trim();
+  const b = String(expected || '').trim();
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}

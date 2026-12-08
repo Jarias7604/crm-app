@@ -540,3 +540,36 @@ test('Invariant 18: SaaS multi-tenant security hardening, independent Chat/Socia
   assert.ok(companiesTsx.includes("key: 'social_planning'"), 'Companies.tsx must expose independent social_planning switch');
   assert.ok(appTsx.includes('<ChatAccessRoute'), 'App.tsx must gate /support/chat behind ChatAccessRoute');
 });
+
+test('Invariant 19: CRM Creative Agent SaaS enforces fail-closed 3-layer RBAC, atomic credit quotas, standalone routing, and Super-Admin-only pricing console', () => {
+  const cfg = read('supabase/config.toml');
+  const mig = read('supabase/migrations/20261208120000_crm_creative_agent_saas.sql');
+  const fnIdx = read('supabase/functions/creative-agent-engine/index.ts');
+  const appTsx = read('src/App.tsx');
+  const sidebarTsx = read('src/components/Sidebar.tsx');
+  const companiesTsx = read('src/pages/admin/Companies.tsx');
+  const normTs = read('src/utils/permissionNormalizer.ts');
+  const accessTab = read('src/components/creative-agent/QuotaAndAccessTab.tsx');
+
+  // 1. Edge Function config & JWT + RBAC + atomic quota enforcement
+  assert.match(cfg, /\[functions\.creative-agent-engine\][^\[]*?verify_jwt\s*=\s*false/m, 'creative-agent-engine must set verify_jwt = false in supabase/config.toml');
+  assert.ok(fnIdx.includes('callerClient.auth.getUser()'), 'creative-agent-engine must validate JWT via getUser()');
+  assert.ok(fnIdx.includes('evaluateCreativeAgentAccess('), 'creative-agent-engine must enforce 3-layer fail-closed RBAC');
+  assert.ok(fnIdx.includes("rpc('consume_creative_agent_credits'"), 'creative-agent-engine must reserve credits atomically via SQL RPC');
+  assert.ok(fnIdx.includes("rpc('refund_creative_agent_credits'"), 'creative-agent-engine must refund credits on generation failure');
+  assert.ok(fnIdx.includes('isValidWorkerSecret('), 'creative-agent-engine must authenticate Phase-2 worker callbacks');
+
+  // 2. SQL zero-regression defaults & write-locked quota/ledger tables
+  assert.ok(mig.includes("mode                       text NOT NULL DEFAULT 'off'"), 'creative_agent_rules must default to mode OFF');
+  assert.ok(mig.includes('FOR UPDATE'), 'consume_creative_agent_credits must row-lock quota row FOR UPDATE');
+  assert.ok(mig.includes('REVOKE ALL ON FUNCTION public.consume_creative_agent_credits'), 'consume_creative_agent_credits must revoke PUBLIC/anon/authenticated');
+  assert.ok(mig.includes('creative_quotas_super_admin_only_write'), 'creative_agent_quotas must restrict writes strictly to Super Admin');
+
+  // 3. Standalone routing, fail-closed licensing, and Super-Admin-only pricing guide
+  assert.ok(appTsx.includes('<CreativeAgentAccessRoute') && appTsx.includes('path="/creative-agent"'), 'App.tsx must mount standalone /creative-agent behind CreativeAgentAccessRoute');
+  assert.ok(sidebarTsx.includes("href: '/creative-agent'"), 'Sidebar.tsx must expose standalone Creative Agent item gated by license + user perm');
+  assert.ok(companiesTsx.includes("key: 'creative_agent'"), 'Companies.tsx must expose independent creative_agent switch');
+  assert.equal(companiesTsx.includes("active:      ['leads', 'quotes', 'calendar', 'marketing', 'social_planning', 'creative_agent'"), false, 'creative_agent must remain OFF by default in PLAN_DEFAULT_MODULES');
+  assert.ok(normTs.includes("if (permissionKey.toLowerCase().startsWith('creative_agent'))"), 'permissionNormalizer must fail closed for creative_agent.*');
+  assert.ok(accessTab.includes('viewer.is_super_admin && super_admin_overview'), 'Super Admin SaaS pricing & multi-tenant quota console must be strictly gated to viewer.is_super_admin');
+});
