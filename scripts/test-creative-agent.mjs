@@ -705,3 +705,28 @@ test('22. Studio Agency v3.1 Broadcast Bright: 30s 7-scene Reels, audited bright
   assert.equal(uiSrc.includes('30 s (Comercial)'), true);
   assert.equal(uiSrc.includes('Ajustar logo'), true);
 });
+
+test('23. Semantic scene-by-scene clip matcher: "efectivo"/"eficiente" NEVER triggers church clips & every scene matches spoken topic', async () => {
+  const { inferDefaultVideoTags, buildDynamicPortraitPrompt } = await helpersPromise;
+
+  // Regression guard for exact bug reported by Jimmy: "flujo de efectivo" / "eficiente" / "diferente" must NEVER match "fe" -> church!
+  const tags = inferDefaultVideoTags('¿Sin control de cobros? Mejore su flujo de efectivo de manera eficiente', 'ARIAS ERP');
+  assert.equal(tags.includes('church'), false, 'efectivo/eficiente must NEVER match church tag');
+
+  const prompt = buildDynamicPortraitPrompt({
+    topic: 'Mejore su flujo de efectivo y trabaje con orden eficiente',
+    brandName: 'ARIAS ERP',
+  });
+  assert.equal(prompt.toLowerCase().includes('church'), false, 'efectivo must NEVER generate church backdrop');
+  assert.equal(prompt.toLowerCase().includes('cafe'), false, 'trabaje must NEVER match "bar" -> cafe');
+
+  // Verify church clips ARE still returned for genuine church brands (e.g., Iclesia)
+  const churchTags = inferDefaultVideoTags('Bienvenidos a nuestra iglesia y ministerio juvenil', 'Iclesia');
+  assert.equal(churchTags.includes('church'), true);
+
+  // Verify server.ts uses strict whole-word boundary & semantic scene-by-scene matching
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('selectSemanticClipsForScenes'), true);
+  assert.equal(srvSrc.includes('AUDITED_BRIGHT_CLIP_CATALOG'), true);
+  assert.equal(srvSrc.includes('diezmo|fe/'), false, 'Bare |fe substring regex must remain permanently removed');
+});

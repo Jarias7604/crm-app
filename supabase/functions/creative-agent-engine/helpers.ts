@@ -991,25 +991,25 @@ export function summarizeMetaWinningSignals(cacheRows: any[] | null | undefined)
 
 export function inferDefaultVideoTags(topic: string, brandName = '', tagline = ''): string[] {
   const hay = `${topic} ${brandName} ${tagline}`.toLowerCase();
-  if (/iglesia|iclesia|church|pastor|ministerio|fe|comunidad|culto|diezmo|congregac|cristian/.test(hay)) {
+  if (/\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|cristian[ao]?|congregaci[oó]n)\b/.test(hay)) {
     return ['church', 'community', 'family', 'teamwork', 'smiling'];
   }
-  if (/dental|dentist|odont|clinic|medic|doctor|salud|hospital|farmacia|paciente|laborat/.test(hay)) {
+  if (/\b(dental|dentist|odont\w*|cl[ií]nica|m[eé]dic\w*|doctor\w*|salud|hospital|farmacia|paciente\w*|laborat\w*)\b/.test(hay)) {
     return ['doctor', 'dentist', 'family', 'office', 'smiling'];
   }
-  if (/restaur|cafe|café|comida|cocina|chef|menu|bar|panader|pastel|reposter/.test(hay)) {
+  if (/\b(restaur\w*|caf[eé]|cafeter[ií]a|comida|cocina|chef|men[uú]|barista|panader[ií]a|pasteler[ií]a|reposter[ií]a)\b/.test(hay)) {
     return ['restaurant', 'coffee', 'store', 'smiling', 'teamwork'];
   }
-  if (/bodega|ferreter|inventar|almacen|almacén|logistica|envio|despacho|stock|distrib/.test(hay)) {
+  if (/\b(bodega\w*|ferreter\w*|inventar\w*|almac[eé]n\w*|log[ií]stica|env[ií]o\w*|despacho\w*|stock|distrib\w*)\b/.test(hay)) {
     return ['warehouse', 'store', 'office', 'teamwork', 'smiling'];
   }
-  if (/tienda|pos|punto de venta|caja|comercio|boutique|moda|ropa|supermercado|retail/.test(hay)) {
+  if (/\b(tienda\w*|pos|punto de venta|caja|comercio\w*|boutique|moda|ropa|supermercado\w*|retail)\b/.test(hay)) {
     return ['store', 'shopping', 'office', 'smiling', 'teamwork'];
   }
-  if (/contab|contador|dte|hacienda|factura|impuesto|fiscal|finanz|abogad|legal|inmobil|seguro/.test(hay)) {
+  if (/\b(contab\w*|contador\w*|dte|hacienda|factura\w*|impuesto\w*|fiscal\w*|finanz\w*|cobro\w*|cobranza\w*|liquidez|efectivo|cartera|abogad\w*|legal|inmobil\w*|seguro\w*)\b/.test(hay)) {
     return ['office', 'meeting', 'teamwork', 'business', 'smiling'];
   }
-  if (/gimnasio|fitness|deporte|entren|escuela|academ|colegio|curso|educac/.test(hay)) {
+  if (/\b(gimnasio|fitness|deporte\w*|entren\w*|escuela|academ\w*|colegio|curso\w*|educac\w*)\b/.test(hay)) {
     return ['teamwork', 'community', 'office', 'smiling', 'family'];
   }
   return ['office', 'store', 'teamwork', 'meeting', 'smiling'];
@@ -1017,19 +1017,19 @@ export function inferDefaultVideoTags(topic: string, brandName = '', tagline = '
 
 function inferPureVisualEnvironment(topic: string, brandName = '', tagline = ''): string {
   const hay = `${topic} ${brandName} ${tagline}`.toLowerCase();
-  if (/iglesia|iclesia|church|pastor|ministerio|fe|comunidad|culto|diezmo|congregac|cristian/.test(hay)) {
+  if (/\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|cristian[ao]?|congregaci[oó]n)\b/.test(hay)) {
     return 'sunlit modern church welcome lobby with warm wooden paneling, indoor greenery, and soft bokeh golden daylight';
   }
-  if (/dental|dentist|odont|clinic|medic|doctor|salud|hospital|farmacia|paciente|laborat/.test(hay)) {
+  if (/\b(dental|dentist|odont\w*|cl[ií]nica|m[eé]dic\w*|doctor\w*|salud|hospital|farmacia|paciente\w*|laborat\w*)\b/.test(hay)) {
     return 'bright immaculate modern medical clinic reception with soft natural window light and clean architectural depth';
   }
-  if (/restaur|cafe|café|comida|cocina|chef|menu|bar|panader|pastel|reposter/.test(hay)) {
+  if (/\b(restaur\w*|caf[eé]|cafeter[ií]a|comida|cocina|chef|men[uú]|barista|panader[ií]a|pasteler[ií]a|reposter[ií]a)\b/.test(hay)) {
     return 'warm upscale modern specialty cafe interior with soft sunlit bokeh, espresso bar blurred in the distance';
   }
-  if (/bodega|ferreter|inventar|almacen|almacén|logistica|envio|despacho|stock|distrib/.test(hay)) {
+  if (/\b(bodega\w*|ferreter\w*|inventar\w*|almac[eé]n\w*|log[ií]stica|env[ií]o\w*|despacho\w*|stock|distrib\w*)\b/.test(hay)) {
     return 'bright well-organized modern warehouse and retail distribution showroom with softly blurred shelving and natural daylight';
   }
-  if (/tienda|pos|punto de venta|caja|comercio|boutique|moda|ropa|supermercado|retail/.test(hay)) {
+  if (/\b(tienda\w*|pos|punto de venta|caja|comercio\w*|boutique|moda|ropa|supermercado\w*|retail)\b/.test(hay)) {
     return 'bright contemporary retail boutique interior with warm natural sunlight, clean shelves softly blurred in background';
   }
   return 'sunlit contemporary glass-walled executive office with warm wood accents, indoor plants, and creamy shallow depth-of-field bokeh';

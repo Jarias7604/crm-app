@@ -36,119 +36,224 @@ const STOCK_BANK = [
   { file: 'sales_team.jpg', keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'equipo'] },
 ];
 
-// 100% Visually-Audited BRIGHT SUNLIT Hispanic / LATAM commercial HD moving-people Mixkit pools (v3.1)
-// ZERO dark rooms (41198/22961/4876/41856 removed), ZERO dollar bills, ZERO wall AC units!
+// Visually-audited semantic bright clip catalog (100% inspected via contact sheets — ZERO dark rooms, ZERO unrelated footage!)
+interface AuditedClipEntry {
+  url: string;
+  industries: string[];
+  semantics: string[];
+  latam: boolean;
+  heroOpener?: boolean;
+}
+
+const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
+  // Hispanic / LATAM bright office, finance, dashboards, retail, warehouse & team clips
+  {
+    url: 'https://assets.mixkit.co/videos/261/261-720.mp4',
+    industries: ['business', 'accounting', 'warehouse', 'retail', 'church', 'health'],
+    semantics: ['equipo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/42648/42648-720.mp4',
+    industries: ['accounting', 'business', 'warehouse'],
+    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'dte', 'factura', 'erp'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/42645/42645-720.mp4',
+    industries: ['accounting', 'business', 'health'],
+    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'dte', 'hacienda', 'contabilidad', 'tiempo', 'procesos', 'errores', 'orden'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/47416/47416-720.mp4',
+    industries: ['accounting', 'business'],
+    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'impuestos', 'iva', 'factura', 'dte', 'hacienda', 'presupuesto', 'efectivo', 'liquidez', 'dinero', 'costos', 'pagos', 'pagan', 'saldo'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/308/308-720.mp4',
+    industries: ['accounting', 'business'],
+    semantics: ['indicadores', 'tablero', 'dashboard', 'graficas', 'reportes', 'datos', 'tiempo real', 'en vivo', 'analitica', 'metricas', 'ventas', 'flujo', 'efectivo', 'finanzas', 'laptop', 'sistema', 'plataforma'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/4809/4809-720.mp4',
+    industries: ['business', 'accounting', 'warehouse'],
+    semantics: ['equipo', 'decisiones', 'estrategia', 'reportes', 'graficas', 'planificar', 'reunion', 'oficina', 'resultados', 'empresa', 'crecimiento', 'control', 'orden', 'gestion'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/21247/21247-720.mp4',
+    industries: ['business', 'accounting', 'warehouse'],
+    semantics: ['equipo', 'planificar', 'colaboracion', 'reunion', 'oficina', 'empresa', 'solucion', 'clientes', 'estrategia', 'proyectos', 'crm', 'demo', 'demostracion'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/42666/42666-720.mp4',
+    industries: ['business', 'accounting'],
+    semantics: ['presentacion', 'equipo', 'indicadores', 'resultados', 'graficas', 'ventas', 'crecimiento', 'demo', 'demostracion', 'directivos', 'empresa', 'reunion'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/42652/42652-720.mp4',
+    industries: ['business', 'retail', 'accounting'],
+    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'dte', 'crm', 'clientes', 'mensajes'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/24213/24213-720.mp4',
+    industries: ['business', 'health', 'retail'],
+    semantics: ['atencion', 'clientes', 'soporte', 'whatsapp', 'llamadas', 'seguimiento', 'servicio', 'crm', 'leads', 'prospectos', 'respuesta', 'equipo'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/32833/32833-720.mp4',
+    industries: ['business', 'warehouse', 'retail'],
+    semantics: ['equipo', 'exito', 'crecimiento', 'empresa', 'clientes', 'feliz', 'resultados', 'oficina', 'colaboracion', 'demostracion', 'demo'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/15914/15914-720.mp4',
+    industries: ['retail', 'restaurant', 'business', 'accounting'],
+    semantics: ['cobro', 'cobros', 'cobrar', 'pago', 'pagos', 'pagar', 'tarjeta', 'pos', 'punto de venta', 'caja', 'ventas', 'tienda', 'mostrador', 'cliente', 'liquidez', 'efectivo'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/49381/49381-720.mp4',
+    industries: ['retail', 'business', 'restaurant'],
+    semantics: ['tienda', 'negocio', 'comercio', 'productos', 'stock', 'inventario', 'boutique', 'sucursal', 'ventas', 'mostrador', 'emprendedora'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/15901/15901-720.mp4',
+    industries: ['retail', 'business'],
+    semantics: ['tienda', 'caja', 'cliente', 'venta', 'ventas', 'entrega', 'mostrador', 'comercio', 'servicio', 'pos'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/49382/49382-720.mp4',
+    industries: ['retail'],
+    semantics: ['tienda', 'comercio', 'sucursal', 'clientes', 'moda', 'boutique', 'negocio'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/4705/4705-720.mp4',
+    industries: ['warehouse', 'business'],
+    semantics: ['bodega', 'inventario', 'stock', 'existencias', 'almacen', 'ferreteria', 'compras', 'mercaderia', 'despacho', 'productos', 'sucursal'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/42137/42137-720.mp4',
+    industries: ['warehouse', 'retail'],
+    semantics: ['bodega', 'despacho', 'envios', 'empaque', 'paquete', 'logistica', 'pedidos', 'entregas', 'inventario', 'distribucion'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/796/796-720.mp4',
+    industries: ['restaurant'],
+    semantics: ['cafe', 'cafeteria', 'restaurante', 'barista', 'bebida', 'mesa', 'cocina', 'comida'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/3574/3574-720.mp4',
+    industries: ['restaurant'],
+    semantics: ['cafe', 'cafeteria', 'restaurante', 'barista', 'servicio', 'comida'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/810/810-720.mp4',
+    industries: ['restaurant'],
+    semantics: ['cafe', 'cafeteria', 'restaurante', 'barista', 'taza'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/5407/5407-720.mp4',
+    industries: ['health', 'retail'],
+    semantics: ['farmacia', 'clinica', 'salud', 'caja', 'pos', 'mostrador', 'medicamentos', 'receta', 'atencion'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/5433/5433-720.mp4',
+    industries: ['health'],
+    semantics: ['farmacia', 'clinica', 'salud', 'paciente', 'medicamentos', 'atencion'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/39480/39480-720.mp4',
+    industries: ['health'],
+    semantics: ['doctor', 'medico', 'clinica', 'hospital', 'salud', 'paciente', 'citas', 'dental'],
+    latam: true,
+    heroOpener: true,
+  },
+  // Church / Ministry clips ONLY matched when industry is strictly 'church' (NEVER leaked to business/finance!)
+  {
+    url: 'https://assets.mixkit.co/videos/12489/12489-720.mp4',
+    industries: ['church'],
+    semantics: ['iglesia', 'iclesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'parroquia'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/46785/46785-720.mp4',
+    industries: ['church'],
+    semantics: ['iglesia', 'iclesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'templo'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/19490/19490-720.mp4',
+    industries: ['church'],
+    semantics: ['iglesia', 'iclesia', 'esperanza', 'oracion', 'ministerio', 'culto'],
+    latam: true,
+  },
+  // Bright international additions (used when user selects "Mixto")
+  {
+    url: 'https://assets.mixkit.co/videos/48714/48714-720.mp4',
+    industries: ['retail', 'business'],
+    semantics: ['tienda', 'comercio', 'ventas', 'cliente', 'negocio'],
+    latam: false,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/46750/46750-720.mp4',
+    industries: ['business', 'accounting'],
+    semantics: ['reunion', 'equipo', 'presentacion', 'graficas', 'directivos', 'empresa'],
+    latam: false,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/21225/21225-720.mp4',
+    industries: ['business', 'accounting'],
+    semantics: ['estrategia', 'planificar', 'equipo', 'oficina', 'ideas', 'empresa'],
+    latam: false,
+  },
+];
+
+// Keep named industry pools derived cleanly from the audited catalog for fallback & test compatibility
 const VERIFIED_HISPANIC_VIDEO_POOL: Record<string, string[]> = {
-  church: [
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-    'https://assets.mixkit.co/videos/12489/12489-720.mp4',
-    'https://assets.mixkit.co/videos/46785/46785-720.mp4',
-    'https://assets.mixkit.co/videos/19490/19490-720.mp4',
-    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
-    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
-    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-  ],
-  health: [
-    'https://assets.mixkit.co/videos/5407/5407-720.mp4',
-    'https://assets.mixkit.co/videos/5433/5433-720.mp4',
-    'https://assets.mixkit.co/videos/39480/39480-720.mp4',
-    'https://assets.mixkit.co/videos/24213/24213-720.mp4',
-    'https://assets.mixkit.co/videos/42645/42645-720.mp4',
-    'https://assets.mixkit.co/videos/12295/12295-720.mp4',
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-  ],
-  restaurant: [
-    'https://assets.mixkit.co/videos/796/796-720.mp4',
-    'https://assets.mixkit.co/videos/3574/3574-720.mp4',
-    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
-    'https://assets.mixkit.co/videos/810/810-720.mp4',
-    'https://assets.mixkit.co/videos/15875/15875-720.mp4',
-    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-  ],
-  warehouse: [
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    'https://assets.mixkit.co/videos/4705/4705-720.mp4',
-    'https://assets.mixkit.co/videos/42137/42137-720.mp4',
-    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
-    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
-  ],
-  retail: [
-    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
-    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
-    'https://assets.mixkit.co/videos/15901/15901-720.mp4',
-    'https://assets.mixkit.co/videos/49382/49382-720.mp4',
-    'https://assets.mixkit.co/videos/5407/5407-720.mp4',
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
-  ],
-  accounting: [
-    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    'https://assets.mixkit.co/videos/42645/42645-720.mp4',
-    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
-    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
-    'https://assets.mixkit.co/videos/308/308-720.mp4',
-    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-  ],
-  business: [
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    'https://assets.mixkit.co/videos/42645/42645-720.mp4',
-    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
-    'https://assets.mixkit.co/videos/42666/42666-720.mp4',
-    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
-    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
-    'https://assets.mixkit.co/videos/24213/24213-720.mp4',
-    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
-    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
-  ],
+  church: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('church') && c.latam).map((c) => c.url),
+  health: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('health') && c.latam).map((c) => c.url),
+  restaurant: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('restaurant') && c.latam).map((c) => c.url),
+  warehouse: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('warehouse') && c.latam).map((c) => c.url),
+  retail: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('retail') && c.latam).map((c) => c.url),
+  accounting: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('accounting') && c.latam).map((c) => c.url),
+  business: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('business') && c.latam).map((c) => c.url),
 };
 
-// Bright sunlit International / Mixed pool (when user explicitly selects "Internacional / Mixto")
 const VERIFIED_COMMERCIAL_VIDEO_POOL: Record<string, string[]> = {
-  church: VERIFIED_HISPANIC_VIDEO_POOL.church,
-  health: VERIFIED_HISPANIC_VIDEO_POOL.health,
-  restaurant: VERIFIED_HISPANIC_VIDEO_POOL.restaurant,
-  warehouse: [
-    'https://assets.mixkit.co/videos/4705/4705-720.mp4',
-    'https://assets.mixkit.co/videos/42137/42137-720.mp4',
-    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
-    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/46750/46750-720.mp4',
-    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
-  ],
-  retail: [
-    'https://assets.mixkit.co/videos/48714/48714-720.mp4',
-    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
-    'https://assets.mixkit.co/videos/15901/15901-720.mp4',
-    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
-    'https://assets.mixkit.co/videos/5407/5407-720.mp4',
-    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
-    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
-  ],
-  accounting: [
-    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
-    'https://assets.mixkit.co/videos/308/308-720.mp4',
-    'https://assets.mixkit.co/videos/46750/46750-720.mp4',
-    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/42664/42664-720.mp4',
-    'https://assets.mixkit.co/videos/21225/21225-720.mp4',
-  ],
-  business: [
-    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
-    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    'https://assets.mixkit.co/videos/46750/46750-720.mp4',
-    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
-    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
-    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
-    'https://assets.mixkit.co/videos/261/261-720.mp4',
-  ],
+  church: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('church')).map((c) => c.url),
+  health: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('health')).map((c) => c.url),
+  restaurant: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('restaurant')).map((c) => c.url),
+  warehouse: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('warehouse')).map((c) => c.url),
+  retail: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('retail')).map((c) => c.url),
+  accounting: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('accounting')).map((c) => c.url),
+  business: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('business')).map((c) => c.url),
 };
 
 // Local loopback static map for normalized per-job vertical HD clips (cleaned up right after render)
@@ -183,22 +288,96 @@ async function discoverMixkitClipsByTag(tag: string): Promise<string[]> {
   }
 }
 
+function detectStrictIndustry(topicText: string): string {
+  const hay = String(topicText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // Strict whole-word boundaries so "efectivo"/"eficiente" NEVER trigger church ("fe") and "trabajar" NEVER triggers restaurant ("bar")!
+  if (/\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|congregacion|cristiano|cristiana)\b/.test(hay)) return 'church';
+  if (/\b(clinica|medico|medica|doctor|doctora|dental|dentista|farmacia|salud|paciente|hospital)\b/.test(hay)) return 'health';
+  if (/\b(restaurante|cafe|cafeteria|cocina|chef|comida|barista|panaderia|pasteleria)\b/.test(hay)) return 'restaurant';
+  if (/\b(bodega|ferreteria|inventario|almacen|despacho|stock|logistica|mercaderia)\b/.test(hay)) return 'warehouse';
+  if (/\b(tienda|pos|punto de venta|caja|comercio|mostrador|retail|boutique)\b/.test(hay)) return 'retail';
+  if (/\b(contabilidad|contador|dte|hacienda|factura|facturacion|impuesto|fiscal|finanzas|cobro|cobros|cobranza|liquidez|efectivo|cartera)\b/.test(hay)) return 'accounting';
+  return 'business';
+}
+
 function pickIndustryFallbackVideoPool(topicText: string, talentRegion: 'latam' | 'international' = 'latam'): string[] {
   const pool = talentRegion === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL : VERIFIED_HISPANIC_VIDEO_POOL;
-  const hay = topicText.toLowerCase();
-  if (/iglesia|iclesia|church|pastor|ministerio|comunidad|culto|diezmo|fe/.test(hay)) return pool.church;
-  if (/clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay)) return pool.health;
-  if (/restaur|cafe|café|cocina|chef|comida|mesa/.test(hay)) return pool.restaurant;
-  if (/bodega|ferreter|inventar|almacen|almacén|despacho|stock/.test(hay)) return pool.warehouse;
-  if (/tienda|pos|punto de venta|caja|comercio|mostrador|retail/.test(hay)) return pool.retail;
-  if (/contab|contador|dte|hacienda|factura|impuesto|fiscal|finanz/.test(hay)) return pool.accounting;
-  return pool.business;
+  return pool[detectStrictIndustry(topicText)] || pool.business;
+}
+
+export function selectSemanticClipsForScenes(params: {
+  topicText: string;
+  scenes: Array<{ narration?: string; visual_cue?: string }>;
+  targetCount: number;
+  talentRegion?: 'latam' | 'international';
+}): string[] {
+  const region = params.talentRegion === 'international' ? 'international' : 'latam';
+  const industry = detectStrictIndustry(params.topicText);
+  const normTxt = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  // Strictly exclude church-only clips unless the job's real industry is 'church'
+  const eligible = AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => {
+    if (region === 'latam' && !c.latam) return false;
+    if (c.industries.length === 1 && c.industries[0] === 'church' && industry !== 'church') return false;
+    if (c.industries.length === 1 && c.industries[0] === 'restaurant' && industry !== 'restaurant') return false;
+    if (c.industries.length === 1 && c.industries[0] === 'health' && industry !== 'health') return false;
+    return true;
+  });
+
+  const used = new Set<string>();
+  const picked: string[] = [];
+  const sceneList = Array.isArray(params.scenes) && params.scenes.length > 0 ? params.scenes : [{ narration: params.topicText }];
+
+  for (let sIdx = 0; sIdx < Math.max(params.targetCount, sceneList.length) && picked.length < params.targetCount; sIdx++) {
+    const sc = sceneList[sIdx] || { narration: params.topicText, visual_cue: '' };
+    const sceneHay = normTxt(`${sc.narration || ''} ${sc.visual_cue || ''}`);
+
+    let bestUrl: string | null = null;
+    let bestScore = -999;
+
+    for (const clip of eligible) {
+      if (used.has(clip.url)) continue;
+      let score = 0;
+      if (clip.industries.includes(industry)) score += 6;
+      if (sIdx === 0 && clip.heroOpener) score += 8;
+      // Direct word-level semantic match against what the voice is actually saying in THIS exact scene!
+      for (const kw of clip.semantics) {
+        if (sceneHay.includes(kw)) {
+          score += kw.length >= 6 ? 10 : 7;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestUrl = clip.url;
+      }
+    }
+
+    if (bestUrl) {
+      used.add(bestUrl);
+      picked.push(bestUrl);
+    }
+  }
+
+  // Top up from strict industry fallback pool if any extra slots remain
+  for (const u of pickIndustryFallbackVideoPool(params.topicText, region)) {
+    if (picked.length >= params.targetCount + 3) break;
+    if (!used.has(u)) {
+      used.add(u);
+      picked.push(u);
+    }
+  }
+  return picked;
 }
 
 async function resolveMovingVideoClips(params: {
   workDir: string;
   jobId: string;
   topicText: string;
+  scenes?: Array<{ narration?: string; visual_cue?: string }>;
   videoTags: string[];
   targetCount: number;
   talentRegion?: 'latam' | 'international';
@@ -212,20 +391,15 @@ async function resolveMovingVideoClips(params: {
   ).slice(0, 4);
 
   const region = params.talentRegion === 'international' ? 'international' : 'latam';
-  // 1. Prioritize 100% visually-audited bright sunlit Hispanic/LATAM (or International) clips FIRST!
-  const curatedPool = pickIndustryFallbackVideoPool(params.topicText, region);
+  // 1. Scene-by-scene semantic matching against what each scene ACTUALLY says (zero unrelated church/random clips!)
+  const semanticCandidates = selectSemanticClipsForScenes({
+    topicText: params.topicText,
+    scenes: params.scenes || [],
+    targetCount: params.targetCount,
+    talentRegion: region,
+  });
   const globalBackup = region === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL.business : VERIFIED_HISPANIC_VIDEO_POOL.business;
-  const nicheOnlyTags = region === 'latam'
-    ? [] // Keep 100% visually-verified Hispanic/LATAM bright talent strictly curated — zero random dark/non-Hispanic clips!
-    : cleanTags.filter(
-        (t) => !['office', 'business', 'software', 'teamwork', 'meeting', 'store', 'warehouse', 'smiling', 'corporate'].includes(t),
-      );
-  const discoveredLists = nicheOnlyTags.length > 0
-    ? await Promise.all(nicheOnlyTags.slice(0, 2).map((t) => discoverMixkitClipsByTag(t)))
-    : [];
-  const discovered = shuffleArray(Array.from(new Set(discoveredLists.flat())));
-
-  const candidates = Array.from(new Set([...curatedPool, ...globalBackup, ...discovered])).slice(0, 12);
+  const candidates = Array.from(new Set([...semanticCandidates, ...globalBackup])).slice(0, 12);
   const localUrls: string[] = [];
 
   // 2. Download & normalize into BRIGHT daylight broadcast-graded 720x1280 9:16 30fps muted H.264 clips
@@ -491,6 +665,7 @@ export async function renderReelJob(body: any): Promise<{
       workDir,
       jobId,
       topicText: topicComposite,
+      scenes: rawScenes,
       videoTags,
       targetCount: Math.max(4, Math.min(7, rawScenes.length)),
       talentRegion,
@@ -644,13 +819,14 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '3.1.0',
+    version: '3.1.1',
     moving_video_engine: true,
     commercial_audio_engine: true,
     elevenlabs_continuous_engine: true,
     focus_callout_engine: true,
     broadcast_bright_engine: true,
     hispanic_talent_pool: true,
+    semantic_scene_matcher: true,
     logo_customization: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
