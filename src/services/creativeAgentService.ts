@@ -307,7 +307,7 @@ export const creativeAgentService = {
   async uploadRenderedBlob(companyId: string, jobId: string, fileName: string, blob: Blob): Promise<string> {
     const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const path = `${companyId}/creative-agent/${jobId}/${Date.now()}_${safeName}`;
-    const buckets = ['social-media', 'marketing-assets', 'public'];
+    const buckets = ['marketing_assets', 'avatars'];
     for (const bucket of buckets) {
       const { error } = await supabase.storage.from(bucket).upload(path, blob, {
         contentType: blob.type || 'image/jpeg',
@@ -319,6 +319,23 @@ export const creativeAgentService = {
       }
     }
     throw new Error('No se pudo guardar el archivo renderizado en Storage.');
+  },
+
+  async uploadBrandLogo(companyId: string, file: File, variant: 'light' | 'white' | 'photo' = 'light'): Promise<string> {
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+    const path = `${companyId}/creative-agent/brand-kits/${Date.now()}_${variant}.${ext}`;
+    const buckets = ['marketing_assets', 'avatars'];
+    for (const bucket of buckets) {
+      const { error } = await supabase.storage.from(bucket).upload(path, file, {
+        contentType: file.type || 'image/png',
+        upsert: true,
+      });
+      if (!error) {
+        const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+        if (data?.publicUrl) return data.publicUrl;
+      }
+    }
+    throw new Error('No se pudo subir la imagen a Storage.');
   },
 
   async updateJobAssets(companyId: string, jobId: string, outputUrls: string[], thumbnailUrl?: string): Promise<{ job: CreativeJob }> {

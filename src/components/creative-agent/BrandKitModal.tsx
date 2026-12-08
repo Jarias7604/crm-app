@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Loader2, Palette, ShieldCheck, X } from 'lucide-react';
+import { Loader2, Palette, ShieldCheck, Upload, X } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { SecurityHelpTip } from '../ui/SecurityHelpTip';
-import type { CreativeBrandKit } from '../../services/creativeAgentService';
+import { creativeAgentService, type CreativeBrandKit } from '../../services/creativeAgentService';
 
 interface BrandKitModalProps {
   open: boolean;
+  companyId?: string;
   initial?: Partial<CreativeBrandKit> | null;
   saving?: boolean;
   onClose: () => void;
@@ -18,8 +20,25 @@ const PRESET_PALETTES = [
   { name: 'Tech Índigo', primary: '#4449AA', secondary: '#1E1B4B', accent: '#EEF2FF' },
 ];
 
-export function BrandKitModal({ open, initial, saving, onClose, onSave }: BrandKitModalProps) {
+export function BrandKitModal({ open, companyId, initial, saving, onClose, onSave }: BrandKitModalProps) {
   const [form, setForm] = useState<Partial<CreativeBrandKit>>({});
+  const [uploadingLogo, setUploadingLogo] = useState<'light' | 'white' | null>(null);
+
+  const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>, variant: 'light' | 'white') => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !companyId) return;
+    setUploadingLogo(variant);
+    try {
+      const url = await creativeAgentService.uploadBrandLogo(companyId, file, variant);
+      setForm((p) => (variant === 'light' ? { ...p, logo_url: url } : { ...p, logo_white_url: url }));
+      toast.success(variant === 'light' ? 'Logo oficial subido' : 'Logo blanco subido');
+    } catch (err: any) {
+      toast.error(err?.message || 'Error subiendo logo PNG');
+    } finally {
+      setUploadingLogo(null);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -166,23 +185,51 @@ export function BrandKitModal({ open, initial, saving, onClose, onSave }: BrandK
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">URL Logo oficial (fondos claros)</label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-slate-700">Logo oficial (fondos claros)</label>
+                {companyId && (
+                  <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFA] text-[10.5px] font-bold cursor-pointer">
+                    {uploadingLogo === 'light' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                    Subir PNG
+                    <input type="file" accept="image/png,image/webp,image/svg+xml,image/jpeg" className="hidden" onChange={(e) => handleLogoFile(e, 'light')} />
+                  </label>
+                )}
+              </div>
               <input
                 value={form.logo_url || ''}
                 onChange={(e) => setForm((p) => ({ ...p, logo_url: e.target.value }))}
-                placeholder="https://.../logo.png"
+                placeholder="Sube tu PNG o pega URL https://..."
                 className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
               />
+              {form.logo_url && (
+                <div className="h-10 rounded-lg border border-slate-200 bg-white px-2.5 flex items-center">
+                  <img src={form.logo_url} alt="Logo claro" className="max-h-7 max-w-full object-contain" />
+                </div>
+              )}
             </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">URL Logo blanco (fondos oscuros)</label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-slate-700">Logo blanco (fondos oscuros)</label>
+                {companyId && (
+                  <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700 text-[10.5px] font-bold cursor-pointer">
+                    {uploadingLogo === 'white' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                    Subir PNG
+                    <input type="file" accept="image/png,image/webp,image/svg+xml,image/jpeg" className="hidden" onChange={(e) => handleLogoFile(e, 'white')} />
+                  </label>
+                )}
+              </div>
               <input
                 value={form.logo_white_url || ''}
                 onChange={(e) => setForm((p) => ({ ...p, logo_white_url: e.target.value }))}
-                placeholder="https://.../logo-blanco.png"
+                placeholder="Sube PNG blanco o pega URL https://..."
                 className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
               />
+              {form.logo_white_url && (
+                <div className="h-10 rounded-lg border border-slate-700 bg-slate-900 px-2.5 flex items-center">
+                  <img src={form.logo_white_url} alt="Logo blanco" className="max-h-7 max-w-full object-contain" />
+                </div>
+              )}
             </div>
           </div>
 

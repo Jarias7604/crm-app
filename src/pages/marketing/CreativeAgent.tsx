@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   Wand2,
   Zap,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ import {
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
 import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAccessTab';
 import {
+  CURATED_STOCK_BANK,
   renderCreativeAssetsLocally,
   type RenderedCreativeAsset,
 } from '../../components/creative-agent/creativeCompositor';
@@ -113,6 +115,8 @@ export default function CreativeAgent() {
   const [topic, setTopic] = useState('');
   const [objective, setObjective] = useState('Captar clientes potenciales calificados');
   const [extraNotes, setExtraNotes] = useState('');
+  const [selectedStockPhoto, setSelectedStockPhoto] = useState<string>('');
+  const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
   const [generateAiBg, setGenerateAiBg] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [sourceRec, setSourceRec] = useState<CreativeRadarItem | null>(null);
@@ -223,10 +227,14 @@ export default function CreativeAgent() {
       let finalJob = res.job;
       setSelectedJob(finalJob);
 
-      // Deterministic HD vector composition (Flyer 4:5, 4-slide Carousel, or 9:16 Reel Cover)
+      // Deterministic agency-grade HD composition (Flyer 4:5, 4-slide Carousel, or 9:16 Reel Cover)
       if (format !== 'brief_copy') {
         try {
-          const rendered = await renderCreativeAssetsLocally(format, finalJob.brief_payload, activeBrandKit);
+          const rendered = await renderCreativeAssetsLocally(format, finalJob.brief_payload, activeBrandKit, {
+            topic: topic.trim(),
+            objective: objective.trim(),
+            customPhotoUrl: selectedStockPhoto || null,
+          });
           setLocalPreviews(rendered);
           // Persist HD rendered images to Supabase Storage for Planning / Meta / Re-download
           const uploadedUrls: string[] = [];
@@ -333,6 +341,52 @@ export default function CreativeAgent() {
     a.remove();
   };
 
+  const handleUploadCustomPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !overview) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error('La fotografía no debe superar 8 MB');
+      return;
+    }
+    setUploadingCustomPhoto(true);
+    try {
+      const url = await creativeAgentService.uploadBrandLogo(overview.company.id, file, 'photo');
+      setSelectedStockPhoto(url);
+      setGenerateAiBg(false);
+      toast.success('Fotografía comercial cargada para tu pieza');
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo subir la fotografía');
+    } finally {
+      setUploadingCustomPhoto(false);
+    }
+  };
+
+  const handleSelectProductChip = (prodName: string) => {
+    const upper = prodName.toUpperCase();
+    // Auto-switch to matching Brand Kit (e.g. + ERP -> ARIAS ERP crimson kit; + CRM -> Arias CRM)
+    if (overview?.brand_kits?.length) {
+      const match =
+        (upper.includes('ERP') &&
+          overview.brand_kits.find((k) => `${k.name} ${k.slug}`.toLowerCase().includes('erp'))) ||
+        (upper.includes('CRM') &&
+          overview.brand_kits.find((k) => `${k.name} ${k.slug}`.toLowerCase().includes('crm')));
+      if (match && match.id !== selectedBrandKitId) {
+        setSelectedBrandKitId(match.id);
+        toast.success(`Brand Kit cambiado a ${match.name} (${match.primary_color})`);
+      }
+    }
+    if (upper.includes('CONTA')) {
+      setTopic('Facturación electrónica DTE y contabilidad automática sin errores');
+    } else if (upper.includes('ERP')) {
+      setTopic('Control total de ventas, POS, inventario y DTE en una sola plataforma');
+    } else if (upper.includes('CRM')) {
+      setTopic('Atiende leads 24/7 por WhatsApp IA y cierra más ventas con Arias CRM');
+    } else {
+      setTopic(`Impulsa tu negocio con ${prodName}`);
+    }
+  };
+
   const handleArchiveJob = async (jobId: string) => {
     if (!overview) return;
     try {
@@ -383,6 +437,11 @@ export default function CreativeAgent() {
       : localPreviews.map((p) => p.previewDataUrl);
 
   const safeSlideIdx = previewUrls.length > 0 ? Math.min(slideIdx, previewUrls.length - 1) : 0;
+  const activePreviewUrl = previewUrls[safeSlideIdx] || '';
+  const isVideoAsset = /\.(mp4|mov|webm)(\?|$)/i.test(activePreviewUrl);
+
+  const effectiveCreditCost = (fmt: CreativeFormat) =>
+    fmt === 'reel_9_16' && !overview.worker_configured ? 2 : overview.credit_costs[fmt].credits;
 
   return (
     <div className="min-h-screen bg-[#F6F7FC] pb-12" data-testid="creative-agent-page">
@@ -800,6 +859,8 @@ export default function CreativeAgent() {
                   {(['flyer_4_5', 'carousel_4_5', 'reel_9_16', 'brief_copy'] as CreativeFormat[]).map((fmt) => {
                     const spec = overview.credit_costs[fmt];
                     const active = format === fmt;
+                    const isPhase1Reel = fmt === 'reel_9_16' && !overview.worker_configured;
+                    const credits = effectiveCreditCost(fmt);
                     return (
                       <button
                         key={fmt}
@@ -813,8 +874,14 @@ export default function CreativeAgent() {
                       >
                         <FormatVectorBadge format={fmt} active={active} />
                         <div className="min-w-0">
-                          <p className="text-[11px] font-bold text-[#032D60] truncate">{spec.label}</p>
-                          <p className="text-[10px] text-slate-500">{spec.credits} cr. · {spec.dimensions}</p>
+                          <p className="text-[11px] font-bold text-[#032D60] truncate">
+                            {isPhase1Reel ? 'Reel 9:16 (Portada + Guión)' : spec.label}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {isPhase1Reel
+                              ? `${credits} cr. · Video .mp4 en Fase 2`
+                              : `${credits} cr. · ${spec.dimensions}`}
+                          </p>
                         </div>
                       </button>
                     );
@@ -831,7 +898,7 @@ export default function CreativeAgent() {
                       <button
                         key={prod.id}
                         type="button"
-                        onClick={() => setTopic(`Control total con ${prod.name}`)}
+                        onClick={() => handleSelectProductChip(prod.name)}
                         className="px-2 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 hover:border-[#0176D3] text-[10px] font-semibold text-slate-600 cursor-pointer"
                       >
                         + {prod.name}
@@ -869,25 +936,100 @@ export default function CreativeAgent() {
                 </div>
               </div>
 
-              {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
-                <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
-                    <span className="text-[11px] font-semibold text-slate-700">
-                      Generar fotografía comercial IA de fondo
-                    </span>
-                    <SecurityHelpTip
-                      title="Fondo fotográfico sin texto"
-                      text="Si activas esta opción, la IA crea una foto comercial limpia (sin letras) y encima aplicamos tu plantilla vectorial oficial con logo y tipografía exacta."
-                    />
+              {format !== 'brief_copy' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-xs font-bold text-[#032D60]">4. Fotografía comercial</label>
+                      <SecurityHelpTip
+                        align="left"
+                        title="Fotografía comercial de agencia"
+                        text="Elige una escena profesional del banco integrado (o déjalo en Auto para elegirla según tu tema). También puedes subir tu propia foto o activar foto generada por IA."
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer">
+                      {uploadingCustomPhoto ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Upload className="w-3 h-3" />
+                      )}
+                      Subir foto propia
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        disabled={uploadingCustomPhoto}
+                        onChange={handleUploadCustomPhoto}
+                      />
+                    </label>
                   </div>
-                  <Switch checked={generateAiBg} onChange={setGenerateAiBg} />
+
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStockPhoto('')}
+                      className={`shrink-0 w-16 h-14 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                        !selectedStockPhoto
+                          ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/30'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Auto
+                    </button>
+                    {CURATED_STOCK_BANK.map((st) => {
+                      const active = selectedStockPhoto === st.src;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          title={st.label}
+                          onClick={() => {
+                            setSelectedStockPhoto(st.src);
+                            setGenerateAiBg(false);
+                          }}
+                          className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                            active
+                              ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
+                              : 'border-slate-200 opacity-85 hover:opacity-100'
+                          }`}
+                        >
+                          <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                          <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                            {st.label.split(' / ')[0]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
+                    <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
+                        <span className="text-[11px] font-semibold text-slate-700">
+                          Crear foto nueva con IA (opcional)
+                        </span>
+                        <SecurityHelpTip
+                          title="Fondo fotográfico sin texto"
+                          text="Si activas esta opción, la IA genera una escena fotográfica exclusiva (sin letras) y encima aplicamos tu plantilla editorial con logo, tablet 3D y tipografía exacta."
+                        />
+                      </div>
+                      <Switch
+                        checked={generateAiBg}
+                        onChange={(val) => {
+                          setGenerateAiBg(val);
+                          if (val) setSelectedStockPhoto('');
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < overview.credit_costs[format].credits)}
+                disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))}
                 data-testid="creative-generate-btn"
                 className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 shadow-sm"
               >
@@ -897,13 +1039,16 @@ export default function CreativeAgent() {
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4" /> Generar {overview.credit_costs[format].label} (
-                    {overview.credit_costs[format].credits} cr.)
+                    <Sparkles className="w-4 h-4" /> Generar{' '}
+                    {format === 'reel_9_16' && !overview.worker_configured
+                      ? 'Portada + Guión Reel 9:16'
+                      : overview.credit_costs[format].label}{' '}
+                    ({effectiveCreditCost(format)} cr.)
                   </>
                 )}
               </button>
 
-              {!qEval.isUnlimited && qEval.remaining < overview.credit_costs[format].credits && (
+              {!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format) && (
                 <p className="text-[11px] font-semibold text-rose-600 text-center">
                   Créditos insuficientes este mes ({qEval.remaining} disponibles). Solicita recarga o ampliación de plan.
                 </p>
@@ -939,18 +1084,18 @@ export default function CreativeAgent() {
 
                     {/* Smart Destination Buttons (adapts to standalone vs Planning vs Meta!) */}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {previewUrls[safeSlideIdx] && (
+                      {activePreviewUrl && (
                         <button
                           type="button"
                           onClick={() =>
                             handleDownloadUrl(
-                              previewUrls[safeSlideIdx],
-                              `${selectedJob.format}_${safeSlideIdx + 1}.jpg`,
+                              activePreviewUrl,
+                              `${selectedJob.format}_${safeSlideIdx + 1}.${isVideoAsset ? 'mp4' : 'jpg'}`,
                             )
                           }
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5" /> Descargar HD
+                          <Download className="w-3.5 h-3.5" /> {isVideoAsset ? 'Descargar MP4' : 'Descargar HD'}
                         </button>
                       )}
                       {capabilities.hasPlanning && viewer.can_publish && (
@@ -978,12 +1123,22 @@ export default function CreativeAgent() {
                     {/* Visual frame */}
                     <div className="md:col-span-6 space-y-2">
                       {previewUrls.length > 0 ? (
-                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-                          <img
-                            src={previewUrls[safeSlideIdx]}
-                            alt={selectedJob.title}
-                            className="w-full h-auto object-contain max-h-[430px] mx-auto"
-                          />
+                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900/5">
+                          {isVideoAsset ? (
+                            <video
+                              src={activePreviewUrl}
+                              poster={selectedJob.thumbnail_url || undefined}
+                              controls
+                              playsInline
+                              className="w-full h-auto max-h-[430px] mx-auto bg-black"
+                            />
+                          ) : (
+                            <img
+                              src={activePreviewUrl}
+                              alt={selectedJob.title}
+                              className="w-full h-auto object-contain max-h-[430px] mx-auto"
+                            />
+                          )}
                           {previewUrls.length > 1 && (
                             <div className="absolute inset-x-2 bottom-2 flex items-center justify-between bg-slate-900/75 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-bold">
                               <button
@@ -1285,6 +1440,7 @@ export default function CreativeAgent() {
       {/* Brand Kit Editor Modal */}
       <BrandKitModal
         open={brandModalOpen}
+        companyId={overview.company.id}
         initial={editingKit}
         saving={savingKit}
         onClose={() => setBrandModalOpen(false)}

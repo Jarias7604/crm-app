@@ -482,9 +482,17 @@ export function sanitizeAndScoreCreativeBrief(
     return res.clean.slice(0, maxLen);
   };
 
-  const headline = cleanStr(raw.headline || brandKit.name, 58);
+  const cleanBrandName =
+    brandKit.name && brandKit.name.trim().toLowerCase() !== 'general'
+      ? brandKit.name.trim()
+      : 'Arias CRM';
+
+  const headline = cleanStr(raw.headline || cleanBrandName, 58);
   const subheadline = cleanStr(raw.subheadline || brandKit.tagline || '', 130);
-  const kicker = cleanStr(raw.kicker || brandKit.name.toUpperCase(), 32);
+  const kicker = cleanStr(
+    raw.kicker && raw.kicker.trim().toLowerCase() !== 'general' ? raw.kicker : cleanBrandName.toUpperCase(),
+    32,
+  );
   const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite su demostración', 42);
   const bullets = (Array.isArray(raw.bullets) ? raw.bullets : [])
     .map((b) => cleanStr(String(b), 52))
@@ -538,6 +546,7 @@ export function sanitizeAndScoreCreativeBrief(
     social_caption,
     hashtags: (Array.isArray(raw.hashtags) ? raw.hashtags : [])
       .map((h) => (String(h).startsWith('#') ? String(h) : `#${String(h)}`).replace(/\s+/g, ''))
+      .filter((h) => h.toLowerCase() !== '#general')
       .slice(0, 6),
     meta_ad_headline,
     meta_ad_primary_text,
@@ -610,7 +619,8 @@ export function buildFallbackCreativeBrief(
   format: CreativeFormat,
   brandKit: BrandKitLike,
 ): CreativeBriefPayload {
-  const brand = brandKit.name || 'Tu Marca';
+  const rawBrand = String(brandKit.name || '').trim();
+  const brand = !rawBrand || rawBrand.toLowerCase() === 'general' ? 'Arias CRM' : rawBrand;
   const cleanTopic = String(topic || 'Tome el control de su negocio').trim();
   const cta = brandKit.default_cta || 'Solicite su demostración';
   const addr = brandKit.audience_address || 'usted';

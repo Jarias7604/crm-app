@@ -57,70 +57,78 @@ async function generateAiBriefAndOptionalPhoto(params: {
   generateAiBackground?: boolean;
 }) {
   const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
-  let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, params.brandKit);
+  const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
+  const safeBrandName =
+    params.brandKit?.name && String(params.brandKit.name).trim().toLowerCase() !== 'general'
+      ? String(params.brandKit.name).trim()
+      : 'Arias CRM';
+  const safeKit = { ...params.brandKit, name: safeBrandName };
+
+  let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, safeKit);
   let llmTokens = 0;
   let estUsd = CREATIVE_CREDIT_COSTS[params.format].estUsd;
   let aiPowered = false;
 
+  const addr = safeKit.audience_address || 'usted';
+  const sysPrompt =
+    `Eres director creativo senior B2B para Centroamérica (El Salvador). ` +
+    `Responde ÚNICAMENTE con un objeto JSON válido sin markdown ni explicaciones. ` +
+    `Usa trato de "${addr}", español natural centroamericano (cero anglicismos innecesarios), ` +
+    `titulares cortos y contundentes (≤ 44 caracteres) para diseño limpio sin desbordes. ` +
+    `NUNCA uses la palabra "General" como nombre de marca, ni incluyas teléfonos reales, DUI, correos ni nombres de clientes privados.`;
+
+  const userPrompt = JSON.stringify({
+    marca: safeBrandName,
+    tagline: safeKit.tagline || '',
+    tono: safeKit.tone || 'corporativo',
+    cta_preferido: safeKit.default_cta || 'Solicite su demostración',
+    formato: params.format,
+    tema: params.topic,
+    objetivo: params.objective,
+    notas_adicionales: params.extraNotes || '',
+    esquema_requerido: {
+      headline: 'máx 44 caracteres, gancho comercial directo',
+      subheadline: 'máx 110 caracteres, beneficio concreto',
+      kicker: 'máx 26 caracteres en mayúsculas',
+      bullets: ['3 beneficios concretos máx 34 caracteres cada uno'],
+      cta: 'máx 32 caracteres',
+      social_caption: 'copy persuasivo listo para Facebook + Instagram con llamado a la acción',
+      hashtags: ['#Marca', '#ElSalvador', '#EmpresasSV', '#Productividad'],
+      meta_ad_headline: 'máx 38 caracteres',
+      meta_ad_primary_text: 'copy de conversión para Meta Ads',
+      layout_variant: 'hero_split | editorial_cards | showcase_dark',
+      ...(params.format === 'carousel_4_5'
+        ? {
+            slides: [
+              { slide_number: 1, kicker: '...', headline: '...', body: '...', highlight: '...' },
+              { slide_number: 2, kicker: '...', headline: '...', body: '...', highlight: '...' },
+              { slide_number: 3, kicker: '...', headline: '...', body: '...', highlight: '...' },
+              { slide_number: 4, kicker: '...', headline: '...', body: '...', highlight: '...' },
+            ],
+          }
+        : {}),
+      ...(params.format === 'reel_9_16'
+        ? {
+            reel_script: {
+              voice_locale: safeKit.voice_locale || 'es-GT-AndresNeural',
+              estimated_duration_s: 30,
+              hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 22 CHARS'],
+              scenes: [
+                { index: 1, narration: 'Pregunta gancho directa al empresario', visual_cue: 'Toma comercial vertical en movimiento' },
+                { index: 2, narration: 'Dolor operativo concreto', visual_cue: 'Escena de negocio con procesos manuales' },
+                { index: 3, narration: 'Solución con la marca', visual_cue: 'Tablet 3D limpia con módulos clave' },
+                { index: 4, narration: 'Beneficio medible', visual_cue: 'Equipo sonriendo con resultados' },
+                { index: 5, narration: 'CTA directo', visual_cue: 'Cierre de marca con logo oficial' },
+              ],
+            },
+          }
+        : {}),
+    },
+  });
+
+  // 1) Try OpenAI gpt-4o-mini first
   if (openAiKey) {
     try {
-      const addr = params.brandKit.audience_address || 'usted';
-      const sysPrompt =
-        `Eres director creativo senior B2B para Centroamérica (El Salvador). ` +
-        `Responde ÚNICAMENTE con un objeto JSON válido sin markdown. ` +
-        `Usa trato de "${addr}", español natural centroamericano (cero anglicismos innecesarios), ` +
-        `titulares cortos y contundentes (≤ 46 caracteres) para diseño limpio sin desbordes. ` +
-        `NUNCA incluyas números de teléfono reales, DUI, correos ni nombres de clientes privados.`;
-
-      const userPrompt = JSON.stringify({
-        marca: params.brandKit.name,
-        tagline: params.brandKit.tagline || '',
-        tono: params.brandKit.tone || 'corporativo',
-        cta_preferido: params.brandKit.default_cta || 'Solicite su demostración',
-        formato: params.format,
-        tema: params.topic,
-        objetivo: params.objective,
-        notas_adicionales: params.extraNotes || '',
-        esquema_requerido: {
-          headline: 'máx 46 caracteres',
-          subheadline: 'máx 115 caracteres',
-          kicker: 'máx 28 caracteres en mayúsculas',
-          bullets: ['3 beneficios cortos máx 42 caracteres cada uno'],
-          cta: 'máx 36 caracteres',
-          social_caption: 'copy listo para Facebook + Instagram con llamado a la acción',
-          hashtags: ['#Tag1', '#Tag2', '#Tag3', '#Tag4'],
-          meta_ad_headline: 'máx 38 caracteres',
-          meta_ad_primary_text: 'copy persuasivo para Meta Ads',
-          layout_variant: 'hero_split | editorial_cards | showcase_dark',
-          ...(params.format === 'carousel_4_5'
-            ? {
-                slides: [
-                  { slide_number: 1, kicker: '...', headline: '...', body: '...', highlight: '...' },
-                  { slide_number: 2, kicker: '...', headline: '...', body: '...', highlight: '...' },
-                  { slide_number: 3, kicker: '...', headline: '...', body: '...', highlight: '...' },
-                  { slide_number: 4, kicker: '...', headline: '...', body: '...', highlight: '...' },
-                ],
-              }
-            : {}),
-          ...(params.format === 'reel_9_16'
-            ? {
-                reel_script: {
-                  voice_locale: params.brandKit.voice_locale || 'es-GT-AndresNeural',
-                  estimated_duration_s: 30,
-                  hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 22 CHARS'],
-                  scenes: [
-                    { index: 1, narration: 'Pregunta gancho', visual_cue: 'Escena comercial 1' },
-                    { index: 2, narration: 'Dolor del negocio', visual_cue: 'Escena comercial 2' },
-                    { index: 3, narration: 'Solución con la marca', visual_cue: 'Demostración limpia' },
-                    { index: 4, narration: 'Beneficio medible', visual_cue: 'Equipo feliz / resultados' },
-                    { index: 5, narration: 'CTA directo', visual_cue: 'Cierre de marca' },
-                  ],
-                },
-              }
-            : {}),
-        },
-      });
-
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -137,7 +145,6 @@ async function generateAiBriefAndOptionalPhoto(params: {
           ],
         }),
       });
-
       if (res.ok) {
         const data = await res.json();
         const content = data?.choices?.[0]?.message?.content;
@@ -147,46 +154,80 @@ async function generateAiBriefAndOptionalPhoto(params: {
           brief = { ...brief, ...parsed };
           aiPowered = true;
         }
+      } else {
+        console.warn('[creative-agent-engine] OpenAI status:', res.status);
       }
     } catch (e) {
-      console.warn('[creative-agent-engine] OpenAI brief fallback:', e?.message || e);
+      console.warn('[creative-agent-engine] OpenAI brief error:', e?.message || e);
     }
+  }
 
-    // Optional clean commercial background photography (NO baked-in text so logo & typography stay crisp)
-    if (params.generateAiBackground && (params.format === 'flyer_4_5' || params.format === 'carousel_4_5')) {
-      try {
-        const bgPrompt =
-          `Editorial commercial photography for a Latin American business advertising campaign about "${params.topic}". ` +
-          `Warm natural lighting, modern clean environment, confident smiling Central American business owner or executive, ` +
-          `subtle color accent harmony with ${params.brandKit.primary_color || '#0176D3'}, generous clean negative space on the left for graphic overlay. ` +
-          `CRITICAL: ABSOLUTELY NO text, NO letters, NO numbers, NO watermarks, NO logos anywhere in the image.`;
-        const imgRes = await fetch('https://api.openai.com/v1/images/generations', {
+  // 2) Automatic Gemini 2.5 Flash fallback if OpenAI didn't succeed
+  if (!aiPowered && geminiKey) {
+    try {
+      const gRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${openAiKey}`,
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'gpt-image-1',
-            prompt: bgPrompt,
-            size: '1024x1536',
-            quality: 'medium',
+            contents: [{ role: 'user', parts: [{ text: `${sysPrompt}\n\nDatos de entrada:\n${userPrompt}` }] }],
+            generationConfig: {
+              temperature: 0.65,
+              responseMimeType: 'application/json',
+            },
           }),
-        });
-        if (imgRes.ok) {
-          const imgData = await imgRes.json();
-          const b64 = imgData?.data?.[0]?.b64_json;
-          const url = imgData?.data?.[0]?.url;
-          if (b64) {
-            brief.background_image_url = `data:image/png;base64,${b64}`;
-          } else if (url) {
-            brief.background_image_url = url;
-          }
-          estUsd = Number((estUsd + 0.04).toFixed(4));
+        },
+      );
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+        if (cleaned) {
+          const parsed = JSON.parse(cleaned);
+          brief = { ...brief, ...parsed };
+          llmTokens = Number(gData?.usageMetadata?.totalTokenCount) || 1200;
+          aiPowered = true;
         }
-      } catch (imgErr) {
-        console.warn('[creative-agent-engine] Optional AI background skipped:', imgErr?.message || imgErr);
+      } else {
+        console.warn('[creative-agent-engine] Gemini fallback status:', gRes.status);
       }
+    } catch (gErr) {
+      console.warn('[creative-agent-engine] Gemini fallback error:', gErr?.message || gErr);
+    }
+  }
+
+  // 3) Optional clean commercial background photography via gpt-image-1 (NO baked-in text)
+  if (openAiKey && params.generateAiBackground && (params.format === 'flyer_4_5' || params.format === 'carousel_4_5')) {
+    try {
+      const bgPrompt =
+        `Editorial commercial photography for a Latin American business advertising campaign about "${params.topic}". ` +
+        `Warm natural daylight, modern clean environment, confident smiling Central American business owner or executive on the right side, ` +
+        `generous clean light negative space on the left for graphic typography. ` +
+        `CRITICAL: ABSOLUTELY NO text, NO letters, NO numbers, NO watermarks, NO logos anywhere in the image.`;
+      const imgRes = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openAiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-image-1',
+          prompt: bgPrompt,
+          size: '1024x1536',
+          quality: 'medium',
+        }),
+      });
+      if (imgRes.ok) {
+        const imgData = await imgRes.json();
+        const b64 = imgData?.data?.[0]?.b64_json;
+        const url = imgData?.data?.[0]?.url;
+        if (b64) brief.background_image_url = `data:image/png;base64,${b64}`;
+        else if (url) brief.background_image_url = url;
+        estUsd = Number((estUsd + 0.04).toFixed(4));
+      }
+    } catch (imgErr) {
+      console.warn('[creative-agent-engine] Optional AI background skipped:', imgErr?.message || imgErr);
     }
   }
 
@@ -457,19 +498,70 @@ Deno.serve(async (req) => {
     ]);
 
     let brandKits = brandKitsRes.data || [];
-    // Auto-seed initial Brand Kit from company Branding if empty
+    const isGenericCompanyName = !company.name || company.name.trim().toLowerCase() === 'general';
+
+    // Upgrade any previously auto-seeded generic "General" kit into clean Arias CRM + ARIAS ERP kits
+    const staleGeneric = brandKits.find((k: any) => String(k.name || '').trim().toLowerCase() === 'general');
+    if (staleGeneric) {
+      await adminClient
+        .from('creative_agent_brand_kits')
+        .update({
+          name: 'Arias CRM',
+          slug: 'arias-crm',
+          is_default: false,
+          tagline: 'CRM B2B + WhatsApp IA + Social Planning',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', staleGeneric.id);
+      staleGeneric.name = 'Arias CRM';
+      staleGeneric.slug = 'arias-crm';
+      staleGeneric.is_default = false;
+    }
+
+    // For Arias Group home workspace (General / Super Admin), ensure official ARIAS ERP crimson Brand Kit exists
+    const hasErpKit = brandKits.some((k: any) => String(k.slug || '').includes('arias-erp'));
+    if (isGenericCompanyName && !hasErpKit) {
+      const erpSeed = {
+        company_id: targetCompanyId,
+        name: 'ARIAS ERP',
+        slug: 'arias-erp',
+        is_default: true,
+        primary_color: '#A71929',
+        secondary_color: '#24070B',
+        accent_color: '#FDF2F3',
+        surface_color: '#FAF8F8',
+        logo_url: company.logo_url || null,
+        logo_white_url: company.logo_url || null,
+        voice_locale: 'es-GT-AndresNeural',
+        tone: 'corporativo',
+        audience_address: 'usted',
+        tagline: 'Ventas, POS, inventario, compras, cuentas por cobrar y DTE Hacienda en una sola plataforma',
+        default_cta: 'Solicite su demostración',
+        privacy_guard_enabled: true,
+        created_by: userId,
+      };
+      const { data: createdErp } = await adminClient
+        .from('creative_agent_brand_kits')
+        .insert(erpSeed)
+        .select('*')
+        .single();
+      if (createdErp) brandKits = [createdErp, ...brandKits];
+    }
+
+    // Auto-seed initial Brand Kit for any other SaaS client tenant if still empty
     if (brandKits.length === 0) {
+      const cleanTenantName = isGenericCompanyName ? 'Arias CRM' : company.name;
       const seedKit = {
         company_id: targetCompanyId,
-        name: company.name || 'Mi Marca',
-        slug: slugify(company.name || 'mi-marca'),
+        name: cleanTenantName,
+        slug: slugify(cleanTenantName),
         is_default: true,
         primary_color: '#0176D3',
         secondary_color: '#032D60',
         accent_color: '#EEF5FC',
         surface_color: '#FFFFFF',
         logo_url: company.logo_url || null,
-        tagline: `Soluciones profesionales de ${company.name || 'nuestra empresa'}`,
+        tagline: `Soluciones profesionales de ${cleanTenantName}`,
         default_cta: 'Solicite su demostración',
         privacy_guard_enabled: true,
         created_by: userId,
@@ -708,6 +800,9 @@ Deno.serve(async (req) => {
     }
 
     const costSpec = CREATIVE_CREDIT_COSTS[format];
+    const workerUrlPrecheck = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
+    // Fair Phase-1 credit charge: while Phase-2 Remotion video worker isn't attached yet, Reel 9:16 charges 2 cr. (cover + script) instead of 10 cr.
+    const effectiveCredits = format === 'reel_9_16' && !workerUrlPrecheck ? 2 : costSpec.credits;
     const actionType = format === 'brief_copy' ? 'radar_brief' : format;
 
     // 1) Atomic server-side credit reservation BEFORE calling AI providers
@@ -715,9 +810,9 @@ Deno.serve(async (req) => {
       p_company_id: targetCompanyId,
       p_user_id: userId,
       p_action_type: actionType,
-      p_credits: costSpec.credits,
+      p_credits: effectiveCredits,
       p_llm_tokens: 0,
-      p_cost_usd: costSpec.estUsd,
+      p_cost_usd: format === 'reel_9_16' && !workerUrlPrecheck ? 0.05 : costSpec.estUsd,
       p_job_id: null,
       p_metadata: { topic: topic.slice(0, 120), format, trigger_source: triggerSource },
     });
@@ -773,7 +868,7 @@ Deno.serve(async (req) => {
           brief_payload: { ...brief, ai_powered: aiPowered },
           qa_score: qa.score,
           qa_report: qa,
-          credits_charged: costSpec.credits,
+          credits_charged: effectiveCredits,
           llm_tokens_used: llmTokens,
           estimated_cost_usd: estUsd,
         })
@@ -847,7 +942,7 @@ Deno.serve(async (req) => {
       await adminClient.rpc('refund_creative_agent_credits', {
         p_company_id: targetCompanyId,
         p_user_id: userId,
-        p_credits: costSpec.credits,
+        p_credits: effectiveCredits,
         p_job_id: null,
         p_reason: genErr?.message || 'generation_failed',
       });

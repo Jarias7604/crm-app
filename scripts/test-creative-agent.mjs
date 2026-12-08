@@ -259,3 +259,39 @@ test('9. Phase-2 Render Worker callback secret uses constant-time comparison and
   assert.equal(isValidWorkerSecret('abc', 'abd'), false);
   assert.equal(isValidWorkerSecret('super-secret-token-123', 'super-secret-token-123'), true);
 });
+
+test('10. Generic "General" workspace name is sanitized out of briefs and hashtags (#General never emitted)', async () => {
+  const { buildFallbackCreativeBrief, sanitizeAndScoreCreativeBrief } = await helpersPromise;
+  const genericKit = {
+    name: 'General',
+    primary_color: '#0176D3',
+    secondary_color: '#032D60',
+    privacy_guard_enabled: true,
+  };
+  const fallback = buildFallbackCreativeBrief('Control total de ventas', 'Leads B2B', 'flyer_4_5', genericKit);
+  fallback.hashtags.push('#General');
+  const { brief } = sanitizeAndScoreCreativeBrief(fallback, genericKit, 'flyer_4_5');
+
+  assert.equal(brief.kicker.toLowerCase().includes('general'), false);
+  assert.equal(brief.social_caption.includes('#General'), false);
+  assert.equal(brief.hashtags.some((h) => h.toLowerCase() === '#general'), false);
+});
+
+test('11. Curated commercial stock bank maps industry topics to local zero-CORS HD photos', async () => {
+  const { pickCommercialStockPhoto, CURATED_STOCK_BANK } = await loadTsModule(
+    'src/components/creative-agent/creativeCompositor.ts',
+  );
+  assert.equal(CURATED_STOCK_BANK.length, 8);
+  assert.equal(pickCommercialStockPhoto('Facturación electrónica DTE ante Hacienda'), '/creative-stock/accounting.jpg');
+  assert.equal(pickCommercialStockPhoto('Punto de venta ágil en tienda'), '/creative-stock/pos_retail.jpg');
+  assert.equal(pickCommercialStockPhoto('Control de inventario en ferretería y bodega'), '/creative-stock/warehouse.jpg');
+  assert.equal(pickCommercialStockPhoto('Restaurante y café sin caos en mesas'), '/creative-stock/restaurant.jpg');
+  assert.equal(pickCommercialStockPhoto('Farmacia con control de lotes'), '/creative-stock/pharmacy.jpg');
+  assert.equal(pickCommercialStockPhoto('Tema cualquiera', '', 'https://cdn.example.com/custom.jpg'), 'https://cdn.example.com/custom.jpg');
+
+  // Verify every stock file actually exists in public/creative-stock/
+  for (const item of CURATED_STOCK_BANK) {
+    const abs = path.resolve('public', item.src.replace(/^\//, ''));
+    assert.equal(fs.existsSync(abs), true, `Missing curated stock asset: ${abs}`);
+  }
+});
