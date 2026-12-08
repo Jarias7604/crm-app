@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthProvider';
 import { LayoutDashboard, Users, Calendar, Building, LogOut, ShieldCheck, FileText, Settings, ChevronDown, ChevronRight, Package, Layers, Building2, Megaphone, MessageSquare, CreditCard, ChevronLeft, Zap, Search, Bot, XCircle, Network, BarChart3, UserCircle, Headset, TicketIcon, AlertTriangle, UserCheck, BookOpen, PhoneCall, Sparkles, Brain, Target, Globe, Radio, Clock, Calculator, GraduationCap } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { brandingService } from '../services/branding';
 import { supabase } from '../services/supabase';
 import type { Company } from '../types';
@@ -1142,7 +1141,6 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
 
             {/* Footer */}
             <div className={cn("flex-shrink-0 flex border-t p-4 flex-col gap-3", theme.border, theme.headerBg)}>
-                {!isCollapsed && <LanguageSwitcher />}
                 <div
                     className={cn(
                         "flex items-center w-full rounded-xl transition-all hover:bg-red-500/10 cursor-pointer group/logout relative",

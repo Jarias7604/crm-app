@@ -218,7 +218,7 @@ const hdr = (code = 'SOP-COM-2026-17 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Experiencia SaaS · Idioma Nativo ES / EN y Blindaje Anti-Traductor / Versión 1.2</span>
+    <span>Experiencia SaaS · Idioma Nativo ES / EN y Blindaje Anti-Traductor / Versión 1.3</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -238,7 +238,7 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
       <div class="kicker" style="margin-top:12px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-17</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.2 · Motor Nativo ES / EN Insensible a Mayúsculas/Tildes + Encabezados Compuestos + Fechas Cortas + Cobertura Global CRM</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.3 · Selector Único ES / EN en Barra Superior (Sidebar Limpio) + Motor Global Insensible a Mayúsculas/Tildes</td></tr>
         <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Validado con 341 pruebas automatizadas, Invariante 17 y auditoría global de módulos)</td></tr>
         <tr><td class="kv-key">Idiomas nativos</td><td class="kv-val"><strong>Español (ES)</strong> por defecto · <strong>Inglés (EN)</strong> instantáneo en 1 clic sin recargar</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Todos los módulos de Arias CRM (Leads, Cotizaciones Pro, Facturación, Integraciones, Roles, Admin y Sidebar)</td></tr>
@@ -258,7 +258,7 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
 
       <div class="tip-box">
         <div class="tip-title">REGLA DE ORO PARA TODO EL EQUIPO Y CLIENTES SAAS</div>
-        <p class="body-p" style="margin-bottom:0;">Para usar Arias CRM en Inglés o Español utiliza <strong>siempre</strong> el interruptor oficial <strong>ES | EN</strong> en la barra superior (o al pie del menú izquierdo). <strong>Nunca</strong> actives el traductor automático de Google Chrome sobre <code>ariascrm.com</code>.</p>
+        <p class="body-p" style="margin-bottom:0;">Para usar Arias CRM en Inglés o Español utiliza <strong>siempre</strong> el interruptor oficial <strong>ES | EN</strong> en la esquina superior derecha de la barra principal. <strong>Nunca</strong> actives el traductor automático de Google Chrome sobre <code>ariascrm.com</code>.</p>
       </div>
     </div>
   </div>
@@ -358,10 +358,7 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
     <div class="shot-frame compact-68">
       <img src="${sLeadsEs}" alt="Lead Discovery en Español con selector ES activo" />
       <div class="callout-box" style="left:85.6%; top:1.7%; width:5.1%; height:3.2%;">
-        <span class="callout-tag side-left">1. Selector ES | EN en barra superior</span>
-      </div>
-      <div class="callout-box" style="left:1.0%; top:87.5%; width:15.6%; height:3.5%;">
-        <span class="callout-tag">O también aquí en el menú</span>
+        <span class="callout-tag side-left">1. Selector único ES | EN en barra superior</span>
       </div>
       <div class="callout-box" style="left:58.8%; top:38.8%; width:19.8%; height:55.2%;">
         <span class="callout-tag side-left">2. Estados y columnas en Español</span>
@@ -381,7 +378,7 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
     <div class="fig-cap" style="text-align:center;">Figura 2. Exactamente la misma pantalla al instante en <strong>Inglés (EN)</strong>: saludo, fecha, menú lateral, filtros, encabezados y badges traducidos con 0 errores de consola.</div>
 
     <div class="step-hdr"><span class="num">PASO A PASO (3 SEGUNDOS)</span></div>
-    <p class="body-p">1) Ubica el botón blanco/índigo <strong>ES | EN</strong> arriba a la derecha <strong>[1]</strong> (o abajo en el menú azul) → 2) Haz clic en <strong>EN [3]</strong> para pasar a Inglés al instante → 3) Para regresar a Español, simplemente haz clic de nuevo en <strong>ES</strong>. Tu elección queda guardada automáticamente para tus próximos ingresos.</p>
+    <p class="body-p">1) Ubica el botón blanco/índigo <strong>ES | EN</strong> en la esquina superior derecha <strong>[1]</strong> → 2) Haz clic en <strong>EN [3]</strong> para pasar a Inglés al instante → 3) Para regresar a Español, simplemente haz clic de nuevo en <strong>ES</strong>. Tu elección queda guardada automáticamente para tus próximos ingresos.</p>
   </div>
   ${ftr(3, TOTAL)}
 </section>
