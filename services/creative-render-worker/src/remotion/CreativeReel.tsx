@@ -1,0 +1,893 @@
+import React from 'react';
+import '@fontsource/plus-jakarta-sans/500.css';
+import '@fontsource/plus-jakarta-sans/600.css';
+import '@fontsource/plus-jakarta-sans/700.css';
+import '@fontsource/plus-jakarta-sans/800.css';
+import {
+  AbsoluteFill,
+  Img,
+  Sequence,
+  interpolate,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
+import type { ReelBrandKitProps, ReelCompositionProps, WordTiming } from './types';
+
+const FONT = '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+
+const norm = (s: string) =>
+  String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+const BrandRibbonSvg: React.FC<{ primary: string; secondary: string; drift?: number }> = ({
+  primary,
+  secondary,
+  drift = 0,
+}) => (
+  <svg
+    viewBox="0 0 1080 560"
+    style={{
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      width: 1080,
+      height: 560,
+      pointerEvents: 'none',
+      transform: `translateY(${drift * 8}px)`,
+    }}
+  >
+    <defs>
+      <linearGradient id="brandSwoosh" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor={primary} />
+        <stop offset="100%" stopColor={secondary} />
+      </linearGradient>
+    </defs>
+    <path d="M 560 0 C 740 120, 920 220, 1080 340 L 1080 0 Z" fill="url(#brandSwoosh)" opacity="0.94" />
+    <path d="M 690 0 C 830 84, 960 160, 1080 235 L 1080 0 Z" fill="#FFFFFF" opacity="0.14" />
+  </svg>
+);
+
+const BrandPill: React.FC<{ brand: ReelBrandKitProps; opacity: number; translateY?: number }> = ({
+  brand,
+  opacity,
+  translateY = 0,
+}) => {
+  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 60,
+        top: 90,
+        opacity,
+        transform: `translateY(${translateY}px)`,
+        background: 'rgba(255,255,255,0.96)',
+        borderRadius: 999,
+        padding: '16px 34px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 14,
+        boxShadow: '0 14px 36px rgba(15, 23, 42, 0.28)',
+        border: `2px solid ${brand.primary_color}26`,
+        maxWidth: 420,
+      }}
+    >
+      {brand.logo_data_url ? (
+        <Img
+          src={brand.logo_data_url}
+          style={{ height: 48, maxWidth: 270, objectFit: 'contain', display: 'block' }}
+        />
+      ) : (
+        <>
+          <div
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 999,
+              background: brand.primary_color,
+              color: '#FFFFFF',
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: 21,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {cleanName[0].toUpperCase()}
+          </div>
+          <span
+            style={{
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: 28,
+              letterSpacing: -0.5,
+              color: brand.secondary_color,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {cleanName.toUpperCase()}
+          </span>
+        </>
+      )}
+    </div>
+  );
+};
+
+const AnimatedTablet3D: React.FC<{
+  brand: ReelBrandKitProps;
+  localFrame: number;
+  fps: number;
+  durationFrames: number;
+  top?: number;
+}> = ({ brand, localFrame, fps, durationFrames, top = 500 }) => {
+  const enter = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 110 } });
+  const exit = interpolate(localFrame, [Math.max(10, durationFrames - 12), durationFrames], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const op = Math.min(enter, exit);
+  const floatY = Math.sin(localFrame / 18) * 6;
+  const cleanName = (brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias').slice(0, 14);
+  const bars = [0.42, 0.56, 0.50, 0.72, 0.64, 0.85, 0.96];
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 88,
+        right: 88,
+        top,
+        opacity: op,
+        transform: `translateY(${(1 - enter) * 80 + floatY}px) scale(${0.92 + 0.08 * enter}) rotate(-1.6deg)`,
+        borderRadius: 34,
+        background: '#181C24',
+        padding: 16,
+        boxShadow: '0 36px 80px rgba(10, 14, 24, 0.52)',
+      }}
+    >
+      <div
+        style={{
+          borderRadius: 22,
+          background: '#F8FAFC',
+          overflow: 'hidden',
+          display: 'flex',
+          height: 540,
+          fontFamily: FONT,
+        }}
+      >
+        {/* Dark Sidebar */}
+        <div
+          style={{
+            width: 226,
+            background: '#1F2430',
+            padding: '24px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ color: '#FFFFFF', fontWeight: 800, fontSize: 20, letterSpacing: 0.4, marginBottom: 8 }}>
+            {cleanName.toUpperCase()}
+          </div>
+          <div
+            style={{
+              background: brand.primary_color,
+              color: '#FFFFFF',
+              borderRadius: 10,
+              padding: '10px 14px',
+              fontSize: 16,
+              fontWeight: 700,
+            }}
+          >
+            Panel en vivo
+          </div>
+          {['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes'].map((lbl) => (
+            <div key={lbl} style={{ color: '#94A3B8', fontSize: 15, fontWeight: 600, padding: '6px 14px' }}>
+              {lbl}
+            </div>
+          ))}
+        </div>
+
+        {/* Main Content */}
+        <div style={{ flex: 1, padding: '24px 26px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ fontSize: 23, fontWeight: 800, color: '#0F172A' }}>Resumen Ejecutivo</div>
+            <div
+              style={{
+                background: '#DCFCE7',
+                color: '#15803D',
+                padding: '6px 14px',
+                borderRadius: 999,
+                fontSize: 14,
+                fontWeight: 800,
+              }}
+            >
+              En tiempo real
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 16 }}>
+            <div
+              style={{
+                flex: 1,
+                background: '#FFFFFF',
+                borderRadius: 16,
+                border: '1.5px solid #E2E8F0',
+                padding: '16px 18px',
+              }}
+            >
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>Ventas del día</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
+                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>$12,480</span>
+                <span style={{ fontSize: 16, fontWeight: 800, color: brand.primary_color }}>+18%</span>
+              </div>
+            </div>
+            <div
+              style={{
+                flex: 1,
+                background: '#FFFFFF',
+                borderRadius: 16,
+                border: '1.5px solid #E2E8F0',
+                padding: '16px 18px',
+              }}
+            >
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>Stock exacto</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
+                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>99.4%</span>
+                <span style={{ fontSize: 16, fontWeight: 800, color: '#059669' }}>Al día</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Animated Bar Chart */}
+          <div
+            style={{
+              flex: 1,
+              background: '#FFFFFF',
+              borderRadius: 16,
+              border: '1.5px solid #E2E8F0',
+              padding: '20px 22px',
+              display: 'flex',
+              alignItems: 'flex-end',
+              gap: 16,
+            }}
+          >
+            {bars.map((ratio, idx) => {
+              const grow = spring({
+                frame: Math.max(0, localFrame - 6 - idx * 3),
+                fps,
+                config: { damping: 14, stiffness: 120 },
+              });
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    flex: 1,
+                    height: `${Math.round(ratio * grow * 100)}%`,
+                    minHeight: 14,
+                    borderRadius: 10,
+                    background: idx >= bars.length - 2 ? brand.primary_color : `${brand.primary_color}58`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AnimatedBenefitPills: React.FC<{
+  bullets: string[];
+  primary: string;
+  localFrame: number;
+  fps: number;
+  durationFrames: number;
+}> = ({ bullets, primary, localFrame, fps, durationFrames }) => {
+  const exit = interpolate(localFrame, [Math.max(10, durationFrames - 10), durationFrames], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 72,
+        right: 72,
+        top: 560,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 24,
+        opacity: exit,
+      }}
+    >
+      {bullets.slice(0, 3).map((b, idx) => {
+        const s = spring({
+          frame: Math.max(0, localFrame - idx * 7),
+          fps,
+          config: { damping: 15, stiffness: 130 },
+        });
+        return (
+          <div
+            key={idx}
+            style={{
+              background: 'rgba(255,255,255,0.95)',
+              borderRadius: 28,
+              padding: '28px 34px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 24,
+              boxShadow: '0 20px 44px rgba(15, 23, 42, 0.28)',
+              borderLeft: `8px solid ${primary}`,
+              opacity: s,
+              transform: `translateX(${(1 - s) * -70}px)`,
+            }}
+          >
+            <div
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 999,
+                background: `${primary}1A`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: primary,
+                fontSize: 30,
+                fontWeight: 800,
+                flexShrink: 0,
+              }}
+            >
+              ✓
+            </div>
+            <div
+              style={{
+                fontFamily: FONT,
+                fontSize: 36,
+                fontWeight: 800,
+                color: '#0F172A',
+                lineHeight: 1.2,
+              }}
+            >
+              {b}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const KaraokeCaption: React.FC<{
+  words: WordTiming[];
+  currentTimeS: number;
+  primary: string;
+  secondary: string;
+}> = ({ words, currentTimeS, primary, secondary }) => {
+  if (!words.length) return null;
+
+  // Find active word index and show a clean 4-word window around it
+  let activeIdx = words.findIndex((w) => currentTimeS >= w.start - 0.06 && currentTimeS <= w.end + 0.14);
+  if (activeIdx < 0) {
+    activeIdx = words.findIndex((w) => w.start > currentTimeS) - 1;
+    if (activeIdx < 0) activeIdx = words.length - 1;
+  }
+
+  const chunkSize = 4;
+  const chunkStart = Math.floor(Math.max(0, activeIdx) / chunkSize) * chunkSize;
+  const visible = words.slice(chunkStart, chunkStart + chunkSize);
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 56,
+        right: 56,
+        bottom: 245,
+        display: 'flex',
+        justifyContent: 'center',
+      }}
+    >
+      <div
+        style={{
+          background: 'rgba(255,255,255,0.95)',
+          borderRadius: 30,
+          padding: '24px 38px',
+          boxShadow: '0 22px 54px rgba(10, 14, 24, 0.36)',
+          borderBottom: `6px solid ${primary}`,
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: '10px 16px',
+          maxWidth: 940,
+        }}
+      >
+        {visible.map((w, idx) => {
+          const isCurrent = chunkStart + idx === activeIdx;
+          return (
+            <span
+              key={`${w.start}-${idx}`}
+              style={{
+                fontFamily: FONT,
+                fontSize: 50,
+                fontWeight: 800,
+                lineHeight: 1.12,
+                letterSpacing: -0.8,
+                color: isCurrent ? primary : secondary,
+                transform: isCurrent ? 'scale(1.07)' : 'scale(1)',
+                display: 'inline-block',
+              }}
+            >
+              {w.text}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export const CreativeReel916: React.FC<ReelCompositionProps> = ({
+  brand,
+  kicker,
+  headline,
+  subheadline,
+  hookOverlay,
+  bullets,
+  cta,
+  keywords,
+  photoDataUrls,
+  timings,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const primary = brand.primary_color || '#A71929';
+  const secondary = brand.secondary_color || '#24070B';
+  const off = timings.offset ?? 0.25;
+  const narrTimeS = frame / fps - off;
+
+  const sents = timings.sentences || [];
+  const outroStartFrame = Math.min(
+    durationInFrames - Math.round(fps * 3.0),
+    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
+  );
+
+  // Subtle camera punch on keywords
+  let punch = 0;
+  for (const w of timings.words || []) {
+    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
+    const atF = Math.round((w.start + off) * fps) - 2;
+    const d = frame - atF;
+    if (d >= 0 && d < 20) {
+      punch += Math.sin((Math.min(d, 5) / 5) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 5) / 6);
+    }
+  }
+  punch = Math.min(punch, 1.0);
+
+  // Scene segments for background commercial photography
+  const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
+  const sceneSegments = sents.length > 0
+    ? sents.map((s, idx) => ({
+        from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
+        to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : outroStartFrame + 10,
+        photo: photos[idx % photos.length],
+        zoomIn: idx % 2 === 0,
+      }))
+    : [{ from: 0, to: outroStartFrame + 10, photo: photos[0], zoomIn: true }];
+
+  const hookEndFrame =
+    sents.length > 1
+      ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps))
+      : Math.round(fps * 4.0);
+
+  // Split the main middle span cleanly into Act A (3D Software Tablet) and Act B (3 Benefit Pills) for any 4-6 scene script
+  const middleSpan = Math.max(60, outroStartFrame - hookEndFrame);
+  const midSplit = hookEndFrame + Math.round(middleSpan * 0.56);
+  const tabletStart = hookEndFrame + 6;
+  const tabletEnd = midSplit;
+  const pillsStart = midSplit + 6;
+  const pillsEnd = outroStartFrame - 6;
+
+  const hookSpring = spring({ frame, fps, config: { damping: 14, stiffness: 115 } });
+  const hookFadeOut = interpolate(frame, [hookEndFrame - 10, hookEndFrame], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  const pillOp = Math.min(
+    interpolate(frame, [2, 16], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }),
+    interpolate(frame, [outroStartFrame - 8, outroStartFrame], [1, 0], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    }),
+  );
+
+  // Active sentence words for karaoke captions (from sentence 1 until outro)
+  const activeSent = sents.find(
+    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeS >= s.start - 0.1 && narrTimeS <= s.end + 0.25,
+  );
+  const activeSentWords = activeSent
+    ? (timings.words || []).filter((w) => w.s === activeSent.index)
+    : [];
+
+  const outroLocal = Math.max(0, frame - outroStartFrame);
+  const outroEnter = spring({ frame: outroLocal, fps, config: { damping: 15, stiffness: 100 } });
+  const outroFade = interpolate(frame, [outroStartFrame - 10, outroStartFrame + 6], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const ctaPulse = 1 + Math.sin(outroLocal / 8) * 0.022;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+      {/* 1. Background Commercial Photography with Smooth Crossfades & Keyword PunchZoom */}
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
+        {sceneSegments.map((seg, i) => {
+          const len = Math.max(15, seg.to - seg.from);
+          return (
+            <Sequence key={i} from={seg.from} durationInFrames={len}>
+              <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+            </Sequence>
+          );
+        })}
+        {/* Deep cinema contrast veil */}
+        <AbsoluteFill
+          style={{
+            background: `linear-gradient(180deg, ${secondary}C8 0%, ${secondary}66 36%, ${secondary}99 72%, ${secondary}EE 100%)`,
+          }}
+        />
+      </AbsoluteFill>
+
+      {/* 2. Top-Right Brand Ribbon + Top-Left Official Brand Pill */}
+      <div style={{ position: 'absolute', inset: 0, opacity: clamp01(pillOp) }}>
+        <BrandRibbonSvg primary={primary} secondary={secondary} drift={Math.sin(frame / 42)} />
+        <BrandPill brand={brand} opacity={clamp01(pillOp)} translateY={(1 - clamp01(pillOp)) * -14} />
+      </div>
+
+      {/* 3. Scene 0 Kinetic Hook Card */}
+      {frame < hookEndFrame + 6 && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 58,
+            right: 58,
+            top: 960,
+            opacity: clamp01(hookSpring * hookFadeOut),
+            transform: `scale(${0.88 + 0.12 * hookSpring})`,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              background: primary,
+              color: '#FFFFFF',
+              padding: '10px 28px',
+              borderRadius: 999,
+              fontSize: 24,
+              fontWeight: 800,
+              letterSpacing: 1.2,
+              textTransform: 'uppercase',
+              boxShadow: '0 10px 24px rgba(0,0,0,0.28)',
+            }}
+          >
+            {kicker.slice(0, 28)}
+          </div>
+          <div
+            style={{
+              width: '100%',
+              background: 'rgba(255,255,255,0.95)',
+              borderRadius: 38,
+              padding: '40px 44px',
+              borderTop: `8px solid ${primary}`,
+              boxShadow: '0 28px 66px rgba(10, 14, 24, 0.42)',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              style={{
+                fontSize: 66,
+                fontWeight: 800,
+                lineHeight: 1.08,
+                letterSpacing: -1.6,
+                color: secondary,
+                textTransform: 'uppercase',
+              }}
+            >
+              {hookOverlay[0] || headline.slice(0, 26)}
+            </div>
+            {hookOverlay[1] && (
+              <div
+                style={{
+                  fontSize: 66,
+                  fontWeight: 800,
+                  lineHeight: 1.08,
+                  letterSpacing: -1.6,
+                  color: primary,
+                  textTransform: 'uppercase',
+                  marginTop: 6,
+                }}
+              >
+                {hookOverlay[1]}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 4. Centerpiece Animated 3D Software Tablet Mockup */}
+      {tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4 && (
+        <AnimatedTablet3D
+          brand={brand}
+          localFrame={frame - tabletStart}
+          fps={fps}
+          durationFrames={tabletEnd - tabletStart}
+        />
+      )}
+
+      {/* 5. Animated Glassmorphic Benefit Pills */}
+      {pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4 && (
+        <AnimatedBenefitPills
+          bullets={bullets}
+          primary={primary}
+          localFrame={frame - pillsStart}
+          fps={fps}
+          durationFrames={pillsEnd - pillsStart}
+        />
+      )}
+
+      {/* 6. Karaoke Synchronized Subtitles */}
+      {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
+        <KaraokeCaption
+          words={activeSentWords}
+          currentTimeS={narrTimeS}
+          primary={primary}
+          secondary={secondary}
+        />
+      )}
+
+      {/* 7. Brand Corporate Outro Slate */}
+      {frame >= outroStartFrame - 10 && (
+        <AbsoluteFill
+          style={{
+            opacity: outroFade,
+            background: `radial-gradient(circle at 80% 15%, ${primary} 0%, ${secondary} 68%)`,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '0 76px',
+            textAlign: 'center',
+            gap: 34,
+          }}
+        >
+          <BrandRibbonSvg primary={primary} secondary={secondary} />
+
+          {/* Official Logo Badge */}
+          <div
+            style={{
+              background: 'rgba(255,255,255,0.97)',
+              borderRadius: 999,
+              padding: '24px 52px',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.38)',
+              transform: `scale(${0.86 + 0.14 * outroEnter})`,
+            }}
+          >
+            {brand.logo_data_url ? (
+              <Img src={brand.logo_data_url} style={{ height: 74, maxWidth: 380, objectFit: 'contain' }} />
+            ) : (
+              <span style={{ fontSize: 48, fontWeight: 800, color: primary, letterSpacing: -1 }}>
+                {(brand.name || 'ARIAS').toUpperCase()}
+              </span>
+            )}
+          </div>
+
+          <div
+            style={{
+              fontSize: 66,
+              fontWeight: 800,
+              lineHeight: 1.1,
+              color: '#FFFFFF',
+              letterSpacing: -1.5,
+              transform: `translateY(${(1 - outroEnter) * 28}px)`,
+            }}
+          >
+            {headline}
+          </div>
+
+          <div
+            style={{
+              fontSize: 32,
+              fontWeight: 600,
+              lineHeight: 1.35,
+              color: 'rgba(255,255,255,0.88)',
+              maxWidth: 840,
+            }}
+          >
+            {subheadline}
+          </div>
+
+          <div
+            style={{
+              marginTop: 14,
+              background: '#FFFFFF',
+              color: primary,
+              padding: '28px 64px',
+              borderRadius: 999,
+              fontSize: 36,
+              fontWeight: 800,
+              letterSpacing: 0.4,
+              textTransform: 'uppercase',
+              boxShadow: '0 22px 54px rgba(0,0,0,0.34)',
+              transform: `scale(${ctaPulse})`,
+            }}
+          >
+            {cta.slice(0, 30)} →
+          </div>
+
+          <div style={{ fontSize: 22, fontWeight: 600, color: 'rgba(255,255,255,0.6)', marginTop: 16 }}>
+            Imagen ilustrativa · Calidad profesional
+          </div>
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: boolean }> = ({
+  src,
+  len,
+  zoomIn,
+  first,
+}) => {
+  const f = useCurrentFrame();
+  const k = f / Math.max(1, len);
+  const scale = zoomIn ? 1.04 + 0.11 * k : 1.15 - 0.10 * k;
+  const tx = (zoomIn ? -1 : 1) * 18 * k;
+  const fadeIn = first ? 1 : interpolate(f, [0, 10], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const fadeOut = interpolate(f, [Math.max(10, len - 10), len], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  return (
+    <AbsoluteFill style={{ opacity: Math.min(fadeIn, fadeOut) }}>
+      {src && (
+        <Img
+          src={src}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            objectPosition: '50% 25%',
+            transform: `translateX(${tx}px) scale(${scale})`,
+          }}
+        />
+      )}
+    </AbsoluteFill>
+  );
+};
+
+export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
+  brand,
+  kicker,
+  headline,
+  subheadline,
+  hookOverlay,
+  cta,
+  photoDataUrls,
+}) => {
+  const primary = brand.primary_color || '#A71929';
+  const secondary = brand.secondary_color || '#24070B';
+  const heroPhoto = photoDataUrls[0] || '';
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+      {heroPhoto && (
+        <Img
+          src={heroPhoto}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 22%' }}
+        />
+      )}
+      <AbsoluteFill
+        style={{
+          background: `linear-gradient(180deg, ${secondary}CC 0%, ${secondary}70 34%, ${secondary}D9 70%, ${secondary}FA 100%)`,
+        }}
+      />
+      <BrandRibbonSvg primary={primary} secondary={secondary} />
+      <BrandPill brand={brand} opacity={1} />
+
+      <div style={{ position: 'absolute', left: 68, right: 68, top: 280 }}>
+        <div
+          style={{
+            display: 'inline-block',
+            background: primary,
+            color: '#FFFFFF',
+            padding: '10px 28px',
+            borderRadius: 999,
+            fontSize: 22,
+            fontWeight: 800,
+            letterSpacing: 1,
+            textTransform: 'uppercase',
+            marginBottom: 24,
+          }}
+        >
+          {kicker.slice(0, 28)}
+        </div>
+        <div
+          style={{
+            fontSize: 82,
+            fontWeight: 800,
+            lineHeight: 1.06,
+            letterSpacing: -2,
+            color: '#FFFFFF',
+            textTransform: 'uppercase',
+            textShadow: '0 8px 26px rgba(0,0,0,0.45)',
+          }}
+        >
+          {hookOverlay[0] || headline}
+        </div>
+        {hookOverlay[1] && (
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: 800,
+              lineHeight: 1.06,
+              letterSpacing: -2,
+              color: '#FCA5A5',
+              textTransform: 'uppercase',
+              textShadow: '0 8px 26px rgba(0,0,0,0.45)',
+            }}
+          >
+            {hookOverlay[1]}
+          </div>
+        )}
+      </div>
+
+      <AnimatedTablet3D brand={brand} localFrame={40} fps={30} durationFrames={900} top={740} />
+
+      <div
+        style={{
+          position: 'absolute',
+          left: 72,
+          right: 72,
+          bottom: 100,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 28,
+          textAlign: 'center',
+        }}
+      >
+        <div style={{ fontSize: 32, fontWeight: 600, color: '#E2E8F0', lineHeight: 1.32 }}>{subheadline}</div>
+        <div
+          style={{
+            background: primary,
+            color: '#FFFFFF',
+            padding: '26px 68px',
+            borderRadius: 999,
+            fontSize: 34,
+            fontWeight: 800,
+            textTransform: 'uppercase',
+            boxShadow: `0 18px 44px ${primary}77`,
+          }}
+        >
+          {cta.slice(0, 28)} →
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 600, color: '#94A3B8' }}>
+          Portada 9:16 HD · Imagen ilustrativa
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};

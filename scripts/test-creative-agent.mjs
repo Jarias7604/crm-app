@@ -295,3 +295,29 @@ test('11. Curated commercial stock bank maps industry topics to local zero-CORS 
     assert.equal(fs.existsSync(abs), true, `Missing curated stock asset: ${abs}`);
   }
 });
+
+test('12. Phase-2 Cloud Run Remotion Worker is isolated, authenticated with timingSafeEqual, and ships bundled stock assets', () => {
+  const workerDir = path.resolve('services/creative-render-worker');
+  const requiredFiles = [
+    'Dockerfile',
+    'package.json',
+    'tsconfig.json',
+    'tools/build_audio.py',
+    'src/server.ts',
+    'src/remotion/index.ts',
+    'src/remotion/Root.tsx',
+    'src/remotion/CreativeReel.tsx',
+    'src/remotion/types.ts',
+  ];
+  for (const rel of requiredFiles) {
+    assert.equal(fs.existsSync(path.join(workerDir, rel)), true, `Missing Phase-2 worker file: ${rel}`);
+  }
+  const serverSrc = fs.readFileSync(path.join(workerDir, 'src/server.ts'), 'utf8');
+  assert.equal(serverSrc.includes('timingSafeEqual'), true, 'Worker must verify secret in constant time');
+  assert.equal(serverSrc.includes("'/health'"), true, 'Worker must expose /health probe for Cloud Run');
+  assert.equal(serverSrc.includes("'/render-reel'"), true, 'Worker must expose /render-reel endpoint');
+  assert.equal(serverSrc.includes('webhook_render_complete'), true, 'Worker must notify creative-agent-engine callback');
+
+  const stockFiles = fs.readdirSync(path.join(workerDir, 'assets/stock')).filter((f) => f.endsWith('.jpg'));
+  assert.equal(stockFiles.length, 8, 'Worker must bundle all 8 curated commercial photos');
+});

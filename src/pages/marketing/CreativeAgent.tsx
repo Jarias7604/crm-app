@@ -177,6 +177,31 @@ export default function CreativeAgent() {
     loadOverview(false);
   }, [loadOverview]);
 
+  // Automatic 6-second live polling while Google Cloud Run is rendering a 9:16 MP4 Reel
+  const renderingJobId = selectedJob?.status === 'rendering_video' ? selectedJob.id : null;
+  useEffect(() => {
+    if (!renderingJobId) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
+        setOverview(res);
+        const updated = res.jobs.find((j) => j.id === renderingJobId);
+        if (updated) {
+          setSelectedJob(updated);
+          if (updated.status === 'ready') {
+            setSlideIdx(0);
+            toast.success('¡Tu Reel 9:16 HD con voz comercial y música ya está listo!');
+          } else if (updated.status === 'failed') {
+            toast.error('El render del video falló y tus créditos fueron reembolsados automáticamente.');
+          }
+        }
+      } catch {
+        // Silent retry next tick
+      }
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [renderingJobId, profile?.company_id]);
+
   const activeBrandKit = useMemo(
     () =>
       overview?.brand_kits.find((k) => k.id === selectedBrandKitId) ||
@@ -213,6 +238,7 @@ export default function CreativeAgent() {
         topic: topic.trim(),
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
+        customPhotoUrl: selectedStockPhoto || null,
         generateAiBackground: generateAiBg,
         triggerSource: sourceRec
           ? sourceRec.source === 'planning_gap'
@@ -236,26 +262,28 @@ export default function CreativeAgent() {
             customPhotoUrl: selectedStockPhoto || null,
           });
           setLocalPreviews(rendered);
-          // Persist HD rendered images to Supabase Storage for Planning / Meta / Re-download
-          const uploadedUrls: string[] = [];
-          for (const asset of rendered) {
-            const url = await creativeAgentService.uploadRenderedBlob(
-              overview.company.id,
-              finalJob.id,
-              asset.fileName,
-              asset.blob,
-            );
-            uploadedUrls.push(url);
-          }
-          if (uploadedUrls.length > 0) {
-            const upd = await creativeAgentService.updateJobAssets(
-              overview.company.id,
-              finalJob.id,
-              uploadedUrls,
-              uploadedUrls[0],
-            );
-            finalJob = upd.job;
-            setSelectedJob(finalJob);
+          // Only persist local JPEG output when the Phase-2 Cloud Run worker is NOT rendering the MP4 asynchronously
+          if (finalJob.status !== 'rendering_video') {
+            const uploadedUrls: string[] = [];
+            for (const asset of rendered) {
+              const url = await creativeAgentService.uploadRenderedBlob(
+                overview.company.id,
+                finalJob.id,
+                asset.fileName,
+                asset.blob,
+              );
+              uploadedUrls.push(url);
+            }
+            if (uploadedUrls.length > 0) {
+              const upd = await creativeAgentService.updateJobAssets(
+                overview.company.id,
+                finalJob.id,
+                uploadedUrls,
+                uploadedUrls[0],
+              );
+              finalJob = upd.job;
+              setSelectedJob(finalJob);
+            }
           }
         } catch (renderErr: any) {
           console.warn('[CreativeAgent] HD upload fallback to local preview:', renderErr?.message);
@@ -263,7 +291,9 @@ export default function CreativeAgent() {
       }
 
       toast.success(
-        `Pieza generada con QA ${res.qa.score}/100 (-${finalJob.credits_charged} créditos)`,
+        finalJob.status === 'rendering_video'
+          ? `Renderizando Reel 9:16 HD con voz y música en la nube (~45 s) (-${finalJob.credits_charged} cr.)`
+          : `Pieza generada con QA ${res.qa.score}/100 (-${finalJob.credits_charged} créditos)`,
       );
       setSourceRec(null);
       await loadOverview(true);
@@ -1169,18 +1199,42 @@ export default function CreativeAgent() {
                       )}
 
                       {selectedJob.format === 'reel_9_16' && (
-                        <div className="rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] p-3 text-[11px] text-[#032D60] flex items-start gap-2">
-                          <Film className="w-4 h-4 text-[#0176D3] shrink-0 mt-0.5" />
+                        <div
+                          className={`rounded-xl border p-3 text-[11px] flex items-start gap-2 ${
+                            selectedJob.status === 'rendering_video'
+                              ? 'bg-amber-50 border-amber-200 text-amber-900'
+                              : selectedJob.status === 'failed'
+                                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                : 'bg-[#EEF5FC] border-[#C6DEF7] text-[#032D60]'
+                          }`}
+                        >
+                          {selectedJob.status === 'rendering_video' ? (
+                            <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0 mt-0.5" />
+                          ) : (
+                            <Film className="w-4 h-4 text-[#0176D3] shrink-0 mt-0.5" />
+                          )}
                           <div>
                             <p className="font-bold">
-                              {overview.worker_configured
-                                ? 'Render Remotion HD conectado en nube'
-                                : 'Paquete Reel 9:16 listo (Portada HD + Guión cronometrado)'}
+                              {selectedJob.status === 'rendering_video'
+                                ? 'Renderizando video 9:16 HD en Google Cloud Run… (~45–60 s)'
+                                : selectedJob.status === 'failed'
+                                  ? 'Error en render de video (créditos reembolsados)'
+                                  : isVideoAsset
+                                    ? 'Video Reel 9:16 HD listo con voz comercial y música (-14 LUFS)'
+                                    : overview.worker_configured
+                                      ? 'Render Remotion HD conectado en nube'
+                                      : 'Paquete Reel 9:16 listo (Portada HD + Guión cronometrado)'}
                             </p>
-                            <p className="text-[10.5px] text-slate-600">
-                              {overview.worker_configured
-                                ? 'El video .mp4 con voz, música y SFX aparecerá aquí automáticamente al terminar.'
-                                : 'Portada 1080×1920 y guión comercial listos. Al conectar el Worker Remotion Cloud (Fase 2), el .mp4 se renderiza 100% solo.'}
+                            <p className="text-[10.5px] opacity-80">
+                              {selectedJob.status === 'rendering_video'
+                                ? 'Generando voz comercial centroamericana, subtítulos karaoke, música 118 BPM y tablet 3D. Esta vista se actualizará sola.'
+                                : selectedJob.status === 'failed'
+                                  ? selectedJob.error_message || 'Intenta generar nuevamente en unos segundos.'
+                                  : isVideoAsset
+                                    ? 'Puedes reproducirlo arriba, descargarlo en MP4 o enviarlo directo a Social Planning / Meta Ads ($0 extra).'
+                                    : overview.worker_configured
+                                      ? 'El video .mp4 con voz, música y SFX aparecerá aquí automáticamente al terminar.'
+                                      : 'Portada 1080×1920 y guión comercial listos. Al conectar el Worker Remotion Cloud (Fase 2), el .mp4 se renderiza 100% solo.'}
                             </p>
                           </div>
                         </div>

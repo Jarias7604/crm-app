@@ -880,34 +880,86 @@ Deno.serve(async (req) => {
       }
 
       if (format === 'reel_9_16' && workerUrl) {
-        try {
-          const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-creative-worker-secret': workerSecret,
-            },
-            body: JSON.stringify({
-              job_id: insertedJob.id,
-              company_id: targetCompanyId,
-              brand_kit: brandKit,
-              brief,
-              callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
-            }),
-          });
-          if (wRes.ok) {
-            const wData = await wRes.json();
-            workerJobId = String(wData?.worker_job_id || insertedJob.id);
-            jobStatus = 'rendering_video';
-            await adminClient
+        workerJobId = insertedJob.id;
+        jobStatus = 'rendering_video';
+        await adminClient
+          .from('creative_agent_jobs')
+          .update({ status: jobStatus, render_worker_job_id: workerJobId })
+          .eq('id', insertedJob.id);
+        insertedJob.status = jobStatus;
+        insertedJob.render_worker_job_id = workerJobId;
+
+        const dispatchPromise = (async () => {
+          try {
+            const ts = Date.now();
+            const mp4Path = `${targetCompanyId}/creative-agent/${insertedJob.id}/${ts}_reel_9_16_hd.mp4`;
+            const coverPath = `${targetCompanyId}/creative-agent/${insertedJob.id}/${ts}_reel_9_16_cover.jpg`;
+            const [mp4Sign, coverSign] = await Promise.all([
+              adminClient.storage.from('marketing_assets').createSignedUploadUrl(mp4Path),
+              adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath),
+            ]);
+            const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
+            const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
+
+            const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-creative-worker-secret': workerSecret,
+              },
+              body: JSON.stringify({
+                job_id: insertedJob.id,
+                company_id: targetCompanyId,
+                topic,
+                custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : null,
+                brand_kit: brandKit,
+                brief,
+                callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
+                upload_targets:
+                  mp4Sign.data?.signedUrl && coverSign.data?.signedUrl
+                    ? {
+                        mp4_signed_url: mp4Sign.data.signedUrl,
+                        mp4_public_url: mp4PublicUrl,
+                        cover_signed_url: coverSign.data.signedUrl,
+                        cover_public_url: coverPublicUrl,
+                      }
+                    : null,
+              }),
+            });
+            if (!wRes.ok) {
+              const errTxt = await wRes.text().catch(() => '');
+              throw new Error(`Render worker HTTP ${wRes.status}: ${errTxt.slice(0, 180)}`);
+            }
+          } catch (wErr: any) {
+            const msg = String(wErr?.message || wErr || 'render_worker_dispatch_failed').slice(0, 380);
+            console.error('[creative-agent-engine] Render worker failed:', msg);
+            // Guard against double-refund if worker already sent webhook_render_complete failure
+            const { data: curr } = await adminClient
               .from('creative_agent_jobs')
-              .update({ status: jobStatus, render_worker_job_id: workerJobId })
-              .eq('id', insertedJob.id);
-            insertedJob.status = jobStatus;
-            insertedJob.render_worker_job_id = workerJobId;
+              .select('status')
+              .eq('id', insertedJob.id)
+              .maybeSingle();
+            if (curr?.status === 'rendering_video') {
+              await adminClient
+                .from('creative_agent_jobs')
+                .update({ status: 'failed', error_message: msg, updated_at: new Date().toISOString() })
+                .eq('id', insertedJob.id);
+              await adminClient.rpc('refund_creative_agent_credits', {
+                p_company_id: targetCompanyId,
+                p_user_id: userId,
+                p_credits: effectiveCredits,
+                p_job_id: insertedJob.id,
+                p_reason: msg,
+              });
+            }
           }
-        } catch (wErr) {
-          console.warn('[creative-agent-engine] Render worker dispatch skipped:', wErr?.message || wErr);
+        })();
+
+        const edgeRt = (globalThis as any).EdgeRuntime;
+        if (edgeRt && typeof edgeRt.waitUntil === 'function') {
+          edgeRt.waitUntil(dispatchPromise);
+        } else {
+          dispatchPromise.catch(() => {});
         }
       }
 

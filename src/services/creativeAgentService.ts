@@ -282,6 +282,7 @@ export const creativeAgentService = {
     topic: string;
     objective: string;
     extraNotes?: string;
+    customPhotoUrl?: string | null;
     generateAiBackground?: boolean;
     triggerSource?: 'manual' | 'meta_recommendation' | 'planning_gap' | 'autopilot';
     sourceRecommendationKey?: string | null;
@@ -296,6 +297,7 @@ export const creativeAgentService = {
       topic: params.topic,
       objective: params.objective,
       extra_notes: params.extraNotes || '',
+      custom_photo_url: params.customPhotoUrl || null,
       generate_ai_background: Boolean(params.generateAiBackground),
       trigger_source: params.triggerSource || 'manual',
       source_recommendation_key: params.sourceRecommendationKey || null,
