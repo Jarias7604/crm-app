@@ -12,6 +12,7 @@ import {
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
   EST_REAL_COST_PER_CLOUD_REEL_USD,
+  alignScenesToContinuousWords,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
@@ -645,6 +646,13 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   tagline?: string;
   tone?: string;
 }): Promise<{
+  continuousVoice: {
+    audio_b64: string;
+    provider: string;
+    voice: string;
+    sentences: Array<{ index: number; text: string; start: number; end: number }>;
+    words: Array<{ s: number; text: string; start: number; end: number }>;
+  } | null;
   preSynthesizedScenes: Array<{
     index: number;
     text: string;
@@ -653,6 +661,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   }>;
   musicMood: string;
   voiceProvider: string;
+  nativeEdgeVoice: string;
 }> {
   const profile = resolveCommercialVoiceProfile({
     voiceLocale: params.voiceLocale,
@@ -661,19 +670,21 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     tagline: params.tagline,
     tone: params.tone,
   });
-  const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
+  const falKey = Deno.env.get('FAL_API_KEY') || '';
   const groqKey = Deno.env.get('GROQ_API_KEY') || '';
-  if (!openAiKey || !params.scenes.length) {
-    return { preSynthesizedScenes: [], musicMood: profile.musicMood, voiceProvider: 'edge_tts_fallback' };
-  }
+  const cleanScenes = (params.scenes || [])
+    .map((sc, i) => ({ index: sc.index || i + 1, narration: String(sc.narration || '').replace(/\s+/g, ' ').trim() }))
+    .filter((sc) => sc.narration.length > 0);
 
-  const toSpokenEs = (txt: string) =>
-    String(txt || '')
-      .replace(/\bERP\b/g, 'e erre pe')
-      .replace(/\bCRM\b/g, 'ce erre eme')
-      .replace(/\bDTE\b/g, 'de te e')
-      .replace(/\bPOS\b/g, 'punto de venta')
-      .replace(/\bSaaS\b/gi, 'sas');
+  if (!cleanScenes.length) {
+    return {
+      continuousVoice: null,
+      preSynthesizedScenes: [],
+      musicMood: profile.musicMood,
+      voiceProvider: 'edge_tts_native',
+      nativeEdgeVoice: profile.nativeEdgeVoice,
+    };
+  }
 
   const uint8ToBase64 = (bytes: Uint8Array) => {
     let bin = '';
@@ -684,93 +695,101 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     return btoa(bin);
   };
 
-  const results = await Promise.all(
-    params.scenes.map(async (sc, idx) => {
-      const cleanText = String(sc.narration || '').trim();
-      if (!cleanText) return null;
-      try {
-        const ttsRes = await fetch('https://api.openai.com/v1/audio/speech', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${openAiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: 'gpt-4o-mini-tts',
-            voice: profile.openaiVoice,
-            input: toSpokenEs(cleanText),
-            instructions: profile.instructions,
-            response_format: 'mp3',
-            speed: profile.speed,
-          }),
-        });
-        if (!ttsRes.ok) {
-          console.warn('[creative-agent-engine] gpt-4o-mini-tts status:', ttsRes.status);
-          return null;
-        }
-        const mp3Bytes = new Uint8Array(await ttsRes.arrayBuffer());
-        if (mp3Bytes.byteLength < 1000) return null;
+  // Tier 1 (Agency Commercial Gold Standard): Real ElevenLabs Multilingual v2 via FAL_API_KEY in ONE continuous flowing take!
+  // Zero English-robot accent, zero awkward pauses between scenes, exact studio warmth matching agency Reels (~$0.03/Reel).
+  if (falKey) {
+    try {
+      const fullScript = cleanScenes.map((s) => s.narration).join(' ');
+      const falRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/multilingual-v2', {
+        method: 'POST',
+        headers: {
+          Authorization: `Key ${falKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          text: fullScript,
+          voice: profile.elevenLabsVoice,
+          stability: 0.46,
+          similarity_boost: 0.78,
+          style: 0.26,
+          speed: profile.speed,
+        }),
+      });
 
-        // Exact millisecond word timestamps via Groq whisper-large-v3-turbo (~0.25s, ultra-cheap)
-        let words: Array<{ text: string; start: number; end: number }> | undefined;
-        if (groqKey) {
-          try {
-            const fd = new FormData();
-            fd.append('file', new Blob([mp3Bytes], { type: 'audio/mpeg' }), `scene_${idx}.mp3`);
-            fd.append('model', 'whisper-large-v3-turbo');
-            fd.append('language', 'es');
-            fd.append('response_format', 'verbose_json');
-            fd.append('timestamp_granularities[]', 'word');
-            const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${groqKey}` },
-              body: fd,
-            });
-            if (wRes.ok) {
-              const wData = await wRes.json();
-              if (Array.isArray(wData?.words) && wData.words.length > 0) {
-                words = wData.words
-                  .map((w: any) => ({
-                    text: String(w.word || '').trim(),
-                    start: Number(w.start) || 0,
-                    end: Number(w.end) || 0,
-                  }))
-                  .filter((w: any) => w.text.length > 0);
+      if (falRes.ok) {
+        const falData = await falRes.json();
+        const audioUrl = falData?.audio?.url || falData?.data?.audio?.url;
+        if (audioUrl && String(audioUrl).startsWith('https://')) {
+          const mp3Res = await fetch(audioUrl);
+          if (mp3Res.ok) {
+            const mp3Bytes = new Uint8Array(await mp3Res.arrayBuffer());
+            if (mp3Bytes.byteLength > 4000) {
+              // Exact millisecond word + sentence timestamps via Groq whisper-large-v3-turbo (~0.35s)
+              let whisperWords: Array<{ text: string; start: number; end: number }> = [];
+              let whisperDur = 0;
+              if (groqKey) {
+                try {
+                  const fd = new FormData();
+                  fd.append('file', new Blob([mp3Bytes], { type: 'audio/mpeg' }), 'reel_voice.mp3');
+                  fd.append('model', 'whisper-large-v3-turbo');
+                  fd.append('language', 'es');
+                  fd.append('response_format', 'verbose_json');
+                  fd.append('timestamp_granularities[]', 'word');
+                  const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${groqKey}` },
+                    body: fd,
+                  });
+                  if (wRes.ok) {
+                    const wData = await wRes.json();
+                    whisperDur = Number(wData?.duration) || 0;
+                    if (Array.isArray(wData?.words) && wData.words.length > 0) {
+                      whisperWords = wData.words
+                        .map((w: any) => ({
+                          text: String(w.word || '').trim(),
+                          start: Number(w.start) || 0,
+                          end: Number(w.end) || 0,
+                        }))
+                        .filter((w: any) => w.text.length > 0);
+                    }
+                  }
+                } catch (wErr: any) {
+                  console.warn('[creative-agent-engine] Groq continuous align warning:', wErr?.message || wErr);
+                }
               }
+
+              const aligned = alignScenesToContinuousWords(cleanScenes, whisperWords, whisperDur);
+              return {
+                continuousVoice: {
+                  audio_b64: uint8ToBase64(mp3Bytes),
+                  provider: 'elevenlabs_fal',
+                  voice: profile.elevenLabsVoice,
+                  sentences: aligned.sentences,
+                  words: aligned.words,
+                },
+                preSynthesizedScenes: [],
+                musicMood: profile.musicMood,
+                voiceProvider: `elevenlabs_fal:${profile.elevenLabsVoice}`,
+                nativeEdgeVoice: profile.nativeEdgeVoice,
+              };
             }
-          } catch {
-            // Worker falls back cleanly to exact proportional word alignment using ffprobe duration
           }
         }
-
-        return {
-          index: sc.index || idx + 1,
-          text: cleanText,
-          audio_b64: uint8ToBase64(mp3Bytes),
-          ...(words ? { words } : {}),
-        };
-      } catch (e: any) {
-        console.warn('[creative-agent-engine] TTS scene failed:', e?.message || e);
-        return null;
+      } else {
+        console.warn('[creative-agent-engine] fal ElevenLabs status:', falRes.status, (await falRes.text().catch(() => '')).slice(0, 140));
       }
-    }),
-  );
-
-  const valid = results.filter(Boolean) as Array<{
-    index: number;
-    text: string;
-    audio_b64: string;
-    words?: Array<{ text: string; start: number; end: number }>;
-  }>;
-
-  if (valid.length < params.scenes.length) {
-    // Only use pre-synthesized audio if all scenes succeeded cleanly; otherwise Cloud Run edge-tts guarantees continuity
-    return { preSynthesizedScenes: [], musicMood: profile.musicMood, voiceProvider: 'edge_tts_fallback' };
+    } catch (e: any) {
+      console.warn('[creative-agent-engine] fal ElevenLabs error:', e?.message || e);
+    }
   }
+
+  // Tier 2 (Zero-gringo Native Latin American Spanish Backup): Cloud Run native edge-tts (NEVER robotic OpenAI Spanish TTS)
   return {
-    preSynthesizedScenes: valid,
+    continuousVoice: null,
+    preSynthesizedScenes: [],
     musicMood: profile.musicMood,
-    voiceProvider: `openai_gpt4o_mini_tts:${profile.openaiVoice}`,
+    voiceProvider: 'edge_tts_native',
+    nativeEdgeVoice: profile.nativeEdgeVoice,
   };
 }
 
@@ -1537,7 +1556,9 @@ Deno.serve(async (req) => {
                 meta_signals: metaSignals || '',
                 music_mood: voiceSynth.musicMood,
                 reel_style: reelStyle,
+                continuous_voice: voiceSynth.continuousVoice,
                 pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
+                native_edge_voice: voiceSynth.nativeEdgeVoice,
                 brand_kit: brandKit,
                 brief,
                 callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,

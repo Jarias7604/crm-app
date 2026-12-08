@@ -580,3 +580,65 @@ test('19. Anti-OOM & Anti-Gibberish hardening: unwraps nested LLM JSON, keeps ze
   const { brief: clean } = sanitizeAndScoreCreativeBrief(fb, kit, 'reel_9_16');
   assert.equal(clean.reel_script.estimated_duration_s <= 26, true);
 });
+
+test('20. Studio Agency v2.5 uses continuous ElevenLabs voice alignment (zero robotic OpenAI Spanish TTS), audited human B-roll, and crisp pure-white logo', async () => {
+  const { resolveCommercialVoiceProfile, alignScenesToContinuousWords } = await helpersPromise;
+
+  const prof = resolveCommercialVoiceProfile({
+    voiceLocale: 'es-GT-AndresNeural',
+    topic: 'Control de inventario y ventas ERP',
+    brandName: 'ARIAS ERP',
+  });
+  assert.equal(prof.elevenLabsVoice, 'Brian');
+  assert.equal(prof.nativeEdgeVoice, 'es-MX-JorgeNeural');
+
+  const aligned = alignScenesToContinuousWords(
+    [
+      { index: 1, narration: 'En tu próxima demo pregunta esto.' },
+      { index: 2, narration: '¿Cómo consulto mis ventas en vivo?' },
+      { index: 3, narration: 'Agenda una demo de Arias ERP hoy.' },
+    ],
+    [
+      { text: 'En', start: 0.0, end: 0.2 },
+      { text: 'tu', start: 0.2, end: 0.35 },
+      { text: 'próxima', start: 0.35, end: 0.75 },
+      { text: 'demo', start: 0.75, end: 1.1 },
+      { text: 'pregunta', start: 1.1, end: 1.55 },
+      { text: 'esto', start: 1.55, end: 1.9 },
+      { text: 'Cómo', start: 2.1, end: 2.4 },
+      { text: 'consulto', start: 2.4, end: 2.9 },
+      { text: 'mis', start: 2.9, end: 3.1 },
+      { text: 'ventas', start: 3.1, end: 3.5 },
+      { text: 'en', start: 3.5, end: 3.65 },
+      { text: 'vivo', start: 3.65, end: 4.05 },
+      { text: 'Agenda', start: 4.3, end: 4.7 },
+      { text: 'una', start: 4.7, end: 4.9 },
+      { text: 'demo', start: 4.9, end: 5.2 },
+      { text: 'de', start: 5.2, end: 5.35 },
+      { text: 'Arias', start: 5.35, end: 5.75 },
+      { text: 'ERP', start: 5.75, end: 6.2 },
+      { text: 'hoy', start: 6.2, end: 6.6 },
+    ],
+    6.8,
+  );
+  assert.equal(aligned.sentences.length, 3);
+  assert.equal(aligned.sentences[0].start, 0);
+  assert.equal(aligned.sentences[1].start, 2.1);
+  assert.equal(aligned.sentences[2].start, 4.3);
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes('fal-ai/elevenlabs/tts/multilingual-v2'), true, 'Must use real ElevenLabs continuous voice via FAL_API_KEY');
+  assert.equal(engineSrc.includes('gpt-4o-mini-tts'), false, 'Must NEVER regress to robotic Spanish gpt-4o-mini-tts');
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('47005-720.mp4'), false, 'Cheap dollar-bill clip 47005 must remain permanently removed');
+  assert.equal(srvSrc.includes('continuous_voice'), true);
+
+  const pySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
+  assert.equal(pySrc.includes('continuous_voice'), true);
+  assert.equal(pySrc.includes('silenceremove'), true);
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('liftAccentForDarkVideo'), true);
+  assert.equal(reelSrc.includes('brightness(0) invert(1)'), true);
+});

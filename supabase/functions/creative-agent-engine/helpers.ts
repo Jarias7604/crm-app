@@ -1003,6 +1003,8 @@ export function buildDynamicPortraitPrompt(params: {
 
 export interface CommercialVoiceProfile {
   openaiVoice: 'ash' | 'onyx' | 'echo' | 'coral' | 'nova';
+  elevenLabsVoice: 'Brian' | 'Chris' | 'Roger' | 'Aria' | 'Laura';
+  nativeEdgeVoice: 'es-MX-JorgeNeural' | 'es-CO-GonzaloNeural' | 'es-SV-RodrigoNeural' | 'es-GT-AndresNeural' | 'es-MX-DaliaNeural';
   instructions: string;
   musicMood: 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
   speed: number;
@@ -1022,16 +1024,29 @@ export function resolveCommercialVoiceProfile(params: {
   const isRetailOrFood = /tienda|restaur|cafe|café|cocina|comida|boutique|panader|reposter/.test(hay);
 
   let openaiVoice: CommercialVoiceProfile['openaiVoice'] = 'ash';
-  if (loc.includes('marta') || loc.includes('lorena') || loc.includes('dalia') || loc.includes('coral')) {
+  let elevenLabsVoice: CommercialVoiceProfile['elevenLabsVoice'] = 'Brian';
+  let nativeEdgeVoice: CommercialVoiceProfile['nativeEdgeVoice'] = 'es-MX-JorgeNeural';
+
+  if (loc.includes('marta') || loc.includes('lorena') || loc.includes('coral')) {
     openaiVoice = 'coral';
-  } else if (loc.includes('paloma') || loc.includes('ava') || loc.includes('nova')) {
+    elevenLabsVoice = 'Aria';
+    nativeEdgeVoice = 'es-MX-DaliaNeural';
+  } else if (loc.includes('dalia') || loc.includes('paloma') || loc.includes('ava') || loc.includes('nova')) {
     openaiVoice = 'nova';
+    elevenLabsVoice = 'Laura';
+    nativeEdgeVoice = 'es-MX-DaliaNeural';
   } else if (loc.includes('jorge') || loc.includes('onyx')) {
     openaiVoice = 'onyx';
+    elevenLabsVoice = 'Roger';
+    nativeEdgeVoice = 'es-CO-GonzaloNeural';
   } else if (loc.includes('rodrigo') || loc.includes('echo')) {
     openaiVoice = 'echo';
+    elevenLabsVoice = 'Chris';
+    nativeEdgeVoice = 'es-SV-RodrigoNeural';
   } else {
     openaiVoice = 'ash';
+    elevenLabsVoice = 'Brian';
+    nativeEdgeVoice = 'es-MX-JorgeNeural';
   }
 
   const musicMood: CommercialVoiceProfile['musicMood'] = isChurchOrCommunity
@@ -1054,8 +1069,132 @@ export function resolveCommercialVoiceProfile(params: {
 
   return {
     openaiVoice,
+    elevenLabsVoice,
+    nativeEdgeVoice,
     instructions,
     musicMood,
-    speed: isChurchOrCommunity ? 1.02 : 1.06,
+    speed: isChurchOrCommunity ? 1.02 : 1.05,
   };
+}
+
+export function alignScenesToContinuousWords(
+  scenes: Array<{ index?: number; narration: string }>,
+  whisperWords: Array<{ text: string; start: number; end: number }>,
+  totalDurationS: number,
+): {
+  sentences: Array<{ index: number; text: string; start: number; end: number }>;
+  words: Array<{ s: number; text: string; start: number; end: number }>;
+} {
+  const cleanScenes = scenes
+    .map((sc, i) => ({ index: i, text: String(sc?.narration || '').replace(/\s+/g, ' ').trim() }))
+    .filter((s) => s.text.length > 0);
+  if (cleanScenes.length === 0) return { sentences: [], words: [] };
+
+  const normTok = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+
+  const sceneTokens = cleanScenes.map((s) => s.text.split(/\s+/).filter(Boolean));
+  const totalWordCount = Math.max(1, sceneTokens.reduce((acc, t) => acc + t.length, 0));
+  const dur = Math.max(
+    4,
+    Number(totalDurationS) ||
+      (whisperWords.length > 0 ? Number(whisperWords[whisperWords.length - 1].end) || 16 : 16),
+  );
+
+  // If no Whisper words returned, fall back smoothly to proportional timing by character weight
+  if (!Array.isArray(whisperWords) || whisperWords.length < cleanScenes.length) {
+    const totalChars = Math.max(1, cleanScenes.reduce((acc, s) => acc + s.text.length, 0));
+    let cursor = 0;
+    const sentences: Array<{ index: number; text: string; start: number; end: number }> = [];
+    const words: Array<{ s: number; text: string; start: number; end: number }> = [];
+    cleanScenes.forEach((sc, idx) => {
+      const span = (sc.text.length / totalChars) * dur;
+      const st = cursor;
+      const en = idx === cleanScenes.length - 1 ? dur : cursor + span;
+      sentences.push({ index: idx, text: sc.text, start: Number(st.toFixed(4)), end: Number(en.toFixed(4)) });
+      const toks = sceneTokens[idx];
+      const step = (en - st) / Math.max(1, toks.length);
+      toks.forEach((tk, wi) => {
+        words.push({
+          s: idx,
+          text: tk,
+          start: Number((st + wi * step).toFixed(4)),
+          end: Number((st + (wi + 1) * step).toFixed(4)),
+        });
+      });
+      cursor = en;
+    });
+    return { sentences, words };
+  }
+
+  // Monotonic token-boundary matching against Whisper word timings
+  const wNorms = whisperWords.map((w) => normTok(w.text));
+  const startWordIndices: number[] = [0];
+  let cursorIdx = 0;
+  let wordsSoFar = 0;
+
+  for (let sIdx = 0; sIdx < cleanScenes.length - 1; sIdx++) {
+    wordsSoFar += sceneTokens[sIdx].length;
+    const expectedIdx = Math.min(
+      whisperWords.length - (cleanScenes.length - 1 - sIdx),
+      Math.max(cursorIdx + 1, Math.round((wordsSoFar / totalWordCount) * whisperWords.length)),
+    );
+    const nextFirst = normTok(sceneTokens[sIdx + 1][0] || '');
+    const nextSecond = normTok(sceneTokens[sIdx + 1][1] || '');
+
+    let bestIdx = expectedIdx;
+    let bestScore = -1;
+    const lo = Math.max(cursorIdx + 1, expectedIdx - 4);
+    const hi = Math.min(whisperWords.length - (cleanScenes.length - 1 - sIdx), expectedIdx + 4);
+
+    for (let cand = lo; cand <= hi; cand++) {
+      let score = 0;
+      if (nextFirst && wNorms[cand] === nextFirst) score += 3;
+      else if (nextFirst && nextFirst.length >= 3 && wNorms[cand].startsWith(nextFirst.slice(0, 3))) score += 1.5;
+      if (nextSecond && cand + 1 < whisperWords.length && wNorms[cand + 1] === nextSecond) score += 2;
+      // Prefer candidates closer to expected position on ties
+      score -= Math.abs(cand - expectedIdx) * 0.15;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = cand;
+      }
+    }
+    startWordIndices.push(bestIdx);
+    cursorIdx = bestIdx;
+  }
+
+  const sentences: Array<{ index: number; text: string; start: number; end: number }> = [];
+  const words: Array<{ s: number; text: string; start: number; end: number }> = [];
+
+  for (let sIdx = 0; sIdx < cleanScenes.length; sIdx++) {
+    const wStart = startWordIndices[sIdx];
+    const wEnd = sIdx + 1 < cleanScenes.length ? startWordIndices[sIdx + 1] : whisperWords.length;
+    const slice = whisperWords.slice(wStart, Math.max(wStart + 1, wEnd));
+    const st = sIdx === 0 ? Math.max(0, Number(slice[0]?.start) || 0) : Math.max(0, Number(slice[0]?.start) || 0);
+    const en =
+      sIdx === cleanScenes.length - 1
+        ? Math.max(st + 0.5, dur, Number(slice[slice.length - 1]?.end) || dur)
+        : Math.max(st + 0.35, Number(whisperWords[wEnd]?.start) || Number(slice[slice.length - 1]?.end) || st + 1.5);
+
+    sentences.push({
+      index: sIdx,
+      text: cleanScenes[sIdx].text,
+      start: Number(st.toFixed(4)),
+      end: Number(en.toFixed(4)),
+    });
+    for (const w of slice) {
+      words.push({
+        s: sIdx,
+        text: w.text,
+        start: Number((Number(w.start) || st).toFixed(4)),
+        end: Number((Number(w.end) || (Number(w.start) || st) + 0.15).toFixed(4)),
+      });
+    }
+  }
+
+  return { sentences, words };
 }

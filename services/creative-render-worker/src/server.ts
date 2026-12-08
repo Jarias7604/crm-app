@@ -36,7 +36,8 @@ const STOCK_BANK = [
   { file: 'sales_team.jpg', keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'equipo'] },
 ];
 
-// Verified commercial-free zero-attribution HD moving-people Mixkit clips across SaaS industries
+// 100% Visually-Audited commercial HD moving-people Mixkit pools (ZERO dollar bills, ZERO wall AC units, ZERO cheap clickbait!)
+// Ordered deliberately: [0]=Warm Human Hero Hook, [1..3]=Atmospheric Dynamic B-roll for Middle Glass Cards, [4]=Warm Human CTA!
 const VERIFIED_COMMERCIAL_VIDEO_POOL: Record<string, string[]> = {
   church: [
     'https://assets.mixkit.co/videos/12489/12489-720.mp4',
@@ -54,37 +55,40 @@ const VERIFIED_COMMERCIAL_VIDEO_POOL: Record<string, string[]> = {
   ],
   restaurant: [
     'https://assets.mixkit.co/videos/15875/15875-720.mp4',
+    'https://assets.mixkit.co/videos/41856/41856-720.mp4',
     'https://assets.mixkit.co/videos/4672/4672-720.mp4',
     'https://assets.mixkit.co/videos/6513/6513-720.mp4',
-    'https://assets.mixkit.co/videos/41856/41856-720.mp4',
+    'https://assets.mixkit.co/videos/48714/48714-720.mp4',
   ],
   warehouse: [
+    'https://assets.mixkit.co/videos/41198/41198-720.mp4',
     'https://assets.mixkit.co/videos/4705/4705-720.mp4',
     'https://assets.mixkit.co/videos/42137/42137-720.mp4',
-    'https://assets.mixkit.co/videos/23010/23010-720.mp4',
-    'https://assets.mixkit.co/videos/41198/41198-720.mp4',
+    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
+    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
   ],
   retail: [
-    'https://assets.mixkit.co/videos/15901/15901-720.mp4',
+    'https://assets.mixkit.co/videos/48714/48714-720.mp4',
     'https://assets.mixkit.co/videos/5407/5407-720.mp4',
+    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
     'https://assets.mixkit.co/videos/41856/41856-720.mp4',
-    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
-    'https://assets.mixkit.co/videos/23387/23387-720.mp4',
+    'https://assets.mixkit.co/videos/15901/15901-720.mp4',
   ],
   accounting: [
-    'https://assets.mixkit.co/videos/48976/48976-720.mp4',
-    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
     'https://assets.mixkit.co/videos/41198/41198-720.mp4',
+    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
+    'https://assets.mixkit.co/videos/45923/45923-720.mp4',
     'https://assets.mixkit.co/videos/4809/4809-720.mp4',
     'https://assets.mixkit.co/videos/4876/4876-720.mp4',
   ],
   business: [
-    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
     'https://assets.mixkit.co/videos/41198/41198-720.mp4',
+    'https://assets.mixkit.co/videos/4705/4705-720.mp4',
+    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
     'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/23387/23387-720.mp4',
-    'https://assets.mixkit.co/videos/47005/47005-720.mp4',
-    'https://assets.mixkit.co/videos/45922/45922-720.mp4',
+    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
+    'https://assets.mixkit.co/videos/42137/42137-720.mp4',
+    'https://assets.mixkit.co/videos/22961/22961-720.mp4',
   ],
 };
 
@@ -146,13 +150,19 @@ async function resolveMovingVideoClips(params: {
     new Set((params.videoTags || []).map((t) => String(t || '').toLowerCase().replace(/[^a-z-]/g, '').trim()).filter((t) => t.length >= 3)),
   ).slice(0, 4);
 
-  // 1. Live dynamic multi-industry Mixkit commercial search (in parallel)
-  const discoveredLists = await Promise.all(cleanTags.map((t) => discoverMixkitClipsByTag(t)));
+  // 1. Prioritize 100% visually-audited cinema clips FIRST (guarantees ZERO dollar-bill/clickbait clips!);
+  //    rotate middle B-roll while keeping warm human hero shots on opening & closing scenes!
+  const curatedPool = pickIndustryFallbackVideoPool(params.topicText);
+  const globalBackup = VERIFIED_COMMERCIAL_VIDEO_POOL.business;
+  const nicheOnlyTags = cleanTags.filter(
+    (t) => !['office', 'business', 'software', 'teamwork', 'meeting', 'store', 'warehouse', 'smiling', 'corporate'].includes(t),
+  );
+  const discoveredLists = nicheOnlyTags.length > 0
+    ? await Promise.all(nicheOnlyTags.slice(0, 2).map((t) => discoverMixkitClipsByTag(t)))
+    : [];
   const discovered = shuffleArray(Array.from(new Set(discoveredLists.flat())));
-  const fallbackPool = shuffleArray(pickIndustryFallbackVideoPool(params.topicText));
-  const globalBackup = shuffleArray(VERIFIED_COMMERCIAL_VIDEO_POOL.business);
 
-  const candidates = Array.from(new Set([...discovered, ...fallbackPool, ...globalBackup])).slice(0, 10);
+  const candidates = Array.from(new Set([...curatedPool, ...globalBackup, ...discovered])).slice(0, 10);
   const localUrls: string[] = [];
 
   // 2. Download & normalize into crisp 720x1280 9:16 30fps muted H.264 clips for blazing-fast Remotion <OffthreadVideo>
@@ -371,7 +381,9 @@ export async function renderReelJob(body: any): Promise<{
     audioInputPath,
     JSON.stringify({
       voice_locale: voiceLocale,
+      native_edge_voice: String(body.native_edge_voice || ''),
       scenes: rawScenes,
+      continuous_voice: body.continuous_voice || null,
       pre_synthesized_scenes: Array.isArray(body.pre_synthesized_scenes) ? body.pre_synthesized_scenes : [],
       music_mood: String(body.music_mood || 'corporate_pop'),
       keywords,
@@ -554,9 +566,10 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '2.4.0',
+    version: '2.5.0',
     moving_video_engine: true,
     commercial_audio_engine: true,
+    elevenlabs_continuous_engine: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
 });

@@ -34,6 +34,7 @@ ALLOWED_VOICES = {
     "es-GT-AndresNeural",
     "es-SV-RodrigoNeural",
     "es-SV-LorenaNeural",
+    "es-CO-GonzaloNeural",
     "es-MX-DaliaNeural",
     "es-MX-JorgeNeural",
     "es-US-AlonsoNeural",
@@ -327,12 +328,12 @@ def prepare_studio_sfx(timings: dict, dur: float, off: float, out_wav: str) -> b
     events = []
     sents = timings.get("sentences") or []
     for idx, s in enumerate(sents[1:], start=1):
-        t_cut = max(0.05, float(s["start"]) + off - 0.28)
-        events.append((w1 if idx % 2 == 1 else (w2 if os.path.exists(w2) else w1), t_cut, -13.0))
-        # Subtle crisp UI bubble-pop when middle frosted-glass cards pop in
+        t_cut = max(0.05, float(s["start"]) + off - 0.24)
+        events.append((w1 if idx % 2 == 1 else (w2 if os.path.exists(w2) else w1), t_cut, -7.5))
+        # Crisp modern glass-card pop when middle cards enter
         if idx < len(sents) - 1:
-            t_pop = max(0.05, float(s["start"]) + off - 0.04)
-            events.append((p1 if idx % 2 == 1 else (p2 if os.path.exists(p2) else p1), t_pop, -16.0))
+            t_pop = max(0.05, float(s["start"]) + off - 0.03)
+            events.append((p1 if idx % 2 == 1 else (p2 if os.path.exists(p2) else p1), t_pop, -9.5))
 
     if not events:
         subprocess.run(
@@ -364,110 +365,135 @@ async def main():
     os.makedirs(out_dir, exist_ok=True)
 
     cfg = json.load(open(input_json, encoding="utf-8"))
-    voice = str(cfg.get("voice_locale") or "es-GT-AndresNeural").strip()
+    voice = str(cfg.get("native_edge_voice") or cfg.get("voice_locale") or "es-MX-JorgeNeural").strip()
     if voice not in ALLOWED_VOICES:
-        voice = "es-GT-AndresNeural"
+        voice = "es-MX-JorgeNeural"
 
     scenes = cfg.get("scenes") or []
+    continuous = cfg.get("continuous_voice") or None
+    use_continuous = isinstance(continuous, dict) and bool(continuous.get("audio_b64"))
     pre_scenes = cfg.get("pre_synthesized_scenes") or []
-    use_presynth = isinstance(pre_scenes, list) and len(pre_scenes) > 0
-    if not scenes and not use_presynth:
+    use_presynth = (not use_continuous) and isinstance(pre_scenes, list) and len(pre_scenes) > 0
+    if not scenes and not use_presynth and not use_continuous:
         raise ValueError("No scenes provided for voiceover synthesis")
 
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
     music_mood = str(cfg.get("music_mood") or "corporate_pop").strip()
     off = 0.22
-    tail = 1.65
-    gap_s = 0.22
-
-    concat_list = []
-    sentences_out = []
-    words_out = []
-    t_cursor = 0.0
-
-    source_items = pre_scenes if use_presynth else scenes
-    for idx, sc in enumerate(source_items):
-        text = str(sc.get("text") if use_presynth else sc.get("narration") or "").strip()
-        if not text:
-            continue
-        mp3_path = os.path.join(out_dir, f"seg_{idx}.mp3")
-        wav_path = os.path.join(out_dir, f"seg_{idx}.wav")
-
-        bw = []
-        if use_presynth and sc.get("audio_b64"):
-            with open(mp3_path, "wb") as f:
-                f.write(base64.b64decode(sc["audio_b64"]))
-            subprocess.run(
-                [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
-                check=True,
-            )
-            seg_dur = probe_duration(wav_path)
-            raw_words = sc.get("words") or []
-            if isinstance(raw_words, list) and len(raw_words) > 0:
-                for rw in raw_words:
-                    wt = str(rw.get("text") or "").strip()
-                    ws = max(0.0, float(rw.get("start") or 0.0))
-                    we = max(ws + 0.06, float(rw.get("end") or (ws + 0.18)))
-                    if wt:
-                        bw.append({"text": wt, "offset": ws, "duration": we - ws})
-            if not bw:
-                tokens = [tok for tok in text.split() if tok.strip()]
-                step = seg_dur / max(1, len(tokens))
-                bw = [{"text": tok, "offset": wi * step, "duration": step * 0.9} for wi, tok in enumerate(tokens)]
-        else:
-            rate = "+5%" if idx == 0 else "+3%"
-            pitch = "+1Hz" if idx == 0 else "+0Hz"
-            bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
-            subprocess.run(
-                [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
-                check=True,
-            )
-            seg_dur = probe_duration(wav_path)
-
-        sentences_out.append({
-            "index": idx,
-            "text": text,
-            "start": round(t_cursor, 4),
-            "end": round(t_cursor + seg_dur, 4),
-        })
-        for w in bw:
-            words_out.append({
-                "s": idx,
-                "text": w["text"],
-                "start": round(t_cursor + w["offset"], 4),
-                "end": round(t_cursor + w["offset"] + w["duration"], 4),
-            })
-
-        concat_list.append(wav_path)
-        t_cursor += seg_dur
-
-        if idx < len(source_items) - 1:
-            gap_wav = os.path.join(out_dir, f"gap_{idx}.wav")
-            subprocess.run(
-                [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", str(gap_s), "-c:a", "pcm_s16le", gap_wav],
-                check=True,
-            )
-            concat_list.append(gap_wav)
-            t_cursor += gap_s
-
-    list_txt = os.path.join(out_dir, "concat.txt")
-    with open(list_txt, "w", encoding="utf-8") as lf:
-        for p in concat_list:
-            safe_p = p.replace("\\", "/").replace("'", "'\\''")
-            lf.write(f"file '{safe_p}'\n")
+    tail = 1.50
+    gap_s = 0.14
 
     voz_wav = os.path.join(out_dir, "voz.wav")
-    subprocess.run(
-        [FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list_txt, "-c:a", "pcm_s16le", voz_wav],
-        check=True,
-    )
+    sentences_out = []
+    words_out = []
+    voice_engine_label = "edge_tts"
 
-    total_voice_dur = probe_duration(voz_wav)
+    if use_continuous:
+        raw_mp3 = os.path.join(out_dir, "continuous_voice.mp3")
+        with open(raw_mp3, "wb") as f:
+            f.write(base64.b64decode(continuous["audio_b64"]))
+        subprocess.run(
+            [FFMPEG, "-y", "-v", "error", "-i", raw_mp3, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", voz_wav],
+            check=True,
+        )
+        total_voice_dur = probe_duration(voz_wav)
+        sentences_out = continuous.get("sentences") or []
+        words_out = continuous.get("words") or []
+        # Re-anchor final sentence end to exact ffprobe audio duration so card never cuts early
+        if sentences_out:
+            sentences_out[-1]["end"] = round(max(float(sentences_out[-1].get("end") or 0), total_voice_dur), 4)
+        voice_engine_label = str(continuous.get("provider") or "elevenlabs_fal")
+    else:
+        concat_list = []
+        t_cursor = 0.0
+        source_items = pre_scenes if use_presynth else scenes
+        voice_engine_label = "pre_synthesized" if use_presynth else "edge_tts"
+        for idx, sc in enumerate(source_items):
+            text = str(sc.get("text") if use_presynth else sc.get("narration") or "").strip()
+            if not text:
+                continue
+            mp3_path = os.path.join(out_dir, f"seg_{idx}.mp3")
+            wav_path = os.path.join(out_dir, f"seg_{idx}.wav")
+
+            bw = []
+            if use_presynth and sc.get("audio_b64"):
+                with open(mp3_path, "wb") as f:
+                    f.write(base64.b64decode(sc["audio_b64"]))
+                subprocess.run(
+                    [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
+                    check=True,
+                )
+                seg_dur = probe_duration(wav_path)
+                raw_words = sc.get("words") or []
+                if isinstance(raw_words, list) and len(raw_words) > 0:
+                    for rw in raw_words:
+                        wt = str(rw.get("text") or "").strip()
+                        ws = max(0.0, float(rw.get("start") or 0.0))
+                        we = max(ws + 0.06, float(rw.get("end") or (ws + 0.18)))
+                        if wt:
+                            bw.append({"text": wt, "offset": ws, "duration": we - ws})
+                if not bw:
+                    tokens = [tok for tok in text.split() if tok.strip()]
+                    step = seg_dur / max(1, len(tokens))
+                    bw = [{"text": tok, "offset": wi * step, "duration": step * 0.9} for wi, tok in enumerate(tokens)]
+            else:
+                rate = "+8%" if idx == 0 else "+7%"
+                pitch = "+0Hz"
+                bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
+                # Trim dead trailing silence from edge-tts so sentences flow naturally without robotic gaps
+                subprocess.run(
+                    [
+                        FFMPEG, "-y", "-v", "error", "-i", mp3_path,
+                        "-af", "silenceremove=start_periods=1:start_threshold=-45dB:detection=peak,areverse,silenceremove=start_periods=1:start_threshold=-42dB:detection=peak,areverse",
+                        "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path,
+                    ],
+                    check=True,
+                )
+                seg_dur = probe_duration(wav_path)
+
+            sentences_out.append({
+                "index": idx,
+                "text": text,
+                "start": round(t_cursor, 4),
+                "end": round(t_cursor + seg_dur, 4),
+            })
+            for w in bw:
+                words_out.append({
+                    "s": idx,
+                    "text": w["text"],
+                    "start": round(t_cursor + w["offset"], 4),
+                    "end": round(t_cursor + w["offset"] + w["duration"], 4),
+                })
+
+            concat_list.append(wav_path)
+            t_cursor += seg_dur
+
+            if idx < len(source_items) - 1:
+                gap_wav = os.path.join(out_dir, f"gap_{idx}.wav")
+                subprocess.run(
+                    [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", str(gap_s), "-c:a", "pcm_s16le", gap_wav],
+                    check=True,
+                )
+                concat_list.append(gap_wav)
+                t_cursor += gap_s
+
+        list_txt = os.path.join(out_dir, "concat.txt")
+        with open(list_txt, "w", encoding="utf-8") as lf:
+            for p in concat_list:
+                safe_p = p.replace("\\", "/").replace("'", "'\\''")
+                lf.write(f"file '{safe_p}'\n")
+
+        subprocess.run(
+            [FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list_txt, "-c:a", "pcm_s16le", voz_wav],
+            check=True,
+        )
+        total_voice_dur = probe_duration(voz_wav)
+
     total_dur = round((total_voice_dur + off + tail) * 30.0) / 30.0
     end_s = (sentences_out[-1]["start"] + off - 0.25) if sentences_out else max(2.0, total_dur - 3.5)
 
     timings = {
-        "voice": "openai_gpt4o_mini_tts" if use_presynth else voice,
+        "voice": voice_engine_label if use_continuous else voice,
         "offset": off,
         "tail": tail,
         "voice_duration": round(total_voice_dur, 4),
@@ -494,19 +520,18 @@ async def main():
 
     delay_ms = int(off * 1000)
     fade_st = max(0.5, total_dur - 1.4)
-    # Broadcast radio/agency mastering chain (-14 LUFS, tight LRA ~3.5 LU, warm close-mic presence + silky sidechain ducking)
+    # Silky warm agency broadcast mix (-14 LUFS, smooth musical ducking, zero metallic harshness)
     fc = (
         f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=75,"
-        f"equalizer=f=160:t=q:w=1.1:g=3.2,"
-        f"equalizer=f=3200:t=q:w=1.2:g=3.5,"
-        f"equalizer=f=8500:t=q:w=1.4:g=1.8,"
-        f"acompressor=threshold=-20dB:ratio=4.0:attack=3:release=95:makeup=3.0,"
+        f"equalizer=f=145:t=q:w=1.2:g=2.2,"
+        f"equalizer=f=2600:t=q:w=1.6:g=1.0,"
+        f"acompressor=threshold=-18dB:ratio=2.8:attack=5:release=110:makeup=1.8,"
         f"adelay={delay_ms}|{delay_ms},apad,atrim=0:{total_dur},asplit=2[v][vsc];"
-        f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=-14.5dB,apad,atrim=0:{total_dur},afade=t=out:st={fade_st}:d=1.4[m];"
-        f"[m][vsc]sidechaincompress=threshold=0.025:ratio=5.5:attack=22:release=420[md];"
+        f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=-10.5dB,apad,atrim=0:{total_dur},afade=t=out:st={fade_st}:d=1.4[m];"
+        f"[m][vsc]sidechaincompress=threshold=0.035:ratio=2.8:attack=25:release=320[md];"
         f"[2:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{total_dur}[fx];"
         f"[v][md][fx]amix=inputs=3:duration=first:normalize=0[mix];"
-        f"[mix]loudnorm=I=-14:TP=-1.5:LRA=6:linear=true,aresample=48000,alimiter=limit=0.82:level=false:attack=2:release=45[out]"
+        f"[mix]loudnorm=I=-14:TP=-1.5:LRA=6:linear=true,aresample=48000,alimiter=limit=0.84:level=false:attack=2:release=45[out]"
     )
     subprocess.run(
         [FFMPEG, "-y", "-v", "error", "-i", voz_wav, "-i", music_wav, "-i", sfx_wav,
@@ -518,7 +543,7 @@ async def main():
         "timings_path": timings_path,
         "mix_wav": mix_wav,
         "total_duration": total_dur,
-        "voice_engine": "openai_gpt4o_mini_tts" if use_presynth else "edge_tts",
+        "voice_engine": voice_engine_label,
         "studio_music": used_studio_music,
         "studio_sfx": used_studio_sfx,
     }))

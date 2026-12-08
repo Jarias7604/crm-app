@@ -26,6 +26,21 @@ const norm = (s: string) =>
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+function liftAccentForDarkVideo(hex: string): string {
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return '#F43F5E';
+  let r = parseInt(m[1], 16);
+  let g = parseInt(m[2], 16);
+  let b = parseInt(m[3], 16);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  if (lum >= 0.42) return hex;
+  // Brighten dark brand colors (e.g. #A71929 crimson) so highlight words POP brightly over dark video footage
+  r = Math.min(255, Math.round(r + (255 - r) * 0.48));
+  g = Math.min(255, Math.round(g + (255 - g) * 0.22));
+  b = Math.min(255, Math.round(b + (255 - b) * 0.25));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
 const BrandRibbonSvg: React.FC<{ primary: string; secondary: string; drift?: number }> = ({
   primary,
   secondary,
@@ -503,15 +518,23 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   punch = Math.min(punch, 0.85);
 
   const sceneSegments = sents.length > 0
-    ? sents.map((s, idx) => ({
-        idx,
-        text: s.text,
-        from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
-        to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : durationInFrames,
-        video: videos.length > 0 ? videos[idx % videos.length] : null,
-        photo: photos[idx % photos.length],
-        zoomIn: idx % 2 === 0,
-      }))
+    ? sents.map((s, idx) => {
+        const isFinalScene = sents.length > 1 && idx === sents.length - 1;
+        const pickedVideo = videos.length === 0
+          ? null
+          : isFinalScene && videos.length >= 4
+            ? videos[videos.length - 1]
+            : videos[idx % videos.length];
+        return {
+          idx,
+          text: s.text,
+          from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
+          to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : durationInFrames,
+          video: pickedVideo,
+          photo: photos[idx % photos.length],
+          zoomIn: idx % 2 === 0,
+        };
+      })
     : [{ idx: 0, text: headline, from: 0, to: durationInFrames, video: videos[0] || null, photo: photos[0], zoomIn: true }];
 
   const activeSegIdx = Math.max(
@@ -574,7 +597,9 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
     });
   };
 
+  const hasNativeWhiteLogo = Boolean(brand.logo_white_data_url);
   const logoSrc = brand.logo_white_data_url || brand.logo_data_url;
+  const darkBgAccent = liftAccentForDarkVideo(primary);
 
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
@@ -595,12 +620,12 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         {/* Light top & bottom cinema edge vignette ONLY — faces & center stay 100% vivid HD! */}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, rgba(10,12,18,0.48) 0%, rgba(10,12,18,0) 18%, rgba(10,12,18,0) 60%, rgba(10,12,18,0.68) 100%)`,
+            background: `linear-gradient(180deg, rgba(10,12,18,0.54) 0%, rgba(10,12,18,0) 20%, rgba(10,12,18,0) 58%, rgba(10,12,18,0.74) 100%)`,
           }}
         />
       </AbsoluteFill>
 
-      {/* 2. Top-Center Floating Translucent Official White Brand Logo (exact agency Reel signature!) */}
+      {/* 2. Top-Center Floating Pure-White Official Brand Logo (auto-inverted if only colored logo exists!) */}
       <div
         style={{
           position: 'absolute',
@@ -616,7 +641,13 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         {logoSrc ? (
           <Img
             src={logoSrc}
-            style={{ height: 64, maxWidth: 360, objectFit: 'contain', opacity: 0.94 }}
+            style={{
+              height: 68,
+              maxWidth: 380,
+              objectFit: 'contain',
+              opacity: 0.96,
+              ...(hasNativeWhiteLogo ? {} : { filter: 'brightness(0) invert(1)' }),
+            }}
           />
         ) : (
           <div
@@ -624,7 +655,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
               fontSize: 42,
               fontWeight: 800,
               letterSpacing: 3,
-              color: 'rgba(255,255,255,0.95)',
+              color: 'rgba(255,255,255,0.96)',
               textTransform: 'uppercase',
             }}
           >
@@ -633,7 +664,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         )}
       </div>
 
-      {/* 3. Scene 0 Hook — Giant Bold Lower-Left 2-Tone Typography directly over full-bleed bright moving footage */}
+      {/* 3. Scene 0 Hook — Giant Bold Lower-Left 2-Tone Typography directly over full-bleed warm human footage */}
       {isFirst && (
         <div
           style={{
@@ -643,18 +674,18 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
             bottom: 350,
             opacity: cardOp,
             transform: `translateY(${(1 - cardEnter) * 32}px)`,
-            fontSize: activeSeg.text.length > 42 ? 72 : 84,
+            fontSize: activeSeg.text.length > 42 ? 74 : 88,
             fontWeight: 800,
-            lineHeight: 1.04,
-            letterSpacing: -2,
-            textShadow: '0 8px 28px rgba(0,0,0,0.58)',
+            lineHeight: 1.03,
+            letterSpacing: -2.2,
+            textShadow: '0 8px 30px rgba(0,0,0,0.68)',
           }}
         >
-          {renderTwoToneWords(activeSeg.text, '#FFFFFF', primary, 0)}
+          {renderTwoToneWords(activeSeg.text, '#FFFFFF', darkBgAccent, 0)}
         </div>
       )}
 
-      {/* 4. Middle Scenes — Centered Frosted Translucent Glass Card over live moving B-roll (exact agency Reel signature!) */}
+      {/* 4. Middle Scenes — Tall Sleek Translucent Agency Frosted Card over live moving B-roll */}
       {isMiddleCard && (
         <div
           style={{
@@ -663,37 +694,37 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '0 94px',
-            paddingBottom: 80,
+            padding: '0 88px',
+            paddingBottom: 60,
           }}
         >
           <div
             style={{
               width: '100%',
-              minHeight: 700,
-              borderRadius: 54,
-              background: 'linear-gradient(155deg, rgba(255, 255, 255, 0.89) 0%, rgba(244, 247, 252, 0.82) 100%)',
-              border: '2.5px solid rgba(255, 255, 255, 0.94)',
-              boxShadow: '0 28px 68px rgba(10, 14, 24, 0.28), inset 0 2px 0 rgba(255, 255, 255, 0.96)',
-              padding: '74px 62px',
+              minHeight: 840,
+              borderRadius: 56,
+              background: 'linear-gradient(160deg, rgba(255, 255, 255, 0.78) 0%, rgba(244, 246, 250, 0.70) 100%)',
+              border: '2.5px solid rgba(255, 255, 255, 0.85)',
+              boxShadow: '0 28px 72px rgba(10, 14, 24, 0.24), inset 0 2px 0 rgba(255, 255, 255, 0.92)',
+              padding: '80px 58px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               textAlign: 'center',
               opacity: cardOp,
-              transform: `scale(${0.90 + 0.10 * cardEnter}) translateY(${(1 - cardEnter) * 28}px)`,
+              transform: `scale(${0.92 + 0.08 * cardEnter}) translateY(${(1 - cardEnter) * 24}px)`,
             }}
           >
             <div
               style={{
-                fontSize: activeSeg.text.length > 56 ? 56 : activeSeg.text.length > 42 ? 64 : 74,
+                fontSize: activeSeg.text.length > 56 ? 60 : activeSeg.text.length > 40 ? 68 : 78,
                 fontWeight: 800,
-                lineHeight: 1.12,
-                letterSpacing: -1.8,
-                color: '#181B22',
+                lineHeight: 1.08,
+                letterSpacing: -2.1,
+                color: '#1A1D24',
               }}
             >
-              {renderTwoToneWords(activeSeg.text, '#181B22', primary, 2)}
+              {renderTwoToneWords(activeSeg.text, '#1A1D24', primary, 2)}
             </div>
           </div>
         </div>
