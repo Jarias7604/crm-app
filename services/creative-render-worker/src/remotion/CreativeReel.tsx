@@ -13,7 +13,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type { ReelBrandKitProps, ReelCompositionProps, WordTiming } from './types';
+import type { LogoPosition, ReelBrandKitProps, ReelCompositionProps, WordTiming } from './types';
 
 const FONT = '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
 
@@ -41,10 +41,11 @@ function liftAccentForDarkVideo(hex: string): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
-const BrandRibbonSvg: React.FC<{ primary: string; secondary: string; drift?: number }> = ({
+const BrandRibbonSvg: React.FC<{ primary: string; secondary: string; drift?: number; variant?: 'corner' | 'finale' }> = ({
   primary,
   secondary,
   drift = 0,
+  variant = 'corner',
 }) => (
   <svg
     viewBox="0 0 1080 560"
@@ -60,79 +61,242 @@ const BrandRibbonSvg: React.FC<{ primary: string; secondary: string; drift?: num
   >
     <defs>
       <linearGradient id="brandSwoosh" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor={primary} />
+        <stop offset="0%" stopColor={liftAccentForDarkVideo(primary)} />
+        <stop offset="52%" stopColor={primary} />
         <stop offset="100%" stopColor={secondary} />
       </linearGradient>
     </defs>
-    <path d="M 560 0 C 740 120, 920 220, 1080 340 L 1080 0 Z" fill="url(#brandSwoosh)" opacity="0.94" />
-    <path d="M 690 0 C 830 84, 960 160, 1080 235 L 1080 0 Z" fill="#FFFFFF" opacity="0.14" />
+    {variant === 'finale' ? (
+      <>
+        <path d="M 460 0 C 680 135, 895 245, 1080 390 L 1080 0 Z" fill="url(#brandSwoosh)" opacity="0.88" />
+        <path d="M 610 0 C 785 100, 945 185, 1080 280 L 1080 0 Z" fill="#FFFFFF" opacity="0.16" />
+      </>
+    ) : (
+      <>
+        <path d="M 610 0 C 770 105, 935 190, 1080 295 L 1080 0 Z" fill="url(#brandSwoosh)" opacity="0.86" />
+        <path d="M 730 0 C 855 72, 972 135, 1080 198 L 1080 0 Z" fill="#FFFFFF" opacity="0.18" />
+      </>
+    )}
   </svg>
 );
 
-const BrandPill: React.FC<{ brand: ReelBrandKitProps; opacity: number; translateY?: number }> = ({
-  brand,
-  opacity,
-  translateY = 0,
+const OpeningLightWipe: React.FC<{ primary: string; secondary: string; frame: number }> = ({
+  primary,
+  secondary,
+  frame,
 }) => {
-  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  if (frame > 22) return null;
+  const p = interpolate(frame, [0, 19], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const ease = 1 - Math.pow(1 - p, 3);
+  const sweepX = -320 + ease * 1950;
+  const fade = interpolate(frame, [13, 21], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const brightPrimary = liftAccentForDarkVideo(primary);
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none', opacity: fade, overflow: 'hidden' }}>
+      <div
+        style={{
+          position: 'absolute',
+          top: -260,
+          left: sweepX,
+          width: 440,
+          height: 2500,
+          transform: 'rotate(16deg)',
+          background: `linear-gradient(90deg, transparent 0%, ${secondary}88 18%, ${primary}E6 45%, ${brightPrimary}F2 64%, rgba(255,255,255,0.92) 78%, transparent 100%)`,
+          boxShadow: `0 0 90px ${brightPrimary}AA`,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+const TopProgressBar: React.FC<{ primary: string; frame: number; durationInFrames: number }> = ({
+  primary,
+  frame,
+  durationInFrames,
+}) => {
+  const pct = clamp01(frame / Math.max(1, durationInFrames - 1)) * 100;
+  const brightPrimary = liftAccentForDarkVideo(primary);
   return (
     <div
       style={{
         position: 'absolute',
-        left: 60,
-        top: 90,
-        opacity,
-        transform: `translateY(${translateY}px)`,
-        background: 'rgba(255,255,255,0.96)',
-        borderRadius: 999,
-        padding: '16px 34px',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 14,
-        boxShadow: '0 14px 36px rgba(15, 23, 42, 0.28)',
-        border: `2px solid ${brand.primary_color}26`,
-        maxWidth: 420,
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 7,
+        background: 'rgba(255,255,255,0.22)',
+        zIndex: 40,
+        pointerEvents: 'none',
       }}
     >
-      {brand.logo_data_url ? (
-        <Img
-          src={brand.logo_data_url}
-          style={{ height: 48, maxWidth: 270, objectFit: 'contain', display: 'block' }}
-        />
-      ) : (
-        <>
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 999,
-              background: brand.primary_color,
-              color: '#FFFFFF',
-              fontFamily: FONT,
-              fontWeight: 800,
-              fontSize: 21,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            {cleanName[0].toUpperCase()}
-          </div>
-          <span
-            style={{
-              fontFamily: FONT,
-              fontWeight: 800,
-              fontSize: 28,
-              letterSpacing: -0.5,
-              color: brand.secondary_color,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {cleanName.toUpperCase()}
-          </span>
-        </>
-      )}
+      <div
+        style={{
+          width: `${pct}%`,
+          height: '100%',
+          background: `linear-gradient(90deg, ${primary} 0%, ${brightPrimary} 78%, #FFFFFF 100%)`,
+          boxShadow: `0 0 14px ${brightPrimary}CC`,
+        }}
+      />
+    </div>
+  );
+};
+
+function resolveLogoPositionStyle(
+  pos: LogoPosition | undefined,
+  fallback: LogoPosition,
+  isBottomSafe = true,
+): React.CSSProperties {
+  const p = pos || fallback;
+  const topY = 82;
+  const bottomY = isBottomSafe ? 124 : 96;
+  if (p === 'top-center') {
+    return { position: 'absolute', top: topY, left: 0, right: 0, display: 'flex', justifyContent: 'center' };
+  }
+  if (p === 'top-right') {
+    return { position: 'absolute', top: topY, right: 56, display: 'flex', justifyContent: 'flex-end' };
+  }
+  if (p === 'bottom-left') {
+    return { position: 'absolute', bottom: bottomY, left: 56, display: 'flex', justifyContent: 'flex-start' };
+  }
+  if (p === 'bottom-right') {
+    return { position: 'absolute', bottom: bottomY, right: 56, display: 'flex', justifyContent: 'flex-end' };
+  }
+  return { position: 'absolute', top: topY, left: 56, display: 'flex', justifyContent: 'flex-start' };
+}
+
+const BrandPill: React.FC<{
+  brand: ReelBrandKitProps;
+  opacity: number;
+  translateY?: number;
+  logoPosition?: LogoPosition;
+  logoScale?: number;
+  defaultPosition?: LogoPosition;
+  mode?: 'pill' | 'white_floating';
+}> = ({
+  brand,
+  opacity,
+  translateY = 0,
+  logoPosition,
+  logoScale = 1,
+  defaultPosition = 'top-left',
+  mode = 'pill',
+}) => {
+  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  const clampedScale = Math.max(0.75, Math.min(1.8, Number(logoScale) || 1));
+  const posStyle = resolveLogoPositionStyle(logoPosition, defaultPosition, true);
+  const originX = (logoPosition || defaultPosition).includes('right')
+    ? 'right'
+    : (logoPosition || defaultPosition) === 'top-center'
+      ? 'center'
+      : 'left';
+  const originY = (logoPosition || defaultPosition).startsWith('bottom') ? 'bottom' : 'top';
+
+  if (mode === 'white_floating') {
+    const hasNativeWhite = Boolean(brand.logo_white_data_url);
+    const src = brand.logo_white_data_url || brand.logo_data_url;
+    return (
+      <div
+        style={{
+          ...posStyle,
+          opacity,
+          zIndex: 32,
+          pointerEvents: 'none',
+        }}
+      >
+        <div
+          style={{
+            transform: `translateY(${translateY}px) scale(${clampedScale})`,
+            transformOrigin: `${originX} ${originY}`,
+            filter: 'drop-shadow(0 6px 18px rgba(0,0,0,0.42))',
+          }}
+        >
+          {src ? (
+            <Img
+              src={src}
+              style={{
+                height: 66,
+                maxWidth: 360,
+                objectFit: 'contain',
+                opacity: 0.98,
+                ...(hasNativeWhite ? {} : { filter: 'brightness(0) invert(1)' }),
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                fontFamily: FONT,
+                fontSize: 40,
+                fontWeight: 800,
+                letterSpacing: 2.5,
+                color: '#FFFFFF',
+                textTransform: 'uppercase',
+              }}
+            >
+              {cleanName}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ ...posStyle, opacity, zIndex: 32, pointerEvents: 'none' }}>
+      <div
+        style={{
+          transform: `translateY(${translateY}px) scale(${clampedScale})`,
+          transformOrigin: `${originX} ${originY}`,
+          background: 'rgba(255,255,255,0.96)',
+          borderRadius: 999,
+          padding: '14px 30px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          boxShadow: '0 14px 36px rgba(15, 23, 42, 0.24), inset 0 1px 0 rgba(255,255,255,1)',
+          border: `2px solid ${brand.primary_color}28`,
+          maxWidth: 420,
+        }}
+      >
+        {brand.logo_data_url ? (
+          <Img
+            src={brand.logo_data_url}
+            style={{ height: 48, maxWidth: 270, objectFit: 'contain', display: 'block' }}
+          />
+        ) : (
+          <>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 999,
+                background: brand.primary_color,
+                color: '#FFFFFF',
+                fontFamily: FONT,
+                fontWeight: 800,
+                fontSize: 20,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {cleanName[0].toUpperCase()}
+            </div>
+            <span
+              style={{
+                fontFamily: FONT,
+                fontWeight: 800,
+                fontSize: 27,
+                letterSpacing: -0.5,
+                color: brand.secondary_color,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {cleanName.toUpperCase()}
+            </span>
+          </>
+        )}
+      </div>
     </div>
   );
 };
@@ -402,43 +566,121 @@ const AnimatedTablet3D: React.FC<{
             </div>
           </div>
 
-          {/* Animated Bar Chart with glowing Focus Ring on Phase 2 */}
+          {/* Animated Dual Bar + Smooth SVG Growth Trendline Chart with glowing Focus Ring on Phase 2 */}
           <div
             style={{
               flex: 1,
+              position: 'relative',
               background: focusPhase === 2 ? '#FFF5F6' : '#FFFFFF',
               borderRadius: 16,
               border: focusPhase === 2 ? `3.5px solid ${brand.primary_color}` : '1.5px solid #E2E8F0',
-              boxShadow: focusPhase === 2 ? `0 0 ${Math.round(28 * pulseGlow)}px ${brand.primary_color}88` : 'none',
-              padding: '20px 22px',
+              boxShadow: focusPhase === 2 ? `0 0 ${Math.round(28 * pulseGlow)}px ${brand.primary_color}88` : '0 4px 14px rgba(15,23,42,0.04)',
+              padding: '22px 22px 18px 22px',
               display: 'flex',
               alignItems: 'flex-end',
               gap: 16,
+              overflow: 'hidden',
             }}
           >
+            {/* Subtle horizontal studio chart gridlines */}
+            {[28, 56, 84].map((pct) => (
+              <div
+                key={pct}
+                style={{
+                  position: 'absolute',
+                  left: 18,
+                  right: 18,
+                  bottom: `${pct}%`,
+                  height: 1,
+                  background: '#E2E8F0',
+                  opacity: 0.7,
+                }}
+              />
+            ))}
             {bars.map((ratio, idx) => {
               const grow = spring({
-                frame: Math.max(0, localFrame - 6 - idx * 3),
+                frame: Math.max(0, localFrame - 5 - idx * 3),
                 fps,
                 config: { damping: 14, stiffness: 120 },
               });
+              const isPeak = idx >= bars.length - 2;
               return (
                 <div
                   key={idx}
                   style={{
                     flex: 1,
+                    position: 'relative',
+                    zIndex: 2,
                     height: `${Math.round(ratio * grow * 100)}%`,
-                    minHeight: 14,
-                    borderRadius: 10,
-                    background: idx >= bars.length - 2 ? brand.primary_color : `${brand.primary_color}58`,
+                    minHeight: 16,
+                    borderRadius: '10px 10px 4px 4px',
+                    background: isPeak
+                      ? `linear-gradient(180deg, ${liftAccentForDarkVideo(brand.primary_color)} 0%, ${brand.primary_color} 100%)`
+                      : `linear-gradient(180deg, ${brand.primary_color}75 0%, ${brand.primary_color}38 100%)`,
+                    boxShadow: isPeak ? `0 6px 16px ${brand.primary_color}55` : 'none',
                   }}
                 />
               );
             })}
+            {/* Smooth SVG growth trendline with glowing white-centered data nodes */}
+            <svg
+              viewBox="0 0 600 180"
+              preserveAspectRatio="none"
+              style={{ position: 'absolute', inset: '18px 20px', width: 'calc(100% - 40px)', height: 'calc(100% - 36px)', zIndex: 4, pointerEvents: 'none' }}
+            >
+              <path
+                d="M 28 130 C 120 112, 200 116, 290 80 C 375 48, 460 54, 572 16"
+                fill="none"
+                stroke="#0F172A"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                opacity={clamp01(interpolate(localFrame, [10, 26], [0, 0.85], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }))}
+              />
+              {[[28, 130], [290, 80], [572, 16]].map(([cx, cy], ni) => (
+                <g key={ni} opacity={clamp01(interpolate(localFrame, [12 + ni * 5, 22 + ni * 5], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }))}>
+                  <circle cx={cx} cy={cy} r="9" fill={brand.primary_color} />
+                  <circle cx={cx} cy={cy} r="4.5" fill="#FFFFFF" />
+                </g>
+              ))}
+            </svg>
           </div>
         </div>
       </div>
+      {/* Specular diagonal studio glass reflection overlay */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 16,
+          borderRadius: 22,
+          pointerEvents: 'none',
+          background: 'linear-gradient(125deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 34%, transparent 50%)',
+        }}
+      />
     </div>
+  );
+};
+
+const BenefitSvgIcon: React.FC<{ idx: number }> = ({ idx }) => {
+  if (idx === 0) {
+    return (
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 17l6-6 4 4 8-8" />
+        <path d="M17 7h4v4" />
+      </svg>
+    );
+  }
+  if (idx === 1) {
+    return (
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+    </svg>
   );
 };
 
@@ -453,16 +695,17 @@ const AnimatedBenefitPills: React.FC<{
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
+  const brightPrimary = liftAccentForDarkVideo(primary);
   return (
     <div
       style={{
         position: 'absolute',
-        left: 72,
-        right: 72,
-        top: 560,
+        left: 68,
+        right: 68,
+        top: 540,
         display: 'flex',
         flexDirection: 'column',
-        gap: 24,
+        gap: 22,
         opacity: exit,
       }}
     >
@@ -470,51 +713,56 @@ const AnimatedBenefitPills: React.FC<{
         const s = spring({
           frame: Math.max(0, localFrame - idx * 7),
           fps,
-          config: { damping: 15, stiffness: 130 },
+          config: { damping: 14, stiffness: 135 },
         });
         return (
           <div
             key={idx}
             style={{
-              background: 'rgba(255,255,255,0.95)',
-              borderRadius: 28,
-              padding: '28px 34px',
+              background: 'linear-gradient(135deg, rgba(255,255,255,0.96) 0%, rgba(248,250,252,0.92) 100%)',
+              borderRadius: 26,
+              padding: '24px 32px',
               display: 'flex',
               alignItems: 'center',
               gap: 24,
-              boxShadow: '0 20px 44px rgba(15, 23, 42, 0.28)',
-              borderLeft: `8px solid ${primary}`,
+              boxShadow: '0 22px 48px rgba(10, 14, 24, 0.28), inset 0 1.5px 0 rgba(255,255,255,1)',
+              border: '2px solid rgba(255,255,255,0.88)',
+              borderLeft: `9px solid ${primary}`,
               opacity: s,
-              transform: `translateX(${(1 - s) * -70}px)`,
+              transform: `translateX(${(1 - s) * -76}px) scale(${0.95 + 0.05 * s})`,
             }}
           >
             <div
               style={{
-                width: 52,
-                height: 52,
-                borderRadius: 999,
-                background: `${primary}1A`,
+                width: 60,
+                height: 60,
+                borderRadius: 18,
+                background: `linear-gradient(145deg, ${brightPrimary} 0%, ${primary} 100%)`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: primary,
-                fontSize: 30,
-                fontWeight: 800,
+                boxShadow: `0 10px 24px ${primary}66`,
                 flexShrink: 0,
               }}
             >
-              ✓
+              <BenefitSvgIcon idx={idx} />
             </div>
-            <div
-              style={{
-                fontFamily: FONT,
-                fontSize: 36,
-                fontWeight: 800,
-                color: '#0F172A',
-                lineHeight: 1.2,
-              }}
-            >
-              {b}
+            <div style={{ flex: 1 }}>
+              <div style={{ fontFamily: FONT, fontSize: 18, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1.1 }}>
+                VENTAJA #{idx + 1}
+              </div>
+              <div
+                style={{
+                  fontFamily: FONT,
+                  fontSize: 35,
+                  fontWeight: 800,
+                  color: '#0F172A',
+                  lineHeight: 1.16,
+                  marginTop: 2,
+                }}
+              >
+                {b}
+              </div>
             </div>
           </div>
         );
@@ -528,10 +776,10 @@ const KaraokeCaption: React.FC<{
   currentTimeS: number;
   primary: string;
   secondary: string;
-}> = ({ words, currentTimeS, primary, secondary }) => {
+}> = ({ words, currentTimeS, primary }) => {
   if (!words.length) return null;
 
-  // Find active word index and show a clean 4-word window around it
+  // Find active word index and show a crisp 4-word broadcast caption window
   let activeIdx = words.findIndex((w) => currentTimeS >= w.start - 0.06 && currentTimeS <= w.end + 0.14);
   if (activeIdx < 0) {
     activeIdx = words.findIndex((w) => w.start > currentTimeS) - 1;
@@ -541,13 +789,14 @@ const KaraokeCaption: React.FC<{
   const chunkSize = 4;
   const chunkStart = Math.floor(Math.max(0, activeIdx) / chunkSize) * chunkSize;
   const visible = words.slice(chunkStart, chunkStart + chunkSize);
+  const brightPrimary = liftAccentForDarkVideo(primary);
 
   return (
     <div
       style={{
         position: 'absolute',
-        left: 56,
-        right: 56,
+        left: 52,
+        right: 52,
         bottom: 245,
         display: 'flex',
         justifyContent: 'center',
@@ -555,16 +804,17 @@ const KaraokeCaption: React.FC<{
     >
       <div
         style={{
-          background: 'rgba(255,255,255,0.95)',
-          borderRadius: 30,
-          padding: '24px 38px',
-          boxShadow: '0 22px 54px rgba(10, 14, 24, 0.36)',
-          borderBottom: `6px solid ${primary}`,
+          background: 'rgba(12, 18, 32, 0.76)',
+          borderRadius: 28,
+          padding: '20px 34px',
+          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.36)',
+          border: '2px solid rgba(255, 255, 255, 0.22)',
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'center',
-          gap: '10px 16px',
-          maxWidth: 940,
+          alignItems: 'center',
+          gap: '8px 12px',
+          maxWidth: 960,
         }}
       >
         {visible.map((w, idx) => {
@@ -574,12 +824,18 @@ const KaraokeCaption: React.FC<{
               key={`${w.start}-${idx}`}
               style={{
                 fontFamily: FONT,
-                fontSize: 50,
+                fontSize: 48,
                 fontWeight: 800,
                 lineHeight: 1.12,
-                letterSpacing: -0.8,
-                color: isCurrent ? primary : secondary,
-                transform: isCurrent ? 'scale(1.07)' : 'scale(1)',
+                letterSpacing: -0.7,
+                color: '#FFFFFF',
+                background: isCurrent
+                  ? `linear-gradient(135deg, ${brightPrimary} 0%, ${primary} 100%)`
+                  : 'transparent',
+                padding: isCurrent ? '4px 16px' : '4px 4px',
+                borderRadius: 16,
+                boxShadow: isCurrent ? `0 8px 22px ${primary}99` : 'none',
+                transform: isCurrent ? 'scale(1.06)' : 'scale(1)',
                 display: 'inline-block',
               }}
             >
@@ -605,6 +861,8 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   keywords,
   photoDataUrls,
   videoClipUrls,
+  logoPosition,
+  logoScale,
   timings,
 }) => {
   const frame = useCurrentFrame();
@@ -730,52 +988,26 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
             </Sequence>
           );
         })}
-        {/* Light top & bottom cinema edge vignette ONLY — faces & center stay 100% vivid HD! */}
+        {/* Ultra-clean broadcast top & bottom edge vignette ONLY — faces & center stay 100% BRIGHT HD! */}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, rgba(10,12,18,0.54) 0%, rgba(10,12,18,0) 20%, rgba(10,12,18,0) 58%, rgba(10,12,18,0.74) 100%)`,
+            background: `linear-gradient(180deg, rgba(10,14,24,0.30) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 64%, rgba(10,14,24,0.62) 100%)`,
           }}
         />
       </AbsoluteFill>
 
-      {/* 2. Top-Center Floating Pure-White Official Brand Logo (auto-inverted if only colored logo exists!) */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 96,
-          left: 0,
-          right: 0,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          pointerEvents: 'none',
-        }}
-      >
-        {logoSrc ? (
-          <Img
-            src={logoSrc}
-            style={{
-              height: 68,
-              maxWidth: 380,
-              objectFit: 'contain',
-              opacity: 0.96,
-              ...(hasNativeWhiteLogo ? {} : { filter: 'brightness(0) invert(1)' }),
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              fontSize: 42,
-              fontWeight: 800,
-              letterSpacing: 3,
-              color: 'rgba(255,255,255,0.96)',
-              textTransform: 'uppercase',
-            }}
-          >
-            {cleanName}
-          </div>
-        )}
-      </div>
+      <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
+      <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
+
+      {/* 2. Configurable Floating Pure-White Official Brand Logo (respects user logoPosition + logoScale!) */}
+      <BrandPill
+        brand={brand}
+        opacity={1}
+        logoPosition={logoPosition}
+        logoScale={logoScale}
+        defaultPosition="top-center"
+        mode="white_floating"
+      />
 
       {/* 3. Scene 0 Hook — Giant Bold Lower-Left 2-Tone Typography directly over full-bleed warm human footage */}
       {isFirst && (
@@ -930,6 +1162,8 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   keywords,
   photoDataUrls,
   videoClipUrls,
+  logoPosition,
+  logoScale,
   timings,
 }) => {
   const frame = useCurrentFrame();
@@ -997,29 +1231,24 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         })}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, rgba(10,12,18,0.58) 0%, rgba(10,12,18,0) 22%, rgba(10,12,18,0) 56%, rgba(10,12,18,0.82) 100%)`,
+            background: `linear-gradient(180deg, rgba(10,14,24,0.30) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 64%, rgba(10,14,24,0.64) 100%)`,
           }}
         />
       </AbsoluteFill>
 
+      <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
+      <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
       <BrandRibbonSvg primary={primary} secondary={secondary} drift={Math.sin(frame / 36)} />
 
-      {/* Top-Left Pure-White Official Logo */}
-      <div style={{ position: 'absolute', left: 60, top: 88, pointerEvents: 'none' }}>
-        {logoSrc ? (
-          <Img
-            src={logoSrc}
-            style={{
-              height: 62,
-              maxWidth: 340,
-              objectFit: 'contain',
-              ...(hasNativeWhiteLogo ? {} : { filter: 'brightness(0) invert(1)' }),
-            }}
-          />
-        ) : (
-          <div style={{ fontSize: 38, fontWeight: 800, color: '#FFFFFF', letterSpacing: 2 }}>{cleanName.toUpperCase()}</div>
-        )}
-      </div>
+      {/* Configurable Pure-White Official Logo */}
+      <BrandPill
+        brand={brand}
+        opacity={1}
+        logoPosition={logoPosition}
+        logoScale={logoScale}
+        defaultPosition="top-left"
+        mode="white_floating"
+      />
 
       {/* Animated Floating Focus Spotlight Badge with Pointing Arrow in Middle Scenes */}
       {isMid && (
@@ -1156,6 +1385,8 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   keywords,
   photoDataUrls,
   videoClipUrls,
+  logoPosition,
+  logoScale,
   timings,
 }) => {
   const frame = useCurrentFrame();
@@ -1256,70 +1487,89 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
             </Sequence>
           );
         })}
-        {/* Clear-center broadcast cinema veil: keeps moving people's faces 100% vivid while protecting top/bottom readability */}
+        {/* Broadcast Bright Clear-Center Veil: ZERO muddy opacity over faces — crisp sunlit look! */}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, ${secondary}78 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 54%, ${secondary}D4 100%)`,
+            background: `linear-gradient(180deg, rgba(12,16,28,0.28) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 66%, rgba(12,16,28,0.56) 100%)`,
           }}
         />
       </AbsoluteFill>
 
-      {/* 2. Top-Right Brand Ribbon + Top-Left Official Brand Pill */}
+      {/* Broadcast Opening Stinger Wipe + Animated Top Progress Bar */}
+      <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
+      <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
+
+      {/* 2. Top-Right Brand Ribbon + Configurable Official Brand Pill */}
       <div style={{ position: 'absolute', inset: 0, opacity: clamp01(pillOp) }}>
         <BrandRibbonSvg primary={primary} secondary={secondary} drift={Math.sin(frame / 42)} />
-        <BrandPill brand={brand} opacity={clamp01(pillOp)} translateY={(1 - clamp01(pillOp)) * -14} />
+        <BrandPill
+          brand={brand}
+          opacity={clamp01(pillOp)}
+          translateY={(1 - clamp01(pillOp)) * -14}
+          logoPosition={logoPosition}
+          logoScale={logoScale}
+          defaultPosition="top-left"
+          mode="pill"
+        />
       </div>
 
-      {/* 3. Scene 0 Kinetic Hook Card */}
+      {/* 3. Scene 0 Broadcast Kinetic Hook Lockup (Translucent Glass Lower-Third — NEVER blocks the smiling face!) */}
       {frame < hookEndFrame + 6 && (
         <div
           style={{
             position: 'absolute',
-            left: 58,
-            right: 58,
-            top: 960,
+            left: 54,
+            right: 54,
+            bottom: 245,
             opacity: clamp01(hookSpring * hookFadeOut),
-            transform: `scale(${0.88 + 0.12 * hookSpring})`,
+            transform: `translateY(${(1 - hookSpring) * 44}px) scale(${0.92 + 0.08 * hookSpring})`,
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            gap: 18,
+            alignItems: 'flex-start',
+            gap: 16,
           }}
         >
           <div
             style={{
-              background: primary,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 12,
+              background: `linear-gradient(135deg, ${liftAccentForDarkVideo(primary)} 0%, ${primary} 100%)`,
               color: '#FFFFFF',
-              padding: '10px 28px',
+              padding: '10px 26px',
               borderRadius: 999,
-              fontSize: 24,
+              fontSize: 23,
               fontWeight: 800,
               letterSpacing: 1.2,
               textTransform: 'uppercase',
-              boxShadow: '0 10px 24px rgba(0,0,0,0.28)',
+              boxShadow: `0 12px 30px ${primary}88`,
+              border: '2px solid rgba(255,255,255,0.65)',
             }}
           >
+            <span style={{ width: 11, height: 11, borderRadius: 999, background: '#FFFFFF', display: 'inline-block' }} />
             {kicker.slice(0, 28)}
           </div>
           <div
             style={{
               width: '100%',
-              background: 'rgba(255,255,255,0.95)',
-              borderRadius: 38,
-              padding: '40px 44px',
-              borderTop: `8px solid ${primary}`,
-              boxShadow: '0 28px 66px rgba(10, 14, 24, 0.42)',
-              textAlign: 'center',
+              background: 'linear-gradient(145deg, rgba(12, 18, 32, 0.78) 0%, rgba(18, 24, 40, 0.68) 100%)',
+              borderRadius: 32,
+              padding: '32px 38px 32px 42px',
+              border: '2px solid rgba(255, 255, 255, 0.28)',
+              borderLeft: `10px solid ${liftAccentForDarkVideo(primary)}`,
+              boxShadow: '0 26px 64px rgba(8, 12, 24, 0.44)',
+              textAlign: 'left',
             }}
           >
             <div
               style={{
-                fontSize: 66,
+                fontSize: 64,
                 fontWeight: 800,
-                lineHeight: 1.08,
+                lineHeight: 1.07,
                 letterSpacing: -1.6,
-                color: secondary,
+                color: '#FFFFFF',
                 textTransform: 'uppercase',
+                textShadow: '0 4px 18px rgba(0,0,0,0.4)',
               }}
             >
               {hookOverlay[0] || headline.slice(0, 26)}
@@ -1327,11 +1577,11 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
             {hookOverlay[1] && (
               <div
                 style={{
-                  fontSize: 66,
+                  fontSize: 64,
                   fontWeight: 800,
-                  lineHeight: 1.08,
+                  lineHeight: 1.07,
                   letterSpacing: -1.6,
-                  color: primary,
+                  color: liftAccentForDarkVideo(primary),
                   textTransform: 'uppercase',
                   marginTop: 6,
                 }}
@@ -1375,90 +1625,201 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         />
       )}
 
-      {/* 7. Brand Corporate Outro Slate */}
-      {frame >= outroStartFrame - 10 && (
-        <AbsoluteFill
-          style={{
-            opacity: outroFade,
-            background: `radial-gradient(circle at 80% 15%, ${primary} 0%, ${secondary} 68%)`,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '0 76px',
-            textAlign: 'center',
-            gap: 34,
-          }}
-        >
-          <BrandRibbonSvg primary={primary} secondary={secondary} />
-
-          {/* Official Logo Badge */}
-          <div
+      {/* 7. Broadcast Luminous Hero Closing Finale (bright bokeh backdrop + logo glint + 3 trust badges + glossy CTA sheen!) */}
+      {frame >= outroStartFrame - 10 && (() => {
+        const brightPrimary = liftAccentForDarkVideo(primary);
+        const glintPos = interpolate(outroLocal, [8, 34], [-140, 520], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+        const ctaSheen = interpolate(outroLocal % 54, [12, 36], [-180, 760], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+        const heroScale = Math.max(0.85, Math.min(1.65, Number(logoScale) || 1));
+        return (
+          <AbsoluteFill
             style={{
-              background: 'rgba(255,255,255,0.97)',
-              borderRadius: 999,
-              padding: '24px 52px',
-              boxShadow: '0 24px 60px rgba(0,0,0,0.38)',
-              transform: `scale(${0.86 + 0.14 * outroEnter})`,
+              opacity: outroFade,
+              overflow: 'hidden',
             }}
           >
-            {brand.logo_data_url ? (
-              <Img src={brand.logo_data_url} style={{ height: 74, maxWidth: 380, objectFit: 'contain' }} />
-            ) : (
-              <span style={{ fontSize: 48, fontWeight: 800, color: primary, letterSpacing: -1 }}>
-                {(brand.name || 'ARIAS').toUpperCase()}
-              </span>
-            )}
-          </div>
+            {/* Luminous translucent agency wash over the live moving footage (NEVER a flat black wall!) */}
+            <AbsoluteFill
+              style={{
+                background: `radial-gradient(circle at 50% 24%, ${brightPrimary}E0 0%, ${primary}D8 46%, ${secondary}EC 100%)`,
+              }}
+            />
+            {/* Soft luminous studio light-bloom orbs for bright commercial elegance */}
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: 240,
+                width: 820,
+                height: 820,
+                marginLeft: -410,
+                borderRadius: 999,
+                background: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 48%, transparent 72%)',
+                pointerEvents: 'none',
+              }}
+            />
+            <BrandRibbonSvg primary={primary} secondary={secondary} variant="finale" />
+            {/* Bottom architectural arc */}
+            <svg viewBox="0 0 1080 340" style={{ position: 'absolute', bottom: 0, left: 0, width: 1080, height: 340, pointerEvents: 'none' }}>
+              <path d="M 0 210 Q 540 50, 1080 185 L 1080 340 L 0 340 Z" fill="rgba(255,255,255,0.10)" />
+              <path d="M 0 265 Q 540 130, 1080 240 L 1080 340 L 0 340 Z" fill="rgba(255,255,255,0.08)" />
+            </svg>
 
-          <div
-            style={{
-              fontSize: 66,
-              fontWeight: 800,
-              lineHeight: 1.1,
-              color: '#FFFFFF',
-              letterSpacing: -1.5,
-              transform: `translateY(${(1 - outroEnter) * 28}px)`,
-            }}
-          >
-            {headline}
-          </div>
+            <AbsoluteFill
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 68px',
+                textAlign: 'center',
+                gap: 30,
+              }}
+            >
+              {/* Hero Logo Badge with animated specular glass glint sweep (honors user logoScale!) */}
+              <div
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  background: 'rgba(255,255,255,0.98)',
+                  borderRadius: 999,
+                  padding: '26px 56px',
+                  boxShadow: '0 26px 68px rgba(0,0,0,0.30), 0 0 42px rgba(255,255,255,0.28)',
+                  border: '3px solid rgba(255,255,255,0.95)',
+                  transform: `scale(${(0.84 + 0.16 * outroEnter) * heroScale})`,
+                }}
+              >
+                {brand.logo_data_url ? (
+                  <Img src={brand.logo_data_url} style={{ height: 78, maxWidth: 400, objectFit: 'contain', display: 'block' }} />
+                ) : (
+                  <span style={{ fontSize: 50, fontWeight: 800, color: primary, letterSpacing: -1 }}>
+                    {(brand.name || 'ARIAS').toUpperCase()}
+                  </span>
+                )}
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: -20,
+                    left: glintPos,
+                    width: 90,
+                    height: 180,
+                    transform: 'rotate(24deg)',
+                    background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.85), transparent)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              </div>
 
-          <div
-            style={{
-              fontSize: 32,
-              fontWeight: 600,
-              lineHeight: 1.35,
-              color: 'rgba(255,255,255,0.88)',
-              maxWidth: 840,
-            }}
-          >
-            {subheadline}
-          </div>
+              <div
+                style={{
+                  fontSize: 68,
+                  fontWeight: 800,
+                  lineHeight: 1.08,
+                  color: '#FFFFFF',
+                  letterSpacing: -1.6,
+                  textShadow: '0 8px 28px rgba(0,0,0,0.28)',
+                  transform: `translateY(${(1 - outroEnter) * 28}px)`,
+                }}
+              >
+                {headline}
+              </div>
 
-          <div
-            style={{
-              marginTop: 14,
-              background: '#FFFFFF',
-              color: primary,
-              padding: '28px 64px',
-              borderRadius: 999,
-              fontSize: 36,
-              fontWeight: 800,
-              letterSpacing: 0.4,
-              textTransform: 'uppercase',
-              boxShadow: '0 22px 54px rgba(0,0,0,0.34)',
-              transform: `scale(${ctaPulse})`,
-            }}
-          >
-            {cta.slice(0, 30)} →
-          </div>
+              <div
+                style={{
+                  fontSize: 33,
+                  fontWeight: 600,
+                  lineHeight: 1.32,
+                  color: 'rgba(255,255,255,0.94)',
+                  maxWidth: 860,
+                }}
+              >
+                {subheadline}
+              </div>
 
-          <div style={{ fontSize: 22, fontWeight: 600, color: 'rgba(255,255,255,0.6)', marginTop: 16 }}>
-            Imagen ilustrativa · Calidad profesional
-          </div>
-        </AbsoluteFill>
-      )}
+              {/* 3 Crisp Broadcast Trust Badges */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 14, maxWidth: 920 }}>
+                {bullets.slice(0, 3).map((b, bi) => {
+                  const chipSpring = spring({ frame: Math.max(0, outroLocal - 5 - bi * 4), fps, config: { damping: 14, stiffness: 145 } });
+                  return (
+                    <div
+                      key={bi}
+                      style={{
+                        background: 'rgba(255,255,255,0.18)',
+                        border: '1.8px solid rgba(255,255,255,0.44)',
+                        borderRadius: 999,
+                        padding: '12px 24px',
+                        color: '#FFFFFF',
+                        fontSize: 23,
+                        fontWeight: 700,
+                        opacity: chipSpring,
+                        transform: `translateY(${(1 - chipSpring) * 16}px)`,
+                      }}
+                    >
+                      ✓ {b.slice(0, 30)}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* High-Gloss 3D Pulsing CTA Pill with Animated Light Sheen */}
+              <div
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  marginTop: 12,
+                  background: 'linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%)',
+                  color: primary,
+                  padding: '26px 40px 26px 60px',
+                  borderRadius: 999,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 24,
+                  fontSize: 36,
+                  fontWeight: 800,
+                  letterSpacing: 0.2,
+                  textTransform: 'uppercase',
+                  boxShadow: '0 24px 58px rgba(0,0,0,0.32), 0 0 40px rgba(255,255,255,0.36)',
+                  transform: `scale(${ctaPulse})`,
+                }}
+              >
+                <span>{cta.slice(0, 28)}</span>
+                <div
+                  style={{
+                    width: 62,
+                    height: 62,
+                    borderRadius: 999,
+                    background: `linear-gradient(135deg, ${brightPrimary} 0%, ${primary} 100%)`,
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 34,
+                    fontWeight: 800,
+                  }}
+                >
+                  →
+                </div>
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: -20,
+                    left: ctaSheen,
+                    width: 100,
+                    height: 160,
+                    transform: 'rotate(22deg)',
+                    background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              </div>
+
+              <div style={{ fontSize: 21, fontWeight: 600, color: 'rgba(255,255,255,0.74)', marginTop: 8 }}>
+                Imagen ilustrativa · Calidad comercial HD
+              </div>
+            </AbsoluteFill>
+          </AbsoluteFill>
+        );
+      })()}
     </AbsoluteFill>
   );
 };
@@ -1473,8 +1834,8 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
   const k = f / Math.max(1, len);
   const scale = zoomIn ? 1.03 + 0.08 * k : 1.11 - 0.07 * k;
   const tx = (zoomIn ? -1 : 1) * 14 * k;
-  const fadeIn = first ? 1 : interpolate(f, [0, 9], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const fadeOut = interpolate(f, [Math.max(10, len - 9), len], [1, 0], {
+  const fadeIn = first ? 1 : interpolate(f, [0, 8], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const fadeOut = interpolate(f, [Math.max(10, len - 8), len], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -1487,6 +1848,7 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
           width: '100%',
           height: '100%',
           objectFit: 'cover',
+          filter: 'brightness(1.07) contrast(1.04) saturate(1.09)',
           transform: `translateX(${tx}px) scale(${scale})`,
         }}
       />
@@ -1535,6 +1897,8 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   hookOverlay,
   cta,
   photoDataUrls,
+  logoPosition,
+  logoScale,
 }) => {
   const primary = brand.primary_color || '#A71929';
   const secondary = brand.secondary_color || '#24070B';
@@ -1546,17 +1910,30 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
       {heroPhoto && (
         <Img
           src={heroPhoto}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 20%' }}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            objectPosition: '50% 20%',
+            filter: 'brightness(1.06) contrast(1.04) saturate(1.08)',
+          }}
         />
       )}
-      {/* Clear center portrait veil — ZERO tablet blocking the smiling face on Reel cover thumbnails! */}
+      {/* Bright clear-center portrait veil — ZERO tablet blocking face, bright luminous portrait! */}
       <AbsoluteFill
         style={{
-          background: `linear-gradient(180deg, rgba(12,8,14,0.58) 0%, rgba(12,8,14,0.02) 22%, rgba(12,8,14,0.06) 54%, rgba(12,6,12,0.82) 76%, rgba(10,4,10,0.97) 100%)`,
+          background: `linear-gradient(180deg, rgba(12,16,28,0.34) 0%, rgba(12,16,28,0) 18%, rgba(12,16,28,0) 56%, rgba(12,10,18,0.72) 78%, rgba(10,6,14,0.92) 100%)`,
         }}
       />
       <BrandRibbonSvg primary={primary} secondary={secondary} />
-      <BrandPill brand={brand} opacity={1} />
+      <BrandPill
+        brand={brand}
+        opacity={1}
+        logoPosition={logoPosition}
+        logoScale={logoScale}
+        defaultPosition="top-left"
+        mode="pill"
+      />
 
       <div
         style={{

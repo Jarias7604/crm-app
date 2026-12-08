@@ -36,59 +36,118 @@ const STOCK_BANK = [
   { file: 'sales_team.jpg', keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'equipo'] },
 ];
 
-// 100% Visually-Audited commercial HD moving-people Mixkit pools (ZERO dollar bills, ZERO wall AC units, ZERO cheap clickbait!)
-// Ordered deliberately: [0]=Warm Human Hero Hook, [1..3]=Atmospheric Dynamic B-roll for Middle Glass Cards, [4]=Warm Human CTA!
-const VERIFIED_COMMERCIAL_VIDEO_POOL: Record<string, string[]> = {
+// 100% Visually-Audited BRIGHT SUNLIT Hispanic / LATAM commercial HD moving-people Mixkit pools (v3.1)
+// ZERO dark rooms (41198/22961/4876/41856 removed), ZERO dollar bills, ZERO wall AC units!
+const VERIFIED_HISPANIC_VIDEO_POOL: Record<string, string[]> = {
   church: [
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
     'https://assets.mixkit.co/videos/12489/12489-720.mp4',
     'https://assets.mixkit.co/videos/46785/46785-720.mp4',
     'https://assets.mixkit.co/videos/19490/19490-720.mp4',
-    'https://assets.mixkit.co/videos/29425/29425-720.mp4',
+    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
+    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
     'https://assets.mixkit.co/videos/4809/4809-720.mp4',
   ],
   health: [
-    'https://assets.mixkit.co/videos/39480/39480-720.mp4',
-    'https://assets.mixkit.co/videos/6609/6609-720.mp4',
-    'https://assets.mixkit.co/videos/12295/12295-720.mp4',
-    'https://assets.mixkit.co/videos/9027/9027-720.mp4',
     'https://assets.mixkit.co/videos/5407/5407-720.mp4',
+    'https://assets.mixkit.co/videos/5433/5433-720.mp4',
+    'https://assets.mixkit.co/videos/39480/39480-720.mp4',
+    'https://assets.mixkit.co/videos/24213/24213-720.mp4',
+    'https://assets.mixkit.co/videos/42645/42645-720.mp4',
+    'https://assets.mixkit.co/videos/12295/12295-720.mp4',
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
   ],
   restaurant: [
+    'https://assets.mixkit.co/videos/796/796-720.mp4',
+    'https://assets.mixkit.co/videos/3574/3574-720.mp4',
+    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
+    'https://assets.mixkit.co/videos/810/810-720.mp4',
     'https://assets.mixkit.co/videos/15875/15875-720.mp4',
-    'https://assets.mixkit.co/videos/41856/41856-720.mp4',
-    'https://assets.mixkit.co/videos/4672/4672-720.mp4',
-    'https://assets.mixkit.co/videos/6513/6513-720.mp4',
-    'https://assets.mixkit.co/videos/48714/48714-720.mp4',
+    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
   ],
   warehouse: [
-    'https://assets.mixkit.co/videos/41198/41198-720.mp4',
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
+    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
     'https://assets.mixkit.co/videos/4705/4705-720.mp4',
     'https://assets.mixkit.co/videos/42137/42137-720.mp4',
+    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
     'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
+    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
+  ],
+  retail: [
+    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
+    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
+    'https://assets.mixkit.co/videos/15901/15901-720.mp4',
+    'https://assets.mixkit.co/videos/49382/49382-720.mp4',
+    'https://assets.mixkit.co/videos/5407/5407-720.mp4',
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
+    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
+  ],
+  accounting: [
+    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
+    'https://assets.mixkit.co/videos/42645/42645-720.mp4',
+    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
+    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
+    'https://assets.mixkit.co/videos/308/308-720.mp4',
+    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
+  ],
+  business: [
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
+    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
+    'https://assets.mixkit.co/videos/42645/42645-720.mp4',
+    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
+    'https://assets.mixkit.co/videos/42666/42666-720.mp4',
+    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
+    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
+    'https://assets.mixkit.co/videos/24213/24213-720.mp4',
+    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
+    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
+  ],
+};
+
+// Bright sunlit International / Mixed pool (when user explicitly selects "Internacional / Mixto")
+const VERIFIED_COMMERCIAL_VIDEO_POOL: Record<string, string[]> = {
+  church: VERIFIED_HISPANIC_VIDEO_POOL.church,
+  health: VERIFIED_HISPANIC_VIDEO_POOL.health,
+  restaurant: VERIFIED_HISPANIC_VIDEO_POOL.restaurant,
+  warehouse: [
+    'https://assets.mixkit.co/videos/4705/4705-720.mp4',
+    'https://assets.mixkit.co/videos/42137/42137-720.mp4',
+    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
+    'https://assets.mixkit.co/videos/4809/4809-720.mp4',
+    'https://assets.mixkit.co/videos/46750/46750-720.mp4',
+    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
+    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
   ],
   retail: [
     'https://assets.mixkit.co/videos/48714/48714-720.mp4',
-    'https://assets.mixkit.co/videos/5407/5407-720.mp4',
-    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
-    'https://assets.mixkit.co/videos/41856/41856-720.mp4',
+    'https://assets.mixkit.co/videos/15914/15914-720.mp4',
     'https://assets.mixkit.co/videos/15901/15901-720.mp4',
+    'https://assets.mixkit.co/videos/49381/49381-720.mp4',
+    'https://assets.mixkit.co/videos/5407/5407-720.mp4',
+    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
+    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
   ],
   accounting: [
-    'https://assets.mixkit.co/videos/41198/41198-720.mp4',
+    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
     'https://assets.mixkit.co/videos/47416/47416-720.mp4',
-    'https://assets.mixkit.co/videos/45923/45923-720.mp4',
+    'https://assets.mixkit.co/videos/308/308-720.mp4',
+    'https://assets.mixkit.co/videos/46750/46750-720.mp4',
     'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
+    'https://assets.mixkit.co/videos/42664/42664-720.mp4',
+    'https://assets.mixkit.co/videos/21225/21225-720.mp4',
   ],
   business: [
-    'https://assets.mixkit.co/videos/41198/41198-720.mp4',
-    'https://assets.mixkit.co/videos/4705/4705-720.mp4',
-    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
+    'https://assets.mixkit.co/videos/32833/32833-720.mp4',
+    'https://assets.mixkit.co/videos/42648/42648-720.mp4',
+    'https://assets.mixkit.co/videos/46750/46750-720.mp4',
+    'https://assets.mixkit.co/videos/42652/42652-720.mp4',
+    'https://assets.mixkit.co/videos/21247/21247-720.mp4',
     'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    'https://assets.mixkit.co/videos/4876/4876-720.mp4',
-    'https://assets.mixkit.co/videos/42137/42137-720.mp4',
-    'https://assets.mixkit.co/videos/22961/22961-720.mp4',
+    'https://assets.mixkit.co/videos/47416/47416-720.mp4',
+    'https://assets.mixkit.co/videos/261/261-720.mp4',
   ],
 };
 
@@ -124,15 +183,16 @@ async function discoverMixkitClipsByTag(tag: string): Promise<string[]> {
   }
 }
 
-function pickIndustryFallbackVideoPool(topicText: string): string[] {
+function pickIndustryFallbackVideoPool(topicText: string, talentRegion: 'latam' | 'international' = 'latam'): string[] {
+  const pool = talentRegion === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL : VERIFIED_HISPANIC_VIDEO_POOL;
   const hay = topicText.toLowerCase();
-  if (/iglesia|iclesia|church|pastor|ministerio|comunidad|culto|diezmo|fe/.test(hay)) return VERIFIED_COMMERCIAL_VIDEO_POOL.church;
-  if (/clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay)) return VERIFIED_COMMERCIAL_VIDEO_POOL.health;
-  if (/restaur|cafe|café|cocina|chef|comida|mesa/.test(hay)) return VERIFIED_COMMERCIAL_VIDEO_POOL.restaurant;
-  if (/bodega|ferreter|inventar|almacen|almacén|despacho|stock/.test(hay)) return VERIFIED_COMMERCIAL_VIDEO_POOL.warehouse;
-  if (/tienda|pos|punto de venta|caja|comercio|mostrador|retail/.test(hay)) return VERIFIED_COMMERCIAL_VIDEO_POOL.retail;
-  if (/contab|contador|dte|hacienda|factura|impuesto|fiscal|finanz/.test(hay)) return VERIFIED_COMMERCIAL_VIDEO_POOL.accounting;
-  return VERIFIED_COMMERCIAL_VIDEO_POOL.business;
+  if (/iglesia|iclesia|church|pastor|ministerio|comunidad|culto|diezmo|fe/.test(hay)) return pool.church;
+  if (/clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay)) return pool.health;
+  if (/restaur|cafe|café|cocina|chef|comida|mesa/.test(hay)) return pool.restaurant;
+  if (/bodega|ferreter|inventar|almacen|almacén|despacho|stock/.test(hay)) return pool.warehouse;
+  if (/tienda|pos|punto de venta|caja|comercio|mostrador|retail/.test(hay)) return pool.retail;
+  if (/contab|contador|dte|hacienda|factura|impuesto|fiscal|finanz/.test(hay)) return pool.accounting;
+  return pool.business;
 }
 
 async function resolveMovingVideoClips(params: {
@@ -141,6 +201,7 @@ async function resolveMovingVideoClips(params: {
   topicText: string;
   videoTags: string[];
   targetCount: number;
+  talentRegion?: 'latam' | 'international';
 }): Promise<string[]> {
   const clipsDir = path.join(params.workDir, 'clips');
   fs.mkdirSync(clipsDir, { recursive: true });
@@ -150,22 +211,24 @@ async function resolveMovingVideoClips(params: {
     new Set((params.videoTags || []).map((t) => String(t || '').toLowerCase().replace(/[^a-z-]/g, '').trim()).filter((t) => t.length >= 3)),
   ).slice(0, 4);
 
-  // 1. Prioritize 100% visually-audited cinema clips FIRST (guarantees ZERO dollar-bill/clickbait clips!);
-  //    rotate middle B-roll while keeping warm human hero shots on opening & closing scenes!
-  const curatedPool = pickIndustryFallbackVideoPool(params.topicText);
-  const globalBackup = VERIFIED_COMMERCIAL_VIDEO_POOL.business;
-  const nicheOnlyTags = cleanTags.filter(
-    (t) => !['office', 'business', 'software', 'teamwork', 'meeting', 'store', 'warehouse', 'smiling', 'corporate'].includes(t),
-  );
+  const region = params.talentRegion === 'international' ? 'international' : 'latam';
+  // 1. Prioritize 100% visually-audited bright sunlit Hispanic/LATAM (or International) clips FIRST!
+  const curatedPool = pickIndustryFallbackVideoPool(params.topicText, region);
+  const globalBackup = region === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL.business : VERIFIED_HISPANIC_VIDEO_POOL.business;
+  const nicheOnlyTags = region === 'latam'
+    ? [] // Keep 100% visually-verified Hispanic/LATAM bright talent strictly curated — zero random dark/non-Hispanic clips!
+    : cleanTags.filter(
+        (t) => !['office', 'business', 'software', 'teamwork', 'meeting', 'store', 'warehouse', 'smiling', 'corporate'].includes(t),
+      );
   const discoveredLists = nicheOnlyTags.length > 0
     ? await Promise.all(nicheOnlyTags.slice(0, 2).map((t) => discoverMixkitClipsByTag(t)))
     : [];
   const discovered = shuffleArray(Array.from(new Set(discoveredLists.flat())));
 
-  const candidates = Array.from(new Set([...curatedPool, ...globalBackup, ...discovered])).slice(0, 10);
+  const candidates = Array.from(new Set([...curatedPool, ...globalBackup, ...discovered])).slice(0, 12);
   const localUrls: string[] = [];
 
-  // 2. Download & normalize into crisp 720x1280 9:16 30fps muted H.264 clips for blazing-fast Remotion <OffthreadVideo>
+  // 2. Download & normalize into BRIGHT daylight broadcast-graded 720x1280 9:16 30fps muted H.264 clips
   for (let i = 0; i < candidates.length && localUrls.length < params.targetCount; i++) {
     const remoteUrl = candidates[i];
     const rawPath = path.join(clipsDir, `raw_${i}.mp4`);
@@ -185,9 +248,9 @@ async function resolveMovingVideoClips(params: {
         '-y',
         '-v', 'error',
         '-i', rawPath,
-        '-t', '9',
+        '-t', '10',
         '-an',
-        '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30',
+        '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,eq=brightness=0.055:contrast=1.06:saturation=1.15,unsharp=3:3:0.45',
         '-c:v', 'libx264',
         '-preset', 'veryfast',
         '-crf', '20',
@@ -411,6 +474,15 @@ export async function renderReelJob(body: any): Promise<{
       : [];
   const topicComposite = `${brandKit.name || ''} ${brandKit.tagline || ''} ${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''}`;
 
+  const talentRegion = body.talent_region === 'international' ? 'international' : 'latam';
+  const validLogoPos = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'] as const;
+  const rawLogoPos = String(body.logo_position || brief?.logo_position || '').trim();
+  const logoPosition = (validLogoPos as readonly string[]).includes(rawLogoPos)
+    ? (rawLogoPos as ReelCompositionProps['logoPosition'])
+    : undefined;
+  const rawLogoScale = Number(body.logo_scale ?? brief?.logo_scale ?? 1);
+  const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.75, Math.min(1.8, rawLogoScale)) : 1;
+
   const [logoDataUrl, logoWhiteDataUrl, customPhotoDataUrl, videoClipUrls] = await Promise.all([
     fetchImageAsDataUrl(brandKit.logo_url),
     fetchImageAsDataUrl(brandKit.logo_white_url),
@@ -420,7 +492,8 @@ export async function renderReelJob(body: any): Promise<{
       jobId,
       topicText: topicComposite,
       videoTags,
-      targetCount: Math.max(4, Math.min(5, rawScenes.length)),
+      targetCount: Math.max(4, Math.min(7, rawScenes.length)),
+      talentRegion,
     }),
   ]);
 
@@ -458,6 +531,8 @@ export async function renderReelJob(body: any): Promise<{
       body.reel_style === 'glass_cards_reel' || body.reel_style === 'cinema_kpi_reel' || body.reel_style === 'executive_tablet_reel'
         ? body.reel_style
         : 'executive_focus_reel',
+    logoPosition,
+    logoScale,
     timings,
   };
 
@@ -569,11 +644,14 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '3.0.0',
+    version: '3.1.0',
     moving_video_engine: true,
     commercial_audio_engine: true,
     elevenlabs_continuous_engine: true,
     focus_callout_engine: true,
+    broadcast_bright_engine: true,
+    hispanic_talent_pool: true,
+    logo_customization: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
 });

@@ -31,9 +31,12 @@ import {
   unwrapCreativeBriefJson,
   type CreativeFormat,
   type CreativePermissionKey,
+  type LogoPosition,
   type PlatformCloudBudgetEvaluation,
   type PlatformCloudBudgetRow,
+  type ReelDurationSeconds,
   type ReelVoiceEngine,
+  type TalentRegion,
 } from './helpers.ts';
 
 const corsHeaders = {
@@ -299,6 +302,8 @@ async function generateAiBriefAndOptionalPhoto(params: {
   generateAiBackground?: boolean;
   visualStyle?: string;
   metaSignals?: string;
+  durationSeconds?: ReelDurationSeconds;
+  talentRegion?: TalentRegion;
 }) {
   const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
   const groqKey = Deno.env.get('GROQ_API_KEY') || '';
@@ -309,13 +314,20 @@ async function generateAiBriefAndOptionalPhoto(params: {
       ? String(params.brandKit.name).trim()
       : 'Arias CRM';
   const safeKit = { ...params.brandKit, name: safeBrandName };
+  const targetDur: ReelDurationSeconds = params.durationSeconds === 30 ? 30 : 15;
+  const targetRegion: TalentRegion = params.talentRegion === 'international' ? 'international' : 'latam';
 
-  let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, safeKit);
+  let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, safeKit, targetDur);
   let llmTokens = 0;
   let estUsd = CREATIVE_CREDIT_COSTS[params.format].estUsd;
   let aiPowered = false;
 
   const addr = safeKit.audience_address || 'usted';
+  const reelDurationInstruction =
+    targetDur === 30
+      ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fuerte, 2. Dolor diario, 3. Presentación de marca, 4. Beneficio clave #1 con métrica, 5. Beneficio clave #2, 6. Prueba de resultado real, 7. Cierre comercial memorable + CTA.`
+      : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos).`;
+
   const sysPrompt =
     `Eres director creativo senior multi-industria para Centroamérica (El Salvador). ` +
     `Responde ÚNICAMENTE con un objeto JSON PLANO (sin envolverlo en ninguna clave padre como "esquema_requerido", "brief" o "data") y sin markdown. ` +
@@ -324,7 +336,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `${params.format === 'reel_9_16' ? ', reel_script' : ''}. ` +
     `Adapta 100% el vocabulario, la escena fotográfica y las escenas de video a la marca y rubro exacto del cliente. ` +
     `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
-    `Para Reel 9:16 escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 17 a 21 segundos — NUNCA párrafos largos). ` +
+    `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
 
   const userPrompt =
@@ -366,15 +378,26 @@ async function generateAiBriefAndOptionalPhoto(params: {
         ? {
             reel_script: {
               voice_locale: safeKit.voice_locale || 'es-GT-AndresNeural',
-              estimated_duration_s: 19,
+              estimated_duration_s: targetDur,
               hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 18 CHARS'],
-              scenes: [
-                { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento' },
-                { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video' },
-                { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro' },
-                { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo' },
-                { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante' },
-              ],
+              scenes:
+                targetDur === 30
+                  ? [
+                      { index: 1, narration: 'Apertura gancho comercial fuerte (9 a 13 palabras)', visual_cue: 'Apertura luminosa persona hispana' },
+                      { index: 2, narration: 'Dolor cotidiano que frena al negocio hoy (12 a 15 palabras)', visual_cue: 'Escena de trabajo en movimiento' },
+                      { index: 3, narration: 'Presentación clara de la marca y solución (12 a 15 palabras)', visual_cue: 'Transición a tablero ejecutivo 3D' },
+                      { index: 4, narration: 'Beneficio concreto #1 con resultado real (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #1' },
+                      { index: 5, narration: 'Beneficio concreto #2 y ahorro de tiempo (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #2' },
+                      { index: 6, narration: 'Prueba social o crecimiento medible (12 a 15 palabras)', visual_cue: 'Equipo sonriendo y gráfica subiendo' },
+                      { index: 7, narration: 'Cierre memorable con marca y llamado a la acción (10 a 14 palabras)', visual_cue: 'Cierre luminoso con logo y botón CTA' },
+                    ]
+                  : [
+                      { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento' },
+                      { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video' },
+                      { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro' },
+                      { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo' },
+                      { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante' },
+                    ],
             },
           }
         : {}),
@@ -516,6 +539,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
       artDirection: brief.photo_art_direction,
       metaSignals: params.metaSignals,
       diversitySeed: Date.now() + Math.floor(Math.random() * 1000),
+      talentRegion: targetRegion,
     });
 
     let generatedBytes: Uint8Array | null = null;
@@ -1415,6 +1439,17 @@ Deno.serve(async (req) => {
       ['executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
         ? body.reel_style
         : 'executive_focus_reel';
+    const requestedDuration: ReelDurationSeconds = Number(body.duration_seconds) === 30 ? 30 : 15;
+    const requestedTalentRegion: TalentRegion = body.talent_region === 'international' ? 'international' : 'latam';
+    const validLogoPositions: LogoPosition[] = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'];
+    const requestedLogoPosition: LogoPosition | undefined =
+      typeof body.logo_position === 'string' && (validLogoPositions as string[]).includes(body.logo_position)
+        ? (body.logo_position as LogoPosition)
+        : undefined;
+    const rawLogoScale = Number(body.logo_scale);
+    const requestedLogoScale = Number.isFinite(rawLogoScale) && rawLogoScale > 0
+      ? Math.max(0.75, Math.min(1.8, rawLogoScale))
+      : 1;
 
     // Exact credit charge: 10 cr. for FREE Edge-TTS Reel (Rodrigo/Jorge/Gonzalo/Andrés/Dalia), 14 cr. (+4 tokens) for Premium ElevenLabs Reel!
     const effectiveCredits = resolveEffectiveJobCredits(format, {
@@ -1509,9 +1544,25 @@ Deno.serve(async (req) => {
         generateAiBackground: shouldGenerateAiPhoto,
         visualStyle: requestedVisualStyle,
         metaSignals,
+        durationSeconds: requestedDuration,
+        talentRegion: requestedTalentRegion,
       });
 
-      const { brief, qa } = sanitizeAndScoreCreativeBrief(rawBrief, brandKit, format);
+      const { brief, qa } = sanitizeAndScoreCreativeBrief(
+        {
+          ...rawBrief,
+          duration_seconds: requestedDuration,
+          talent_region: requestedTalentRegion,
+          ...(requestedLogoPosition ? { logo_position: requestedLogoPosition } : {}),
+          logo_scale: requestedLogoScale,
+          reel_style: requestedReelStyle as any,
+          voice_engine: requestedVoiceEngine,
+          ...(requestedVoiceId ? { voice_id: requestedVoiceId } : {}),
+          music_mood: requestedMusicMood as any,
+        },
+        brandKit,
+        format,
+      );
 
       // Optional dispatch to Phase-2 Remotion Cloud Worker for Reels 9:16
       let jobStatus: string = 'ready';
@@ -1606,6 +1657,10 @@ Deno.serve(async (req) => {
                 meta_signals: metaSignals || '',
                 music_mood: voiceSynth.musicMood,
                 reel_style: reelStyle,
+                duration_seconds: requestedDuration,
+                talent_region: requestedTalentRegion,
+                logo_position: requestedLogoPosition || null,
+                logo_scale: requestedLogoScale,
                 continuous_voice: voiceSynth.continuousVoice,
                 pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
                 native_edge_voice: voiceSynth.nativeEdgeVoice,
@@ -1708,6 +1763,156 @@ Deno.serve(async (req) => {
       });
       return json({ ok: false, error: genErr?.message || 'Error generando pieza creativa (créditos reembolsados)' }, 500);
     }
+  }
+
+  // ── ACTION: rerender_reel_logo (0 extra credits! Adjust logo size/position on any finished Reel) ──
+  if (action === 'rerender_reel_logo') {
+    if (!access.isSuperAdmin && !viewer.can_generate) {
+      return json({ ok: false, error: 'Sin permiso creative_agent.generate' }, 403);
+    }
+    const jobId = String(body.job_id || '').trim();
+    const workerUrl = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
+    const workerSecret = Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '';
+    if (!jobId || !workerUrl) {
+      return json({ ok: false, error: 'Falta job_id o worker de video no configurado.' }, 400);
+    }
+
+    const { data: jobRow, error: jobErr } = await adminClient
+      .from('creative_agent_jobs')
+      .select('*')
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .single();
+
+    if (jobErr || !jobRow || jobRow.format !== 'reel_9_16') {
+      return json({ ok: false, error: 'Reel no encontrado en tu empresa.' }, 404);
+    }
+
+    const validPos: LogoPosition[] = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'];
+    const logoPos: LogoPosition = validPos.includes(body.logo_position) ? body.logo_position : 'top-left';
+    const rawScale = Number(body.logo_scale);
+    const logoScale = Number.isFinite(rawScale) ? Math.max(0.75, Math.min(1.8, rawScale)) : 1;
+
+    const { data: kitRow } = jobRow.brand_kit_id
+      ? await adminClient
+          .from('creative_brand_kits')
+          .select('*')
+          .eq('id', jobRow.brand_kit_id)
+          .eq('company_id', targetCompanyId)
+          .maybeSingle()
+      : { data: null };
+
+    const brandKit = kitRow || {
+      name: company.name || 'Mi Marca',
+      primary_color: '#0176D3',
+      secondary_color: '#032D60',
+      privacy_guard_enabled: true,
+    };
+
+    const updatedBrief = {
+      ...(jobRow.brief_payload || {}),
+      logo_position: logoPos,
+      logo_scale: logoScale,
+    };
+
+    const { data: updatedJob, error: updErr } = await adminClient
+      .from('creative_agent_jobs')
+      .update({
+        status: 'rendering_video',
+        brief_payload: updatedBrief,
+        error_message: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .select('*')
+      .single();
+
+    if (updErr || !updatedJob) {
+      return json({ ok: false, error: updErr?.message || 'No se pudo iniciar el ajuste de logo.' }, 500);
+    }
+
+    const rerenderPromise = (async () => {
+      try {
+        const ts = Date.now();
+        const mp4Path = `${targetCompanyId}/creative-agent/${jobId}/${ts}_reel_logo_hd.mp4`;
+        const coverPath = `${targetCompanyId}/creative-agent/${jobId}/${ts}_reel_logo_cover.jpg`;
+        const rawScenes = Array.isArray(updatedBrief?.reel_script?.scenes) && updatedBrief.reel_script.scenes.length > 0
+          ? updatedBrief.reel_script.scenes
+          : [{ index: 1, narration: `${updatedBrief.headline || jobRow.title}.` }];
+
+        const voiceEngine: ReelVoiceEngine = updatedBrief.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
+        const [mp4Sign, coverSign, voiceSynth] = await Promise.all([
+          adminClient.storage.from('marketing_assets').createSignedUploadUrl(mp4Path),
+          adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath),
+          synthesizeCommercialReelVoiceScenes({
+            scenes: rawScenes,
+            voiceEngine,
+            voiceLocale: brandKit.voice_locale || updatedBrief?.reel_script?.voice_locale,
+            explicitVoiceId: updatedBrief.voice_id || undefined,
+            explicitMusicMood: updatedBrief.music_mood || 'auto',
+            topic: jobRow.title || '',
+            brandName: brandKit.name || 'Arias CRM',
+            tagline: brandKit.tagline || '',
+            tone: brandKit.tone || 'corporativo',
+          }),
+        ]);
+
+        const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
+        const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
+
+        const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-creative-worker-secret': workerSecret,
+          },
+          body: JSON.stringify({
+            job_id: jobId,
+            company_id: targetCompanyId,
+            topic: jobRow.title || '',
+            custom_photo_url: updatedBrief.background_image_url || null,
+            video_tags: updatedBrief.video_tags || inferDefaultVideoTags(jobRow.title || '', brandKit.name, brandKit.tagline),
+            music_mood: voiceSynth.musicMood,
+            reel_style: updatedBrief.reel_style || 'executive_focus_reel',
+            duration_seconds: updatedBrief.duration_seconds || 15,
+            talent_region: updatedBrief.talent_region || 'latam',
+            logo_position: logoPos,
+            logo_scale: logoScale,
+            continuous_voice: voiceSynth.continuousVoice,
+            pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
+            native_edge_voice: voiceSynth.nativeEdgeVoice,
+            brand_kit: brandKit,
+            brief: updatedBrief,
+            callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
+            upload_targets:
+              mp4Sign.data?.signedUrl && coverSign.data?.signedUrl
+                ? {
+                    mp4_signed_url: mp4Sign.data.signedUrl,
+                    mp4_public_url: mp4PublicUrl,
+                    cover_signed_url: coverSign.data.signedUrl,
+                    cover_public_url: coverPublicUrl,
+                  }
+                : null,
+          }),
+        });
+        if (!wRes.ok) {
+          throw new Error(`Render worker HTTP ${wRes.status}`);
+        }
+      } catch (err: any) {
+        const msg = String(err?.message || err || 'rerender_logo_failed').slice(0, 320);
+        await adminClient
+          .from('creative_agent_jobs')
+          .update({ status: 'ready', error_message: msg, updated_at: new Date().toISOString() })
+          .eq('id', jobId);
+      }
+    })();
+
+    const edgeRt = (globalThis as any).EdgeRuntime;
+    if (edgeRt && typeof edgeRt.waitUntil === 'function') edgeRt.waitUntil(rerenderPromise);
+    else rerenderPromise.catch(() => {});
+
+    return json({ ok: true, job: updatedJob });
   }
 
   // ── ACTION: update_job_assets (persist HD composited PNG/JPG URLs from Studio canvas) ──

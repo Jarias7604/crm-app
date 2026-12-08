@@ -665,3 +665,43 @@ test('21. Studio Agency v3.0 dual voice token engine (Edge-TTS 10 cr. vs Native 
   assert.equal(uiSrc.includes('ElevenLabs Pro'), true);
   assert.equal(uiSrc.includes('executive_focus_reel'), true);
 });
+
+test('22. Studio Agency v3.1 Broadcast Bright: 30s 7-scene Reels, audited bright Hispanic pool, Opening/Closing & 0-credit Logo Editor', async () => {
+  const { buildFallbackCreativeBrief, sanitizeAndScoreCreativeBrief } = await helpersPromise;
+  const kit = { name: 'ARIAS ERP', primary_color: '#A71929', secondary_color: '#24070B', privacy_guard_enabled: true };
+
+  // 30s mode generates full 7-scene commercial arc (~30s)
+  const fb30 = buildFallbackCreativeBrief('Control total de ventas e inventario', 'Leads B2B', 'reel_9_16', kit, 30);
+  assert.equal(fb30.duration_seconds, 30);
+  assert.equal(fb30.reel_script.scenes.length, 7);
+  assert.equal(fb30.reel_script.estimated_duration_s, 30);
+
+  const { brief: clean30 } = sanitizeAndScoreCreativeBrief(
+    { ...fb30, talent_region: 'latam', logo_position: 'top-center', logo_scale: 1.3 },
+    kit,
+    'reel_9_16',
+  );
+  assert.equal(clean30.reel_script.scenes.length, 7);
+  assert.equal(clean30.logo_position, 'top-center');
+  assert.equal(clean30.logo_scale, 1.3);
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('VERIFIED_HISPANIC_VIDEO_POOL'), true);
+  assert.equal(srvSrc.includes('41198-720.mp4'), false, 'Dark dim clip 41198 must stay purged');
+  assert.equal(srvSrc.includes('eq=brightness='), true, 'FFmpeg daylight broadcast color grade must be active');
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('OpeningLightWipe'), true);
+  assert.equal(reelSrc.includes('TopProgressBar'), true);
+  assert.equal(reelSrc.includes('BenefitSvgIcon'), true);
+  assert.equal(reelSrc.includes('logoPosition'), true);
+  assert.equal(reelSrc.includes('logoScale'), true);
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("action === 'rerender_reel_logo'"), true);
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('Hispanas / LATAM'), true);
+  assert.equal(uiSrc.includes('30 s (Comercial)'), true);
+  assert.equal(uiSrc.includes('Ajustar logo'), true);
+});

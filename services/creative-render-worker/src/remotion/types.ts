@@ -34,6 +34,8 @@ export interface ReelBrandKitProps {
   default_cta: string;
 }
 
+export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
+
 export interface ReelCompositionProps {
   brand: ReelBrandKitProps;
   kicker: string;
@@ -46,5 +48,7 @@ export interface ReelCompositionProps {
   photoDataUrls: string[];
   videoClipUrls?: string[];
   reelStyle?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel' | 'executive_tablet_reel';
+  logoPosition?: LogoPosition;
+  logoScale?: number;
   timings: NarrationTimings;
 }

@@ -78,7 +78,19 @@ export interface CreativeBriefPayload {
       visual_cue: string;
     }>;
   };
+  duration_seconds?: ReelDurationSeconds;
+  talent_region?: TalentRegion;
+  logo_position?: LogoPosition;
+  logo_scale?: number;
+  reel_style?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+  voice_engine?: 'edge_tts' | 'elevenlabs';
+  voice_id?: string;
+  music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
 }
+
+export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type TalentRegion = 'latam' | 'international';
+export type ReelDurationSeconds = 15 | 30;
 
 export interface CreativeQaReport {
   score: number;
@@ -327,6 +339,10 @@ export const creativeAgentService = {
     voiceId?: string;
     reelStyle?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
     musicMood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+    durationSeconds?: ReelDurationSeconds;
+    talentRegion?: TalentRegion;
+    logoPosition?: LogoPosition;
+    logoScale?: number;
     triggerSource?: 'manual' | 'meta_recommendation' | 'planning_gap' | 'autopilot';
     sourceRecommendationKey?: string | null;
     sourceCampaignId?: string | null;
@@ -347,10 +363,29 @@ export const creativeAgentService = {
       voice_id: params.voiceId || '',
       reel_style: params.reelStyle || 'executive_focus_reel',
       music_mood: params.musicMood || 'auto',
+      duration_seconds: params.durationSeconds === 30 ? 30 : 15,
+      talent_region: params.talentRegion || 'latam',
+      ...(params.logoPosition ? { logo_position: params.logoPosition } : {}),
+      ...(typeof params.logoScale === 'number' ? { logo_scale: params.logoScale } : {}),
       trigger_source: params.triggerSource || 'manual',
       source_recommendation_key: params.sourceRecommendationKey || null,
       source_campaign_id: params.sourceCampaignId || null,
       source_campaign_name: params.sourceCampaignName || null,
+    });
+  },
+
+  async rerenderReelLogo(params: {
+    companyId: string;
+    jobId: string;
+    logoPosition: LogoPosition;
+    logoScale: number;
+  }): Promise<{ job: CreativeJob }> {
+    return invokeCreativeEngine({
+      action: 'rerender_reel_logo',
+      company_id: params.companyId,
+      job_id: params.jobId,
+      logo_position: params.logoPosition,
+      logo_scale: params.logoScale,
     });
   },
 

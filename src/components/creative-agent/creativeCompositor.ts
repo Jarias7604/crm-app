@@ -2,6 +2,7 @@ import type {
   CreativeBrandKit,
   CreativeBriefPayload,
   CreativeFormat,
+  LogoPosition,
 } from '../../services/creativeAgentService';
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -380,12 +381,35 @@ function drawBrandLockup(
   x: number,
   y: number,
   mode: 'light_clean' | 'dark_pill' | 'dark_transparent',
+  custom?: { canvasW?: number; canvasH?: number; logoPosition?: LogoPosition; logoScale?: number },
 ) {
   const primary = brandKit.primary_color || '#A71929';
   const secondary = brandKit.secondary_color || '#24070B';
   const cleanName = brandKit.name && brandKit.name.toLowerCase() !== 'general' ? brandKit.name : 'Arias CRM';
+  const scale = Math.max(0.75, Math.min(1.75, Number(custom?.logoScale ?? 1) || 1));
+  const canvasW = custom?.canvasW || 1080;
+  const canvasH = custom?.canvasH || 1350;
+  const approxW = 296 * scale;
+  const approxH = 72 * scale;
+  let drawX = x;
+  let drawY = y;
+  if (custom?.logoPosition === 'top-center') {
+    drawX = Math.round((canvasW - approxW) / 2);
+  } else if (custom?.logoPosition === 'top-right') {
+    drawX = Math.max(48, Math.round(canvasW - approxW - 56));
+  } else if (custom?.logoPosition === 'bottom-left') {
+    drawX = 56;
+    drawY = Math.round(canvasH - approxH - 42);
+  } else if (custom?.logoPosition === 'bottom-right') {
+    drawX = Math.max(48, Math.round(canvasW - approxW - 56));
+    drawY = Math.round(canvasH - approxH - 42);
+  }
 
   ctx.save();
+  ctx.translate(drawX, drawY);
+  ctx.scale(scale, scale);
+  x = 0;
+  y = 0;
   if (mode === 'dark_transparent') {
     const chosen = logoWhiteImg || logoImg;
     if (chosen) {
@@ -782,6 +806,8 @@ interface FlyerRenderParams {
   logoWhiteImg: HTMLImageElement | null;
   slideBadge?: string;
   style: ConcreteVisualStyle;
+  logoPosition?: LogoPosition;
+  logoScale?: number;
 }
 
 /**
@@ -866,8 +892,13 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
   ctx.fill();
   ctx.restore();
 
-  // 4. Crisp top-left official white logo
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 58, 52, 'dark_transparent');
+  // 4. Crisp official white logo (honors user logoPosition & logoScale!)
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 58, 52, 'dark_transparent', {
+    canvasW: width,
+    canvasH: height,
+    logoPosition: p.logoPosition,
+    logoScale: p.logoScale,
+  });
   drawSlideBadge(ctx, width, p.slideBadge);
 
   // 5. Giant bold 2-tone headline over lower-left (exact Photo 2 punch!)
@@ -967,8 +998,13 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
   // 2. Top-right sweeping brand swoosh
   drawCurvedBrandRibbon(ctx, width, height, primary, secondary);
 
-  // 3. Top-left crisp official logo + brand rule
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 56, 48, 'light_clean');
+  // 3. Official logo + brand rule (honors user logoPosition & logoScale!)
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 56, 48, 'light_clean', {
+    canvasW: width,
+    canvasH: height,
+    logoPosition: p.logoPosition,
+    logoScale: p.logoScale,
+  });
   drawSlideBadge(ctx, width, p.slideBadge);
 
   // 4. Upper-left bold 2-tone editorial headline (auto-fits so even 52-char headlines NEVER clip with "...")
@@ -1130,8 +1166,13 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
   ctx.fillStyle = bot;
   ctx.fillRect(0, height * 0.48, width, height * 0.52);
 
-  // 4. Sleek compact official brand pill top-left
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 48, 44, 'dark_pill');
+  // 4. Sleek compact official brand pill (honors user logoPosition & logoScale!)
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 48, 44, 'dark_pill', {
+    canvasW: width,
+    canvasH: height,
+    logoPosition: p.logoPosition,
+    logoScale: p.logoScale,
+  });
   drawSlideBadge(ctx, width, p.slideBadge);
 
   // 5. 3 Stacked Frosted-Glass Floating Cards on TOP-RIGHT with Custom Vector Icons (exact Photo 4!)
@@ -1259,8 +1300,13 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
   ctx.fill();
   ctx.restore();
 
-  // 3. Pure-white official brand logo top-left
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 60, 52, 'dark_transparent');
+  // 3. Pure-white official brand logo (honors user logoPosition & logoScale!)
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 60, 52, 'dark_transparent', {
+    canvasW: width,
+    canvasH: height,
+    logoPosition: p.logoPosition,
+    logoScale: p.logoScale,
+  });
   drawSlideBadge(ctx, width, p.slideBadge);
 
   // 4. Crisp pill kicker
@@ -1397,8 +1443,10 @@ async function renderReelCover9x16(params: {
   photoImg: HTMLImageElement | null;
   logoImg: HTMLImageElement | null;
   logoWhiteImg: HTMLImageElement | null;
+  logoPosition?: LogoPosition;
+  logoScale?: number;
 }): Promise<Blob> {
-  const { brandKit, kicker, headline, subheadline, cta, photoImg, logoImg, logoWhiteImg } = params;
+  const { brandKit, kicker, headline, subheadline, cta, photoImg, logoImg, logoWhiteImg, logoPosition, logoScale } = params;
   const width = 1080;
   const height = 1920;
   const canvas = document.createElement('canvas');
@@ -1425,7 +1473,12 @@ async function renderReelCover9x16(params: {
   ctx.fillRect(0, 0, width, height);
 
   // Clean Agency GlassCards 9:16 Cover — ZERO tablet covering the person's face!
-  drawBrandLockup(ctx, brandKit, logoImg, logoWhiteImg, 68, 92, 'dark_pill');
+  drawBrandLockup(ctx, brandKit, logoImg, logoWhiteImg, 68, 92, 'dark_pill', {
+    canvasW: width,
+    canvasH: height,
+    logoPosition,
+    logoScale,
+  });
 
   // Lower-third kicker pill + bold 2-tone agency headline + subheadline + glowing pill CTA (FB/IG safe zone)
   const kickerTxt = kicker.toUpperCase().slice(0, 36);
@@ -1498,6 +1551,8 @@ export async function renderCreativeAssetsLocally(
     customPhotoUrl?: string | null;
     visualStyle?: CreativeVisualStyle;
     variationSeed?: number;
+    logoPosition?: LogoPosition;
+    logoScale?: number;
   },
 ): Promise<RenderedCreativeAsset[]> {
   const stockUrl = pickCommercialStockPhoto(
@@ -1543,6 +1598,8 @@ export async function renderCreativeAssetsLocally(
         logoWhiteImg,
         slideBadge: `${slide.slide_number} / ${total}`,
         style: slideStyle,
+        logoPosition: options?.logoPosition || brief.logo_position,
+        logoScale: options?.logoScale ?? brief.logo_scale,
       });
       assets.push({
         fileName: `carrusel_lamina_${slide.slide_number}.jpg`,
@@ -1564,6 +1621,8 @@ export async function renderCreativeAssetsLocally(
       photoImg,
       logoImg,
       logoWhiteImg,
+      logoPosition: options?.logoPosition || brief.logo_position,
+      logoScale: options?.logoScale ?? brief.logo_scale,
     });
     return [
       {
@@ -1587,6 +1646,8 @@ export async function renderCreativeAssetsLocally(
     logoImg,
     logoWhiteImg,
     style: chosenStyle,
+    logoPosition: options?.logoPosition || brief.logo_position,
+    logoScale: options?.logoScale ?? brief.logo_scale,
   });
 
   return [

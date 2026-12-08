@@ -52,6 +52,9 @@ import {
   type CreativeOverviewResponse,
   type CreativeRadarItem,
   type CreativeRules,
+  type LogoPosition,
+  type ReelDurationSeconds,
+  type TalentRegion,
 } from '../../services/creativeAgentService';
 
 type AgentTab = 'radar' | 'studio' | 'autopilot' | 'access';
@@ -123,6 +126,12 @@ export default function CreativeAgent() {
   const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('fernando_latam');
   const [reelStyle, setReelStyle] = useState<'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
   const [reelMusicMood, setReelMusicMood] = useState<'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano'>('auto');
+  const [reelDuration, setReelDuration] = useState<ReelDurationSeconds>(30);
+  const [talentRegion, setTalentRegion] = useState<TalentRegion>('latam');
+  const [logoEditorOpen, setLogoEditorOpen] = useState(false);
+  const [logoPosDraft, setLogoPosDraft] = useState<LogoPosition>('top-left');
+  const [logoScaleDraft, setLogoScaleDraft] = useState<number>(1);
+  const [applyingLogo, setApplyingLogo] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
   // True multi-tenant SaaS default: generate a 100% unique AI human portrait on every click!
@@ -265,6 +274,10 @@ export default function CreativeAgent() {
         voiceId: format === 'reel_9_16' ? (reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice) : undefined,
         reelStyle: format === 'reel_9_16' ? reelStyle : undefined,
         musicMood: format === 'reel_9_16' ? reelMusicMood : undefined,
+        durationSeconds: format === 'reel_9_16' ? reelDuration : 15,
+        talentRegion,
+        logoPosition: logoPosDraft,
+        logoScale: logoScaleDraft,
         triggerSource: sourceRec
           ? sourceRec.source === 'planning_gap'
             ? 'planning_gap'
@@ -287,6 +300,8 @@ export default function CreativeAgent() {
             customPhotoUrl: selectedStockPhoto || finalJob.brief_payload?.background_image_url || null,
             visualStyle: resolvedStyleForRun,
             variationSeed,
+            logoPosition: logoPosDraft,
+            logoScale: logoScaleDraft,
           });
           setVariationSeed((v) => v + 1);
           setLocalPreviews(rendered);
@@ -329,6 +344,70 @@ export default function CreativeAgent() {
       toast.error(err?.message || 'Error generando creativo');
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleApplyLogoAdjustment = async () => {
+    if (!overview || !selectedJob) return;
+    const kit =
+      overview.brand_kits.find((k) => k.id === selectedJob.brand_kit_id) ||
+      activeBrandKit ||
+      overview.brand_kits[0];
+    if (!kit) return;
+
+    setApplyingLogo(true);
+    try {
+      if (selectedJob.format === 'reel_9_16') {
+        const res = await creativeAgentService.rerenderReelLogo({
+          companyId: overview.company.id,
+          jobId: selectedJob.id,
+          logoPosition: logoPosDraft,
+          logoScale: logoScaleDraft,
+        });
+        setSelectedJob(res.job);
+        setLogoEditorOpen(false);
+        toast.success('Ajustando logo en tu Reel (0 cr. extra)… se actualizará en ~45–60 s.');
+      } else {
+        const rendered = await renderCreativeAssetsLocally(
+          selectedJob.format,
+          selectedJob.brief_payload,
+          kit,
+          {
+            topic: selectedJob.title,
+            objective: selectedJob.objective || '',
+            customPhotoUrl: selectedJob.brief_payload?.background_image_url || null,
+            visualStyle: (selectedJob.brief_payload?.visual_style as CreativeVisualStyle) || 'bright_wave',
+            logoPosition: logoPosDraft,
+            logoScale: logoScaleDraft,
+          },
+        );
+        setLocalPreviews(rendered);
+        const uploadedUrls: string[] = [];
+        for (const asset of rendered) {
+          const url = await creativeAgentService.uploadRenderedBlob(
+            overview.company.id,
+            selectedJob.id,
+            asset.fileName,
+            asset.blob,
+          );
+          uploadedUrls.push(url);
+        }
+        if (uploadedUrls.length > 0) {
+          const upd = await creativeAgentService.updateJobAssets(
+            overview.company.id,
+            selectedJob.id,
+            uploadedUrls,
+            uploadedUrls[0],
+          );
+          setSelectedJob(upd.job);
+        }
+        setLogoEditorOpen(false);
+        toast.success('Logo actualizado al instante (0 cr. extra)');
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo aplicar el ajuste del logo');
+    } finally {
+      setApplyingLogo(false);
     }
   };
 
@@ -1090,59 +1169,86 @@ export default function CreativeAgent() {
                     </div>
                   )}
 
-                  {/* Optional instant quick-stock bank toggle (never forced by default) */}
-                  <div>
+                  {/* Compact Talent Region Selector (Hispanic / LATAM vs Mixed International) + Quick Bank link */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="text-[10.5px] font-bold text-[#032D60]">Personas:</span>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-[#F8FAFC] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setTalentRegion('latam')}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                            talentRegion === 'latam'
+                              ? 'bg-[#0176D3] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-[#032D60]'
+                          }`}
+                        >
+                          Hispanas / LATAM
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTalentRegion('international')}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                            talentRegion === 'international'
+                              ? 'bg-[#0176D3] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-[#032D60]'
+                          }`}
+                        >
+                          Mixto
+                        </button>
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setShowQuickBank((v) => !v)}
-                      className="text-[10.5px] font-semibold text-slate-500 hover:text-[#0176D3] cursor-pointer"
+                      className="text-[10px] font-semibold text-slate-500 hover:text-[#0176D3] cursor-pointer"
                     >
-                      {showQuickBank ? '▾ Ocultar banco rápido de respaldo' : '▸ O elegir foto rápida del banco de respaldo (sin espera IA)'}
+                      {showQuickBank ? '▾ Ocultar banco rápido' : '▸ Banco rápido (sin IA)'}
                     </button>
-                    {showQuickBank && (
-                      <div className="flex items-center gap-2 overflow-x-auto pt-2 pb-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedStockPhoto('');
-                            setGenerateAiBg(true);
-                          }}
-                          className={`shrink-0 w-16 h-14 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
-                            !selectedStockPhoto && generateAiBg
-                              ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/30'
-                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                          }`}
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          IA Única
-                        </button>
-                        {CURATED_STOCK_BANK.map((st) => {
-                          const active = selectedStockPhoto === st.src;
-                          return (
-                            <button
-                              key={st.id}
-                              type="button"
-                              title={st.label}
-                              onClick={() => {
-                                setSelectedStockPhoto(st.src);
-                                setGenerateAiBg(false);
-                              }}
-                              className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
-                                active
-                                  ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
-                                  : 'border-slate-200 opacity-85 hover:opacity-100'
-                              }`}
-                            >
-                              <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
-                              <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                                {st.label.split(' / ')[0]}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
+                  {showQuickBank && (
+                    <div className="flex items-center gap-2 overflow-x-auto pt-1 pb-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStockPhoto('');
+                          setGenerateAiBg(true);
+                        }}
+                        className={`shrink-0 w-16 h-14 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                          !selectedStockPhoto && generateAiBg
+                            ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/30'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        IA Única
+                      </button>
+                      {CURATED_STOCK_BANK.map((st) => {
+                        const active = selectedStockPhoto === st.src;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            title={st.label}
+                            onClick={() => {
+                              setSelectedStockPhoto(st.src);
+                              setGenerateAiBg(false);
+                            }}
+                            className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                              active
+                                ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
+                                : 'border-slate-200 opacity-85 hover:opacity-100'
+                            }`}
+                          >
+                            <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                            <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                              {st.label.split(' / ')[0]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
                     <div className="space-y-1.5 pt-0.5">
@@ -1257,10 +1363,10 @@ export default function CreativeAgent() {
                         )}
                       </div>
 
-                      {/* 6. Reel Style + Commercial Music side-by-side (clean, zero scroll bloat) */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {/* 6. Reel Style + Duration (15s / 30s) + Commercial Music side-by-side (clean, zero scroll bloat) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[11px] font-bold text-[#032D60] mb-1">
+                          <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
                             6. Estilo de Reel
                           </label>
                           <select
@@ -1270,16 +1376,29 @@ export default function CreativeAgent() {
                                 e.target.value as 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel',
                               )
                             }
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                            className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
                           >
-                            <option value="executive_focus_reel">Comercial Pro (Zoom + Enfoque)</option>
-                            <option value="glass_cards_reel">Tarjetas Cristal Agencia</option>
+                            <option value="executive_focus_reel">Comercial Pro (Zoom)</option>
+                            <option value="glass_cards_reel">Tarjetas Cristal</option>
                             <option value="cinema_kpi_reel">Impacto Cine + KPIs</option>
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[11px] font-bold text-[#032D60] mb-1">
-                            Música comercial
+                          <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
+                            Duración
+                          </label>
+                          <select
+                            value={reelDuration}
+                            onChange={(e) => setReelDuration(Number(e.target.value) === 30 ? 30 : 15)}
+                            className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
+                          >
+                            <option value={30}>30 s (Comercial)</option>
+                            <option value={15}>15 s (Rápido)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
+                            Música
                           </label>
                           <select
                             value={reelMusicMood}
@@ -1293,12 +1412,12 @@ export default function CreativeAgent() {
                                   | 'clean_piano',
                               )
                             }
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                            className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
                           >
-                            <option value="auto">Auto (según rubro)</option>
+                            <option value="auto">Auto (rubro)</option>
                             <option value="corporate_pop">Pop Corporativo</option>
-                            <option value="upbeat_acoustic">Acústico Dinámico</option>
-                            <option value="warm_inspiring">Cálido Inspirador</option>
+                            <option value="upbeat_acoustic">Acústico</option>
+                            <option value="warm_inspiring">Inspirador</option>
                             <option value="clean_piano">Piano Pro</option>
                           </select>
                         </div>
@@ -1375,6 +1494,23 @@ export default function CreativeAgent() {
 
                     {/* Smart Destination Buttons (adapts to standalone vs Planning vs Meta!) */}
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLogoPosDraft(selectedJob.brief_payload?.logo_position || 'top-left');
+                            setLogoScaleDraft(selectedJob.brief_payload?.logo_scale || 1);
+                            setLogoEditorOpen((v) => !v);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                            logoEditorOpen
+                              ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
+                              : 'border-slate-200 bg-white hover:border-[#0176D3] text-slate-700'
+                          }`}
+                        >
+                          <Palette className="w-3.5 h-3.5" /> Ajustar logo
+                        </button>
+                      )}
                       {activePreviewUrl && (
                         <button
                           type="button"
@@ -1409,37 +1545,170 @@ export default function CreativeAgent() {
                     </div>
                   </div>
 
+                  {/* Safe Inline Logo Position & Size Editor (0 extra credits!) */}
+                  {logoEditorOpen && selectedJob.format !== 'brief_copy' && (
+                    <div className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] font-bold text-[#032D60]">
+                          Posición y tamaño del logo en esta pieza{' '}
+                          <span className="font-semibold text-emerald-700">(0 créditos extra)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setLogoEditorOpen(false)}
+                          className="text-[10.5px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-500 mr-1">Posición:</span>
+                          {(
+                            [
+                              { id: 'top-left', label: '↖ Arriba Izq.' },
+                              { id: 'top-center', label: '↑ Centro' },
+                              { id: 'top-right', label: '↗ Arriba Der.' },
+                              { id: 'bottom-left', label: '↙ Abajo Izq.' },
+                              { id: 'bottom-right', label: '↘ Abajo Der.' },
+                            ] as Array<{ id: LogoPosition; label: string }>
+                          ).map((pos) => (
+                            <button
+                              key={pos.id}
+                              type="button"
+                              onClick={() => setLogoPosDraft(pos.id)}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                                logoPosDraft === pos.id
+                                  ? 'border-[#0176D3] bg-[#0176D3] text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#0176D3]'
+                              }`}
+                            >
+                              {pos.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-500 mr-1">Tamaño:</span>
+                          {[
+                            { val: 0.85, label: '85%' },
+                            { val: 1, label: '100%' },
+                            { val: 1.3, label: '130%' },
+                            { val: 1.6, label: '160%' },
+                          ].map((sz) => (
+                            <button
+                              key={sz.val}
+                              type="button"
+                              onClick={() => setLogoScaleDraft(sz.val)}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                                Math.abs(logoScaleDraft - sz.val) < 0.05
+                                  ? 'border-[#032D60] bg-[#032D60] text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#032D60]'
+                              }`}
+                            >
+                              {sz.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={applyingLogo}
+                          onClick={handleApplyLogoAdjustment}
+                          className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer disabled:opacity-55"
+                        >
+                          {applyingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                          {selectedJob.format === 'reel_9_16' ? 'Aplicar al Reel (0 cr.)' : 'Aplicar al Flyer'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Preview Grid: Generous HD Visual Showcase (7 cols) + Copy/Script/QA (5 cols) */}
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                     {/* Visual frame */}
                     <div className="md:col-span-7 space-y-2.5">
                       {previewUrls.length > 0 ? (
                         <div className="rounded-2xl border border-slate-200/90 bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 flex flex-col items-center justify-center gap-2.5">
-                          {isVideoAsset ? (
-                            <div className="w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">
-                              <video
-                                src={activePreviewUrl}
-                                poster={selectedJob.thumbnail_url || undefined}
-                                controls
-                                playsInline
-                                className="w-full h-full object-contain bg-slate-950"
-                              />
-                            </div>
-                          ) : selectedJob.format === 'reel_9_16' ? (
-                            <div className="w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">
-                              <img
-                                src={activePreviewUrl}
-                                alt={selectedJob.title}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                          ) : (
-                            <img
-                              src={activePreviewUrl}
-                              alt={selectedJob.title}
-                              className="w-full h-auto max-h-[600px] xl:max-h-[660px] object-contain rounded-xl shadow-md mx-auto"
-                            />
-                          )}
+                          <div className="relative inline-flex justify-center w-full">
+                            {isVideoAsset ? (
+                              <div className="relative w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">
+                                <video
+                                  src={activePreviewUrl}
+                                  poster={selectedJob.thumbnail_url || undefined}
+                                  controls
+                                  playsInline
+                                  className="w-full h-full object-contain bg-slate-950"
+                                />
+                                {logoEditorOpen && (
+                                  <div
+                                    className={`pointer-events-none absolute z-20 px-2.5 py-1 rounded-full border-2 border-dashed border-rose-500 bg-rose-600/85 text-white text-[10px] font-extrabold shadow-md ${
+                                      logoPosDraft === 'top-center'
+                                        ? 'top-4 left-1/2 -translate-x-1/2'
+                                        : logoPosDraft === 'top-right'
+                                          ? 'top-4 right-3'
+                                          : logoPosDraft === 'bottom-left'
+                                            ? 'bottom-12 left-3'
+                                            : logoPosDraft === 'bottom-right'
+                                              ? 'bottom-12 right-3'
+                                              : 'top-4 left-3'
+                                    }`}
+                                    style={{ transform: `${logoPosDraft === 'top-center' ? 'translateX(-50%) ' : ''}scale(${Math.min(1.25, 0.75 + logoScaleDraft * 0.25)})` }}
+                                  >
+                                    LOGO ({Math.round(logoScaleDraft * 100)}%)
+                                  </div>
+                                )}
+                              </div>
+                            ) : selectedJob.format === 'reel_9_16' ? (
+                              <div className="relative w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">
+                                <img
+                                  src={activePreviewUrl}
+                                  alt={selectedJob.title}
+                                  className="w-full h-full object-cover"
+                                />
+                                {logoEditorOpen && (
+                                  <div
+                                    className={`pointer-events-none absolute z-20 px-2.5 py-1 rounded-full border-2 border-dashed border-rose-500 bg-rose-600/85 text-white text-[10px] font-extrabold shadow-md ${
+                                      logoPosDraft === 'top-center'
+                                        ? 'top-4 left-1/2 -translate-x-1/2'
+                                        : logoPosDraft === 'top-right'
+                                          ? 'top-4 right-3'
+                                          : logoPosDraft === 'bottom-left'
+                                            ? 'bottom-6 left-3'
+                                            : logoPosDraft === 'bottom-right'
+                                              ? 'bottom-6 right-3'
+                                              : 'top-4 left-3'
+                                    }`}
+                                  >
+                                    LOGO ({Math.round(logoScaleDraft * 100)}%)
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="relative inline-block">
+                                <img
+                                  src={activePreviewUrl}
+                                  alt={selectedJob.title}
+                                  className="w-full h-auto max-h-[600px] xl:max-h-[660px] object-contain rounded-xl shadow-md mx-auto"
+                                />
+                                {logoEditorOpen && (
+                                  <div
+                                    className={`pointer-events-none absolute z-20 px-2.5 py-1 rounded-full border-2 border-dashed border-rose-500 bg-rose-600/85 text-white text-[10px] font-extrabold shadow-md ${
+                                      logoPosDraft === 'top-center'
+                                        ? 'top-4 left-1/2 -translate-x-1/2'
+                                        : logoPosDraft === 'top-right'
+                                          ? 'top-4 right-3'
+                                          : logoPosDraft === 'bottom-left'
+                                            ? 'bottom-4 left-3'
+                                            : logoPosDraft === 'bottom-right'
+                                              ? 'bottom-4 right-3'
+                                              : 'top-4 left-3'
+                                    }`}
+                                  >
+                                    LOGO ({Math.round(logoScaleDraft * 100)}%)
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
                           {previewUrls.length > 1 && (
                             <div className="w-full max-w-[360px] flex items-center justify-between bg-white border border-slate-200/90 text-[#032D60] px-3 py-1.5 rounded-xl text-[11px] font-bold shadow-xs">
                               <button

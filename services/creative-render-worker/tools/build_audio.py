@@ -353,6 +353,10 @@ def prepare_studio_sfx(timings: dict, dur: float, off: float, out_wav: str) -> b
 
     events = []
     sents = timings.get("sentences") or []
+    # Crisp broadcast opening stinger (matches Frame 0 kinetic diagonal brand light-sweep!)
+    events.append((w1, 0.04, -7.2))
+    events.append((p1, 0.24, -9.5))
+
     for idx, s in enumerate(sents[1:], start=1):
         t_cut = max(0.05, float(s["start"]) + off - 0.22)
         events.append((w1 if idx % 2 == 1 else (w2 if os.path.exists(w2) else w1), t_cut, -6.8))
@@ -364,6 +368,10 @@ def prepare_studio_sfx(timings: dict, dur: float, off: float, out_wav: str) -> b
             if span >= 2.6:
                 t_mid_focus = float(s["start"]) + off + span * 0.55
                 events.append((p2 if os.path.exists(p2) else p1, t_mid_focus, -10.5))
+        else:
+            # Broadcast closing finale shimmer chime right as the Hero Outro + CTA locks in
+            t_outro_pop = max(0.1, float(s["start"]) + off + 0.12)
+            events.append((p2 if os.path.exists(p2) else p1, t_outro_pop, -7.8))
 
     if not events:
         subprocess.run(
@@ -375,7 +383,7 @@ def prepare_studio_sfx(timings: dict, dur: float, off: float, out_wav: str) -> b
     cmd = [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
     filters = ["[0:a]aformat=sample_rates=48000:channel_layouts=stereo[base]"]
     labels = ["[base]"]
-    for i, (fpath, t_s, vol_db) in enumerate(events[:12], start=1):
+    for i, (fpath, t_s, vol_db) in enumerate(events[:18], start=1):
         cmd.extend(["-i", fpath])
         d_ms = max(0, int(round(t_s * 1000)))
         filters.append(

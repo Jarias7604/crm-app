@@ -5,6 +5,9 @@ export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel
 export type ReelVoiceEngine = 'edge_tts' | 'elevenlabs';
 export type ReelVisualStyle = 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
 export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+export type ReelDurationSeconds = 15 | 30;
+export type TalentRegion = 'latam' | 'international';
+export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
 export const REEL_ELEVENLABS_EXTRA_CREDITS = 4;
 
 export function resolveEffectiveJobCredits(
@@ -458,6 +461,14 @@ export interface CreativeBriefPayload {
       visual_cue: string;
     }>;
   };
+  duration_seconds?: ReelDurationSeconds;
+  talent_region?: TalentRegion;
+  logo_position?: LogoPosition;
+  logo_scale?: number;
+  reel_style?: ReelVisualStyle;
+  voice_engine?: ReelVoiceEngine;
+  voice_id?: string;
+  music_mood?: ReelMusicMood;
   background_image_url?: string | null;
 }
 
@@ -565,17 +576,20 @@ export function sanitizeAndScoreCreativeBrief(
       }))
     : undefined;
 
+  const isLongReel = raw.duration_seconds === 30 || (Array.isArray(raw.reel_script?.scenes) && raw.reel_script.scenes.length >= 6);
+  const maxReelScenes = isLongReel ? 7 : 5;
+  const maxDurationS = isLongReel ? 34 : 26;
   const reel_script = raw.reel_script
     ? {
         voice_locale: raw.reel_script.voice_locale || 'es-GT-AndresNeural',
-        estimated_duration_s: Math.min(26, Math.max(15, Number(raw.reel_script.estimated_duration_s) || 20)),
+        estimated_duration_s: Math.min(maxDurationS, Math.max(15, Number(raw.reel_script.estimated_duration_s) || (isLongReel ? 30 : 20))),
         hook_overlay: [
           cleanStr(raw.reel_script.hook_overlay?.[0] || truncateWholeWords(headline, 24), 28),
           cleanStr(raw.reel_script.hook_overlay?.[1] || truncateWholeWords(cta, 24), 28),
         ] as [string, string],
-        scenes: (raw.reel_script.scenes || []).slice(0, 5).map((sc, idx) => ({
+        scenes: (raw.reel_script.scenes || []).slice(0, maxReelScenes).map((sc, idx) => ({
           index: idx + 1,
-          narration: cleanStr(sc.narration, 115),
+          narration: cleanStr(sc.narration, 118),
           visual_cue: cleanStr(sc.visual_cue, 120),
         })),
       }
@@ -596,6 +610,14 @@ export function sanitizeAndScoreCreativeBrief(
     meta_ad_primary_text,
     layout_variant: raw.layout_variant || 'hero_split',
     ...(raw.visual_style ? { visual_style: raw.visual_style } : {}),
+    ...(raw.duration_seconds ? { duration_seconds: raw.duration_seconds } : {}),
+    ...(raw.talent_region ? { talent_region: raw.talent_region } : {}),
+    ...(raw.logo_position ? { logo_position: raw.logo_position } : {}),
+    ...(typeof raw.logo_scale === 'number' ? { logo_scale: Math.max(0.75, Math.min(1.8, raw.logo_scale)) } : {}),
+    ...(raw.reel_style ? { reel_style: raw.reel_style } : {}),
+    ...(raw.voice_engine ? { voice_engine: raw.voice_engine } : {}),
+    ...(raw.voice_id ? { voice_id: raw.voice_id } : {}),
+    ...(raw.music_mood ? { music_mood: raw.music_mood } : {}),
     ...(raw.photo_art_direction ? { photo_art_direction: cleanStr(raw.photo_art_direction, 240) } : {}),
     ...(Array.isArray(raw.video_tags) && raw.video_tags.length > 0
       ? {
@@ -673,6 +695,7 @@ export function buildFallbackCreativeBrief(
   objective: string,
   format: CreativeFormat,
   brandKit: BrandKitLike,
+  durationSeconds: ReelDurationSeconds = 15,
 ): CreativeBriefPayload {
   const rawBrand = String(brandKit.name || '').trim();
   const brand = !rawBrand || rawBrand.toLowerCase() === 'general' ? 'Arias CRM' : rawBrand;
@@ -743,32 +766,72 @@ export function buildFallbackCreativeBrief(
 
   if (format === 'reel_9_16') {
     const shortHook = truncateWholeWords(headline, 26);
+    const is30s = durationSeconds === 30;
+    base.duration_seconds = is30s ? 30 : 15;
     base.reel_script = {
       voice_locale: 'es-GT-AndresNeural',
-      estimated_duration_s: 19,
+      estimated_duration_s: is30s ? 30 : 19,
       hook_overlay: [shortHook.toUpperCase(), brand.toUpperCase().slice(0, 22)],
-      scenes: [
-        {
-          index: 1,
-          narration: `${shortHook}.`,
-          visual_cue: 'Toma comercial vertical de persona real sonriendo en movimiento.',
-        },
-        {
-          index: 2,
-          narration: `¿Cómo llevar el control real de ${pronoun} sin perder tiempo en procesos manuales?`,
-          visual_cue: 'Tarjeta traslúcida sobre escena real de operación en movimiento.',
-        },
-        {
-          index: 3,
-          narration: `Con ${brand}, todo se integra en vivo con orden, rapidez y cero errores.`,
-          visual_cue: 'Tarjeta traslúcida sobre equipo trabajando con resultados claros.',
-        },
-        {
-          index: 4,
-          narration: `Descubre ${brand}. ${cta} hoy mismo.`,
-          visual_cue: 'Cierre en movimiento con logo oficial y botón CTA brillante.',
-        },
-      ],
+      scenes: is30s
+        ? [
+            {
+              index: 1,
+              narration: `${shortHook}.`,
+              visual_cue: 'Apertura luminosa con equipo hispano en movimiento.',
+            },
+            {
+              index: 2,
+              narration: `Hoy muchos negocios pierden horas y ventas por operar con procesos sueltos y sin visibilidad.`,
+              visual_cue: 'Toma dinámica de oficina moderna con luz natural.',
+            },
+            {
+              index: 3,
+              narration: `Con ${brand}, centraliza la operación diaria de ${pronoun} en una sola plataforma en vivo.`,
+              visual_cue: 'Transición brillante hacia tablero ejecutivo 3D.',
+            },
+            {
+              index: 4,
+              narration: `Revise indicadores clave al instante y tome decisiones claras sin esperar al cierre del mes.`,
+              visual_cue: 'Zoom con caja de enfoque sobre KPIs en tiempo real.',
+            },
+            {
+              index: 5,
+              narration: `Automatice tareas repetitivas, elimine errores manuales y mantenga a todo su equipo conectado.`,
+              visual_cue: 'Tarjetas de ventajas con íconos vectoriales y enfoque.',
+            },
+            {
+              index: 6,
+              narration: `Empresas en toda la región ya ahorran tiempo y hacen crecer sus resultados cada semana.`,
+              visual_cue: 'Profesionales hispanos sonriendo viendo crecimiento.',
+            },
+            {
+              index: 7,
+              narration: `Dé el siguiente paso con ${brand}. ${cta} hoy mismo.`,
+              visual_cue: 'Cierre comercial luminoso con logo oficial y botón CTA.',
+            },
+          ]
+        : [
+            {
+              index: 1,
+              narration: `${shortHook}.`,
+              visual_cue: 'Toma comercial vertical de persona real sonriendo en movimiento.',
+            },
+            {
+              index: 2,
+              narration: `¿Cómo llevar el control real de ${pronoun} sin perder tiempo en procesos manuales?`,
+              visual_cue: 'Tarjeta traslúcida sobre escena real de operación en movimiento.',
+            },
+            {
+              index: 3,
+              narration: `Con ${brand}, todo se integra en vivo con orden, rapidez y cero errores.`,
+              visual_cue: 'Tarjeta traslúcida sobre equipo trabajando con resultados claros.',
+            },
+            {
+              index: 4,
+              narration: `Descubre ${brand}. ${cta} hoy mismo.`,
+              visual_cue: 'Cierre en movimiento con logo oficial y botón CTA brillante.',
+            },
+          ],
     };
   }
 
@@ -972,6 +1035,15 @@ function inferPureVisualEnvironment(topic: string, brandName = '', tagline = '')
   return 'sunlit contemporary glass-walled executive office with warm wood accents, indoor plants, and creamy shallow depth-of-field bokeh';
 }
 
+const PORTRAIT_DIVERSITY_PERSONAS_INTL = [
+  'confident smiling modern businesswoman in her early 30s with warm eye contact, smart-casual tailored blazer',
+  'friendly smiling contemporary businessman in his late 30s with authentic warm expression, crisp modern shirt',
+  'charismatic smiling business executive woman in her 40s with natural expression, modern executive attire',
+  'approachable smiling entrepreneur man in his early 30s, contemporary business-casual outfit',
+  'warm smiling young professional woman in her late 20s, natural daylight glow and authentic smile',
+  'trustworthy smiling senior advisor in his mid-40s with modern glasses and polished look',
+];
+
 export function buildDynamicPortraitPrompt(params: {
   topic: string;
   objective?: string;
@@ -982,9 +1054,11 @@ export function buildDynamicPortraitPrompt(params: {
   artDirection?: string;
   metaSignals?: string;
   diversitySeed?: number;
+  talentRegion?: TalentRegion;
 }): string {
   const seed = Math.abs(Math.floor(params.diversitySeed ?? Date.now()));
-  const persona = PORTRAIT_DIVERSITY_PERSONAS[seed % PORTRAIT_DIVERSITY_PERSONAS.length];
+  const pool = params.talentRegion === 'international' ? PORTRAIT_DIVERSITY_PERSONAS_INTL : PORTRAIT_DIVERSITY_PERSONAS;
+  const persona = pool[seed % pool.length];
   const style = String(params.visualStyle || 'bright_wave');
 
   const framingGuide =
