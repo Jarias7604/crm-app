@@ -227,7 +227,17 @@ async function invokeCreativeEngine<T = any>(payload: Record<string, any>): Prom
     body: payload,
   });
   if (error) {
-    throw new Error(error.message || 'Error de comunicación con Creative Agent');
+    let detailedMsg = error.message || 'Error de comunicación con Creative Agent';
+    try {
+      const ctx = (error as any)?.context;
+      if (ctx && typeof ctx.json === 'function') {
+        const bodyJson = await ctx.json();
+        if (bodyJson?.error) detailedMsg = String(bodyJson.error);
+      }
+    } catch {
+      // keep default message
+    }
+    throw new Error(detailedMsg);
   }
   if (!data?.ok) {
     const err = new Error(data?.error || 'Operación no completada en Creative Agent') as Error & {

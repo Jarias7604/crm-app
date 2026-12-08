@@ -315,12 +315,13 @@ Deno.serve(async (req) => {
 
   const { data: company, error: compErr } = await adminClient
     .from('companies')
-    .select('id, name, logo_url, primary_color, allowed_permissions, license_status')
+    .select('id, name, logo_url, allowed_permissions, license_status')
     .eq('id', targetCompanyId)
     .single();
 
   if (compErr || !company) {
-    return json({ ok: false, error: 'Company not found' }, 404);
+    console.error('[creative-agent-engine] company lookup failed:', compErr?.message);
+    return json({ ok: false, error: `Company not found: ${compErr?.message || 'missing'}` }, 404);
   }
 
   const ACTION_PERMISSION_MAP: Record<string, CreativePermissionKey> = {
@@ -424,24 +425,24 @@ Deno.serve(async (req) => {
         .order('created_at', { ascending: false })
         .limit(30),
       adminClient
-        .from('meta_ad_accounts')
-        .select('id, account_id, account_name')
+        .from('social_accounts')
+        .select('id, platform, account_id, account_name')
         .eq('company_id', targetCompanyId)
+        .eq('platform', 'meta_ads')
         .limit(5),
       adminClient
         .from('meta_ads_insights_cache')
-        .select('payload, updated_at')
+        .select('payload, expires_at')
         .eq('company_id', targetCompanyId)
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .order('expires_at', { ascending: false })
+        .limit(5),
       adminClient
         .from('social_posts')
         .select('id', { count: 'exact', head: true })
         .eq('company_id', targetCompanyId)
         .eq('status', 'scheduled')
-        .gte('scheduled_for', new Date().toISOString())
-        .lte('scheduled_for', new Date(Date.now() + 10 * 86400_000).toISOString()),
+        .gte('scheduled_at', new Date().toISOString())
+        .lte('scheduled_at', new Date(Date.now() + 10 * 86400_000).toISOString()),
       adminClient
         .from('profiles')
         .select('id, full_name, email, role, avatar_url, permissions, is_active')
@@ -449,7 +450,7 @@ Deno.serve(async (req) => {
         .order('full_name', { ascending: true }),
       adminClient
         .from('lead_products')
-        .select('id, name, description')
+        .select('id, name')
         .eq('company_id', targetCompanyId)
         .eq('is_active', true)
         .limit(20),
@@ -463,7 +464,7 @@ Deno.serve(async (req) => {
         name: company.name || 'Mi Marca',
         slug: slugify(company.name || 'mi-marca'),
         is_default: true,
-        primary_color: company.primary_color || '#0176D3',
+        primary_color: '#0176D3',
         secondary_color: '#032D60',
         accent_color: '#EEF5FC',
         surface_color: '#FFFFFF',
@@ -483,12 +484,15 @@ Deno.serve(async (req) => {
 
     const hasMetaAds = Array.isArray(metaAcctRes.data) && metaAcctRes.data.length > 0;
     const capabilities = resolveTenantCapabilities(company.allowed_permissions, hasMetaAds, isSuperAdmin);
-    const cachedRecs =
-      metaRecCacheRes.data?.payload?.recommendations ||
-      metaRecCacheRes.data?.payload?.meta_recommendations ||
-      [];
+    const cacheRows = Array.isArray(metaRecCacheRes.data) ? metaRecCacheRes.data : [];
+    const cachedRecs = cacheRows.flatMap((row: any) => {
+      const p = row?.payload;
+      if (!p || typeof p !== 'object') return [];
+      const list = p.recommendations || p.meta_recommendations || [];
+      return Array.isArray(list) ? list : [];
+    });
     const radar = detectCreativeOpportunities(
-      Array.isArray(cachedRecs) ? cachedRecs : [],
+      cachedRecs,
       Number(planningCountRes.count) || 0,
       capabilities.hasPlanning,
     );
@@ -542,7 +546,7 @@ Deno.serve(async (req) => {
         id: company.id,
         name: company.name,
         logo_url: company.logo_url,
-        primary_color: company.primary_color,
+        primary_color: '#0176D3',
       },
       viewer: {
         is_super_admin: isSuperAdmin,
@@ -697,7 +701,7 @@ Deno.serve(async (req) => {
         .maybeSingle();
       brandKit = data || {
         name: company.name || 'Mi Marca',
-        primary_color: company.primary_color || '#0176D3',
+        primary_color: '#0176D3',
         secondary_color: '#032D60',
         privacy_guard_enabled: true,
       };
@@ -926,24 +930,28 @@ Deno.serve(async (req) => {
     const targetAccounts = Array.isArray(body.target_accounts) ? body.target_accounts : [];
     const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl);
 
+    const captionsObj: Record<string, string> = {};
+    for (const plat of platforms) captionsObj[String(plat)] = caption;
+
     const { data: post, error: postErr } = await adminClient
       .from('social_posts')
       .insert({
         company_id: targetCompanyId,
         created_by: userId,
-        content: caption,
         content_url: mediaUrl,
         thumbnail_url: job.thumbnail_url || (!isVideo ? mediaUrl : null),
-        media_type: isVideo ? 'reel' : 'image',
+        content_type: isVideo ? 'reel' : 'image',
+        captions: captionsObj,
         platforms,
-        target_accounts: targetAccounts,
-        status: 'scheduled',
-        scheduled_for: scheduledFor,
+        target_account_ids: targetAccounts,
+        editorial_line: 'General',
         episode_label: `CREATIVE ${job.format === 'reel_9_16' ? 'REEL' : job.format === 'carousel_4_5' ? 'CARRUSEL' : 'FLYER'}`,
-        topic_short: String(job.title || '').slice(0, 60),
-        ai_source: 'creative_agent',
+        topic: String(job.title || '').slice(0, 60),
+        source: 'crm',
+        status: 'scheduled',
+        scheduled_at: scheduledFor,
       })
-      .select('id, scheduled_for, status')
+      .select('id, scheduled_at, status')
       .single();
 
     if (postErr || !post) {
