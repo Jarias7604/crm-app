@@ -321,3 +321,48 @@ test('12. Phase-2 Cloud Run Remotion Worker is isolated, authenticated with timi
   const stockFiles = fs.readdirSync(path.join(workerDir, 'assets/stock')).filter((f) => f.endsWith('.jpg'));
   assert.equal(stockFiles.length, 8, 'Worker must bundle all 8 curated commercial photos');
 });
+
+test('13. Dynamic Super-Admin Cloud Budget Guard enforces $5/$10/$20 hard stop, 80% warning, and instant cap raise unlock', async () => {
+  const { evaluatePlatformCloudBudget } = await helpersPromise;
+  const fixedNow = Date.parse('2026-12-08T18:00:00Z');
+
+  // Healthy under $5 cap
+  const healthy = evaluatePlatformCloudBudget(
+    { monthly_cloud_cap_usd: 5, warning_threshold_pct: 80, hard_stop_enabled: true, trial_expires_at: '2027-03-08T06:00:00Z' },
+    { reelsRenderedThisMonth: 10, cloudRunUsdThisMonth: 0.25, aiUsdThisMonth: 0.15 },
+    fixedNow,
+  );
+  assert.equal(healthy.status, 'healthy');
+  assert.equal(healthy.canDispatchVideo, true);
+  assert.equal(healthy.trialActive, true);
+  assert.equal(healthy.trialDaysRemaining, 90);
+  assert.equal(healthy.estReelsRemainingUnderCap, 184);
+
+  // Warning at 82% ($4.10 / $5.00)
+  const warn = evaluatePlatformCloudBudget(
+    { monthly_cloud_cap_usd: 5, warning_threshold_pct: 80, hard_stop_enabled: true },
+    { reelsRenderedThisMonth: 160, cloudRunUsdThisMonth: 4.0, aiUsdThisMonth: 0.1 },
+    fixedNow,
+  );
+  assert.equal(warn.status, 'warning');
+  assert.equal(warn.canDispatchVideo, true);
+
+  // Hard-stopped at 100% ($5.05 / $5.00)
+  const stopped = evaluatePlatformCloudBudget(
+    { monthly_cloud_cap_usd: 5, warning_threshold_pct: 80, hard_stop_enabled: true },
+    { reelsRenderedThisMonth: 198, cloudRunUsdThisMonth: 4.95, aiUsdThisMonth: 0.1 },
+    fixedNow,
+  );
+  assert.equal(stopped.status, 'hard_stopped');
+  assert.equal(stopped.canDispatchVideo, false);
+
+  // Instant unlock when Jimmy raises dynamic cap to $20 according to client demand
+  const raised = evaluatePlatformCloudBudget(
+    { monthly_cloud_cap_usd: 20, warning_threshold_pct: 80, hard_stop_enabled: true },
+    { reelsRenderedThisMonth: 198, cloudRunUsdThisMonth: 4.95, aiUsdThisMonth: 0.1 },
+    fixedNow,
+  );
+  assert.equal(raised.status, 'healthy');
+  assert.equal(raised.canDispatchVideo, true);
+  assert.equal(raised.monthlyCapUsd, 20);
+});

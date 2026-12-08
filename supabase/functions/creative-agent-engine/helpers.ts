@@ -734,3 +734,101 @@ export function isValidWorkerSecret(provided: string | null | undefined, expecte
   }
   return diff === 0;
 }
+
+export interface PlatformCloudBudgetRow {
+  monthly_cloud_cap_usd?: number | null;
+  warning_threshold_pct?: number | null;
+  hard_stop_enabled?: boolean | null;
+  email_alerts_enabled?: boolean | null;
+  alert_email?: string | null;
+  trial_credits_usd?: number | null;
+  trial_expires_at?: string | null;
+  gcp_project_id?: string | null;
+  gcp_billing_account_id?: string | null;
+  gcp_budget_id?: string | null;
+  last_warning_month?: string | null;
+  last_hard_stop_month?: string | null;
+}
+
+export interface PlatformCloudSpendMetrics {
+  reelsRenderedThisMonth: number;
+  cloudRunUsdThisMonth: number;
+  aiUsdThisMonth: number;
+}
+
+export interface PlatformCloudBudgetEvaluation {
+  monthlyCapUsd: number;
+  warningThresholdPct: number;
+  hardStopEnabled: boolean;
+  emailAlertsEnabled: boolean;
+  alertEmail: string;
+  usedCloudRunUsd: number;
+  usedAiUsd: number;
+  usedTotalUsd: number;
+  remainingUsd: number;
+  pctUsed: number;
+  reelsRenderedThisMonth: number;
+  estReelsRemainingUnderCap: number;
+  trialCreditsUsd: number;
+  trialExpiresAt: string;
+  trialDaysRemaining: number;
+  trialActive: boolean;
+  status: 'healthy' | 'warning' | 'hard_stopped';
+  canDispatchVideo: boolean;
+}
+
+// Conservative real-world Cloud Run compute + AI brief estimate per 30s 1080x1920 render after free tier
+export const EST_REAL_COST_PER_CLOUD_REEL_USD = 0.025;
+
+export function evaluatePlatformCloudBudget(
+  row: PlatformCloudBudgetRow | null | undefined,
+  metrics: PlatformCloudSpendMetrics,
+  nowMs = Date.now(),
+): PlatformCloudBudgetEvaluation {
+  const monthlyCapUsd = Math.max(1, Math.min(5000, Number(row?.monthly_cloud_cap_usd ?? 5)));
+  const warningThresholdPct = Math.max(50, Math.min(95, Number(row?.warning_threshold_pct ?? 80)));
+  const hardStopEnabled = row?.hard_stop_enabled !== false;
+  const emailAlertsEnabled = row?.email_alerts_enabled !== false;
+  const alertEmail = String(row?.alert_email || 'jimmy@ariasdefense.com').trim();
+
+  const usedCloudRunUsd = Math.max(0, Number((metrics.cloudRunUsdThisMonth || 0).toFixed(4)));
+  const usedAiUsd = Math.max(0, Number((metrics.aiUsdThisMonth || 0).toFixed(4)));
+  const usedTotalUsd = Number((usedCloudRunUsd + usedAiUsd).toFixed(4));
+  const remainingUsd = Number(Math.max(0, monthlyCapUsd - usedTotalUsd).toFixed(4));
+  const pctUsed = Math.min(100, Math.round((usedTotalUsd / monthlyCapUsd) * 100));
+
+  const trialCreditsUsd = Number(row?.trial_credits_usd ?? 300);
+  const trialExpiresAt = String(row?.trial_expires_at || '2027-03-08T06:00:00Z');
+  const expiryMs = Date.parse(trialExpiresAt);
+  const trialDaysRemaining = Number.isFinite(expiryMs)
+    ? Math.max(0, Math.ceil((expiryMs - nowMs) / 86400_000))
+    : 0;
+  const trialActive = trialDaysRemaining > 0;
+
+  let status: PlatformCloudBudgetEvaluation['status'] = 'healthy';
+  if (usedTotalUsd >= monthlyCapUsd) status = 'hard_stopped';
+  else if (pctUsed >= warningThresholdPct) status = 'warning';
+
+  const canDispatchVideo = !(hardStopEnabled && usedTotalUsd >= monthlyCapUsd);
+
+  return {
+    monthlyCapUsd,
+    warningThresholdPct,
+    hardStopEnabled,
+    emailAlertsEnabled,
+    alertEmail,
+    usedCloudRunUsd,
+    usedAiUsd,
+    usedTotalUsd,
+    remainingUsd,
+    pctUsed,
+    reelsRenderedThisMonth: Math.max(0, Number(metrics.reelsRenderedThisMonth || 0)),
+    estReelsRemainingUnderCap: Math.floor((remainingUsd + 1e-9) / EST_REAL_COST_PER_CLOUD_REEL_USD),
+    trialCreditsUsd,
+    trialExpiresAt,
+    trialDaysRemaining,
+    trialActive,
+    status,
+    canDispatchVideo,
+  };
+}

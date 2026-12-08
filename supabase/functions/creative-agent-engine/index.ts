@@ -11,16 +11,20 @@ import {
   CREATIVE_EXTRA_REFILL_PACK,
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
+  EST_REAL_COST_PER_CLOUD_REEL_USD,
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
   detectCreativeOpportunities,
   evaluateCreativeAgentAccess,
+  evaluatePlatformCloudBudget,
   evaluateQuotaStatus,
   isValidWorkerSecret,
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
   type CreativeFormat,
   type CreativePermissionKey,
+  type PlatformCloudBudgetEvaluation,
+  type PlatformCloudBudgetRow,
 } from './helpers.ts';
 
 const corsHeaders = {
@@ -46,6 +50,157 @@ function slugify(input: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 48) || 'brand'
   );
+}
+
+function currentMonthKey(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+async function loadPlatformCloudBudgetState(adminClient: ReturnType<typeof createClient>): Promise<{
+  row: PlatformCloudBudgetRow;
+  evaluation: PlatformCloudBudgetEvaluation;
+}> {
+  const monthStart = `${currentMonthKey()}-01T00:00:00.000Z`;
+  const [budgetRes, ledgerRes] = await Promise.all([
+    adminClient.from('creative_agent_platform_budget').select('*').eq('id', 'global').maybeSingle(),
+    adminClient
+      .from('creative_agent_usage_ledger')
+      .select('action_type, credits_delta, estimated_cost_usd')
+      .gte('created_at', monthStart),
+  ]);
+
+  const row: PlatformCloudBudgetRow = budgetRes.data || {
+    monthly_cloud_cap_usd: 5.0,
+    warning_threshold_pct: 80,
+    hard_stop_enabled: true,
+    email_alerts_enabled: true,
+    alert_email: 'jimmy@ariasdefense.com',
+    trial_credits_usd: 300.0,
+    trial_expires_at: '2027-03-08T06:00:00Z',
+    gcp_project_id: 'omega-palace-517116-m1',
+    gcp_billing_account_id: '01632B-1CBB3D-2D6C21',
+    gcp_budget_id: '42b82f36-7f53-4428-b093-659587f76cf5',
+  };
+
+  let reelsRenderedThisMonth = 0;
+  let cloudRunUsdThisMonth = 0;
+  let aiUsdThisMonth = 0;
+  for (const item of ledgerRes.data || []) {
+    const delta = Number(item.credits_delta || 0);
+    if (delta <= 0) continue;
+    if (item.action_type === 'reel_9_16' && delta >= 10) {
+      reelsRenderedThisMonth += 1;
+      cloudRunUsdThisMonth += EST_REAL_COST_PER_CLOUD_REEL_USD;
+    } else {
+      aiUsdThisMonth += Math.min(0.05, Math.max(0.004, Number(item.estimated_cost_usd || 0.008)));
+    }
+  }
+
+  const evaluation = evaluatePlatformCloudBudget(row, {
+    reelsRenderedThisMonth,
+    cloudRunUsdThisMonth,
+    aiUsdThisMonth,
+  });
+
+  return { row, evaluation };
+}
+
+async function sendBudgetAlarmEmail(params: {
+  to: string;
+  kind: 'warning' | 'hard_stopped' | 'test';
+  evaluation: PlatformCloudBudgetEvaluation;
+}): Promise<boolean> {
+  const resendKey = Deno.env.get('RESEND_API_KEY') || '';
+  if (!resendKey || !params.to) return false;
+  const senderEmail = Deno.env.get('RESEND_SENDER_EMAIL') || 'notificaciones@ariascrm.com';
+  const e = params.evaluation;
+  const subject =
+    params.kind === 'hard_stopped'
+      ? `[Arias CRM] Alarma: Tope nube $${e.monthlyCapUsd.toFixed(2)} USD alcanzado — Cloud Run pausado`
+      : params.kind === 'warning'
+        ? `[Arias CRM] Aviso: Consumo nube al ${e.pctUsed}% ($${e.usedTotalUsd.toFixed(2)} / $${e.monthlyCapUsd.toFixed(2)} USD)`
+        : `[Arias CRM] Alarma de prueba activa — Tope mensual $${e.monthlyCapUsd.toFixed(2)} USD`;
+
+  const badgeColor = params.kind === 'hard_stopped' ? '#B91C1C' : params.kind === 'warning' ? '#D97706' : '#0176D3';
+  const headline =
+    params.kind === 'hard_stopped'
+      ? 'Candado Duro Activado: Renders de video pausados automáticamente'
+      : params.kind === 'warning'
+        ? `Tu consumo mensual de nube llegó al ${e.pctUsed}% de tu tope`
+        : 'Confirmación de alarma de presupuesto Cloud Run + IA';
+
+  const html = `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+      <div style="background:#032D60;padding:18px 24px;border-top:4px solid #991B2B;">
+        <div style="color:#ffffff;font-weight:800;font-size:15px;">ARIAS CRM · Control Financiero de Nube</div>
+        <div style="color:#cbd5e1;font-size:11px;margin-top:2px;">Creative Agent · Google Cloud Run (omega-palace-517116-m1)</div>
+      </div>
+      <div style="padding:22px 24px;color:#0f172a;font-size:13px;line-height:1.5;">
+        <span style="display:inline-block;background:${badgeColor};color:#ffffff;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;margin-bottom:10px;">
+          ${params.kind === 'hard_stopped' ? 'TOPE 100% ALCANZADO' : params.kind === 'warning' ? `ALERTA ${e.pctUsed}%` : 'PRUEBA DE ALARMA'}
+        </span>
+        <h2 style="margin:4px 0 12px 0;font-size:17px;color:#032D60;">${headline}</h2>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:16px;">
+          <tr><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Gasto estimado este mes</td><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">$${e.usedTotalUsd.toFixed(2)} USD / $${e.monthlyCapUsd.toFixed(2)} USD (${e.pctUsed}%)</td></tr>
+          <tr><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Reels Cloud Run este mes</td><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">${e.reelsRenderedThisMonth} videos (~$${e.usedCloudRunUsd.toFixed(2)})</td></tr>
+          <tr><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">IA OpenAI / Gemini</td><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">~$${e.usedAiUsd.toFixed(2)} USD</td></tr>
+          <tr><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Prueba gratis Google Cloud</td><td style="padding:6px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">${e.trialDaysRemaining} días restantes ($${e.trialCreditsUsd.toFixed(0)} crédito)</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;">Candado duro al 100%</td><td style="padding:6px 0;font-weight:700;text-align:right;">${e.hardStopEnabled ? 'ACTIVADO (bloquea gasto extra)' : 'Solo aviso'}</td></tr>
+        </table>
+        <p style="margin:0 0 16px 0;color:#475569;font-size:12px;">
+          Puedes subir o bajar tu tope dinámico ($5, $10, $20, etc.) en 1 clic desde <strong>Arias CRM → Creative Agent → Consumo &amp; Accesos</strong>.
+        </p>
+        <a href="https://www.ariascrm.com/creative-agent" style="display:inline-block;background:#0176D3;color:#ffffff;text-decoration:none;font-weight:700;font-size:12px;padding:10px 18px;border-radius:8px;">
+          Abrir Control Financiero en Arias CRM →
+        </a>
+      </div>
+    </div>`;
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: `Arias CRM · FinOps <${senderEmail}>`,
+        to: [params.to],
+        subject,
+        html,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function maybeDispatchBudgetAlarms(
+  adminClient: ReturnType<typeof createClient>,
+  row: PlatformCloudBudgetRow,
+  evaluation: PlatformCloudBudgetEvaluation,
+) {
+  if (!evaluation.emailAlertsEnabled || !evaluation.alertEmail) return;
+  const month = currentMonthKey();
+
+  if (evaluation.status === 'hard_stopped' && row.last_hard_stop_month !== month) {
+    const sent = await sendBudgetAlarmEmail({ to: evaluation.alertEmail, kind: 'hard_stopped', evaluation });
+    if (sent) {
+      await adminClient
+        .from('creative_agent_platform_budget')
+        .update({ last_hard_stop_month: month, updated_at: new Date().toISOString() })
+        .eq('id', 'global');
+    }
+  } else if (evaluation.status === 'warning' && row.last_warning_month !== month) {
+    const sent = await sendBudgetAlarmEmail({ to: evaluation.alertEmail, kind: 'warning', evaluation });
+    if (sent) {
+      await adminClient
+        .from('creative_agent_platform_budget')
+        .update({ last_warning_month: month, updated_at: new Date().toISOString() })
+        .eq('id', 'global');
+    }
+  }
 }
 
 async function generateAiBriefAndOptionalPhoto(params: {
@@ -378,6 +533,7 @@ Deno.serve(async (req) => {
     toggle_member_access: 'creative_agent.admin',
     admin_set_company_quota: 'creative_agent.admin',
     admin_list_all_quotas: 'creative_agent.admin',
+    admin_save_cloud_budget: 'creative_agent.admin',
   };
 
   const requiredPerm = ACTION_PERMISSION_MAP[action];
@@ -401,8 +557,13 @@ Deno.serve(async (req) => {
   }
 
   // Super-Admin-only actions
-  if ((action === 'admin_set_company_quota' || action === 'admin_list_all_quotas') && !isSuperAdmin) {
-    return json({ ok: false, error: 'Solo Super Admin puede gestionar cuotas globales y precios SaaS' }, 403);
+  if (
+    (action === 'admin_set_company_quota' ||
+      action === 'admin_list_all_quotas' ||
+      action === 'admin_save_cloud_budget') &&
+    !isSuperAdmin
+  ) {
+    return json({ ok: false, error: 'Solo Super Admin puede gestionar cuotas globales, precios SaaS y límites de nube' }, 403);
   }
 
   // ── ACTION: get_overview ───────────────────────────────────────────────────────────────
@@ -595,17 +756,22 @@ Deno.serve(async (req) => {
     // Super Admin global tenant telemetry (STRICTLY invisible to non-super-admins)
     let superAdminOverview: Record<string, any> | null = null;
     if (isSuperAdmin) {
-      const [allCompsRes, allQuotasRes] = await Promise.all([
+      const [allCompsRes, allQuotasRes, cloudBudgetState] = await Promise.all([
         adminClient
           .from('companies')
           .select('id, name, license_status, allowed_permissions')
           .order('name', { ascending: true }),
         adminClient.from('creative_agent_quotas').select('*'),
+        loadPlatformCloudBudgetState(adminClient),
       ]);
       const qMap = new Map((allQuotasRes.data || []).map((q: any) => [q.company_id, q]));
       superAdminOverview = {
         pricing_guide: CREATIVE_SAAS_PLANS,
         refill_pack: CREATIVE_EXTRA_REFILL_PACK,
+        cloud_budget: {
+          ...cloudBudgetState.row,
+          evaluation: cloudBudgetState.evaluation,
+        },
         tenants: (allCompsRes.data || []).map((c: any) => {
           const q = qMap.get(c.id) || null;
           const allowed = Array.isArray(c.allowed_permissions) ? c.allowed_permissions : [];
@@ -805,6 +971,22 @@ Deno.serve(async (req) => {
     const effectiveCredits = format === 'reel_9_16' && !workerUrlPrecheck ? 2 : costSpec.credits;
     const actionType = format === 'brief_copy' ? 'radar_brief' : format;
 
+    // 0) Global Super-Admin Cloud Budget Hard Stop BEFORE spending a single cent on Cloud Run
+    const cloudBudgetState = await loadPlatformCloudBudgetState(adminClient);
+    if (format === 'reel_9_16' && workerUrlPrecheck && !cloudBudgetState.evaluation.canDispatchVideo) {
+      await maybeDispatchBudgetAlarms(adminClient, cloudBudgetState.row, cloudBudgetState.evaluation);
+      return json(
+        {
+          ok: false,
+          code: 'CLOUD_BUDGET_CAP_REACHED',
+          error: isSuperAdmin
+            ? `Tope mensual de nube ($${cloudBudgetState.evaluation.monthlyCapUsd.toFixed(2)} USD) alcanzado. Renders en Cloud Run pausados automáticamente. Amplía tu tope en Consumo & Accesos.`
+            : 'El servicio de render de video está en pausa temporal por límite de capacidad. Contacta al administrador de Arias CRM.',
+        },
+        402,
+      );
+    }
+
     // 1) Atomic server-side credit reservation BEFORE calling AI providers
     const { data: chargeRes, error: chargeErr } = await adminClient.rpc('consume_creative_agent_credits', {
       p_company_id: targetCompanyId,
@@ -981,6 +1163,14 @@ Deno.serve(async (req) => {
         } catch {
           // Non-blocking telemetry
         }
+      }
+
+      // Check & dispatch 80% / 100% FinOps email alarms asynchronously (deduplicated once/month)
+      try {
+        const postBudget = await loadPlatformCloudBudgetState(adminClient);
+        await maybeDispatchBudgetAlarms(adminClient, postBudget.row, postBudget.evaluation);
+      } catch {
+        // Non-blocking alert telemetry
       }
 
       return json({
@@ -1197,6 +1387,51 @@ Deno.serve(async (req) => {
     }
 
     return json({ ok: true, quota: savedQuota });
+  }
+
+  // ── ACTION: admin_save_cloud_budget (STRICTLY Super Admin ONLY — dynamic $5/$10/$20+ cap & Resend alarm) ──
+  if (action === 'admin_save_cloud_budget') {
+    const capUsd = Math.max(1, Math.min(5000, Number(body.monthly_cloud_cap_usd ?? 5)));
+    const warnPct = Math.max(50, Math.min(95, Math.round(Number(body.warning_threshold_pct ?? 80))));
+    const hardStop = body.hard_stop_enabled !== false;
+    const emailAlerts = body.email_alerts_enabled !== false;
+    const alertEmail = String(body.alert_email || 'jimmy@ariasdefense.com').trim().slice(0, 140);
+
+    const { data: savedBudget, error: bErr } = await adminClient
+      .from('creative_agent_platform_budget')
+      .upsert(
+        {
+          id: 'global',
+          monthly_cloud_cap_usd: Number(capUsd.toFixed(2)),
+          warning_threshold_pct: warnPct,
+          hard_stop_enabled: hardStop,
+          email_alerts_enabled: emailAlerts,
+          alert_email: alertEmail || 'jimmy@ariasdefense.com',
+          updated_by: userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      )
+      .select('*')
+      .single();
+
+    if (bErr) return json({ ok: false, error: bErr.message }, 400);
+
+    const refreshed = await loadPlatformCloudBudgetState(adminClient);
+    let testAlertSent = false;
+    if (body.send_test_alert === true) {
+      testAlertSent = await sendBudgetAlarmEmail({
+        to: refreshed.evaluation.alertEmail,
+        kind: 'test',
+        evaluation: refreshed.evaluation,
+      });
+    }
+
+    return json({
+      ok: true,
+      cloud_budget: { ...savedBudget, evaluation: refreshed.evaluation },
+      test_alert_sent: testAlertSent,
+    });
   }
 
   return json({ ok: false, error: 'Unhandled action' }, 400);

@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
+  Bell,
   Building2,
   CheckCircle2,
+  Cloud,
   Coins,
   ExternalLink,
   Gauge,
   Loader2,
   Lock,
+  Mail,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -46,6 +50,61 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
   const [tenantDrafts, setTenantDrafts] = useState<
     Record<string, { enabled: boolean; planTier: CreativePlanTier; limit: number; bonus: number }>
   >({});
+
+  // Dynamic Super-Admin Cloud Budget Guard state ($5, $10, $20, $50, or custom)
+  const cloudBudget = super_admin_overview?.cloud_budget || null;
+  const [capUsdDraft, setCapUsdDraft] = useState<number>(cloudBudget?.monthly_cloud_cap_usd ?? 5);
+  const [warnPctDraft, setWarnPctDraft] = useState<number>(cloudBudget?.warning_threshold_pct ?? 80);
+  const [hardStopDraft, setHardStopDraft] = useState<boolean>(cloudBudget?.hard_stop_enabled !== false);
+  const [emailAlertsDraft, setEmailAlertsDraft] = useState<boolean>(cloudBudget?.email_alerts_enabled !== false);
+  const [alertEmailDraft, setAlertEmailDraft] = useState<string>(cloudBudget?.alert_email || 'jimmy@ariasdefense.com');
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [testingAlert, setTestingAlert] = useState(false);
+
+  useEffect(() => {
+    if (!cloudBudget) return;
+    setCapUsdDraft(Number(cloudBudget.monthly_cloud_cap_usd ?? 5));
+    setWarnPctDraft(Number(cloudBudget.warning_threshold_pct ?? 80));
+    setHardStopDraft(cloudBudget.hard_stop_enabled !== false);
+    setEmailAlertsDraft(cloudBudget.email_alerts_enabled !== false);
+    setAlertEmailDraft(cloudBudget.alert_email || 'jimmy@ariasdefense.com');
+  }, [
+    cloudBudget?.monthly_cloud_cap_usd,
+    cloudBudget?.warning_threshold_pct,
+    cloudBudget?.hard_stop_enabled,
+    cloudBudget?.email_alerts_enabled,
+    cloudBudget?.alert_email,
+  ]);
+
+  const handleSaveCloudBudget = async (sendTest = false) => {
+    if (sendTest) setTestingAlert(true);
+    else setSavingBudget(true);
+    try {
+      const res = await creativeAgentService.adminSaveCloudBudget({
+        monthlyCloudCapUsd: Math.max(1, Number(capUsdDraft) || 5),
+        warningThresholdPct: Math.max(50, Math.min(95, Number(warnPctDraft) || 80)),
+        hardStopEnabled: hardStopDraft,
+        emailAlertsEnabled: emailAlertsDraft,
+        alertEmail: alertEmailDraft.trim() || 'jimmy@ariasdefense.com',
+        sendTestAlert: sendTest,
+      });
+      if (sendTest) {
+        if (res.test_alert_sent) {
+          toast.success(`Alarma de prueba enviada a ${alertEmailDraft.trim() || 'jimmy@ariasdefense.com'}`);
+        } else {
+          toast.error('Límites guardados, pero Resend no confirmó el envío de prueba.');
+        }
+      } else {
+        toast.success(`Tope mensual de nube actualizado a $${Number(capUsdDraft).toFixed(2)} USD`);
+      }
+      await onRefresh();
+    } catch (e: any) {
+      toast.error(e?.message || 'Error guardando límites de nube');
+    } finally {
+      setSavingBudget(false);
+      setTestingAlert(false);
+    }
+  };
 
   const nonSuperEnabledCount = team_members.filter(
     (m) => m.role !== 'super_admin' && Boolean(m.permissions?.['creative_agent.view']),
@@ -374,6 +433,205 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
               </div>
             </div>
           </div>
+
+          {/* Dynamic Cloud Run & AI FinOps Guardrail (Solo Super Admin — $5 / $10 / $20 / custom) */}
+          {cloudBudget && (
+            <div
+              data-testid="creative-agent-cloud-budget-panel"
+              className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4 shadow-2xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                      cloudBudget.evaluation.status === 'hard_stopped'
+                        ? 'bg-rose-50 border-rose-200 text-rose-600'
+                        : cloudBudget.evaluation.status === 'warning'
+                          ? 'bg-amber-50 border-amber-200 text-amber-600'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                    }`}
+                  >
+                    {cloudBudget.evaluation.status === 'hard_stopped' ? (
+                      <AlertTriangle className="w-4 h-4" />
+                    ) : (
+                      <Cloud className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-xs font-black text-[#032D60]">
+                        Control Financiero de Nube (Google Cloud Run + IA)
+                      </h4>
+                      <SecurityHelpTip
+                        align="left"
+                        title="Doble protección de presupuesto"
+                        text="Google Cloud avisa por correo al 50%, 80% y 100%, pero NO frena solo los cobros. Este candado en tu CRM sí pausa automáticamente nuevos renders de video al llegar al 100% de tu tope dinámico ($5, $10, $20, etc.) y te manda alarma por correo."
+                        bullets={[
+                          'Durante tus 90 días gratis ($300 crédito), Google NO cobra tu tarjeta.',
+                          '~$0.025 USD por Reel 9:16 real después de la capa gratuita ($5 ≈ 200 Reels/mes).',
+                          'Sube o baja el tope al instante según crezcan tus clientes SaaS.',
+                        ]}
+                      />
+                    </div>
+                    <p className="text-[10.5px] text-slate-500">
+                      Proyecto <code>{cloudBudget.gcp_project_id}</code> · Tope dinámico editable al instante + alarma por correo
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold border ${
+                      cloudBudget.evaluation.trialActive
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {cloudBudget.evaluation.trialActive
+                      ? `Prueba gratis: ${cloudBudget.evaluation.trialDaysRemaining} días ($${cloudBudget.evaluation.trialCreditsUsd.toFixed(0)} crédito)`
+                      : 'Modo Facturación Activa'}
+                  </span>
+                  <a
+                    href={`https://console.cloud.google.com/billing/${cloudBudget.gcp_billing_account_id}/budgets`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-slate-200 hover:border-[#0176D3] text-[10.5px] font-semibold text-slate-700 bg-[#F8FAFC]"
+                  >
+                    Presupuesto Google Cloud <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Live Monthly Spend Gauge */}
+              <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-[#032D60]">
+                    Gasto estimado del mes:{' '}
+                    <span className="text-sm font-black text-[#0176D3]">
+                      ${cloudBudget.evaluation.usedTotalUsd.toFixed(2)}
+                    </span>{' '}
+                    / ${cloudBudget.evaluation.monthlyCapUsd.toFixed(2)} USD ({cloudBudget.evaluation.pctUsed}%)
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    {cloudBudget.evaluation.reelsRenderedThisMonth} Reels Cloud Run (~${cloudBudget.evaluation.usedCloudRunUsd.toFixed(2)}) · IA (~${cloudBudget.evaluation.usedAiUsd.toFixed(2)}) ·{' '}
+                    <strong className="text-emerald-700">
+                      ≈ {cloudBudget.evaluation.estReelsRemainingUnderCap} Reels restantes bajo tu tope
+                    </strong>
+                  </span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      cloudBudget.evaluation.status === 'hard_stopped'
+                        ? 'bg-rose-600'
+                        : cloudBudget.evaluation.status === 'warning'
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.min(100, cloudBudget.evaluation.pctUsed)}%` }}
+                  />
+                </div>
+                {cloudBudget.evaluation.status === 'hard_stopped' && cloudBudget.evaluation.hardStopEnabled && (
+                  <p className="text-[11px] font-bold text-rose-700">
+                    Candado 100% activado: los nuevos renders de video en Cloud Run están pausados. Sube tu tope abajo (ej. $10 o $20) y presiona Guardar para reactivarlos al instante.
+                  </p>
+                )}
+              </div>
+
+              {/* Dynamic Cap Presets ($5 / $10 / $20 / $50 / $100) + Custom Controls */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end">
+                <div className="md:col-span-5 space-y-1.5">
+                  <label className="block text-[11px] font-bold text-[#032D60]">
+                    Tope mensual dinámico (USD)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[5, 10, 20, 50, 100].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCapUsdDraft(preset)}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                          Number(capUsdDraft) === preset
+                            ? 'bg-[#0176D3] text-white border-[#0176D3]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-[#0176D3]'
+                        }`}
+                      >
+                        ${preset}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={5000}
+                      step={1}
+                      value={capUsdDraft}
+                      onChange={(e) => setCapUsdDraft(Math.max(1, Number(e.target.value) || 5))}
+                      className="w-20 h-8 px-2 rounded-lg border border-slate-200 text-xs font-black text-[#032D60] text-center"
+                    />
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="block text-[11px] font-semibold text-slate-600">Avisar al (%)</label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={95}
+                    value={warnPctDraft}
+                    onChange={(e) => setWarnPctDraft(Math.max(50, Math.min(95, parseInt(e.target.value || '80', 10) || 80)))}
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-800"
+                  />
+                </div>
+
+                <div className="md:col-span-5 space-y-1">
+                  <label className="block text-[11px] font-semibold text-slate-600">Correo de alarmas</label>
+                  <div className="relative">
+                    <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="email"
+                      value={alertEmailDraft}
+                      onChange={(e) => setAlertEmailDraft(e.target.value)}
+                      className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-4 text-[11px]">
+                  <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <Switch checked={hardStopDraft} onChange={setHardStopDraft} />
+                    Pausar Cloud Run automáticamente al 100%
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <Switch checked={emailAlertsDraft} onChange={setEmailAlertsDraft} />
+                    Alarmas por correo ({warnPctDraft}% y 100%)
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={testingAlert || savingBudget}
+                    onClick={() => handleSaveCloudBudget(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-[#0176D3] text-[#032D60] text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {testingAlert ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bell className="w-3.5 h-3.5 text-[#0176D3]" />}
+                    Probar alarma
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingBudget || testingAlert}
+                    onClick={() => handleSaveCloudBudget(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#032D60] hover:bg-[#022147] text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {savingBudget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                    Guardar límites (${Number(capUsdDraft || 5).toFixed(0)}/mes)
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Private SaaS Pricing Guide (-20% LATAM/SV competitive tiers) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

@@ -172,6 +172,39 @@ export interface SuperAdminTenantQuotaRow {
   reset_at: string | null;
 }
 
+export interface SuperAdminCloudBudget {
+  monthly_cloud_cap_usd: number;
+  warning_threshold_pct: number;
+  hard_stop_enabled: boolean;
+  email_alerts_enabled: boolean;
+  alert_email: string;
+  trial_credits_usd: number;
+  trial_expires_at: string;
+  gcp_project_id: string;
+  gcp_billing_account_id: string;
+  gcp_budget_id: string;
+  evaluation: {
+    monthlyCapUsd: number;
+    warningThresholdPct: number;
+    hardStopEnabled: boolean;
+    emailAlertsEnabled: boolean;
+    alertEmail: string;
+    usedCloudRunUsd: number;
+    usedAiUsd: number;
+    usedTotalUsd: number;
+    remainingUsd: number;
+    pctUsed: number;
+    reelsRenderedThisMonth: number;
+    estReelsRemainingUnderCap: number;
+    trialCreditsUsd: number;
+    trialExpiresAt: string;
+    trialDaysRemaining: number;
+    trialActive: boolean;
+    status: 'healthy' | 'warning' | 'hard_stopped';
+    canDispatchVideo: boolean;
+  };
+}
+
 export interface CreativeOverviewResponse {
   ok: boolean;
   company: { id: string; name: string; logo_url?: string | null; primary_color?: string | null };
@@ -218,6 +251,7 @@ export interface CreativeOverviewResponse {
   super_admin_overview: {
     pricing_guide: CreativeSaasPlanGuide[];
     refill_pack: { priceUsd: number; credits: number; examplePack: string; estProviderCostUsd: number };
+    cloud_budget?: SuperAdminCloudBudget | null;
     tenants: SuperAdminTenantQuotaRow[];
   } | null;
 }
@@ -404,6 +438,25 @@ export const creativeAgentService = {
       bonus_credits: params.bonusCredits ?? 0,
       is_unlimited: Boolean(params.isUnlimited),
       ...(typeof params.enableModule === 'boolean' ? { enable_module: params.enableModule } : {}),
+    });
+  },
+
+  async adminSaveCloudBudget(params: {
+    monthlyCloudCapUsd: number;
+    warningThresholdPct: number;
+    hardStopEnabled: boolean;
+    emailAlertsEnabled: boolean;
+    alertEmail: string;
+    sendTestAlert?: boolean;
+  }): Promise<{ ok: boolean; cloud_budget: SuperAdminCloudBudget; test_alert_sent: boolean }> {
+    return invokeCreativeEngine({
+      action: 'admin_save_cloud_budget',
+      monthly_cloud_cap_usd: params.monthlyCloudCapUsd,
+      warning_threshold_pct: params.warningThresholdPct,
+      hard_stop_enabled: params.hardStopEnabled,
+      email_alerts_enabled: params.emailAlertsEnabled,
+      alert_email: params.alertEmail,
+      send_test_alert: Boolean(params.sendTestAlert),
     });
   },
 };
