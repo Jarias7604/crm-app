@@ -3033,11 +3033,11 @@ export default function SocialPlanning() {
 
                                                         {/* Active Saved Thumbnail Tile */}
                                                         {formThumbnailUrl && (
-                                                            <div className="relative aspect-[3/4] sm:aspect-square rounded-lg overflow-hidden border-2 border-[#032D60] ring-2 ring-[#0176D3]/20 bg-slate-950">
+                                                            <div className={`relative ${formContentType === 'reel' ? 'aspect-[9/16]' : 'aspect-[3/4] sm:aspect-square'} rounded-lg overflow-hidden border-2 border-[#032D60] ring-2 ring-[#0176D3]/20 bg-slate-950`}>
                                                                 <img
                                                                     src={formThumbnailUrl}
                                                                     alt="Portada activa"
-                                                                    className="w-full h-full object-cover object-top"
+                                                                    className={formContentType === 'reel' ? 'w-full h-full object-contain' : 'w-full h-full object-cover object-top'}
                                                                 />
                                                                 <span className="absolute top-1 left-1 px-1.5 py-0.2 rounded bg-[#032D60]/90 text-white text-[9px] font-bold">
                                                                     Activa
