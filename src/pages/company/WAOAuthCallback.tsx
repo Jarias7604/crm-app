@@ -17,14 +17,14 @@ export default function WAOAuthCallback() {
         if (window.opener && !window.opener.closed) {
             window.opener.postMessage(
                 { type: 'WA_OAUTH_CALLBACK', code, error, state },
-                '*'
+                window.location.origin
             );
             setTimeout(() => window.close(), 500);
         } else {
             // Fallback: store in sessionStorage and redirect
             if (code) sessionStorage.setItem('wa_oauth_code', code);
             if (state) sessionStorage.setItem('wa_oauth_state', state);
-            window.location.href = '/company/workspaces';
+            window.location.href = '/company/integrations';
         }
     }, []);
 

@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import MobileNav from '../components/MobileNav';
 import NotificationBell from '../components/NotificationBell';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import UserProfileModal from '../components/UserProfileModal';
 import { cn } from '../lib/utils';
 import { useAuth } from '../auth/AuthProvider';
@@ -88,7 +89,7 @@ export default function DashboardLayout() {
                                             profile?.full_name &&
                                             !/simulaci[oó]n|platform\s*owner/i.test(profile.full_name)
                                                 ? profile.full_name.split(' ')[0]
-                                                : 'Jimmy',
+                                                : (profile?.email ? profile.email.split('@')[0] : t('roles.user')),
                                     })}
                                     <span className="animate-bounce text-[12px]">✨</span>
                                 </h2>
@@ -110,11 +111,12 @@ export default function DashboardLayout() {
                                             ? 'bg-blue-100 text-blue-700 border border-blue-200'
                                             : 'bg-gray-100 text-gray-600 border border-gray-200'
                                     }`}>
-                                        {profile.role === 'super_admin' ? 'Super Admin'
-                                            : profile.role === 'company_admin' ? 'Administrador'
-                                            : 'Agente'}
+                                        {profile.role === 'super_admin' ? t('roles.superAdmin')
+                                            : profile.role === 'company_admin' ? t('roles.companyAdmin')
+                                            : t('roles.collaborator')}
                                     </span>
                                 ) : null}
+                                <LanguageSwitcher />
                                 {!isAgencyScoped && <NotificationBell />}
                                 <button
                                     onClick={() => setProfileOpen(v => !v)}

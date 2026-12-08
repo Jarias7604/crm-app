@@ -7,7 +7,7 @@ const corsHeaders = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-const CRM_RESET_REDIRECT = 'https://crm-app-v2.vercel.app/update-password';
+const CRM_RESET_REDIRECT = `${(Deno.env.get('CRM_APP_URL') || 'https://ariascrm.com').replace(/\/$/, '')}/update-password`;
 
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
@@ -41,11 +41,13 @@ serve(async (req) => {
 
         const { data: callerProfile } = await adminClient
             .from('profiles')
-            .select('role, company_id, full_name, email')
+            .select('role, company_id, full_name, email, is_platform_owner')
             .eq('id', callerUser.id)
             .single();
 
-        if (!callerProfile || !['company_admin', 'super_admin'].includes(callerProfile.role)) {
+        const isPlatformAdmin = callerProfile?.role === 'super_admin' || Boolean(callerProfile?.is_platform_owner);
+
+        if (!callerProfile || (!isPlatformAdmin && callerProfile.role !== 'company_admin')) {
             return new Response(JSON.stringify({ error: 'Se requiere rol de administrador' }), {
                 status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
             });
@@ -73,8 +75,8 @@ serve(async (req) => {
 
         const targetAuthEmail = authUserData?.user?.email || targetProfile.email;
 
-        // super_admin bypasses ALL restrictions
-        if (callerProfile.role !== 'super_admin') {
+        // super_admin and platform_owner bypass company restrictions
+        if (!isPlatformAdmin) {
             if (callerProfile.company_id !== targetProfile.company_id) {
                 return new Response(JSON.stringify({ error: 'No puedes resetear contrasenas de otra empresa' }), {
                     status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' }

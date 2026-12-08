@@ -534,6 +534,7 @@ interface Caller {
   companyId: string | null;
   scopes: string[];
   isAdmin: boolean;
+  isPlatformOwner: boolean;
   userClient: any; // RLS-scoped client for "can this user see X" checks
 }
 
@@ -652,8 +653,18 @@ async function getCaller(req: Request, supabase: any, supabaseUrl: string): Prom
     companyId: prof.company_id,
     scopes,
     isAdmin: scopes.includes('all'),
+    isPlatformOwner: prof.is_platform_owner === true || role === 'super_admin',
     userClient,
   };
+}
+
+// Strict tenant isolation guard for the dedicated global Arias Evolution bridge (+503 7971-8911).
+// Prevents any external SaaS tenant admin from viewing QR/status, triggering reconnect, or sending
+// outbound messages through Arias Defense's production WhatsApp line.
+async function isOwnerOfGlobalEvolutionBridge(supabase: any, caller: Caller): Promise<boolean> {
+  if (caller.isPlatformOwner) return true;
+  const mainCompanyId = await resolveMainCompanyId(supabase, null);
+  return Boolean(mainCompanyId && caller.companyId && caller.companyId === mainCompanyId);
 }
 
 // The ticket as the CALLER sees it (RLS) — null means "not allowed".
@@ -718,74 +729,94 @@ serve(async (req: Request) => {
       if (!caller) return json({ ok: false, error: 'No autorizado', reason: lastCallerAuthError || 'unknown' }, 401);
       if (caller.scopes.length === 0) return json({ ok: false, error: 'Sin acceso al Chat WhatsApp' }, 403);
 
+      // Enforce strict tenant company scoping on payload for non-platform-owners
+      const safePayload = caller.isPlatformOwner
+        ? payload
+        : { ...payload, company_id: caller.companyId };
+
       switch (action) {
         case 'get_ai_config':
         case 'test_openai':
-          return await handleGetAiConfig(supabase, caller, payload);
+          return await handleGetAiConfig(supabase, caller, safePayload);
         case 'save_ai_config':
         case 'save_ai_prompt':
           if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador puede cambiar la IA' }, 403);
-          return await handleSaveAiConfig(supabase, caller, payload);
+          return await handleSaveAiConfig(supabase, caller, safePayload);
         case 'get_wa_team_access':
           if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador puede ver accesos del equipo' }, 403);
-          return await handleGetWaTeamAccess(supabase, caller, payload);
+          return await handleGetWaTeamAccess(supabase, caller, safePayload);
         case 'set_wa_user_access':
           if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador puede cambiar accesos del equipo' }, 403);
-          return await handleSetWaUserAccess(supabase, caller, payload);
+          return await handleSetWaUserAccess(supabase, caller, safePayload);
         case 'set_ticket_channel':
-          return await handleSetChannel(supabase, caller, payload);
+          return await handleSetChannel(supabase, caller, safePayload);
         case 'draft_technical_ticket':
-          return await handleDraftTechnicalTicket(supabase, caller, payload);
+          return await handleDraftTechnicalTicket(supabase, caller, safePayload);
         case 'set_technical_ticket':
-          return await handleSetTechnicalTicket(supabase, caller, payload);
+          return await handleSetTechnicalTicket(supabase, caller, safePayload);
         case 'cleanup_auto_junk_tickets':
           if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador puede limpiar tickets automáticos' }, 403);
-          return await handleCleanupAutoJunkTickets(supabase, caller, payload);
+          return await handleCleanupAutoJunkTickets(supabase, caller, safePayload);
         case 'promote_to_lead':
-          return await handleClassify(supabase, caller, { ...payload, contact_type: 'lead' });
+          return await handleClassify(supabase, caller, { ...safePayload, contact_type: 'lead' });
         case 'classify_contact':
-          return await handleClassify(supabase, caller, payload);
+          return await handleClassify(supabase, caller, safePayload);
         case 'update_lead_status':
-          return await handleUpdateLeadStatusServer(supabase, caller, payload);
+          return await handleUpdateLeadStatusServer(supabase, caller, safePayload);
         case 'send_reply':
-          await pauseQualifierOnHumanReply(supabase, payload?.ticket_id, caller.fullName);
-          await notifySupportGroupAiStaffReplied(payload?.ticket_id, caller.fullName, caller.userId);
-          return await handleSendReply(supabase, caller, payload);
+          await pauseQualifierOnHumanReply(supabase, safePayload?.ticket_id, caller.fullName);
+          await notifySupportGroupAiStaffReplied(safePayload?.ticket_id, caller.fullName, caller.userId);
+          return await handleSendReply(supabase, caller, safePayload);
         case 'send_media':
-          await pauseQualifierOnHumanReply(supabase, payload?.ticket_id, caller.fullName);
-          await notifySupportGroupAiStaffReplied(payload?.ticket_id, caller.fullName, caller.userId);
-          return await handleSendMedia(supabase, caller, payload);
+          await pauseQualifierOnHumanReply(supabase, safePayload?.ticket_id, caller.fullName);
+          await notifySupportGroupAiStaffReplied(safePayload?.ticket_id, caller.fullName, caller.userId);
+          return await handleSendMedia(supabase, caller, safePayload);
         case 'set_qualifier_thread_state':
-          return await handleSetQualifierThreadState(supabase, caller, payload);
+          return await handleSetQualifierThreadState(supabase, caller, safePayload);
         case 'send_reactivation':
-          return await handleSendReactivation(supabase, caller, payload);
+          if (!(await isOwnerOfGlobalEvolutionBridge(supabase, caller))) {
+            return json({ ok: false, error: 'Configura tu propia conexión WhatsApp en Integraciones → WhatsApp.' }, 403);
+          }
+          return await handleSendReactivation(supabase, caller, safePayload);
         case 'reactivation_quota_status':
+          if (!(await isOwnerOfGlobalEvolutionBridge(supabase, caller))) {
+            return json({ ok: false, error: 'Puente reservado a la instancia principal.' }, 403);
+          }
           return await handleReactivationQuotaStatus(supabase);
         case 'retry_media':
-          return await handleRetryMedia(supabase, caller, payload);
+          return await handleRetryMedia(supabase, caller, safePayload);
         case 'retry_outbox':
-          return await handleRetryOutbox(supabase, caller, payload);
+          return await handleRetryOutbox(supabase, caller, safePayload);
         case 'bridge_status':
+          if (!(await isOwnerOfGlobalEvolutionBridge(supabase, caller))) {
+            return json({ ok: false, error: 'Esta empresa utiliza su propia conexión WhatsApp en Integraciones.' }, 403);
+          }
           return await handleBridgeStatus(supabase);
         case 'rescope_now': {
-          if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador' }, 403);
+          if (!caller.isAdmin || !(await isOwnerOfGlobalEvolutionBridge(supabase, caller))) {
+            return json({ ok: false, error: 'Solo un administrador de la instancia principal' }, 403);
+          }
           const cid = await resolveMainCompanyId(supabase, url.searchParams.get('company_id'));
           if (!cid) return json({ ok: false, error: 'No company' }, 400);
           return json({ ok: true, ...(await rescopeChats(supabase, cid)) });
         }
         case 'request_history_import': {
-          if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador' }, 403);
+          if (!caller.isAdmin || !(await isOwnerOfGlobalEvolutionBridge(supabase, caller))) {
+            return json({ ok: false, error: 'Solo un administrador de la instancia principal' }, 403);
+          }
           await setBridgeState(supabase, 'history_import', { status: 'requested', requested_at: new Date().toISOString() });
           return json({ ok: true });
         }
         case 'request_evo_heal': {
-          if (!caller.isAdmin) return json({ ok: false, error: 'Solo un administrador' }, 403);
-          const reqMode = String(payload?.mode || 'pair_qr');
+          if (!caller.isAdmin || !(await isOwnerOfGlobalEvolutionBridge(supabase, caller))) {
+            return json({ ok: false, error: 'Solo un administrador de la instancia principal' }, 403);
+          }
+          const reqMode = String(safePayload?.mode || 'pair_qr');
           await setBridgeState(supabase, 'evo_heal', {
             status: 'requested',
             mode: reqMode,
             manual: reqMode !== 'check_only',
-            since: payload?.since || null,
+            since: safePayload?.since || null,
             requested_at: new Date().toISOString(),
           });
           return json({ ok: true });

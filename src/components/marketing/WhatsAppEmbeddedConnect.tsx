@@ -1,7 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
-import { CheckCircle2, Phone, Loader2, ChevronRight, ArrowLeft, Zap, Settings } from 'lucide-react';
+import {
+  CheckCircle2,
+  Phone,
+  Loader2,
+  ChevronRight,
+  ArrowLeft,
+  Settings,
+  Smartphone,
+  Lock,
+  Building2,
+  ShieldCheck,
+  AlertCircle,
+  Link2,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useTranslation } from 'react-i18next';
 import { supabase } from '../../services/supabase';
+import { SecurityHelpTip } from '../ui/SecurityHelpTip';
 
 const META_APP_ID = import.meta.env.VITE_META_APP_ID || '1187621119804509';
 const META_WA_CONFIG_ID = import.meta.env.VITE_META_WA_CONFIG_ID || '1055343583553557';
@@ -18,6 +33,10 @@ interface Props {
 type Step = 'landing' | 'loading' | 'pick' | 'success';
 
 export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitchManual }: Props) {
+  const { i18n } = useTranslation();
+  const isEn = i18n.language?.startsWith('en');
+  const txt = (es: string, en: string) => (isEn ? en : es);
+
   const [step, setStep] = useState<Step>('landing');
   const [numbers, setNumbers] = useState<PhoneOption[]>([]);
   const [pendingToken, setPendingToken] = useState('');
@@ -29,12 +48,10 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
   const currentRedirectUriRef = useRef<string>('');
   const exchangingRef = useRef<boolean>(false);
 
-  // Keep stepRef in sync
   useEffect(() => {
     stepRef.current = step;
   }, [step]);
 
-  // Check for sessionStorage fallback (when popup opener wasn't available)
   useEffect(() => {
     const code = sessionStorage.getItem('wa_oauth_code');
     const state = sessionStorage.getItem('wa_oauth_state');
@@ -42,12 +59,11 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
       sessionStorage.removeItem('wa_oauth_code');
       sessionStorage.removeItem('wa_oauth_state');
       setStep('loading');
-      setLoadingMsg('Procesando tu cuenta de WhatsApp...');
+      setLoadingMsg(txt('Procesando tu cuenta de WhatsApp...', 'Processing your WhatsApp account...'));
       handleCodeExchange(code);
     }
   }, [companyId]);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -59,12 +75,11 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
 
   const handleEmbeddedSignup = () => {
     if (!META_WA_CONFIG_ID) {
-      toast.error('Falta configuración de Meta. Contacta al administrador.', { duration: 6000 });
+      toast.error(txt('Falta configuración de Meta. Contacta al administrador.', 'Missing Meta configuration. Contact your administrator.'), { duration: 6000 });
       return;
     }
 
     exchangingRef.current = false;
-    // Canonicalize callback URL to remove www. if present so redirect_uri is 100% deterministic
     const cleanOrigin = window.location.origin.replace('://www.', '://');
     const callbackUrl = `${cleanOrigin}/integrations/wa/callback`;
     currentRedirectUriRef.current = callbackUrl;
@@ -79,7 +94,6 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
     });
     const oauthUrl = `https://www.facebook.com/dialog/oauth?${params.toString()}`;
 
-    // Open as popup window
     const popup = window.open(
       oauthUrl,
       'wa-meta-oauth',
@@ -87,14 +101,13 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
     );
 
     if (!popup || popup.closed) {
-      toast.error('El navegador bloqueó la ventana emergente. Permite popups en este sitio e intenta nuevamente.', { duration: 8000 });
+      toast.error(txt('El navegador bloqueó la ventana emergente. Permite popups en este sitio e intenta nuevamente.', 'Browser blocked the popup window. Allow popups for this site and try again.'), { duration: 8000 });
       return;
     }
 
     setStep('loading');
-    setLoadingMsg('Esperando que completes el proceso en la ventana de Facebook...');
+    setLoadingMsg(txt('Esperando que completes el proceso en la ventana de Facebook...', 'Waiting for you to complete authorization in Facebook...'));
 
-    // Listen for postMessage from WAOAuthCallback
     const handleMessage = (event: MessageEvent) => {
       if (!event.origin.includes('ariascrm.com') && event.origin !== window.location.origin) return;
       if (event.data?.type !== 'WA_OAUTH_CALLBACK') return;
@@ -103,10 +116,10 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
       if (event.data.code) {
-        setLoadingMsg('Verificando tu cuenta de WhatsApp con Meta...');
+        setLoadingMsg(txt('Verificando tu cuenta de WhatsApp con Meta...', 'Verifying your WhatsApp account with Meta...'));
         handleCodeExchange(event.data.code);
       } else {
-        toast.error(event.data.error || 'Conexión cancelada o denegada por Facebook.');
+        toast.error(event.data.error || txt('Conexión cancelada o denegada por Facebook.', 'Connection canceled or denied by Facebook.'));
         setStep('landing');
       }
     };
@@ -114,7 +127,6 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
     messageListenerRef.current = handleMessage;
     window.addEventListener('message', handleMessage);
 
-    // Auto-reset if popup is closed without completing
     const checkClosed = setInterval(() => {
       if (popup.closed) {
         clearInterval(checkClosed);
@@ -123,18 +135,17 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
             window.removeEventListener('message', handleMessage);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
             setStep('landing');
-            toast.error('La ventana de Facebook fue cerrada sin completar el proceso.');
+            toast.error(txt('La ventana de Facebook fue cerrada sin completar el proceso.', 'The Facebook window was closed before completing setup.'));
           }
         }, 1500);
       }
     }, 800);
 
-    // Hard timeout: 3 minutes
     timeoutRef.current = setTimeout(() => {
       clearInterval(checkClosed);
       window.removeEventListener('message', handleMessage);
       setStep('landing');
-      toast.error('Tiempo agotado. Intenta nuevamente.', { duration: 5000 });
+      toast.error(txt('Tiempo agotado. Intenta nuevamente.', 'Request timed out. Please try again.'), { duration: 5000 });
     }, 180_000);
   };
 
@@ -161,14 +172,13 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
       });
 
       const result = await res.json();
-      if (!res.ok || result.error) throw new Error(result.error || 'Error de conexión con Meta');
+      if (!res.ok || result.error) throw new Error(result.error || txt('Error de conexión con Meta', 'Meta connection error'));
 
       setPendingToken(result.token || '');
       const fetchedNumbers: PhoneOption[] = result.numbers || [];
       setNumbers(fetchedNumbers);
 
       if (fetchedNumbers.length === 1) {
-        // Auto-select single number
         const singleNum = fetchedNumbers[0];
         setConnectedPhone(singleNum.display_phone_number);
         setStep('success');
@@ -179,13 +189,12 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
           token: result.token || '',
         });
       } else if (fetchedNumbers.length > 1) {
-        // Show pick step
         setStep('pick');
       } else {
-        throw new Error('No se encontraron números de WhatsApp Business en tu cuenta de Meta.');
+        throw new Error(txt('No se encontraron números de WhatsApp Business en tu cuenta de Meta.', 'No WhatsApp Business numbers were found in your Meta account.'));
       }
     } catch (err: any) {
-      toast.error(err.message || 'Error al validar cuenta de WhatsApp');
+      toast.error(err.message || txt('Error al validar cuenta de WhatsApp', 'Error validating WhatsApp account'));
       setStep('landing');
     } finally {
       exchangingRef.current = false;
@@ -194,7 +203,7 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
 
   const handlePickNumber = async (num: PhoneOption) => {
     setStep('loading');
-    setLoadingMsg('Guardando número de WhatsApp...');
+    setLoadingMsg(txt('Guardando número de WhatsApp...', 'Saving WhatsApp number...'));
     try {
       setConnectedPhone(num.display_phone_number);
       setStep('success');
@@ -213,11 +222,11 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
   // ── LOADING ────────────────────────────────────────────────────────────────
   if (step === 'loading') return (
     <div className="flex flex-col items-center justify-center py-10 gap-4">
-      <div className="w-16 h-16 rounded-2xl bg-green-50 flex items-center justify-center animate-pulse">
-        <span className="text-3xl">📱</span>
+      <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center animate-pulse">
+        <Smartphone className="w-7 h-7 text-emerald-600" />
       </div>
-      <Loader2 className="w-6 h-6 text-green-500 animate-spin" />
-      <p className="text-[11px] font-black text-gray-500 uppercase tracking-widest text-center px-4">{loadingMsg}</p>
+      <Loader2 className="w-6 h-6 text-emerald-600 animate-spin" />
+      <p className="text-[11px] font-black text-slate-600 uppercase tracking-widest text-center px-4">{loadingMsg}</p>
       <button
         onClick={() => {
           if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -225,9 +234,9 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
           exchangingRef.current = false;
           setStep('landing');
         }}
-        className="text-[10px] text-gray-400 underline hover:text-gray-600 transition-colors mt-2"
+        className="text-[11px] text-slate-400 underline hover:text-slate-600 transition-colors mt-1"
       >
-        Cancelar y volver
+        {txt('Cancelar y volver', 'Cancel and go back')}
       </button>
     </div>
   );
@@ -235,16 +244,18 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
   // ── PICK NUMBER ────────────────────────────────────────────────────────────
   if (step === 'pick') return (
     <div className="space-y-4">
-      <button onClick={() => setStep('landing')} className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 font-bold transition-colors">
-        <ArrowLeft className="w-3.5 h-3.5" /> Volver
+      <button onClick={() => setStep('landing')} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-600 font-bold transition-colors">
+        <ArrowLeft className="w-3.5 h-3.5" /> {txt('Volver', 'Back')}
       </button>
       <div className="flex items-center gap-3 pb-2">
-        <div className="w-9 h-9 rounded-xl bg-green-500 flex items-center justify-center shrink-0">
+        <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center shrink-0">
           <Phone className="w-4 h-4 text-white" />
         </div>
         <div>
-          <p className="text-sm font-black text-gray-900">Selecciona tu número de WhatsApp</p>
-          <p className="text-[10px] text-gray-400 font-medium">Se encontraron {numbers.length} número(s) en tu cuenta Meta</p>
+          <p className="text-sm font-black text-slate-900">{txt('Selecciona tu número de WhatsApp', 'Select your WhatsApp number')}</p>
+          <p className="text-[11px] text-slate-400 font-medium">
+            {txt(`Se encontraron ${numbers.length} número(s) en tu cuenta Meta`, `${numbers.length} number(s) found in your Meta account`)}
+          </p>
         </div>
       </div>
       <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -252,22 +263,22 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
           <button
             key={num.id}
             onClick={() => handlePickNumber(num)}
-            className="w-full flex items-center justify-between p-4 rounded-2xl border-2 border-gray-100 hover:border-green-500 hover:bg-green-50/40 transition-all text-left group"
+            className="w-full flex items-center justify-between p-4 rounded-2xl border-2 border-slate-100 hover:border-emerald-500 hover:bg-emerald-50/40 transition-all text-left group"
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center">
-                <Phone className="w-5 h-5 text-green-600" />
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center">
+                <Phone className="w-5 h-5 text-emerald-700" />
               </div>
               <div>
-                <p className="text-sm font-black text-gray-900">{num.display_phone_number}</p>
-                <p className="text-[10px] text-gray-500 font-bold">{num.verified_name}</p>
+                <p className="text-sm font-black text-slate-900">{num.display_phone_number}</p>
+                <p className="text-[11px] text-slate-500 font-semibold">{num.verified_name}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${num.status === 'CONNECTED' ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-amber-50 text-amber-600 border border-amber-200'}`}>
-                {num.status === 'CONNECTED' ? '● Activo' : num.status}
+              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${num.status === 'CONNECTED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                {num.status === 'CONNECTED' ? txt('Activo', 'Active') : num.status}
               </span>
-              <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-green-500 transition-colors" />
+              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-600 transition-colors" />
             </div>
           </button>
         ))}
@@ -278,87 +289,159 @@ export default function WhatsAppEmbeddedConnect({ companyId, onSuccess, onSwitch
   // ── SUCCESS ────────────────────────────────────────────────────────────────
   if (step === 'success') return (
     <div className="text-center space-y-5 py-6">
-      <div className="relative w-20 h-20 mx-auto">
-        <div className="w-20 h-20 rounded-full bg-green-50 flex items-center justify-center mx-auto">
-          <CheckCircle2 className="w-10 h-10 text-green-500" />
+      <div className="relative w-16 h-16 mx-auto">
+        <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto">
+          <CheckCircle2 className="w-8 h-8 text-emerald-600" />
         </div>
-        <div className="absolute -top-1 -right-1 w-6 h-6 bg-white rounded-full flex items-center justify-center shadow text-sm">✅</div>
+        <div className="absolute -top-1.5 -right-1.5 w-6 h-6 bg-white border border-emerald-200 rounded-full flex items-center justify-center shadow-sm">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+        </div>
       </div>
       <div>
-        <h3 className="text-lg font-black text-gray-900">¡WhatsApp Conectado!</h3>
-        <p className="text-sm text-gray-500 font-medium mt-1">
-          <span className="font-black text-green-600">{connectedPhone}</span> ya recibe leads en este workspace.
+        <h3 className="text-lg font-black text-slate-900">{txt('WhatsApp Conectado', 'WhatsApp Connected')}</h3>
+        <p className="text-sm text-slate-500 font-medium mt-1">
+          <span className="font-black text-emerald-700">{connectedPhone}</span>{' '}
+          {txt('ya recibe leads en este workspace.', 'is now capturing leads in this workspace.')}
         </p>
       </div>
-      <div className="flex items-center justify-center gap-2 bg-green-50 border border-green-200 rounded-2xl px-4 py-3">
-        <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-        <span className="text-[10px] font-black text-green-700 uppercase tracking-widest">Activo y Recibiendo Mensajes</span>
+      <div className="flex items-center justify-center gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3">
+        <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+        <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest">
+          {txt('Activo y Recibiendo Mensajes', 'Active & Receiving Messages')}
+        </span>
       </div>
     </div>
   );
 
   // ── LANDING ────────────────────────────────────────────────────────────────
+  const formalSteps = [
+    {
+      Icon: Lock,
+      badgeClass: 'bg-indigo-50 text-[#4449AA] border-indigo-100',
+      text: txt('Se abre la ventana oficial de Facebook Meta', 'Opens the official Facebook Meta authorization dialog'),
+      helpTitle: txt('Autorización segura OAuth', 'Secure OAuth Authorization'),
+      helpText: txt(
+        'Arias CRM nunca ve ni guarda tu contraseña de Facebook. Meta entrega un permiso oficial limitado únicamente a WhatsApp Business.',
+        'Arias CRM never sees or stores your Facebook password. Meta issues an official token scoped solely to WhatsApp Business.'
+      ),
+    },
+    {
+      Icon: Building2,
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+      text: txt('Selecciona tu cuenta de WhatsApp Business', 'Select your WhatsApp Business account'),
+      helpTitle: txt('Compatible con WhatsApp Coexistence', 'WhatsApp Coexistence Ready'),
+      helpText: txt(
+        'Puedes vincular un número nuevo de Cloud API o conectar tu línea actual de WhatsApp Business para seguir respondiendo desde tu celular.',
+        'You can connect a new Cloud API number or link your existing WhatsApp Business line and keep replying on your phone.'
+      ),
+    },
+    {
+      Icon: ShieldCheck,
+      badgeClass: 'bg-emerald-50 text-emerald-600 border-emerald-200',
+      text: txt('Tu número se registra y suscribe automáticamente', 'Your number registers and subscribes automatically'),
+      helpTitle: txt('Cero configuración manual de Webhooks', 'Zero manual Webhook setup'),
+      helpText: txt(
+        'El CRM guarda tu token cifrado, suscribe el webhook de mensajes y envía cada prospecto nuevo directo al módulo de Leads.',
+        'The CRM securely stores your token, subscribes the message webhook, and routes every new prospect straight to Leads.'
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-5">
       {/* Hero */}
-      <div className="bg-gradient-to-br from-green-50 to-emerald-50/50 border border-green-100 rounded-3xl p-6 text-center space-y-3">
-        <div className="w-16 h-16 mx-auto rounded-2xl bg-white shadow-sm border border-green-100 flex items-center justify-center text-3xl">📱</div>
+      <div className="bg-gradient-to-br from-emerald-50/80 to-white border border-emerald-200/70 rounded-3xl p-6 text-center space-y-3.5">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-md shadow-emerald-200/70 flex items-center justify-center">
+          <Smartphone className="w-7 h-7" />
+        </div>
         <div>
-          <h3 className="text-base font-black text-gray-900">Conecta WhatsApp Business</h3>
-          <p className="text-[11px] text-gray-500 font-medium mt-1 max-w-xs mx-auto">
-            Vincular tu número oficial de Facebook / Meta para enviar y recibir mensajes directamente desde el CRM.
+          <div className="inline-flex items-center justify-center gap-1.5">
+            <h3 className="text-base font-black text-slate-900">
+              {txt('Conecta WhatsApp Business', 'Connect WhatsApp Business')}
+            </h3>
+            <SecurityHelpTip
+              align="center"
+              title={txt('Conexión Oficial 1-Clic de Meta', 'Official Meta 1-Click Connection')}
+              text={txt(
+                'Es el método oficial recomendado por Meta para empresas. En menos de 2 minutos conectas tu número sin copiar tokens ni configurar servidores.',
+                'Meta’s official recommended setup for businesses. Link your number in under 2 minutes without copying tokens or configuring webhooks.'
+              )}
+              bullets={[
+                txt('0% riesgo de bloqueo por parte de WhatsApp.', '0% risk of WhatsApp account bans.'),
+                txt('Captura el nombre exacto del anuncio de Facebook Ads.', 'Captures exact Facebook Ads campaign attribution.'),
+              ]}
+            />
+          </div>
+          <p className="text-xs text-slate-500 font-medium mt-1 max-w-sm mx-auto leading-relaxed">
+            {txt(
+              'Vincula tu número oficial de Facebook / Meta para recibir prospectos en Leads automáticamente sin perder tu línea comercial.',
+              'Link your official Facebook / Meta number to automatically capture prospects into Leads without disrupting your business line.'
+            )}
           </p>
         </div>
 
         {/* Connect Button */}
         {META_WA_CONFIG_ID ? (
-          <div className="space-y-2 pt-2">
+          <div className="pt-1.5">
             <button
+              type="button"
               onClick={handleEmbeddedSignup}
-              className="w-full h-12 rounded-2xl bg-[#25D366] hover:bg-[#20C05A] text-white font-black text-[11px] uppercase tracking-widest flex items-center justify-center gap-2.5 shadow-lg shadow-green-200/60 transition-all hover:translate-y-[-1px] active:scale-95"
+              className="w-full h-12 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-200/70 transition-all hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer"
             >
-              <Zap className="w-4 h-4" />
-              Conectar con Meta — 1 Click
+              <Link2 className="w-4 h-4" />
+              {txt('Conectar con Meta — 1 Clic', 'Connect with Meta — 1 Click')}
             </button>
           </div>
         ) : (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-left space-y-2">
-            <p className="text-[10px] font-black text-amber-800 uppercase tracking-wider">⚙️ Configuración Requerida</p>
-            <p className="text-[10px] text-amber-700 font-medium">
-              Falta <code className="bg-amber-100 px-1 rounded font-mono">VITE_META_WA_CONFIG_ID</code> en las variables de entorno.
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-left space-y-1.5">
+            <p className="text-[11px] font-black text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              {txt('Configuración Requerida', 'Configuration Required')}
+            </p>
+            <p className="text-[11px] text-amber-700 font-medium">
+              {txt('Falta ', 'Missing ')}
+              <code className="bg-amber-100 px-1.5 py-0.5 rounded font-mono">VITE_META_WA_CONFIG_ID</code>
+              {txt(' en las variables de entorno.', ' in environment variables.')}
             </p>
           </div>
         )}
       </div>
 
-      {/* Steps */}
-      <div className="space-y-2">
-        {[
-          { icon: '🔐', text: 'Se abre la ventana oficial de Facebook Meta' },
-          { icon: '📋', text: 'Selecciona tu cuenta de WhatsApp Business' },
-          { icon: '✅', text: 'Tu número se registra automáticamente en este workspace' },
-        ].map((s, i) => (
-          <div key={i} className="flex items-center gap-3 px-1">
-            <div className="w-7 h-7 rounded-lg bg-gray-50 border border-gray-100 flex items-center justify-center text-sm shrink-0">{s.icon}</div>
-            <p className="text-[11px] text-gray-500 font-medium">{s.text}</p>
-          </div>
-        ))}
+      {/* Formal Vector Steps */}
+      <div className="space-y-2.5">
+        {formalSteps.map((s, i) => {
+          const StepIcon = s.Icon;
+          return (
+            <div key={i} className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-xl bg-slate-50/70 border border-slate-100">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${s.badgeClass}`}>
+                  <StepIcon className="w-4 h-4" />
+                </div>
+                <p className="text-xs text-slate-600 font-semibold leading-snug">{s.text}</p>
+              </div>
+              <SecurityHelpTip align="right" title={s.helpTitle} text={s.helpText} />
+            </div>
+          );
+        })}
       </div>
 
       {/* Divider + Manual fallback */}
       <div className="relative">
-        <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-100" /></div>
+        <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200/80" /></div>
         <div className="relative flex justify-center">
-          <span className="bg-white px-3 text-[9px] font-black text-gray-300 uppercase tracking-widest">O también puedes</span>
+          <span className="bg-white px-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+            {txt('O también puedes', 'Or alternatively')}
+          </span>
         </div>
       </div>
 
       <button
+        type="button"
         onClick={onSwitchManual}
-        className="w-full h-10 rounded-xl border border-gray-100 text-gray-400 font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:border-gray-200 hover:text-gray-600 transition-all"
+        className="w-full h-10 rounded-xl border border-slate-200 text-slate-500 font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 hover:border-slate-300 hover:text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
       >
         <Settings className="w-3.5 h-3.5" />
-        Configuración Manual Avanzada (Ingresar Token)
+        {txt('Configuración Manual Avanzada (Ingresar Token)', 'Advanced Manual Setup (Enter Token)')}
       </button>
     </div>
   );

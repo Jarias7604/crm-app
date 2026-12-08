@@ -12,6 +12,7 @@ import { useSocialAgencyAccess } from './hooks/useSocialAgencyAccess';
 import { isPathAllowedForAgency } from './services/social/socialAgencyService';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+import { syncI18nAutoBridge } from './utils/i18nAutoBridge';
 import { supabase } from './services/supabase';
 import { Loader2 } from 'lucide-react';
 import { PortalBoardSkeleton } from './components/portal/PortalBoardSkeleton';
@@ -236,12 +237,13 @@ function NewAdminOnboardingGuard() {
     // Check if company name has been set (indicates onboarding was completed)
     supabase
       .from('companies')
-      .select('name, logo_url, industry, parent_company_id')
+      .select('name, logo_url, industry, parent_company_id, license_status')
       .eq('id', profile.company_id)
       .single()
       .then(({ data }) => {
-        // Skip onboarding if it's a child workspace or already has an industry set
+        // Skip onboarding if it's a child workspace, an admin-provisioned active company, or already has an industry set
         if (data?.parent_company_id) return;
+        if (data?.license_status === 'active') return;
         if (!data?.industry) {
           navigate('/onboarding', { replace: true });
         }
@@ -329,15 +331,43 @@ function SocialHubAccessRoute() {
     return <Outlet />;
   }
 
-  if (profile.role === 'super_admin') return <Outlet />;
-  const hasMarketingPerm =
+  if (profile.role === 'super_admin' || (profile as any).is_platform_owner) return <Outlet />;
+  const hasSocialOrMarketingPerm =
+    profile.permissions?.social_planning === true ||
     profile.permissions?.marketing === true ||
     Object.keys(profile.permissions || {}).some(
-      (k) => (k === 'marketing' || k.startsWith('marketing.')) && profile.permissions?.[k] === true,
+      (k) =>
+        (k === 'social_planning' ||
+          k.startsWith('social_planning.') ||
+          k === 'marketing' ||
+          k.startsWith('marketing.')) &&
+        profile.permissions?.[k] === true,
     );
-  if (!hasMarketingPerm) {
-    return <Navigate to="/" replace />;
+  if (!hasSocialOrMarketingPerm) {
+    return <Navigate to="/dashboard" replace />;
   }
+  return <Outlet />;
+}
+
+function ChatAccessRoute() {
+  const { profile, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+      </div>
+    );
+  }
+  if (!profile) return <Navigate to="/login" replace />;
+  if (profile.role === 'super_admin' || (profile as any).is_platform_owner) return <Outlet />;
+  const p = (profile.permissions || {}) as Record<string, any>;
+  const allowed =
+    p.chat === true ||
+    p.tickets === true ||
+    p.wa_chat_all === true ||
+    p.wa_chat_soporte === true ||
+    p.wa_chat_leads === true;
+  if (!allowed) return <Navigate to="/leads" replace />;
   return <Outlet />;
 }
 
@@ -355,9 +385,11 @@ function App() {
   const { i18n } = useTranslation();
 
   useEffect(() => {
-    if (i18n.language) {
-      document.documentElement.lang = i18n.language;
-    }
+    const normalized = i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'es';
+    document.documentElement.lang = normalized;
+    document.documentElement.setAttribute('translate', 'no');
+    document.documentElement.classList.add('notranslate');
+    syncI18nAutoBridge(normalized);
   }, [i18n.language]);
 
   return (
@@ -495,9 +527,10 @@ function App() {
                     <Route path="/support/intelligence" element={<SupportIntelligence />} />
                     <Route path="/support/atrasados" element={<OverdueTickets />} />
                   </Route>
-                  {/* WhatsApp chat: techs (Soporte) and sales (Leads) — access is decided per
-                      conversation by wa_chat_* permissions + RLS, so it is not gated by 'tickets'. */}
-                  <Route path="/support/chat" element={<SupportChatCircles />} />
+                  {/* WhatsApp chat: gated by company chat/tickets license + wa_chat_* permissions */}
+                  <Route element={<ChatAccessRoute />}>
+                    <Route path="/support/chat" element={<SupportChatCircles />} />
+                  </Route>
                   <Route path="/onboarding" element={<OnboardingWizard />} />
                 </Route>
               </Route>

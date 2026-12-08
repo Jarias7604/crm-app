@@ -18,6 +18,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import toast from 'react-hot-toast';
 import { isPermissionAllowedByCompanyLicense } from '../../utils/permissionNormalizer';
+import { SecurityHelpTip } from '../../components/ui/SecurityHelpTip';
 
 // ─── Category icon map ────────────────────────────────────────────────────────
 const CATEGORY_ICONS: Record<string, any> = {
@@ -28,6 +29,7 @@ const CATEGORY_ICONS: Record<string, any> = {
     'Calendario':    Calendar,
     'Dashboard':     LayoutDashboard,
     'Marketing':     Megaphone,
+    'Social Planning': Calendar,
     'Mensajes':      MessageSquare,
     'Cotizaciones':  FileText,
     'Proyectos':     Layers,
@@ -268,7 +270,18 @@ export default function Permissions() {
                             <Shield className="w-5 h-5 text-[#4449AA]" />
                         </div>
                         <div>
-                            <h1 className="text-2xl font-black text-gray-900 tracking-tight">Roles y Permisos</h1>
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-2xl font-black text-gray-900 tracking-tight">Roles y Permisos</h1>
+                                <SecurityHelpTip
+                                    align="left"
+                                    title="Control de acceso en doble capa"
+                                    text="Solo verás los módulos que tu empresa tiene activos en su licencia comercial. Desde aquí decides qué permisos tiene cada perfil de tu equipo."
+                                    bullets={[
+                                        'Si activas Chat WhatsApp o Social Planning más adelante, sus permisos aparecerán aquí automáticamente.',
+                                        'Los cambios se aplican al instante sin cerrar sesión.',
+                                    ]}
+                                />
+                            </div>
                             <p className="text-[12px] text-gray-400 font-medium">
                                 Fuente única de verdad — lo que configures aquí es lo que ve cada integrante.
                             </p>

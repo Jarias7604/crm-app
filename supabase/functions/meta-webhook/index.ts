@@ -462,13 +462,48 @@ serve(async (req) => {
             }
 
             // Verify Meta X-Hub-Signature-256 on Meta Graph webhook payloads (page / whatsapp_business_account)
+            // Supports platform META_APP_SECRET / META_WA_APP_SECRET AND optional per-tenant metaAppSecret
+            // (so external SaaS clients using their own Meta Developer App pass HMAC verification cleanly).
             if (body?.object === 'page' || body?.object === 'whatsapp_business_account') {
-                const appSecret = String(Deno.env.get('META_APP_SECRET') || '').trim();
-                const sigOk = await verifyMetaHubSignature(
-                    rawBody,
-                    req.headers.get('x-hub-signature-256'),
-                    appSecret,
-                );
+                const sigHeader = req.headers.get('x-hub-signature-256');
+                const platformSecrets = [
+                    String(Deno.env.get('META_APP_SECRET') || '').trim(),
+                    String(Deno.env.get('META_WA_APP_SECRET') || '').trim(),
+                ].filter(Boolean);
+
+                let sigOk = platformSecrets.length === 0;
+                for (const secret of platformSecrets) {
+                    if (await verifyMetaHubSignature(rawBody, sigHeader, secret)) {
+                        sigOk = true;
+                        break;
+                    }
+                }
+
+                // Fallback: verify against tenant's own configured metaAppSecret for that phone_number_id
+                if (!sigOk && body?.object === 'whatsapp_business_account') {
+                    const candidatePhoneIds = new Set<string>();
+                    for (const entry of (body.entry || [])) {
+                        for (const ch of (entry.changes || [])) {
+                            const pid = ch?.value?.metadata?.phone_number_id;
+                            if (pid) candidatePhoneIds.add(String(pid));
+                        }
+                    }
+                    for (const pid of candidatePhoneIds) {
+                        const { data: tenantInteg } = await supabase
+                            .from('marketing_integrations')
+                            .select('settings')
+                            .eq('provider', 'whatsapp')
+                            .eq('is_active', true)
+                            .filter('settings->>phoneNumberId', 'eq', pid)
+                            .maybeSingle();
+                        const tenantSecret = String(tenantInteg?.settings?.metaAppSecret || tenantInteg?.settings?.appSecret || '').trim();
+                        if (tenantSecret && await verifyMetaHubSignature(rawBody, sigHeader, tenantSecret)) {
+                            sigOk = true;
+                            break;
+                        }
+                    }
+                }
+
                 if (!sigOk) {
                     console.warn('[meta-webhook] Invalid X-Hub-Signature-256 rejected');
                     return new Response('Invalid signature', { status: 401 });
@@ -602,40 +637,51 @@ serve(async (req) => {
                             continue;
                         }
 
-                        // Resolve company
+                        // Resolve company + tenant WhatsApp integration settings
                         let companyId: string | null = url.searchParams.get('company_id');
+                        let waSettings: Record<string, any> = {};
 
                         if (companyId) {
                             const { data: integ } = await supabase
                                 .from('marketing_integrations')
-                                .select('company_id')
+                                .select('company_id, settings')
                                 .eq('company_id', companyId)
                                 .eq('provider', 'whatsapp')
                                 .eq('is_active', true)
                                 .maybeSingle();
-                            if (!integ) companyId = null;
+                            if (!integ) {
+                                companyId = null;
+                            } else {
+                                waSettings = integ.settings || {};
+                            }
                         }
 
                         if (!companyId && phoneNumberId) {
                             const { data: byPhone } = await supabase
                                 .from('marketing_integrations')
-                                .select('company_id')
+                                .select('company_id, settings')
                                 .eq('provider', 'whatsapp')
                                 .eq('is_active', true)
                                 .filter('settings->>phoneNumberId', 'eq', phoneNumberId)
                                 .maybeSingle();
-                            if (byPhone) companyId = byPhone.company_id;
+                            if (byPhone) {
+                                companyId = byPhone.company_id;
+                                waSettings = byPhone.settings || {};
+                            }
                         }
 
                         if (!companyId && displayPhone) {
                             const { data: byDisplayPhone } = await supabase
                                 .from('marketing_integrations')
-                                .select('company_id')
+                                .select('company_id, settings')
                                 .eq('provider', 'whatsapp')
                                 .eq('is_active', true)
                                 .or(`settings->>phone.ilike.%${displayPhone}%,settings->>phoneNumber.ilike.%${displayPhone}%`)
                                 .maybeSingle();
-                            if (byDisplayPhone) companyId = byDisplayPhone.company_id;
+                            if (byDisplayPhone) {
+                                companyId = byDisplayPhone.company_id;
+                                waSettings = byDisplayPhone.settings || {};
+                            }
                         }
 
                         // Strict rejection if phone number is not actively registered to a company
@@ -643,6 +689,23 @@ serve(async (req) => {
                             console.warn(`[SECURITY] Ignored WhatsApp message for unauthorized/unmapped PhoneID: ${phoneNumberId} / Phone: ${displayPhone}`);
                             continue;
                         }
+
+                        const PLATFORM_OWNER_WA_COMPANIES = new Set([
+                            '7a582ba5-f7d0-4ae3-9985-35788deb1c30',
+                            '510fd480-c783-48f7-8583-98249129f612',
+                        ]);
+                        const isAriasOwnerTenant = PLATFORM_OWNER_WA_COMPANIES.has(companyId);
+                        // Multi-tenant capture mode:
+                        //   'leads_only'     -> Create/update Lead automatically, NO AI auto-reply
+                        //   'leads_and_chat' -> Create/update Lead + log chat, NO AI auto-reply
+                        //   'leads_and_ai'   -> Create/update Lead + trigger AI auto-reply (legacy default for Arias)
+                        const captureMode = String(
+                            waSettings.captureMode || waSettings.capture_mode || (isAriasOwnerTenant ? 'leads_and_ai' : 'leads_only')
+                        );
+                        const useStrictAriasShield = waSettings.strictAriasShield === true || (isAriasOwnerTenant && waSettings.strictAriasShield !== false);
+                        const allowedCountryCodes: string[] = Array.isArray(waSettings.allowedCountryCodes)
+                            ? waSettings.allowedCountryCodes.map((c: any) => String(c).replace(/\D/g, '')).filter(Boolean)
+                            : [];
 
                         for (const msg of change.value.messages) {
                             // Block known spam/flirt numbers like Oscar (+50368273898)
@@ -712,62 +775,55 @@ serve(async (req) => {
                                 content = `[Mensaje tipo ${msg.type}]`;
                             }
 
-                            // ─── SHIELD GATE v4: STRICT POSITIVE WHITELIST FOR NEW LEADS ───────────
-                            
-                            // Check if this sender phone is ALREADY an existing lead in CRM for this company
+                            // ─── MULTI-TENANT LEAD INTAKE FILTER ──────────────────────────────────
+                            // Arias Defense keeps its proven Junk Shield v4 intact; external SaaS
+                            // tenants capture ALL inbound WhatsApp prospects by default (with optional
+                            // per-company country-code filtering) so Facebook Click-to-WhatsApp and
+                            // wa.me links never get silently dropped.
                             const cleanPhone = chatId.replace(/\D/g, '');
                             const phoneWithPlus = `+${cleanPhone}`;
                             const phoneWithoutPlus = cleanPhone;
 
-                            const { data: existingLead } = await supabase
-                                .from('leads')
-                                .select('id, name, status')
-                                .eq('company_id', companyId)
-                                .or(`phone.eq.${phoneWithPlus},phone.eq.${phoneWithoutPlus}`)
-                                .limit(1)
-                                .maybeSingle();
+                            let allowMessage = true;
 
-                            const isExistingLead = !!existingLead;
+                            if (useStrictAriasShield) {
+                                const { data: existingLead } = await supabase
+                                    .from('leads')
+                                    .select('id, name, status')
+                                    .eq('company_id', companyId)
+                                    .or(`phone.eq.${phoneWithPlus},phone.eq.${phoneWithoutPlus}`)
+                                    .limit(1)
+                                    .maybeSingle();
 
-                            // 1. Check Meta Official Paid Ad Referral
-                            const isMetaPaidAd = !!(msg.referral && (msg.referral.source_id || msg.referral.headline || msg.referral.source_type === 'ad'));
+                                const isExistingLead = !!existingLead;
+                                const isMetaPaidAd = !!(msg.referral && (msg.referral.source_id || msg.referral.headline || msg.referral.source_type === 'ad'));
+                                const STRICT_BUSINESS_INTENT_RE = /\b(factura|facturación|facturaciones|dte|dtes|erp|crm|siple|sistema|software|cotizad|cotiza|cotizacion|cotización|cotizar|demo|demostracion|demostración|precio|precios|costo|costos|plan|planes|paquete|paquetes|comprar|contratar|prueba|hacienda)\b/i;
+                                const hasStrictBusinessIntent = msg.type === 'text' && STRICT_BUSINESS_INTENT_RE.test(content);
+                                const JUNK_SPAM_RE = /(facebook\.com\/share|fb\.me|tiktok|vm\.tiktok|instagram\.com\/reel|#chapina|chapinahermosa|delmylopez|pedro ropero|doña|don\s|señora|señor|refrí|refri|nevera|clinica|clínica|doctor|doctores|medico|médico|hospital|boda|misa|iglesia|cumpleaños|te quiero|te amo|amor|dinero prestado|deuda|cobrar|cobro)\b/i;
+                                const isJunkOrSocialLink = JUNK_SPAM_RE.test(content);
+                                const isElSalvador = cleanPhone.startsWith('503') && cleanPhone.length === 11;
+                                const isUSA = cleanPhone.startsWith('1') && cleanPhone.length === 11;
+                                const isAllowedCountry = isElSalvador || isUSA;
 
-                            // 2. Check Explicit Business Intent Keywords (Strict list for sales/software)
-                            const STRICT_BUSINESS_INTENT_RE = /\b(factura|facturación|facturaciones|dte|dtes|erp|crm|siple|sistema|software|cotizad|cotiza|cotizacion|cotización|cotizar|demo|demostracion|demostración|precio|precios|costo|costos|plan|planes|paquete|paquetes|comprar|contratar|prueba|hacienda)\b/i;
-                            const hasStrictBusinessIntent = msg.type === 'text' && STRICT_BUSINESS_INTENT_RE.test(content);
+                                if (isExistingLead) {
+                                    allowMessage = !isJunkOrSocialLink;
+                                } else {
+                                    const isQualifiedProspect = (isMetaPaidAd || hasStrictBusinessIntent);
+                                    allowMessage = isQualifiedProspect && !isJunkOrSocialLink && isAllowedCountry;
+                                }
 
-                            // 3. Known Junk / Social Links / Personal Spam Patterns
-                            const JUNK_SPAM_RE = /(facebook\.com\/share|fb\.me|tiktok|vm\.tiktok|instagram\.com\/reel|#chapina|chapinahermosa|delmylopez|pedro ropero|doña|don\s|señora|señor|refrí|refri|nevera|clinica|clínica|doctor|doctores|medico|médico|hospital|boda|misa|iglesia|cumpleaños|te quiero|te amo|amor|dinero prestado|deuda|cobrar|cobro)\b/i;
-                            const isJunkOrSocialLink = JUNK_SPAM_RE.test(content);
-
-                            // Allowed Country check: El Salvador (+503) or USA (+1 with 11 digits)
-                            const isElSalvador = cleanPhone.startsWith('503') && cleanPhone.length === 11;
-                            const isUSA = cleanPhone.startsWith('1') && cleanPhone.length === 11;
-                            const isAllowedCountry = isElSalvador || isUSA;
-
-                            // ── WHITELIST DECISION GATE ──────────────────────────────────────────
-                            // IF sender is NOT an existing lead:
-                            //   ALLOW ONLY IF: (isMetaPaidAd OR hasStrictBusinessIntent) AND NOT isJunkOrSocialLink AND isAllowedCountry
-                            // IF sender IS an existing lead:
-                            //   ALLOW if NOT explicit viral spam / out of country junk
-                            
-                            let allowMessage = false;
-
-                            if (isExistingLead) {
-                                // Existing CRM contacts can send messages unless it's viral link spam
-                                allowMessage = !isJunkOrSocialLink;
-                            } else {
-                                // NEW CONTACTS MUST PROVE THEY ARE A REAL PROSPECT (Paid Ad or Strict Business Keyword)
-                                const isQualifiedProspect = (isMetaPaidAd || hasStrictBusinessIntent);
-                                allowMessage = isQualifiedProspect && !isJunkOrSocialLink && isAllowedCountry;
+                                if (!allowMessage) {
+                                    console.warn(`🚨 [JUNK SHIELD v4] REJECTED message from ${chatId} (${senderName}). ExistingLead=${isExistingLead} MetaPaidAd=${isMetaPaidAd} StrictBusinessIntent=${hasStrictBusinessIntent} JunkLink=${isJunkOrSocialLink} Country=${isAllowedCountry}. Content snippet: "${content.substring(0, 80)}"`);
+                                    continue;
+                                }
+                                console.log(`✅ [JUNK SHIELD v4] PASSED message from ${chatId} (${senderName}).`);
+                            } else if (allowedCountryCodes.length > 0) {
+                                const countryMatches = allowedCountryCodes.some((cc) => cleanPhone.startsWith(cc));
+                                if (!countryMatches) {
+                                    console.warn(`[meta-webhook] Skipped inbound ${chatId}: country not in company allowedCountryCodes`);
+                                    continue;
+                                }
                             }
-
-                            if (!allowMessage) {
-                                console.warn(`🚨 [JUNK SHIELD v4] REJECTED message from ${chatId} (${senderName}). ExistingLead=${isExistingLead} MetaPaidAd=${isMetaPaidAd} StrictBusinessIntent=${hasStrictBusinessIntent} JunkLink=${isJunkOrSocialLink} Country=${isAllowedCountry}. Content snippet: "${content.substring(0, 80)}"`);
-                                continue; // Drop message: DO NOT create lead, DO NOT log conversation, DO NOT trigger AI
-                            }
-
-                            console.log(`✅ [JUNK SHIELD v4] PASSED message from ${chatId} (${senderName}). ExistingLead=${isExistingLead} MetaPaidAd=${isMetaPaidAd} StrictBusinessIntent=${hasStrictBusinessIntent}`);
 
 
 
@@ -852,7 +908,9 @@ serve(async (req) => {
                                 }
                                 // ─────────────────────────────────────────────────────
 
-                                if (convId) {
+                                // Only invoke AI auto-reply when company explicitly enables 'leads_and_ai' mode.
+                                // Clients in 'leads_only' or 'leads_and_chat' capture leads silently with ZERO bot replies.
+                                if (convId && captureMode === 'leads_and_ai') {
                                     const aiPromise = supabase.functions.invoke('ai-chat-processor', { body: { conversationId: convId } });
                                     if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(aiPromise);
                                 }

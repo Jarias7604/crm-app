@@ -1,6 +1,6 @@
 {
     "app": {
-        "title": "CRM Enterprise"
+        "title": "Arias CRM"
     },
     "auth": {
         "loginTitle": "Sign In",
@@ -11,13 +11,14 @@
         "signingIn": "Signing in...",
         "registerLink": "No account? Sign up for a trial",
         "signUpTitle": "Register Company",
-        "signUpSubtitle": "Start your 15-day trial today",
+        "signUpSubtitle": "Start your 14-day trial today",
         "companyNameLabel": "Company Name",
         "createAccountButton": "Create Account",
         "creatingAccount": "Creating...",
         "loginLink": "Already have an account? Sign in"
     },
     "sidebar": {
+        "home": "Home",
         "dashboard": "Dashboard",
         "leads": "Leads",
         "quotes": "Quotes",
@@ -27,14 +28,21 @@
         "signOut": "Sign Out",
         "allLeads": "All Leads",
         "readyToBuy": "🔥 Ready to Buy",
+        "aiQualifier": "AI Qualifier",
         "clients": "Clients",
         "projects": "Projects",
-        "billing": "Billing",
+        "billing": "Invoicing",
         "finances": "Finances",
-        "myAgenda": "My Agenda",
+        "myAgenda": "My Schedule",
+        "myTimesheet": "My Timesheet",
+        "training": "Academy & Training",
         "reportsBi": "BI Reports",
         "serviceHub": "Service Hub",
+        "whatsappChat": "WhatsApp Chat",
+        "chatShort": "Chat",
+        "clientRequests": "Client Requests",
         "tickets": "Tickets",
+        "supportAiQa": "AI Support QA",
         "overdue": "Overdue",
         "manualCrm": "CRM Manual",
         "marketingHub": "Marketing Hub",
@@ -46,6 +54,7 @@
         "salesEngine": "Sales Engine",
         "flyerStudio": "🎨 Flyer Studio",
         "socialMediaHub": "Social Media Hub",
+        "planning": "Planning",
         "socialDashboard": "Posting Dashboard",
         "connectedAccounts": "Connected Accounts",
         "settings": "Settings",
@@ -54,20 +63,23 @@
         "integrations": "Integrations",
         "clientPipeline": "Client Pipeline",
         "productCatalog": "Product Catalog",
-        "financialManagement": "Financial Management",
+        "financialManagement": "Financial Rules",
         "lossReasons": "Loss Reasons",
         "industries": "Industries",
+        "leadSources": "Lead Sources",
         "callBotAi": "AI Call Bot",
         "observatory": "Observatory",
         "saasPlans": "SaaS Plans",
         "saasBilling": "SaaS Billing",
         "audit": "Audit Logs",
         "members": "Members",
-        "structure": "Structure",
+        "structure": "Teams Structure",
         "performance": "Performance",
+        "payroll": "Payroll & Commissions",
         "permissions": "Permissions",
         "omniSearch": "Omni Search",
-        "workspaces": "Workspaces & Departments"
+        "workspaces": "Workspaces & Departments",
+        "subscription": "Subscription & Billing"
     },
     "roles": {
         "superAdmin": "Super Admin",
@@ -75,12 +87,64 @@
         "collaborator": "Sales Agent",
         "user": "User"
     },
+    "enums": {
+        "leadStatus": {
+            "Prospecto": "Prospect",
+            "Llamada fría": "Cold Call",
+            "En Nutrición": "Nurturing",
+            "Lead calificado": "Qualified Lead",
+            "En seguimiento": "Follow-up",
+            "Negociación": "Negotiation",
+            "Cerrado": "Closed Won",
+            "Cliente": "Client",
+            "Perdido": "Lost",
+            "Erróneo": "Invalid"
+        },
+        "leadPriority": {
+            "very_high": "Very High",
+            "high": "High",
+            "medium": "Medium",
+            "low": "Low"
+        },
+        "leadSource": {
+            "facebook_ads": "Facebook Ads",
+            "whatsapp": "WhatsApp",
+            "redes_sociales": "Social Media",
+            "referidos": "Referrals",
+            "sitio_web": "Website",
+            "visita_campo": "Field Visit",
+            "llamada_fria": "Cold Call",
+            "evento": "Event",
+            "otro": "Other",
+            "google_sheets": "Google Sheets"
+        },
+        "actionType": {
+            "call": "Call",
+            "email": "Email",
+            "meeting": "Meeting",
+            "whatsapp": "WhatsApp",
+            "other": "Other"
+        },
+        "licenseStatus": {
+            "active": "Active",
+            "trial": "Trial",
+            "trialing": "Trial",
+            "suspended": "Suspended",
+            "expired": "Expired",
+            "manual_hold": "On Hold"
+        }
+    },
     "leads": {
         "title": "Leads Management",
         "subtitle": "Track and manage your potential customers",
         "addCheck": "Add Lead",
+        "newLead": "New Prospect",
         "noLeads": "No leads",
-        "noLeadsSub": "Get started by creating a new lead."
+        "noLeadsSub": "Get started by creating a new lead.",
+        "demoPlaybook": "Demo Playbook",
+        "searchPlaceholder": "Search by name, company, phone, or email...",
+        "nextFollowup": "Next Follow-up",
+        "unassigned": "Unassigned"
     },
     "dashboard": {
         "superAdmin": {
@@ -93,7 +157,7 @@
             "columnDate": "Registration Date",
             "columnStatus": "Status",
             "companyGrowthTitle": "Company Growth",
-            "companyGrowthSubtitle": "New registrations per time",
+            "companyGrowthSubtitle": "New registrations per month",
             "licenseDistTitle": "License Distribution",
             "licenseDistSubtitle": "Active subscription types"
         },
@@ -136,7 +200,7 @@
             "leadGrowthSubtitle": "New leads over time",
             "salesGoalsTitle": "Team Performance",
             "salesGoalsSubtitle": "Progress vs monthly targets",
-            "erroneousLeads": "Erroneous Leads",
+            "erroneousLeads": "Invalid Leads",
             "qualityMonitorTitle": "Quality Monitor",
             "qualityMonitorSubtitle": "Invalid leads trend",
             "filterLast7Days": "Last 7 Days",
@@ -147,8 +211,23 @@
     "common": {
         "greeting": "Great to see you again, {{name}}!",
         "loading": "Loading...",
+        "saving": "Saving...",
+        "new": "New",
+        "edit": "Edit",
+        "delete": "Delete",
+        "close": "Close",
+        "back": "Back",
+        "confirm": "Confirm",
+        "search": "Search",
+        "filter": "Filters",
+        "all": "All",
+        "active": "Active",
+        "inactive": "Inactive",
+        "yes": "Yes",
+        "no": "No",
         "cancel": "Cancel",
         "save": "Save",
-        "error": "Error"
+        "error": "Error",
+        "language": "Language"
     }
 }

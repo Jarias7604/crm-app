@@ -691,7 +691,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                 }`}
                         >
                             <Flame className={`w-3.5 h-3.5 ${activeTab === 'sales' ? 'text-rose-600' : 'text-slate-400'}`} />
-                            <span>Método Arias</span>
+                            <span>Guion de Demo</span>
                             {ariasAnsweredCount > 0 && (
                                 <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                                     {ariasAnsweredCount}/7

@@ -185,7 +185,7 @@ export default function BillingManager() {
   ).length;
 
   const trialSubscriptionsCount = companies.filter(
-    c => c.company_subscriptions?.[0]?.status === 'trial' || c.license_status === 'trial'
+    c => ['trial', 'trialing'].includes(c.company_subscriptions?.[0]?.status || '') || c.license_status === 'trial'
   ).length;
 
   const pendingRevenue = invoices
@@ -195,10 +195,16 @@ export default function BillingManager() {
   // Edit subscription modal trigger
   const handleEditSubscription = (company: CompanyWithSub) => {
     const sub = company.company_subscriptions?.[0];
+    const rawStatus = sub?.status || company.license_status || 'active';
+    const normalizedUiStatus =
+      rawStatus === 'trialing' ? 'trial'
+      : rawStatus === 'past_due' ? 'expired'
+      : rawStatus === 'paused' || rawStatus === 'canceled' ? 'manual_hold'
+      : rawStatus;
     setSelectedCompany(company);
     setSubForm({
       planId: sub?.plan_id || plans[0]?.id || '',
-      status: sub?.status || company.license_status || 'active',
+      status: normalizedUiStatus,
       billingCycle: sub?.billing_cycle || 'monthly',
       trialEndsAt: sub?.trial_ends_at ? format(new Date(sub.trial_ends_at), 'yyyy-MM-dd') : '',
       periodStart: sub?.current_period_start ? format(new Date(sub.current_period_start), 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
@@ -213,10 +219,15 @@ export default function BillingManager() {
 
     try {
       const sub = selectedCompany.company_subscriptions?.[0];
+      const dbSubStatus =
+        subForm.status === 'trial' ? 'trialing'
+        : subForm.status === 'expired' ? 'past_due'
+        : subForm.status === 'manual_hold' ? 'paused'
+        : 'active';
       const subData = {
         company_id: selectedCompany.id,
         plan_id: subForm.planId,
-        status: subForm.status,
+        status: dbSubStatus,
         billing_cycle: subForm.billingCycle,
         current_period_start: subForm.periodStart ? new Date(subForm.periodStart).toISOString() : null,
         current_period_end: subForm.periodEnd ? new Date(subForm.periodEnd).toISOString() : null,

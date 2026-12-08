@@ -419,18 +419,16 @@ async function resolveEvolutionInstance(supabase: any): Promise<string> {
 }
 
 async function loadOpenAiKey(supabase: any, companyId: string): Promise<string> {
-  const { data: rows } = await supabase
+  const { data: own } = await supabase
     .from('marketing_integrations')
-    .select('company_id, settings, is_active')
+    .select('settings')
+    .eq('company_id', companyId)
     .eq('provider', 'openai')
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .maybeSingle();
 
-  if (Array.isArray(rows) && rows.length > 0) {
-    const own = rows.find((r: any) => r.company_id === companyId && r.settings?.apiKey);
-    if (own?.settings?.apiKey) return String(own.settings.apiKey).trim();
-    const anyRow = rows.find((r: any) => r.settings?.apiKey);
-    if (anyRow?.settings?.apiKey) return String(anyRow.settings.apiKey).trim();
-  }
+  if (own?.settings?.apiKey) return String(own.settings.apiKey).trim();
+  // Strict multi-tenant isolation: NEVER borrow another company's OpenAI API key.
   return String(Deno.env.get('OPENAI_API_KEY') || '').trim();
 }
 

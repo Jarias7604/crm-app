@@ -80,7 +80,7 @@ export default function WhatsAppConnectWizard({ onSave, onCancel, initialToken =
         setLoading(true); setError('');
         try {
             const r1 = await fetch(
-                `https://graph.facebook.com/v19.0/me/businesses?fields=name,owned_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name,status,quality_rating}}&access_token=${token.trim()}`
+                `https://graph.facebook.com/v22.0/me/businesses?fields=name,owned_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name,status,quality_rating}}&access_token=${token.trim()}`
             );
             const d1 = await r1.json();
             if (d1.error) throw new Error(d1.error.message);
@@ -95,7 +95,7 @@ export default function WhatsAppConnectWizard({ onSave, onCancel, initialToken =
 
             if (results.length === 0) {
                 const r2 = await fetch(
-                    `https://graph.facebook.com/v19.0/me?fields=whatsapp_business_accounts{id,phone_numbers{id,display_phone_number,verified_name,status,quality_rating}}&access_token=${token.trim()}`
+                    `https://graph.facebook.com/v22.0/me?fields=whatsapp_business_accounts{id,phone_numbers{id,display_phone_number,verified_name,status,quality_rating}}&access_token=${token.trim()}`
                 );
                 const d2 = await r2.json();
                 for (const waba of d2.whatsapp_business_accounts?.data || []) {
@@ -112,11 +112,13 @@ export default function WhatsAppConnectWizard({ onSave, onCancel, initialToken =
         } finally { setLoading(false); }
     };
 
-    const handleSave = async () => {
-        if (!selected) return;
+    const handleSave = async (picked?: { phone: PhoneNumber; waba_id: string }) => {
+        const target = picked || selected;
+        if (!target) return;
+        setSelected(target);
         setSaving(true);
         try {
-            await onSave({ token: token.trim(), phoneNumberId: selected.phone.id, wabaId: selected.waba_id, phone: selected.phone.display_phone_number });
+            await onSave({ token: token.trim(), phoneNumberId: target.phone.id, wabaId: target.waba_id, phone: target.phone.display_phone_number });
             setStep('done');
         } catch (e: any) {
             toast.error(e.message || 'Error al guardar.');
@@ -280,7 +282,7 @@ export default function WhatsAppConnectWizard({ onSave, onCancel, initialToken =
                     numbers.map(num => (
                         <button
                             key={num.id}
-                            onClick={() => { setSelected({ phone: num, waba_id }); handleSave(); }}
+                            onClick={() => handleSave({ phone: num, waba_id })}
                             className="w-full flex items-center justify-between p-3.5 rounded-2xl border-2 border-gray-100 hover:border-green-400 hover:bg-green-50/30 transition-all text-left group"
                         >
                             <div className="flex items-center gap-3">

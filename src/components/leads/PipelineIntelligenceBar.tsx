@@ -267,7 +267,7 @@ export const PipelineIntelligenceBar = React.memo(function PipelineIntelligenceB
               <span title="Días promedio hasta el primer seguimiento">⚡ 1er contacto: <strong className="text-gray-600">{metrics.avgFirstContactDays}d</strong></span>
             )}
             {metrics.avgDaysSinceContact !== null && (
-              <span title="Días promedio desde el último seguimiento">🕐 Último contacto: <strong className="text-gray-600">{metrics.avgDaysSinceContact}d prom.</strong></span>
+              <span title="Días promedio desde el último seguimiento">🕐 Último contacto: <strong className="text-gray-600">{`${metrics.avgDaysSinceContact}d prom.`}</strong></span>
             )}
           </div>
 
@@ -495,7 +495,7 @@ export const PipelineIntelligenceBar = React.memo(function PipelineIntelligenceB
           <div className="hidden sm:flex items-center ml-auto">
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-100">
               <Users className="w-3 h-3 text-indigo-500" />
-              <span className="text-[11px] font-black text-indigo-700">{metrics.pctActive}% activo</span>
+              <span className="text-[11px] font-black text-indigo-700">{`${metrics.pctActive}% activo`}</span>
               <div className="w-14 h-1.5 bg-indigo-100 rounded-full overflow-hidden ml-1">
                 <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${metrics.pctActive}%` }} />
               </div>

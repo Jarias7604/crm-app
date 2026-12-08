@@ -101,6 +101,32 @@ export const adminService = {
         });
 
         if (error) throw error;
+
+        // Ensure GoTrue-compatible password hash via admin-reset-password (same pattern as Team.tsx)
+        const createdUserId = typeof data === 'string' ? data : (data as any)?.user_id || (data as any)?.id || null;
+        if (createdUserId && params.password) {
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session?.access_token) {
+                    await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/admin-reset-password`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${session.access_token}`,
+                            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+                        },
+                        body: JSON.stringify({
+                            target_user_id: createdUserId,
+                            new_password: params.password,
+                            mode: 'direct',
+                        }),
+                    });
+                }
+            } catch (syncErr) {
+                console.warn('[adminService] Non-blocking password sync warning:', syncErr);
+            }
+        }
+
         return data;
     },
 

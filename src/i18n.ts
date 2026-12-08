@@ -13,10 +13,14 @@ i18n
             es: { translation: esJSON },
         },
         fallbackLng: 'es',
+        supportedLngs: ['es', 'en'],
         load: 'languageOnly',
         detection: {
-            order: ['localStorage', 'navigator'],
+            // Respect explicit user/company selection stored in localStorage;
+            // default cleanly to 'es' rather than letting browser OS locale produce mixed UI.
+            order: ['localStorage'],
             caches: ['localStorage'],
+            lookupLocalStorage: 'i18nextLng',
         },
         interpolation: {
             escapeValue: false,
@@ -24,4 +28,3 @@ i18n
     });
 
 export default i18n;
-

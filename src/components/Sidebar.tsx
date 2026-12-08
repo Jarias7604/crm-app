@@ -187,7 +187,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
     const { policy: agencyPolicy, isAgencyScoped } = useSocialAgencyAccess();
     const location = useLocation();
     const navigate = useNavigate();
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
 
     interface NavItem {
         id?: string;
@@ -391,6 +391,10 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
                         localStorage.setItem(`sidebar_theme_${effectiveCompanyId}`, themeVal);
                     }
                 }
+                const compLang = String((data as any).language || '').toLowerCase();
+                if (!localStorage.getItem('i18nextLng') && (compLang === 'en' || compLang === 'es')) {
+                    i18n.changeLanguage(compLang);
+                }
             }
         } catch (error) {
             console.error('Error loading company branding for sidebar:', error);
@@ -547,6 +551,7 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
     }
 
     const waScopes = getWaViewerScopes(profile);
+    const hasChatAccess = canAccess('chat') || waScopes.any;
     if (!isAgencyScoped && (canAccess('tickets') || profile?.role === 'super_admin')) {
         // Support Platform
         navigation.push({
@@ -556,18 +561,18 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
             icon: Headset,
             current: location.pathname.startsWith('/support'),
             subItems: [
-                ...(waScopes.any || canAccess('chat') ? [{ name: 'Chat WhatsApp', href: '/support/chat', icon: MessageSquare }] : []),
-                { name: 'Solicitudes Clientes', href: '/support/solicitudes', icon: Globe },
+                ...(hasChatAccess ? [{ name: t('sidebar.whatsappChat', 'Chat WhatsApp'), href: '/support/chat', icon: MessageSquare }] : []),
+                { name: t('sidebar.clientRequests', 'Solicitudes Clientes'), href: '/support/solicitudes', icon: Globe },
                 { name: t('sidebar.tickets'), href: '/support/tickets', icon: TicketIcon },
-                { name: 'Inteligencia & QA (IA)', href: '/support/intelligence', icon: Brain },
+                { name: t('sidebar.supportAiQa', 'Inteligencia & QA (IA)'), href: '/support/intelligence', icon: Brain },
                 { name: t('sidebar.overdue'), href: '/support/atrasados', icon: AlertTriangle },
                 { name: t('sidebar.manualCrm'), href: '/support/manual', icon: BookOpen },
             ]
         });
-    } else if (!isAgencyScoped && (waScopes.any || canAccess('chat'))) {
-        // Sales users without Service Hub: only the WhatsApp chat (their leads + unclassified numbers).
+    } else if (!isAgencyScoped && hasChatAccess) {
+        // Sales users without Service Hub: only the WhatsApp chat when licensed for the company.
         navigation.push({
-            name: 'Chat WhatsApp',
+            name: t('sidebar.whatsappChat', 'Chat WhatsApp'),
             href: '/support/chat',
             icon: MessageSquare,
             current: location.pathname.startsWith('/support/chat'),
@@ -592,8 +597,21 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
                 { name: t('sidebar.settings'), href: '/marketing/settings', icon: Settings },
             ]
         });
+    }
 
-        const planningEnabled = Boolean((company?.features as any)?.ai_content_studio_enabled);
+    // Independent Social Planning / Social Media Hub module (can be licensed standalone without full Marketing Hub!)
+    const hasSocialPlanningLicense =
+        canAccess('social_planning') ||
+        Boolean((company?.features as any)?.ai_content_studio_enabled && canAccess('marketing'));
+    const hasSocialHubAccess = !isAgencyScoped && (hasSocialPlanningLicense || canAccess('marketing'));
+    if (hasSocialHubAccess) {
+        const planningEnabled =
+            canAccess('social_planning') ||
+            Boolean((company?.features as any)?.ai_content_studio_enabled);
+        const canConnectSocialAccounts =
+            profile?.role === 'super_admin' ||
+            profile?.role === 'company_admin' ||
+            canAccess('social_planning.accounts');
         navigation.push({
             id: 'social',
             name: t('sidebar.socialMediaHub') || 'Social Media Hub',
@@ -601,10 +619,10 @@ export default function Sidebar({ isCollapsed, onToggle }: { isCollapsed: boolea
             icon: Globe,
             current: socialPaths.some(path => location.pathname.startsWith(path) || location.pathname === path),
             subItems: [
-                ...(planningEnabled ? [{ name: 'Planning', href: '/marketing/planning', icon: Calendar }] : []),
+                ...(planningEnabled ? [{ name: t('sidebar.planning', 'Planning'), href: '/marketing/planning', icon: Calendar }] : []),
                 { name: t('sidebar.socialDashboard') || 'Panel de Publicación', href: '/marketing/social', icon: LayoutDashboard },
-                { name: t('sidebar.flyerStudio'), href: '/marketing/flyers', icon: Sparkles },
-                { name: t('sidebar.connectedAccounts') || 'Cuentas Conectadas', href: '/company/social-accounts', icon: Network },
+                ...(canAccess('marketing') ? [{ name: t('sidebar.flyerStudio'), href: '/marketing/flyers', icon: Sparkles }] : []),
+                ...(canConnectSocialAccounts ? [{ name: t('sidebar.connectedAccounts') || 'Cuentas Conectadas', href: '/company/social-accounts', icon: Network }] : []),
             ]
         });
     }

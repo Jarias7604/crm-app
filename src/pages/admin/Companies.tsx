@@ -44,14 +44,15 @@ import { SecurityHelpTip } from '../../components/ui/SecurityHelpTip';
 import { mfaService } from '../../services/mfaService';
 import { MFA_POLICY_META, type MfaPolicy } from '../../utils/mfaPolicy';
 
-const MODULES_CONFIG = [
-    { key: 'leads', label: 'Leads (CRM)', icon: User, color: 'text-blue-600', bg: 'bg-blue-50' },
-    { key: 'quotes', label: 'Cotizaciones', icon: FileText, color: 'text-indigo-600', bg: 'bg-indigo-50' },
-    { key: 'invoices', label: 'Facturación', icon: FileText, color: 'text-blue-700', bg: 'bg-blue-50' },
-    { key: 'calendar', label: 'Agenda Global', icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50' },
-    { key: 'marketing', label: 'Marketing Hub', icon: Megaphone, color: 'text-rose-600', bg: 'bg-rose-50' },
-    { key: 'chat', label: 'Chat Omnicanal', icon: MessageSquare, color: 'text-green-600', bg: 'bg-green-50' },
-    { key: 'branding', label: 'Marca de Empresa', icon: Building, color: 'text-slate-600', bg: 'bg-slate-50' },
+const MODULES_CONFIG: Array<{ key: string; label: string; icon: any; color: string; bg: string; help?: string }> = [
+    { key: 'leads', label: 'Leads (CRM)', icon: User, color: 'text-blue-600', bg: 'bg-blue-50', help: 'Embudo comercial principal. Recibe prospectos manuales, de Facebook y de WhatsApp.' },
+    { key: 'quotes', label: 'Cotizaciones', icon: FileText, color: 'text-indigo-600', bg: 'bg-indigo-50', help: 'Cotizador Pro, propuestas en PDF y enlaces públicos compartibles.' },
+    { key: 'invoices', label: 'Facturación', icon: FileText, color: 'text-blue-700', bg: 'bg-blue-50', help: 'Emisión, seguimiento de cobros y PDF de facturas.' },
+    { key: 'calendar', label: 'Agenda Global', icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50', help: 'Calendario comercial, seguimientos programados y sincronización con Google/Outlook.' },
+    { key: 'marketing', label: 'Marketing Hub', icon: Megaphone, color: 'text-rose-600', bg: 'bg-rose-50', help: 'Campañas, formularios Meta Ads y herramientas de prospección.' },
+    { key: 'social_planning', label: 'Social Planning', icon: Calendar, color: 'text-purple-600', bg: 'bg-purple-50', help: 'Módulo independiente de calendario de publicaciones, aprobación de posts y redes sociales. Se combina con Roles y Permisos.' },
+    { key: 'chat', label: 'Chat WhatsApp', icon: MessageSquare, color: 'text-green-600', bg: 'bg-green-50', help: 'Bandeja multiusuario de WhatsApp dentro del CRM. Si está apagado, la empresa igual puede capturar Leads desde Integraciones sin ver el módulo Chat.' },
+    { key: 'branding', label: 'Marca de Empresa', icon: Building, color: 'text-slate-600', bg: 'bg-slate-50', help: 'Logo, colores corporativos y personalización visual de propuestas.' },
     { key: 'pricing', label: 'Config. CRM', icon: Tag, color: 'text-cyan-600', bg: 'bg-cyan-50' },
     { key: 'paquetes', label: 'Paquetes / CRM', icon: Package, color: 'text-violet-600', bg: 'bg-violet-50' },
     { key: 'items', label: 'Catálogo CRM', icon: Layers, color: 'text-sky-600', bg: 'bg-sky-50' },
@@ -59,14 +60,14 @@ const MODULES_CONFIG = [
     { key: 'loss_reasons', label: 'Motivos de Pérdida', icon: XCircle, color: 'text-slate-600', bg: 'bg-slate-50' },
     { key: 'proyectos', label: 'Gestión de Proyectos', icon: Layers, color: 'text-indigo-700', bg: 'bg-indigo-50' },
     { key: 'finanzas', label: 'Finanzas', icon: CreditCard, color: 'text-emerald-700', bg: 'bg-emerald-100' },
-    { key: 'tickets', label: 'Service Hub', icon: Megaphone, color: 'text-orange-600', bg: 'bg-orange-50' },
+    { key: 'tickets', label: 'Service Hub', icon: Megaphone, color: 'text-orange-600', bg: 'bg-orange-50', help: 'Mesa de ayuda, tickets de soporte y portal externo de solicitudes.' },
     { key: 'reports', label: 'Reportes BI', icon: FileText, color: 'text-fuchsia-600', bg: 'bg-fuchsia-50' },
     { key: 'view_financials', label: 'Montos Financieros', icon: CreditCard, color: 'text-rose-700', bg: 'bg-rose-100' },
 ];
 
 const PLAN_DEFAULT_MODULES: Record<string, string[]> = {
     trial:       ['leads', 'quotes', 'calendar', 'loss_reasons'],
-    active:      ['leads', 'quotes', 'calendar', 'marketing', 'chat', 'loss_reasons', 'pricing', 'paquetes', 'items', 'proyectos', 'finanzas', 'tickets', 'reports', 'view_financials'],
+    active:      ['leads', 'quotes', 'calendar', 'marketing', 'social_planning', 'chat', 'loss_reasons', 'pricing', 'paquetes', 'items', 'proyectos', 'finanzas', 'tickets', 'reports', 'view_financials'],
     manual_hold: ['leads', 'quotes', 'calendar', 'loss_reasons', 'proyectos', 'tickets'],
     expired:     [],
     suspended:   [],
@@ -185,14 +186,27 @@ export default function Companies() {
                 } = formData;
                 const existingCompany = companies.find(c => c.id === editingCompanyId);
                 const hasMfaColumns = existingCompany && 'mfa_addon_enabled' in existingCompany;
+                const existingFeatures = ((existingCompany as any)?.features && typeof (existingCompany as any).features === 'object')
+                    ? (existingCompany as any).features
+                    : {};
+                const syncedFeatures = {
+                    ...existingFeatures,
+                    marketing: baseCompanyData.allowed_permissions.includes('marketing'),
+                    chat: baseCompanyData.allowed_permissions.includes('chat'),
+                    ai_content_studio_enabled: baseCompanyData.allowed_permissions.includes('social_planning'),
+                };
                 const companyPayload: Partial<Company> = hasMfaColumns
                     ? {
                         ...baseCompanyData,
+                        features: syncedFeatures,
                         mfa_addon_enabled,
                         mfa_policy: mfa_addon_enabled ? mfa_policy : 'off',
                         session_timeout_minutes: Math.max(5, Math.min(480, Number(session_timeout_minutes) || 30)),
                     }
-                    : baseCompanyData;
+                    : {
+                        ...baseCompanyData,
+                        features: syncedFeatures,
+                    };
                 await adminService.updateCompany(editingCompanyId, companyPayload);
 
                 if (editingMemberId) {
@@ -212,7 +226,7 @@ export default function Companies() {
                     setCompanyMembers(prev => prev.map(m =>
                         m.id === editingMemberId ? { ...m, ...profileUpdates } : m
                     ));
-                    toast.success('🎉 Empresa y usuario actualizados correctamente');
+                    toast.success('Empresa y usuario actualizados correctamente');
                 } else if (admin_email && admin_password) {
                     if (admin_password.length < 6) {
                         toast.error('La contraseña debe tener al menos 6 caracteres');
@@ -225,7 +239,7 @@ export default function Companies() {
                         full_name: admin_full_name || null,
                         company_id: editingCompanyId
                     });
-                    toast.success('🎉 Empresa actualizada y administrador creado');
+                    toast.success('Empresa actualizada y administrador creado');
                 } else {
                     toast.success('Empresa actualizada correctamente');
                 }
@@ -264,7 +278,7 @@ export default function Companies() {
                         // Non-blocking if migration columns not yet pushed
                     }
                 }
-                toast.success('🎉 Empresa y administrador creados correctamente');
+                toast.success('Empresa y administrador creados correctamente');
             }
             setIsModalOpen(false);
             resetForm();
@@ -273,7 +287,7 @@ export default function Companies() {
             console.error('Failed to save company', error);
             const msg = error.message || '';
             if (msg.includes('users_email_partial_key') || msg.includes('email') && msg.includes('unique')) {
-                toast.error('⚠️ Ese email ya está registrado en el sistema. Usa un email diferente.');
+                toast.error('Ese email ya está registrado en el sistema. Usa un email diferente.');
                 setActiveTab('admin');
             } else {
                 toast.error('Error: ' + (msg || 'Error al guardar la empresa'));
@@ -335,10 +349,10 @@ export default function Companies() {
             );
             const result = await response.json();
             if (!response.ok || result.error) throw new Error(result.error || 'Error desconocido');
-            toast.success(`📧 Enlace enviado al correo de ${member?.full_name?.split(' ')[0] || 'usuario'}.`, { duration: 8000 });
+            toast.success(`Enlace enviado al correo de ${member?.full_name?.split(' ')[0] || 'usuario'}.`, { duration: 8000 });
             setShowPasswordPanel(false);
         } catch (error: any) {
-            toast.error(`❌ ${error.message}`, { duration: 10000 });
+            toast.error(`${error.message}`, { duration: 10000 });
         } finally {
             setIsSendingEmailLink(false);
         }
@@ -368,11 +382,11 @@ export default function Companies() {
             );
             const result = await response.json();
             if (!response.ok || result.error) throw new Error(result.error || 'Error desconocido');
-            toast.success(`✅ ¡${member?.full_name?.split(' ')[0] || 'Usuario'} ya puede ingresar con la nueva contraseña!`, { duration: 6000 });
+            toast.success(`${member?.full_name?.split(' ')[0] || 'Usuario'} ya puede ingresar con la nueva contraseña.`, { duration: 6000 });
             setShowPasswordPanel(false);
             setNewPassword('');
         } catch (error: any) {
-            toast.error(`❌ ${error.message}`, { duration: 10000 });
+            toast.error(`${error.message}`, { duration: 10000 });
         } finally {
             setIsResettingPassword(false);
         }
@@ -391,9 +405,9 @@ export default function Companies() {
                 editingMemberId,
                 'Restablecimiento por Super Admin desde panel Empresas',
             );
-            toast.success(`✅ ${res.message}`, { duration: 6000 });
+            toast.success(`${res.message}`, { duration: 6000 });
         } catch (err: any) {
-            toast.error(`❌ ${err?.message || 'Error al restablecer 2FA'}`, { duration: 8000 });
+            toast.error(`${err?.message || 'Error al restablecer 2FA'}`, { duration: 8000 });
         } finally {
             setIsResettingMember2fa(false);
         }
@@ -751,10 +765,10 @@ export default function Companies() {
                                             <div>
                                                 <label className="block text-xs font-bold text-slate-500 mb-1">Plan de suscripción</label>
                                                 <select value={formData.license_status} onChange={(e) => { const s = e.target.value as LicenseStatus; setFormData(prev => ({ ...prev, license_status: s, ...(!editingCompanyId && { allowed_permissions: PLAN_DEFAULT_MODULES[s] ?? [] }) })); }} className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-100">
-                                                    <option value="active">🟢 Activa</option>
-                                                    <option value="trial">🔵 Prueba</option>
-                                                    <option value="expired">🔴 Expirada</option>
-                                                    <option value="manual_hold">🟠 Retenida</option>
+                                                    <option value="active">Activa</option>
+                                                    <option value="trial">Prueba</option>
+                                                    <option value="expired">Expirada</option>
+                                                    <option value="manual_hold">Retenida</option>
                                                 </select>
                                             </div>
                                             <div>
@@ -871,15 +885,23 @@ export default function Companies() {
                                         </div>
 
                                         <div className="flex items-center justify-between">
-                                            <p className="text-[11px] text-slate-400">Activa o desactiva los módulos de esta empresa</p>
+                                            <div className="flex items-center gap-1.5">
+                                                <p className="text-[11px] text-slate-500 font-semibold">Activa o desactiva los módulos de esta empresa</p>
+                                                <SecurityHelpTip
+                                                    align="left"
+                                                    title="Control modular SaaS (Capa 1)"
+                                                    text="Los módulos en Activo quedan habilitados para la empresa. Luego el Administrador del cliente decide en Roles y Permisos qué puestos pueden usar cada función."
+                                                />
+                                            </div>
                                             <span className="text-[11px] font-bold text-[#4449AA] bg-indigo-50 px-2 py-0.5 rounded-full">{formData.allowed_permissions?.length || 0}/{MODULES_CONFIG.length}</span>
                                         </div>
                                         <div className="grid grid-cols-2 gap-1.5">
                                             {MODULES_CONFIG.map((module) => {
                                                 const isActive = formData.allowed_permissions?.includes(module.key);
                                                 return (
-                                                    <button key={module.key} type="button" onClick={() => toggleModule(module.key)}
-                                                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all duration-200 ${
+                                                    <div key={module.key} role="button" tabIndex={0} onClick={() => toggleModule(module.key)}
+                                                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleModule(module.key); } }}
+                                                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all duration-200 cursor-pointer ${
                                                             isActive ? 'bg-white border-[#4449AA]/20 shadow-sm ring-1 ring-[#4449AA]/10' : 'bg-slate-50 border-slate-100 hover:bg-white hover:border-slate-200'
                                                         }`}>
                                                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
@@ -888,7 +910,16 @@ export default function Companies() {
                                                             <module.icon className={`w-3.5 h-3.5 ${isActive ? module.color : 'text-slate-300'}`} />
                                                         </div>
                                                         <div className="flex-1 min-w-0">
-                                                            <p className={`text-[11px] font-bold truncate ${isActive ? 'text-slate-800' : 'text-slate-400'}`}>{module.label}</p>
+                                                            <div className="flex items-center gap-1">
+                                                                <p className={`text-[11px] font-bold truncate ${isActive ? 'text-slate-800' : 'text-slate-400'}`}>{module.label}</p>
+                                                                {module.help && (
+                                                                    <SecurityHelpTip
+                                                                        align="center"
+                                                                        title={module.label}
+                                                                        text={module.help}
+                                                                    />
+                                                                )}
+                                                            </div>
                                                             <p className={`text-[10px] font-semibold ${isActive ? 'text-[#4449AA]' : 'text-slate-300'}`}>{isActive ? 'Activo' : 'Inactivo'}</p>
                                                         </div>
                                                         <div className={`w-4 h-4 rounded-full flex-shrink-0 flex items-center justify-center transition-all ${
@@ -896,7 +927,7 @@ export default function Companies() {
                                                         }`}>
                                                             {isActive && <svg className="w-2 h-2 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
                                                         </div>
-                                                    </button>
+                                                    </div>
                                                 );
                                             })}
                                         </div>
@@ -996,7 +1027,7 @@ export default function Companies() {
                                                 <div>
                                                     <div className="flex items-center justify-between mb-1">
                                                         <label className="text-xs font-bold text-slate-500">Contraseña {!editingCompanyId && '*'}</label>
-                                                        <button type="button" onClick={() => { const pwd = generatePassword(); setFormData(prev => ({ ...prev, admin_password: pwd })); navigator.clipboard.writeText(pwd); toast.success('🔑 Generada y copiada'); }} className="flex items-center gap-1 text-[11px] font-bold text-[#4449AA] hover:text-[#3b3f94] transition-colors">
+                                                        <button type="button" onClick={() => { const pwd = generatePassword(); setFormData(prev => ({ ...prev, admin_password: pwd })); navigator.clipboard.writeText(pwd); toast.success('Contraseña generada y copiada'); }} className="flex items-center gap-1 text-[11px] font-bold text-[#4449AA] hover:text-[#3b3f94] transition-colors">
                                                             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
                                                             Auto-generar
                                                         </button>

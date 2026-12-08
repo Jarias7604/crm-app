@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import {
     Sparkles, RefreshCw, ExternalLink,
-    Save, FileText, ShieldCheck, Search, Database
+    Save, FileText, ShieldCheck, Search, Database, Lightbulb
 } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import { salesAuditService } from '../../services/salesAuditService';
@@ -30,139 +30,8 @@ interface DetectedDemo {
     rawSnippet: string;
 }
 
-// Demos reales detectadas desde Google Drive (Activity / Shared with me)
-const INITIAL_REAL_DEMOS: DetectedDemo[] = [
-    {
-        id: 'drive_demo_finca_1859',
-        title: 'Demo Arias ERP - Finca Miramar: 2026/10/27 18:59 CST - Notas de Gemini',
-        clientName: 'Finca Miramar',
-        salesRepName: 'Diana Morales',
-        dateStr: '27 oct 2026, 18:59 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 35,
-        rawSnippet: 'Demostración de catálogo, cotizaciones dinámicas y facturación electrónica para múltiples sucursales agrícolas.'
-    },
-    {
-        id: 'drive_demo_finca_1723',
-        title: 'Demo Arias ERP - Finca Miramar: 2026/10/27 17:23 CST - Notas de Gemini',
-        clientName: 'Finca Miramar',
-        salesRepName: 'Diana Morales',
-        dateStr: '27 oct 2026, 17:23 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 35,
-        rawSnippet: 'Revisión técnica de flujo de pedidos, módulos de nómina e integración contable.'
-    },
-    {
-        id: 'drive_demo_finca_1712',
-        title: 'Demo Arias ERP - Finca Miramar: 2026/10/27 17:12 CST - Notas de Gemini',
-        clientName: 'Finca Miramar',
-        salesRepName: 'Diana Morales',
-        dateStr: '27 oct 2026, 17:12 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 27,
-        rawSnippet: 'Configuración inicial de catálogo y validación de permisos de usuario para gerencia.'
-    },
-    {
-        id: 'drive_demo_finca_1701',
-        title: 'Demo Arias ERP - Finca Miramar: 2026/10/27 17:01 CST - Notas de Gemini',
-        clientName: 'Finca Miramar',
-        salesRepName: 'Diana Morales',
-        dateStr: '27 oct 2026, 17:01 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 45,
-        rawSnippet: 'Apertura de sesión, presentación de agenda y diagnóstico de dolor operativo en inventarios.'
-    },
-    {
-        id: 'drive_demo_luis_escobar',
-        title: 'DEMO ERP - LUIS ESCOBAR - 2026/10/27 15:00 CST - Notes by Gemini (English)',
-        clientName: 'Luis Escobar',
-        salesRepName: 'Diana Morales',
-        sdrName: 'Grecia Vásquez',
-        dateStr: '27 oct 2026, 15:00 CST',
-        fileUrl: 'https://docs.google.com/document/d/10gpzd_2sI2VPGxBOvcVNrFYR_0Ey9gevRE8ixtKhkKU/edit',
-        status: 'audited',
-        auditScore: 38,
-        rawSnippet: 'Demostración de Arias ERP presentada por Diana Morales (AE) · Cita agendada por Grecia Vásquez (SDR). Minisúper familiar; se ofrece entorno de prueba de 8 días para evaluar POS e inventario.'
-    },
-    {
-        id: 'drive_demo_arias_0957',
-        title: 'Demo Arias ERP: 2026/10/27 09:57 CST - Notas de Gemini',
-        clientName: 'Demo Arias ERP (Lead General)',
-        salesRepName: 'Diana Morales',
-        dateStr: '27 oct 2026, 09:57 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 37,
-        rawSnippet: 'Presentación completa de funcionalidades core de ERP, reportería financiera y control de compras.'
-    },
-    {
-        id: 'drive_demo_kervin_roque',
-        title: 'Demo ERP Arias - Kervin Roque - 2026/10/26 14:39 CST - Notes by Gemini',
-        clientName: 'Kervin Roque',
-        salesRepName: 'Patricia Martínez',
-        dateStr: '26 oct 2026, 14:39 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 73,
-        rawSnippet: 'Evaluación de requerimientos para empresa de servicios, cotizaciones y seguimiento de clientes.'
-    },
-    {
-        id: 'drive_demo_arias_1400',
-        title: 'Demo Arias ERP: 2026/10/23 14:00 CST - Notas de Gemini',
-        clientName: 'Demo Arias ERP (Lead Comercial)',
-        salesRepName: 'Diana Morales',
-        dateStr: '23 oct 2026, 14:00 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'audited',
-        auditScore: 37,
-        rawSnippet: 'Presentación de propuesta comercial, alcance del sistema y tiempos de implementación.'
-    },
-    // Reuniones no demo en Drive (para ser descartadas automáticamente por el filtro de título)
-    {
-        id: 'drive_meeting_arroz',
-        title: 'Revisión ajustes bancos y cxc - Arroz - 2026/10/28 12:59 CST - Notes by Gemini (English)',
-        clientName: 'Arroz',
-        salesRepName: 'Patricia Martínez',
-        dateStr: '28 oct 2026, 12:59 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'pending',
-        rawSnippet: 'Revisión de conciliación bancaria y flujo de caja. Validación de requerimientos de reportería.'
-    },
-    {
-        id: 'drive_meeting_texa46',
-        title: 'Revisión ajustes Texa46 - 2026/10/28 10:00 CST - Notes by Gemini (Spanish)',
-        clientName: 'Texa46',
-        salesRepName: 'Patricia Martínez',
-        dateStr: '28 oct 2026, 10:00 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'pending',
-        rawSnippet: 'Revisión de ajustes de sistema de contabilidad interna.'
-    },
-    {
-        id: 'drive_meeting_contabilidad',
-        title: 'Revisión modalidad contabilidad - 2026/10/26 10:28 CST - Notes by Gemini',
-        clientName: 'Contabilidad Interna',
-        salesRepName: 'Patricia Martínez',
-        dateStr: '26 oct 2026, 10:28 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'pending',
-        rawSnippet: 'Revisión de parámetros de configuración contable.'
-    },
-    {
-        id: 'drive_meeting_seguimiento',
-        title: 'Seguimiento desarrollo ERP Arias - 2026/10/23 08:59 CST - Notes by Gemini (Spanish)',
-        clientName: 'Desarrollo Interno',
-        salesRepName: 'Patricia Martínez',
-        dateStr: '23 oct 2026, 08:59 CST',
-        fileUrl: 'https://drive.google.com/drive/activity',
-        status: 'pending',
-        rawSnippet: 'Revisión de sprint y desarrollo técnico interno.'
-    }
-];
+// Demos detectadas dinámicamente para la empresa activa (cero datos hardcodeados entre empresas)
+const INITIAL_REAL_DEMOS: DetectedDemo[] = [];
 
 export const GeminiDriveManager: React.FC<GeminiDriveManagerProps> = ({ companyId }) => {
     const [driveActivityUrl, setDriveActivityUrl] = useState('https://drive.google.com/drive/activity');
@@ -215,7 +84,7 @@ export const GeminiDriveManager: React.FC<GeminiDriveManagerProps> = ({ companyI
                     id: a.id,
                     title: (a as any).documentTitle || `DEMO - ${(a as any).clientName || a.lead_id} - Notas de Gemini`,
                     clientName: (a as any).clientName || a.lead_id || 'Cliente Comercial',
-                    salesRepName: a.sales_rep_name || 'Diana Morales',
+                    salesRepName: a.sales_rep_name || 'Asesor Comercial',
                     sdrName: a.sdr_rep_name || undefined,
                     dateStr: dateFormatted,
                     fileUrl: a.google_doc_url || 'https://drive.google.com/drive/activity',
@@ -656,8 +525,9 @@ export const GeminiDriveManager: React.FC<GeminiDriveManagerProps> = ({ companyI
                 <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-100 text-xs text-slate-700 flex items-start gap-3">
                     <Database className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                     <div>
-                        <strong className="text-indigo-950 font-bold">
-                            💡 Cómo funciona la detección por Título de Documento:
+                        <strong className="text-indigo-950 font-bold inline-flex items-center gap-1.5">
+                            <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            Cómo funciona la detección por Título de Documento:
                         </strong>
                         <p className="mt-1 text-slate-600 leading-relaxed text-[11px]">
                             • Cuando tu equipo agenda o realiza una demostración en Google Meet, escribe <strong className="text-indigo-700 font-mono">{requiredKeyword || 'DEMO'}</strong> en el título (por ejemplo: <code className="text-indigo-700 font-bold">DEMO ERP - Nombre del Cliente</code>).
@@ -727,8 +597,9 @@ export const GeminiDriveManager: React.FC<GeminiDriveManagerProps> = ({ companyI
                                         )}
                                     </div>
 
-                                    <p className="text-[11px] text-indigo-700 font-mono font-semibold truncate max-w-2xl">
-                                        📄 {demo.title}
+                                    <p className="text-[11px] text-indigo-700 font-mono font-semibold truncate max-w-2xl flex items-center gap-1.5">
+                                        <FileText className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                        <span className="truncate">{demo.title}</span>
                                     </p>
                                     <p className="text-[11px] text-slate-600 italic">
                                         «{demo.rawSnippet}»

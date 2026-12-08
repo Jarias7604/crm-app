@@ -659,7 +659,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                                                 className="bg-transparent text-[11px] font-bold text-slate-700 outline-none cursor-pointer max-w-[165px] truncate"
                                             >
                                                 <option value="all">
-                                                    Todas las Estaciones ({workspaceProps.workspaces.length})
+                                                    {`Todas las Estaciones (${workspaceProps.workspaces.length})`}
                                                 </option>
                                                 {workspaceProps.workspaces.map(w => (
                                                     <option key={w.id} value={w.id}>
@@ -673,7 +673,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = ({
                                 <div className="flex items-center gap-1.5 mt-0.5">
                                     <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full inline-block shrink-0" />
                                     <p className="text-xs text-slate-500 font-semibold whitespace-nowrap">
-                                        {filteredLeads.length.toLocaleString()} de {leads.length.toLocaleString()} prospectos
+                                        {`${filteredLeads.length.toLocaleString()} de ${leads.length.toLocaleString()} prospectos`}
                                         {filteredPipelineTotal > 0 && (
                                             <span className="text-emerald-600 font-bold ml-1">· ${filteredPipelineTotal.toLocaleString()}</span>
                                         )}

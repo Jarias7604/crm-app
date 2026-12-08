@@ -1,13 +1,17 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Calendar, Webhook, Key, CheckCircle, ExternalLink, Plus, Trash2,
-  AlertCircle, ChevronRight, Globe, Copy, RefreshCw, X, Check, Mail, Monitor, Sparkles
+  AlertCircle, ChevronRight, Globe, Copy, RefreshCw, X, Check, Mail, Monitor, Sparkles, MessageSquare, Clock
 } from 'lucide-react';
+import { SecurityHelpTip } from '../../components/ui/SecurityHelpTip';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import SharedCalendarsManager from '../../components/company/SharedCalendarsManager';
 import { GeminiDriveManager } from '../../components/company/GeminiDriveManager';
+import { WhatsAppLeadsConnector } from '../../components/company/WhatsAppLeadsConnector';
+import { useTranslation } from 'react-i18next';
 
 const WEBHOOK_EVENTS = [
   { key: 'lead.created', label: 'Lead Creado', desc: 'Se dispara cuando se crea un nuevo lead' },
@@ -25,10 +29,20 @@ interface WebhookForm {
   events: string[];
 }
 
-type TabType = 'calendar' | 'gemini_drive' | 'webhooks' | 'api';
+type TabType = 'whatsapp' | 'calendar' | 'gemini_drive' | 'webhooks' | 'api';
 
 export default function Integrations() {
-  const { profile } = useAuth();
+  const { profile, simulatedCompanyId } = useAuth();
+  const { i18n } = useTranslation();
+  const isEn = i18n.language?.startsWith('en');
+  const [searchParams] = useSearchParams();
+  const activeCompanyId = simulatedCompanyId || profile?.company_id || '';
+  const hasChatLicense = Boolean(
+    profile?.role === 'super_admin' ||
+    (profile as any)?.is_platform_owner ||
+    (profile?.permissions as any)?.chat === true ||
+    (profile?.permissions as any)?.tickets === true
+  );
   const [calendarConnected, setCalendarConnected] = useState(false);
   const [outlookConnected, setOutlookConnected] = useState(false);
   const [googleIntegrationId, setGoogleIntegrationId] = useState<string | null>(null);
@@ -74,7 +88,12 @@ export default function Integrations() {
   const [savingWebhook, setSavingWebhook] = useState(false);
   const [newApiKeyName, setNewApiKeyName] = useState('');
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabType>('calendar');
+  const initialTabParam = searchParams.get('tab') as TabType | null;
+  const [tab, setTab] = useState<TabType>(
+    initialTabParam && ['whatsapp', 'calendar', 'gemini_drive', 'webhooks', 'api'].includes(initialTabParam)
+      ? initialTabParam
+      : 'whatsapp'
+  );
 
   const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   const MICROSOFT_CLIENT_ID = import.meta.env.VITE_MICROSOFT_CLIENT_ID;
@@ -180,17 +199,53 @@ export default function Integrations() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm relative overflow-hidden">
         <div className="flex items-center gap-3 relative z-10">
           <div>
-            <h1 className="text-2xl font-black text-[#0f172a] tracking-tight">Integraciones y API</h1>
-            <p className="text-sm text-gray-500">Conecta tu CRM con las herramientas que ya usas.</p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-black text-[#0f172a] tracking-tight">
+                {isEn ? 'Integrations & Channels' : 'Integraciones y Canales'}
+              </h1>
+              <SecurityHelpTip
+                align="left"
+                title={isEn ? 'Integrations Center' : 'Centro de Integraciones'}
+                text={
+                  isEn
+                    ? 'Connect your external channels directly to your company workspace without technical hassle.'
+                    : 'Conecta tus canales externos directamente al espacio de trabajo de tu empresa de forma guiada.'
+                }
+                bullets={
+                  isEn
+                    ? [
+                        'WhatsApp & Leads: link Facebook/WhatsApp via Quick QR or Official Meta 1-Click.',
+                        'Calendar: sync Google Calendar or Outlook 365 meetings.',
+                        'Webhooks & API: send real-time events to Zapier, Make, or your ERP.',
+                      ]
+                    : [
+                        'WhatsApp & Leads: vincula Facebook y WhatsApp con QR Rápido o Meta Oficial 1-Clic.',
+                        'Calendario: sincroniza citas con Google Calendar u Outlook 365.',
+                        'Webhooks y API: envía eventos en tiempo real a Zapier, Make o tu ERP.',
+                      ]
+                }
+              />
+            </div>
+            <p className="text-sm text-gray-500">
+              {isEn
+                ? 'Connect WhatsApp, Facebook Leads, Calendar, and external tools.'
+                : 'Conecta WhatsApp, Facebook Leads, Calendario y las herramientas que ya usas.'}
+            </p>
           </div>
         </div>
 
         <div className="flex p-1 bg-gray-100 rounded-2xl relative z-10 flex-wrap gap-1">
           <button
+            onClick={() => setTab('whatsapp')}
+            className={`px-5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${tab === 'whatsapp' ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-600" /> {isEn ? 'WhatsApp & Leads' : 'WhatsApp & Leads'}
+          </button>
+          <button
             onClick={() => setTab('calendar')}
             className={`px-5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${tab === 'calendar' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
           >
-            <Calendar className="w-3.5 h-3.5" /> Calendar
+            <Calendar className="w-3.5 h-3.5" /> {isEn ? 'Calendar' : 'Calendario'}
           </button>
           <button
             onClick={() => setTab('gemini_drive')}
@@ -212,6 +267,10 @@ export default function Integrations() {
           </button>
         </div>
       </div>
+
+      {tab === 'whatsapp' && activeCompanyId && (
+        <WhatsAppLeadsConnector companyId={activeCompanyId} hasChatLicense={hasChatLicense} />
+      )}
 
       {tab === 'calendar' && (
         <div className="space-y-6 animate-in slide-in-from-bottom-4 duration-500">
@@ -340,6 +399,11 @@ export default function Integrations() {
                 <h2 className="text-xl font-black text-gray-900 flex items-center gap-2 mb-1">
                   <Webhook className="w-6 h-6 text-purple-500" />
                   Webhooks de Salida
+                  <SecurityHelpTip
+                    align="left"
+                    title="¿Qué es un Webhook de Salida?"
+                    text="Envía una notificación automática en formato JSON hacia Zapier, Make, n8n o tu propio servidor cada vez que ocurre un evento (ej. cuando llega un nuevo Lead o se acepta una Cotización)."
+                  />
                 </h2>
                 <p className="text-sm text-gray-500 font-medium">Envía datos en tiempo real a Zapier, Make o tu propio servidor.</p>
              </div>
@@ -394,6 +458,11 @@ export default function Integrations() {
               <h2 className="text-xl font-black text-gray-900 flex items-center gap-2 mb-1">
                 <Key className="w-6 h-6 text-amber-500" />
                 API Keys
+                <SecurityHelpTip
+                  align="left"
+                  title="¿Para qué sirven las API Keys?"
+                  text="Permiten que tus desarrolladores o sistemas externos (ERP, formularios propios o automatizaciones) consulten o envíen datos de forma segura a tu empresa en Arias CRM."
+                />
               </h2>
               <p className="text-sm text-gray-500 font-medium">Genera credenciales para acceso programático a la API del CRM.</p>
             </div>
@@ -407,8 +476,9 @@ export default function Integrations() {
             <p className="text-sm text-gray-500 max-w-sm mx-auto mb-2">
               El sistema de API Keys con persistencia y control de acceso está en desarrollo.
             </p>
-            <span className="px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl text-xs font-black uppercase tracking-wider">
-              🔜 En Construcción
+            <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl text-xs font-black uppercase tracking-wider">
+              <Clock className="w-3.5 h-3.5" />
+              En Construcción
             </span>
           </div>
         </div>
@@ -435,7 +505,14 @@ export default function Integrations() {
                   <input required type="url" value={webhookForm.url} onChange={e => setWebhookForm(f => ({ ...f, url: e.target.value }))} className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none transition-all font-medium font-mono text-sm" placeholder="https://..." />
                </div>
                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">Secret (Opcional)</label>
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">
+                    Secret (Opcional)
+                    <SecurityHelpTip
+                      align="left"
+                      title="Firma HMAC de seguridad"
+                      text="Clave secreta compartida para verificar en tu servidor que los eventos realmente fueron enviados por Arias CRM y no por un tercero."
+                    />
+                  </label>
                   <input value={webhookForm.secret} onChange={e => setWebhookForm(f => ({ ...f, secret: e.target.value }))} className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none transition-all font-medium" placeholder="Para firmar los payloads (HMAC)" />
                </div>
                

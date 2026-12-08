@@ -458,10 +458,8 @@ ${technicalRules}`;
         }
 
         if (!apiKey) {
-            // Fallback: Global active integration or env var
-            const { data: fallbackOpenAi } = await supabase.from('marketing_integrations')
-                .select('settings').eq('provider', 'openai').eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle();
-            apiKey = fallbackOpenAi?.settings?.apiKey || Deno.env.get('OPENAI_API_KEY') || null;
+            // Strict tenant isolation: only fallback to platform env var, NEVER another company's DB key
+            apiKey = Deno.env.get('OPENAI_API_KEY') || null;
         }
 
         if (!apiKey) throw new Error("OpenAI API Key not found");
@@ -568,15 +566,9 @@ ${technicalRules}`;
                             }
                         }
 
-                        // Fallback C: global active whatsapp integration
-                        if (!metaToken) {
-                            const { data: fallbackWa } = await supabase.from('marketing_integrations')
-                                .select('settings').eq('provider', 'whatsapp').eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle();
-                            metaToken = fallbackWa?.settings?.token || fallbackWa?.settings?.accessToken || fallbackWa?.settings?.access_token || null;
-                        }
-
-                        // Fallback D: environment variables
-                        if (!metaToken) {
+                        // Strict tenant isolation: NEVER fall back to another company's WhatsApp token.
+                        // Fallback D: platform env vars only for platform owner company
+                        if (!metaToken && ['7a582ba5-f7d0-4ae3-9985-35788deb1c30', '510fd480-c783-48f7-8583-98249129f612'].includes(companyId)) {
                             metaToken = Deno.env.get('WHATSAPP_TOKEN') || Deno.env.get('WHATSAPP_ACCESS_TOKEN') || Deno.env.get('META_ACCESS_TOKEN') || null;
                         }
 
@@ -713,10 +705,10 @@ ${technicalRules}`;
             return new Response(JSON.stringify({ gated: 'ai_paused' }), { headers: corsHeaders });
         }
 
-        // (B) junk conversation → classify, pause, don't reply.
-        //     - 3+ inbound with zero business intent, OR
-        //     - 2+ inbound that are all noise/spam/empty-voice and none business
-        if (!hasBusinessIntent && (inboundHist.length >= 3 || (junkishInbound >= 2 && junkishInbound >= inboundHist.length))) {
+        const isAriasOwnerTenant = ['7a582ba5-f7d0-4ae3-9985-35788deb1c30', '510fd480-c783-48f7-8583-98249129f612'].includes(companyId);
+
+        // (B) junk conversation → classify, pause, don't reply (Arias ERP/DTE keyword gate strictly scoped to Arias)
+        if (isAriasOwnerTenant && !hasBusinessIntent && (inboundHist.length >= 3 || (junkishInbound >= 2 && junkishInbound >= inboundHist.length))) {
             log(`Junk gate: no business intent (inbound=${inboundHist.length}, junkish=${junkishInbound}) → Erróneo + pause AI`);
             try {
                 if (lead?.id) {
@@ -734,7 +726,10 @@ ${technicalRules}`;
         // (C) first touch is just a shared link / social spam → one greeting, no GPT
         if (curIsLinkOrSpam && !hasBusinessIntent) {
             if (aiOutHist.length === 0) {
-                await sendCanned(`¡Hola! 👋 Gracias por escribirnos a ${tenantCompanyName}. ¿En qué podemos ayudarte hoy — facturación electrónica, ERP o CRM?`, 'first_touch_link');
+                const greetingText = isAriasOwnerTenant
+                    ? `¡Hola! 👋 Gracias por escribirnos a ${tenantCompanyName}. ¿En qué podemos ayudarte hoy — facturación electrónica, ERP o CRM?`
+                    : `¡Hola! 👋 Gracias por escribirnos a ${tenantCompanyName}. ¿En qué podemos ayudarte hoy?`;
+                await sendCanned(greetingText, 'first_touch_link');
                 return new Response(JSON.stringify({ gated: 'first_touch_link' }), { headers: corsHeaders });
             }
             log('Junk gate: repeated link/spam after greeting → skip');

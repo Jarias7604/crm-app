@@ -83,19 +83,7 @@ Deno.serve(async (req) => {
             }
         }
 
-        // Fallback B: Global active WhatsApp integration fallback
-        if (!integration?.settings?.token) {
-            const { data: fallbackInt } = await supabase
-                .from('marketing_integrations')
-                .select('settings')
-                .eq('provider', 'whatsapp')
-                .eq('is_active', true)
-                .order('created_at', { ascending: false })
-                .limit(1)
-                .maybeSingle();
-            if (fallbackInt?.settings?.token) integration = fallbackInt;
-        }
-
+        // Strict Multi-Tenant Isolation: NEVER fall back to another company's WhatsApp credentials.
         if (!integration?.settings?.token || !integration?.settings?.phoneNumberId) {
             console.error(`[send-whatsapp] ❌ Missing credentials for company ${companyId}`);
             await supabase.from('marketing_messages').update({

@@ -2620,7 +2620,7 @@ export default function Leads() {
                             }`}
                             title="Muestra únicamente prospectos a los que todavía NUNCA les has enviado campaña de WhatsApp"
                         >
-                            <span>Sin campaña WA ({waCampaignCounts.notSent})</span>
+                            <span>{`Sin campaña WA (${waCampaignCounts.notSent})`}</span>
                         </button>
 
                         {waCampaignCounts.sent > 0 && (
@@ -2637,7 +2637,7 @@ export default function Leads() {
                                 }`}
                                 title="Muestra los prospectos que ya fueron incluidos en una campaña de WhatsApp"
                             >
-                                <span>Ya en campaña WA ({waCampaignCounts.sent})</span>
+                                <span>{`Ya en campaña WA (${waCampaignCounts.sent})`}</span>
                             </button>
                         )}
                     </div>

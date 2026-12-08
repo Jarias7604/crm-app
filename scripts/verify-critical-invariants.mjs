@@ -18,6 +18,9 @@ test('Invariant 1: supabase/config.toml keeps verify_jwt = false for all webhook
     'meta-webhook',
     'mfa-management',
     'support-group-ai',
+    'whatsapp-embedded-signup',
+    'admin-reset-password',
+    'whatsapp-tenant-qr',
   ];
   for (const fn of requiredNoJwt) {
     // Strictly single-section regex ([^[]*) so it can NEVER cross into the next [functions.*] block
@@ -506,4 +509,34 @@ test('Invariant 16: Social Planning renders Reels/Videos via SocialMediaThumbnai
   assert.ok(bridgeHelpers.includes('extractThumbnailCandidate'), 'arias-social-bridge helpers must expose extractThumbnailCandidate');
   assert.ok(bridgeHelpers.includes('inspectMp4'), 'arias-social-bridge helpers must preserve inspectMp4');
   assert.ok(igPublish.includes('containerBody.cover_url') && igPublish.includes('delete containerBody.cover_url'), 'publish-instagram must support cover_url with safe fallback');
+});
+
+test('Invariant 17: Anti-Google-Translate DOM safety guard, notranslate HTML directives, and native ES/EN i18n bridge remain active', () => {
+  const indexHtml = read('index.html');
+  const mainTsx = read('src/main.tsx');
+  const appTsx = read('src/App.tsx');
+  const layoutTsx = read('src/layouts/DashboardLayout.tsx');
+
+  assert.match(indexHtml, /<html[^>]+translate="no"[^>]*>/i, 'index.html must keep translate="no" on <html>');
+  assert.match(indexHtml, /<meta\s+name="google"\s+content="notranslate"\s*\/?>/i, 'index.html must keep <meta name="google" content="notranslate" />');
+  assert.ok(mainTsx.includes('installDomMutationSafety('), 'src/main.tsx must install DOM mutation safety before React mounts');
+  assert.ok(mainTsx.includes('isExternalDomMutationError('), 'ErrorBoundary must classify external DOM mutation errors');
+  assert.ok(appTsx.includes('syncI18nAutoBridge('), 'src/App.tsx must sync React-safe ES/EN i18n bridge');
+  assert.ok(layoutTsx.includes('<LanguageSwitcher'), 'DashboardLayout must render native LanguageSwitcher in header');
+  assert.equal(layoutTsx.includes(": 'Jimmy'"), false, 'DashboardLayout must NOT hardcode Jimmy as fallback greeting for SaaS tenants');
+});
+
+test('Invariant 18: SaaS multi-tenant security hardening, independent Chat/Social Planning switches, and unified WhatsApp-to-Leads connector', () => {
+  const mig = read('supabase/migrations/20261207120000_saas_multitenant_hardening_and_whatsapp_qr.sql');
+  const integrationsTsx = read('src/pages/company/Integrations.tsx');
+  const companiesTsx = read('src/pages/admin/Companies.tsx');
+  const appTsx = read('src/App.tsx');
+
+  assert.ok(mig.includes('trg_guard_profile_privileged_columns'), 'SQL migration must guard profiles privileged columns');
+  assert.ok(mig.includes('trg_guard_company_license_columns'), 'SQL migration must guard companies license columns');
+  assert.ok(mig.includes('uq_marketing_conversations_company_channel_ext'), 'SQL migration must scope marketing_conversations unique key by company_id');
+  assert.ok(mig.includes('CREATE TABLE IF NOT EXISTS public.whatsapp_tenant_instances'), 'SQL migration must create isolated whatsapp_tenant_instances');
+  assert.ok(integrationsTsx.includes('<WhatsAppLeadsConnector'), 'Integrations.tsx must render unified WhatsAppLeadsConnector tab');
+  assert.ok(companiesTsx.includes("key: 'social_planning'"), 'Companies.tsx must expose independent social_planning switch');
+  assert.ok(appTsx.includes('<ChatAccessRoute'), 'App.tsx must gate /support/chat behind ChatAccessRoute');
 });

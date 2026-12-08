@@ -76,5 +76,37 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/support-group-ai/index.ts"
 
+[functions.whatsapp-embedded-signup]
+enabled = true
+# Validates Supabase Auth JWT in code via callerClient.auth.getUser() (ES256-safe) + company_admin RBAC.
+verify_jwt = false
+entrypoint = "./functions/whatsapp-embedded-signup/index.ts"
+
+[functions.admin-reset-password]
+enabled = true
+# Validates Supabase Auth JWT in code via callerClient.auth.getUser() (ES256-safe) + strict admin RBAC.
+verify_jwt = false
+entrypoint = "./functions/admin-reset-password/index.ts"
+
+[functions.whatsapp-tenant-qr]
+enabled = true
+# Multi-tenant isolated QR WhatsApp-to-Leads gateway (completely separate from Arias +503 7971-8911).
+# UI actions validate Supabase Auth JWT in code; Evolution webhook validates per-instance webhook_secret.
+verify_jwt = false
+entrypoint = "./functions/whatsapp-tenant-qr/index.ts"
+
+[functions.send-whatsapp-message]
+enabled = true
+# Invoked by Supabase DB webhook on outbound marketing_messages inserts.
+verify_jwt = false
+entrypoint = "./functions/send-whatsapp-message/index.ts"
+
+[functions.ai-chat-processor]
+enabled = true
+# Invoked internally by meta-webhook for AI-enabled tenants.
+verify_jwt = false
+entrypoint = "./functions/ai-chat-processor/index.ts"
+
+
 
 

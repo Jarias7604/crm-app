@@ -107,8 +107,8 @@ export default function Billing() {
             <CreditCard className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900">Subscription & Billing</h1>
-            <p className="text-sm text-slate-500 mt-0.5">Manage active plan and 501(c)(3) taxpayer status</p>
+            <h1 className="text-2xl font-black tracking-tight text-slate-900">Suscripción y Facturación</h1>
+            <p className="text-sm text-slate-500 mt-0.5">Administra tu plan activo, límites de uso y facturas</p>
           </div>
         </div>
       </div>
@@ -135,9 +135,8 @@ export default function Billing() {
                 )}
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-lg text-slate-600">\</span>
                 <span className="text-3xl font-black text-slate-900">${subscription?.priceMonthly ?? 0}</span>
-                <span className="text-sm text-slate-500 font-medium">/mo</span>
+                <span className="text-sm text-slate-500 font-medium">/mes</span>
               </div>
               <p className="text-xs text-slate-400 mt-1">
                 Next Billing: {subscription?.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric' }) : 'N/A'}

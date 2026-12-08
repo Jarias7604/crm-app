@@ -171,14 +171,22 @@ export function getWaViewerScopes(
     if (!profile) return buildScopesFromMode('none');
     if (previewMode) return buildScopesFromMode(previewMode);
 
-    // Platform owners and company admins see everything by default.
-    const isAdmin =
-        profile.is_platform_owner === true ||
-        profile.role === 'super_admin' ||
-        profile.role === 'company_admin';
-    if (isAdmin) return buildScopesFromMode('admin_all');
+    // Platform owners and super admins always have full access.
+    if (profile.is_platform_owner === true || profile.role === 'super_admin') {
+        return buildScopesFromMode('admin_all');
+    }
 
     const p = (profile.permissions || {}) as Record<string, any>;
+    const hasHydratedPerms = profile.permissions && Object.keys(profile.permissions).length > 0;
+
+    // Company admins have admin_all ONLY when their company actually licenses 'chat' or 'tickets'
+    // (if a SaaS tenant turns off 'chat' and 'tickets' in Admin -> Companies, hide Chat cleanly).
+    if (profile.role === 'company_admin') {
+        if (!hasHydratedPerms || p.chat === true || p.tickets === true || p.wa_chat_all === true) {
+            return buildScopesFromMode('admin_all');
+        }
+        return buildScopesFromMode('none');
+    }
     const explicitMode = String(p.wa_access_mode || '') as WaAccessMode;
     if (
         explicitMode === 'admin_all' ||

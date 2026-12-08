@@ -34,6 +34,11 @@ export const MODULE_LICENSE_MAP: Record<string, string> = {
     mkt:             'marketing',
     ai_agents:       'marketing',
 
+    // Social Planning (independiente de Marketing Hub)
+    social_planning: 'social_planning',
+    social:          'social_planning',
+    planning:        'social_planning',
+
     // Finance / Finanzas
     finanzas:        'finanzas',
     finance:         'finanzas',
@@ -116,9 +121,12 @@ export function isPermissionAllowedByCompanyLicense(
     if (lowerKey.startsWith('quotes.') && companyLicense.includes('quotes')) return true;
     if (lowerKey.startsWith('clientes.') && companyLicense.includes('leads')) return true;
     if (lowerKey.startsWith('mkt_') && companyLicense.includes('marketing')) return true;
-    // WhatsApp Soporte chat: support (tickets) or sales (leads) license.
+    // Social Planning: independent module (also backward-compatible if legacy tenant has marketing)
+    if (lowerKey.startsWith('social_planning') &&
+        (companyLicense.includes('social_planning') || companyLicense.includes('marketing'))) return true;
+    // WhatsApp Chat: requires explicit 'chat' or 'tickets' license (NEVER auto-granted just by 'leads')
     if (lowerKey.startsWith('wa_chat_') &&
-        (companyLicense.includes('tickets') || companyLicense.includes('leads') || companyLicense.includes('chat'))) return true;
+        (companyLicense.includes('chat') || companyLicense.includes('tickets'))) return true;
     if ((lowerKey.startsWith('proyectos.') || lowerKey.startsWith('projects.')) &&
         (companyLicense.includes('proyectos') || companyLicense.includes('projects'))) return true;
     if ((lowerKey.startsWith('facturas.') || lowerKey.startsWith('invoices.')) &&
