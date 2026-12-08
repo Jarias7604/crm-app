@@ -94,6 +94,17 @@ function lightenHex(hex: string, factor = 0.25): string {
   return `#${lr.toString(16).padStart(2, '0')}${lg.toString(16).padStart(2, '0')}${lb.toString(16).padStart(2, '0')}`;
 }
 
+function boostBrandAccentOnDark(hex: string): string {
+  const [r, g, b] = hexToRgb(hex);
+  const maxC = Math.max(r, g, b, 1);
+  // Scale proportionally so dark brand colors keep 100% saturated agency punch (e.g. #A71929 -> #F02840)
+  const mult = maxC < 235 ? 242 / maxC : 1;
+  const br = Math.min(255, Math.round(r * mult));
+  const bg = Math.min(255, Math.round(g * mult + 12));
+  const bb = Math.min(255, Math.round(b * mult + 12));
+  return `#${br.toString(16).padStart(2, '0')}${bg.toString(16).padStart(2, '0')}${bb.toString(16).padStart(2, '0')}`;
+}
+
 function loadImgSafe(url?: string | null): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -344,6 +355,23 @@ function drawAgencyIcon(
   ctx.restore();
 }
 
+function makePureWhiteLogoCanvas(img: HTMLImageElement, maxW: number, maxH: number): HTMLCanvasElement {
+  const ratio = Math.min(maxW / img.width, maxH / img.height);
+  const dw = Math.max(1, Math.round(img.width * ratio));
+  const dh = Math.max(1, Math.round(img.height * ratio));
+  const off = document.createElement('canvas');
+  off.width = dw;
+  off.height = dh;
+  const octx = off.getContext('2d');
+  if (octx) {
+    octx.drawImage(img, 0, 0, dw, dh);
+    octx.globalCompositeOperation = 'source-in';
+    octx.fillStyle = '#FFFFFF';
+    octx.fillRect(0, 0, dw, dh);
+  }
+  return off;
+}
+
 function drawBrandLockup(
   ctx: CanvasRenderingContext2D,
   brandKit: CreativeBrandKit,
@@ -361,18 +389,26 @@ function drawBrandLockup(
   if (mode === 'dark_transparent') {
     const chosen = logoWhiteImg || logoImg;
     if (chosen) {
-      // Large feathered dark radial halo so white logo pops over bright areas with ZERO box edge
-      const halo = ctx.createRadialGradient(x + 130, y + 30, 12, x + 130, y + 30, 230);
-      halo.addColorStop(0, 'rgba(0,0,0,0.42)');
-      halo.addColorStop(0.55, 'rgba(0,0,0,0.16)');
+      // Soft dark feathered vignette halo so pure-white logo pops cleanly over any bright photo edge
+      const halo = ctx.createRadialGradient(x + 135, y + 32, 10, x + 135, y + 32, 235);
+      halo.addColorStop(0, 'rgba(0,0,0,0.46)');
+      halo.addColorStop(0.55, 'rgba(0,0,0,0.18)');
       halo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, 480, 260);
+      ctx.fillRect(Math.max(0, x - 60), Math.max(0, y - 50), 480, 220);
 
-      const ratio = Math.min(280 / chosen.width, 62 / chosen.height);
-      const dw = chosen.width * ratio;
-      const dh = chosen.height * ratio;
-      ctx.drawImage(chosen, x, y, dw, dh);
+      if (logoWhiteImg) {
+        const ratio = Math.min(290 / logoWhiteImg.width, 66 / logoWhiteImg.height);
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 12;
+        ctx.drawImage(logoWhiteImg, x, y, logoWhiteImg.width * ratio, logoWhiteImg.height * ratio);
+      } else {
+        const whiteCanvas = makePureWhiteLogoCanvas(chosen, 290, 66);
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 12;
+        ctx.drawImage(whiteCanvas, x, y);
+      }
+      ctx.shadowBlur = 0;
     } else {
       ctx.font = '900 40px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
       ctx.shadowColor = 'rgba(0,0,0,0.55)';
@@ -765,36 +801,49 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
     drawCoverPhoto(ctx, p.photoImg, 0, 0, width, height, 0.55, 0.18);
   }
 
-  // 2. Signature 3D glowing curved brand ribbon sweeping smoothly across the frame (zero sharp kinks!)
+  // 2. Signature 3D metallic framing ribbon hugging OUTER edges — NEVER crossing the person's eyes or forehead!
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.shadowColor = rgba(primary, 0.58);
-  ctx.shadowBlur = 28;
+  const ribGrad = ctx.createLinearGradient(0, 0, width, 460);
+  ribGrad.addColorStop(0, secondary);
+  ribGrad.addColorStop(0.32, primary);
+  ribGrad.addColorStop(0.62, vivid);
+  ribGrad.addColorStop(1, primary);
+
+  // Outer sweeping top-right / left-edge dramatic ribbon frame (exact Reference Photo 2 framing!)
+  ctx.shadowColor = rgba(primary, 0.62);
+  ctx.shadowBlur = 32;
   ctx.beginPath();
-  ctx.moveTo(-50, 420);
-  ctx.bezierCurveTo(170, 95, 840, 48, width + 60, 420);
-  ctx.strokeStyle = rgba(primary, 0.88);
-  ctx.lineWidth = 38;
+  ctx.moveTo(-48, 390);
+  ctx.bezierCurveTo(60, 48, 960, -18, width + 52, 330);
+  ctx.strokeStyle = ribGrad;
+  ctx.lineWidth = 42;
   ctx.stroke();
 
-  // Inner bright specular highlight along upper ribbon edge
+  // Inner bright specular metallic highlight
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.48)';
   ctx.lineWidth = 4.5;
   ctx.stroke();
 
-  // Subtle lower-right framing swoosh (exact Reference Photo 2 echo!)
+  // Lower-right sweeping curved brand ribbon framing the CTA corner
+  ctx.shadowColor = rgba(primary, 0.55);
+  ctx.shadowBlur = 26;
   ctx.beginPath();
-  ctx.moveTo(width + 40, 860);
-  ctx.quadraticCurveTo(width - 90, 1140, width - 340, height + 30);
-  ctx.strokeStyle = rgba(primary, 0.78);
-  ctx.lineWidth = 28;
+  ctx.moveTo(width + 44, 780);
+  ctx.quadraticCurveTo(width - 54, 1110, width - 380, height + 34);
+  ctx.strokeStyle = ribGrad;
+  ctx.lineWidth = 34;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+  ctx.lineWidth = 3.5;
   ctx.stroke();
   ctx.restore();
 
-  // 2 subtle lens-flare sparkles on the curve
-  drawStarSparkle(ctx, 240, 210, 26);
-  drawStarSparkle(ctx, 940, 280, 28);
+  // 2 crisp lens-flare sparkles on the outer ribbon shoulders
+  drawStarSparkle(ctx, 185, 138, 28);
+  drawStarSparkle(ctx, 975, 224, 30);
 
   // 3. Rich dark bottom cinema gradient ONLY over lower 48% so face stays 100% crisp & vivid
   const bot = ctx.createLinearGradient(0, height * 0.48, 0, height);
@@ -1040,7 +1089,7 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
 function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
   const primary = p.brandKit.primary_color || '#A71929';
   const secondary = p.brandKit.secondary_color || '#24070B';
-  const vivid = lightenHex(primary, 0.16);
+  const vivid = boostBrandAccentOnDark(primary);
 
   ctx.fillStyle = secondary;
   ctx.fillRect(0, 0, width, height);
@@ -1050,22 +1099,27 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
     drawCoverPhoto(ctx, p.photoImg, 0, 0, width, height, 0.34, 0.18);
   }
 
-  // 2. Sweeping 3D arched brand ribbon curving gracefully behind top-right cards
+  // 2. Sweeping 3D metallic arched brand ribbon framing TOP perimeter (never cuts across eyes!)
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.shadowColor = rgba(primary, 0.55);
-  ctx.shadowBlur = 26;
+  const gRib = ctx.createLinearGradient(0, 0, width, 400);
+  gRib.addColorStop(0, primary);
+  gRib.addColorStop(0.55, vivid);
+  gRib.addColorStop(1, secondary);
+  ctx.shadowColor = rgba(primary, 0.58);
+  ctx.shadowBlur = 28;
   ctx.beginPath();
-  ctx.moveTo(-40, 440);
-  ctx.bezierCurveTo(180, 60, 880, -10, 1090, 420);
-  ctx.strokeStyle = rgba(primary, 0.88);
+  ctx.moveTo(-48, 360);
+  ctx.bezierCurveTo(110, 18, 920, -24, 1110, 340);
+  ctx.strokeStyle = gRib;
   ctx.lineWidth = 44;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.38)';
   ctx.lineWidth = 5;
   ctx.stroke();
   ctx.restore();
+  drawStarSparkle(ctx, 882, 148, 26);
 
   // 3. Rich dark bottom vignette for razor-sharp headline contrast
   const bot = ctx.createLinearGradient(0, height * 0.48, 0, height);
@@ -1159,110 +1213,150 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
 }
 
 /**
- * STYLE 4 — EDITORIAL PRO (Upgraded Corporate Clean + Crisp Portrait + 3D Tablet)
+ * STYLE 4 — EDITORIAL SPLIT AGENCY (Modern High-Contrast Dark Editorial + Sharp Portrait + Live Focus KPI Badge + 3D Tablet)
+ * Completely replaces the old washed-out white-fog template with a crisp dark-studio agency poster.
  */
 function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
   const primary = p.brandKit.primary_color || '#A71929';
-  const secondary = p.brandKit.secondary_color || '#24070B';
-  const cleanName = p.brandKit.name && p.brandKit.name.toLowerCase() !== 'general' ? p.brandKit.name : 'Arias CRM';
+  const secondary = p.brandKit.secondary_color || '#190A10';
+  const vivid = boostBrandAccentOnDark(primary);
+  const deepBg = '#0F1420';
 
-  ctx.fillStyle = '#FAF8F8';
+  ctx.fillStyle = deepBg;
   ctx.fillRect(0, 0, width, height);
 
+  // 1. Crisp vibrant full-height human portrait on RIGHT 62% — ZERO white fog!
   if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 320, 0, width - 320, height - 150, 0.52, 0.16);
-    const fade = ctx.createLinearGradient(0, 0, width, 0);
-    fade.addColorStop(0, '#FAF8F8');
-    fade.addColorStop(0.36, '#FAF8F8');
-    fade.addColorStop(0.52, 'rgba(250,248,248,0.48)');
-    fade.addColorStop(0.68, 'rgba(250,248,248,0)');
-    fade.addColorStop(1, 'rgba(250,248,248,0)');
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 0, width, height - 150);
+    drawCoverPhoto(ctx, p.photoImg, 310, 0, width - 310, height, 0.48, 0.16);
+    // Smooth dark studio gradient blend on left side so editorial typography is razor-sharp while face stays 100% vivid
+    const leftBlend = ctx.createLinearGradient(0, 0, width * 0.72, 0);
+    leftBlend.addColorStop(0, deepBg);
+    leftBlend.addColorStop(0.42, 'rgba(15, 20, 32, 0.96)');
+    leftBlend.addColorStop(0.66, 'rgba(15, 20, 32, 0.62)');
+    leftBlend.addColorStop(0.86, 'rgba(15, 20, 32, 0.12)');
+    leftBlend.addColorStop(1, 'rgba(15, 20, 32, 0)');
+    ctx.fillStyle = leftBlend;
+    ctx.fillRect(0, 0, width * 0.74, height);
 
-    const botFade = ctx.createLinearGradient(0, height - 420, 0, height - 150);
-    botFade.addColorStop(0, 'rgba(250,248,248,0)');
-    botFade.addColorStop(1, 'rgba(250,248,248,0.88)');
-    ctx.fillStyle = botFade;
-    ctx.fillRect(0, height - 420, width, 270);
+    const botBlend = ctx.createLinearGradient(0, height * 0.66, 0, height);
+    botBlend.addColorStop(0, 'rgba(15, 20, 32, 0)');
+    botBlend.addColorStop(0.65, 'rgba(15, 20, 32, 0.80)');
+    botBlend.addColorStop(1, 'rgba(10, 12, 20, 0.96)');
+    ctx.fillStyle = botBlend;
+    ctx.fillRect(0, height * 0.66, width, height * 0.34);
   }
 
+  // 2. Sweeping diagonal crimson brand accent ribbon in upper-right + bottom wave
   drawCurvedBrandRibbon(ctx, width, height, primary, secondary);
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 62, 54, 'light_clean');
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, height - 96);
+  ctx.bezierCurveTo(width * 0.35, height - 138, width * 0.72, height - 44, width, height - 122);
+  ctx.lineTo(width, height);
+  ctx.lineTo(0, height);
+  ctx.closePath();
+  ctx.fillStyle = rgba(primary, 0.85);
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Pure-white official brand logo top-left
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 60, 52, 'dark_transparent');
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  let cursorY = 192;
-  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = primary;
-  ctx.fillText(p.kicker.toUpperCase().slice(0, 44), 62, cursorY, 540);
+  // 4. Crisp pill kicker
+  const kickerTxt = p.kicker.toUpperCase().slice(0, 38);
+  ctx.font = '800 19px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const kW = Math.min(520, Math.max(180, ctx.measureText(kickerTxt).width + 40));
+  drawRoundedRect(ctx, 60, 152, kW, 40, 20);
+  ctx.fillStyle = rgba(primary, 0.92);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(kickerTxt, 80, 179);
 
-  cursorY += 68;
-  // Auto-fit headline size so even rich 52-char headlines NEVER clip or emit "..."
-  const headSize = p.headline.length > 44 ? 50 : p.headline.length > 34 ? 58 : 66;
+  // 5. Giant bold white + vivid-accent headline on left
+  let cursorY = 264;
+  const headSize = p.headline.length > 42 ? 54 : p.headline.length > 32 ? 62 : 70;
   ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
   const headLines = wrapTextLines(ctx, p.headline, 540, 4);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.48)';
+  ctx.shadowBlur = 16;
   headLines.forEach((line, idx) => {
-    ctx.fillStyle = idx === headLines.length - 1 && headLines.length > 1 ? primary : secondary;
-    ctx.fillText(line, 62, cursorY);
-    cursorY += headSize + 9;
+    ctx.fillStyle = idx === headLines.length - 1 && headLines.length > 1 ? vivid : '#FFFFFF';
+    ctx.fillText(line, 60, cursorY);
+    cursorY += headSize + 8;
   });
+  ctx.restore();
 
-  cursorY += 10;
-  ctx.font = '500 27px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#334155';
-  const subLines = wrapTextLines(ctx, p.subheadline, 500, 3);
+  // 6. Clean vertical brand bar + white subheadline
+  cursorY += 12;
+  ctx.font = '500 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const subLines = wrapTextLines(ctx, p.subheadline, 480, 3);
+  drawRoundedRect(ctx, 60, cursorY - 22, 6, Math.max(40, subLines.length * 36), 3);
+  ctx.fillStyle = vivid;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.94)';
   for (const line of subLines) {
-    ctx.fillText(line, 62, cursorY);
+    ctx.fillText(line, 84, cursorY);
     cursorY += 36;
   }
 
-  const pillTop = Math.min(820, Math.max(cursorY + 34, 700));
+  // 7. 3 Sleek frosted-dark translucent benefit rows on lower-left
+  const pillTop = Math.min(770, Math.max(cursorY + 34, 650));
   const icons: AgencyIconKind[] = ['cart', 'cube', 'check_shield'];
   p.bullets.slice(0, 3).forEach((b, idx) => {
-    const py = pillTop + idx * 92;
+    const py = pillTop + idx * 86;
     ctx.save();
-    ctx.shadowColor = 'rgba(15,23,42,0.12)';
-    ctx.shadowBlur = 18;
-    ctx.shadowOffsetY = 6;
-    drawRoundedRect(ctx, 62, py, 468, 76, 20);
-    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    drawRoundedRect(ctx, 60, py, 476, 70, 18);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.11)';
     ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = 'rgba(15,23,42,0.08)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(100, py + 38, 22, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(primary, 0.12);
+    ctx.arc(98, py + 35, 20, 0, Math.PI * 2);
+    ctx.fillStyle = primary;
     ctx.fill();
-    drawAgencyIcon(ctx, icons[idx % icons.length], 100, py + 38, 26, primary);
+    drawAgencyIcon(ctx, icons[idx % icons.length], 98, py + 35, 24, '#FFFFFF');
 
-    const txt = b.trim().slice(0, 44);
-    ctx.font = `700 ${txt.length > 32 ? 19 : txt.length > 26 ? 21 : 23}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-    ctx.fillStyle = '#0F172A';
-    ctx.fillText(txt, 134, py + 46, 384);
+    const txt = b.trim().slice(0, 42);
+    ctx.font = `700 ${txt.length > 30 ? 19 : 22}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(txt, 132, py + 43, 386);
     ctx.restore();
   });
 
-  drawSoftwareTabletMockup(ctx, 558, pillTop + 10, 474, 334, p.brandKit, -2.0, { topic: p.headline, bullets: p.bullets });
+  // 8. Angled sleek 3D Dashboard Tablet bottom-right + glowing live proof badge
+  drawSoftwareTabletMockup(ctx, 574, pillTop + 14, 458, 316, p.brandKit, -2.0, { topic: p.headline, bullets: p.bullets });
 
-  const footerY = height - 152;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, footerY, width, 152);
-  ctx.fillStyle = '#E2E8F0';
-  ctx.fillRect(0, footerY, width, 2);
+  // Floating glowing focus KPI pill pointing to the live chart
+  ctx.save();
+  ctx.shadowColor = rgba(primary, 0.55);
+  ctx.shadowBlur = 22;
+  drawRoundedRect(ctx, 668, pillTop - 38, 344, 56, 28);
+  ctx.fillStyle = 'rgba(255,255,255,0.97)';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = primary;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(698, pillTop - 10, 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#10B981';
+  ctx.fill();
+  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#0F172A';
+  ctx.fillText('Resultados en tiempo real', 718, pillTop - 3);
+  ctx.restore();
 
-  drawGlossyPillCta(ctx, 62, footerY + 34, 480, 82, p.cta.toUpperCase(), primary, secondary, true);
+  // 9. Wide glowing glossy pill CTA bottom-left
+  drawGlossyPillCta(ctx, 60, height - 156, 510, 92, p.cta.toUpperCase(), primary, secondary, true);
 
+  ctx.font = '600 17px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
   ctx.textAlign = 'right';
-  ctx.font = '800 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = secondary;
-  ctx.fillText(`Escriba «${cleanName.split(' ').pop()?.toUpperCase() || 'DEMO'}»`, width - 62, footerY + 72);
-  ctx.font = '500 18px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#64748B';
-  ctx.fillText('Imagen ilustrativa · Calidad profesional', width - 62, footerY + 106);
+  ctx.fillText('Imagen ilustrativa · Calidad profesional', width - 58, height - 24);
   ctx.textAlign = 'left';
 }
 

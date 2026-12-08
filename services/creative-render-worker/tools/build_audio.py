@@ -67,6 +67,32 @@ def norm(s: str) -> str:
     )
 
 
+def trim_wav_silence(wav_path: str, threshold: float = 0.008, pad_s: float = 0.04) -> None:
+    """Trim dead leading/trailing silence in pure numpy so sentences flow naturally without robotic gaps."""
+    try:
+        with wave.open(wav_path, "rb") as r:
+            params = r.getparams()
+            raw = r.readframes(params.nframes)
+        samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if samples.size < 2400:
+            return
+        sr = params.framerate
+        active = np.where(np.abs(samples) > threshold)[0]
+        if active.size == 0:
+            return
+        pad = int(sr * pad_s)
+        start = max(0, int(active[0]) - pad)
+        end = min(samples.size, int(active[-1]) + pad)
+        if end - start < int(sr * 0.25):
+            return
+        trimmed = (samples[start:end] * 32767.0).clip(-32767, 32767).astype("<i2")
+        with wave.open(wav_path, "wb") as w:
+            w.setparams(params)
+            w.writeframes(trimmed.tobytes())
+    except Exception:
+        pass
+
+
 def probe_duration(path: str) -> float:
     out = subprocess.check_output(
         [
@@ -328,12 +354,16 @@ def prepare_studio_sfx(timings: dict, dur: float, off: float, out_wav: str) -> b
     events = []
     sents = timings.get("sentences") or []
     for idx, s in enumerate(sents[1:], start=1):
-        t_cut = max(0.05, float(s["start"]) + off - 0.24)
-        events.append((w1 if idx % 2 == 1 else (w2 if os.path.exists(w2) else w1), t_cut, -7.5))
-        # Crisp modern glass-card pop when middle cards enter
+        t_cut = max(0.05, float(s["start"]) + off - 0.22)
+        events.append((w1 if idx % 2 == 1 else (w2 if os.path.exists(w2) else w1), t_cut, -6.8))
+        # Crisp studio focus-callout pop when pointer/callout card locks onto a metric or feature
         if idx < len(sents) - 1:
-            t_pop = max(0.05, float(s["start"]) + off - 0.03)
-            events.append((p1 if idx % 2 == 1 else (p2 if os.path.exists(p2) else p1), t_pop, -9.5))
+            t_pop = max(0.05, float(s["start"]) + off + 0.08)
+            events.append((p1 if idx % 2 == 1 else (p2 if os.path.exists(p2) else p1), t_pop, -8.8))
+            span = max(0.0, float(s.get("end", s["start"])) - float(s["start"]))
+            if span >= 2.6:
+                t_mid_focus = float(s["start"]) + off + span * 0.55
+                events.append((p2 if os.path.exists(p2) else p1, t_mid_focus, -10.5))
 
     if not events:
         subprocess.run(
@@ -440,15 +470,11 @@ async def main():
                 rate = "+8%" if idx == 0 else "+7%"
                 pitch = "+0Hz"
                 bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
-                # Trim dead trailing silence from edge-tts so sentences flow naturally without robotic gaps
                 subprocess.run(
-                    [
-                        FFMPEG, "-y", "-v", "error", "-i", mp3_path,
-                        "-af", "silenceremove=start_periods=1:start_threshold=-45dB:detection=peak,areverse,silenceremove=start_periods=1:start_threshold=-42dB:detection=peak,areverse",
-                        "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path,
-                    ],
+                    [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
                     check=True,
                 )
+                trim_wav_silence(wav_path)
                 seg_dur = probe_duration(wav_path)
 
             sentences_out.append({

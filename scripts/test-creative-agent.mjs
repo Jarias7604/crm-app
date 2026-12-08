@@ -589,8 +589,8 @@ test('20. Studio Agency v2.5 uses continuous ElevenLabs voice alignment (zero ro
     topic: 'Control de inventario y ventas ERP',
     brandName: 'ARIAS ERP',
   });
-  assert.equal(prof.elevenLabsVoice, 'Brian');
-  assert.equal(prof.nativeEdgeVoice, 'es-MX-JorgeNeural');
+  assert.equal(prof.elevenLabsVoice, 'dlGxemPxFMTY7iXagmOj');
+  assert.equal(prof.nativeEdgeVoice, 'es-GT-AndresNeural');
 
   const aligned = alignScenesToContinuousWords(
     [
@@ -636,9 +636,32 @@ test('20. Studio Agency v2.5 uses continuous ElevenLabs voice alignment (zero ro
 
   const pySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
   assert.equal(pySrc.includes('continuous_voice'), true);
-  assert.equal(pySrc.includes('silenceremove'), true);
+  assert.equal(pySrc.includes('trim_wav_silence'), true);
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
   assert.equal(reelSrc.includes('liftAccentForDarkVideo'), true);
   assert.equal(reelSrc.includes('brightness(0) invert(1)'), true);
+});
+
+test('21. Studio Agency v3.0 dual voice token engine (Edge-TTS 10 cr. vs Native LATAM ElevenLabs 14 cr.) & animated Focus Callouts + Pointer Arrows', async () => {
+  const { resolveEffectiveJobCredits, resolveCommercialVoiceProfile, NATIVE_LATAM_ELEVENLABS_VOICES } = await helpersPromise;
+
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'edge_tts' }), 10);
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'elevenlabs' }), 14);
+  assert.equal(resolveEffectiveJobCredits('flyer_4_5', { workerConfigured: true, voiceEngine: 'elevenlabs' }), 2);
+
+  // All 5 Native Latin American Spanish ElevenLabs Voice IDs exist
+  assert.equal(Object.keys(NATIVE_LATAM_ELEVENLABS_VOICES).length, 5);
+  const enrique = resolveCommercialVoiceProfile({ explicitVoiceId: 'enrique_mx', explicitMusicMood: 'upbeat_acoustic' });
+  assert.equal(enrique.elevenLabsVoice, 'iDEmt5MnqUotdwCIVplo');
+  assert.equal(enrique.musicMood, 'upbeat_acoustic');
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('calloutPos.arrowPath'), true, 'AnimatedTablet3D must draw animated SVG pointer arrows toward focused metrics');
+  assert.equal(reelSrc.includes('CinemaKpiReel916'), true, 'Worker must expose 3 distinct agency Reel styles including CinemaKpiReel916');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('Edge-TTS Neural'), true);
+  assert.equal(uiSrc.includes('ElevenLabs Pro'), true);
+  assert.equal(uiSrc.includes('executive_focus_reel'), true);
 });

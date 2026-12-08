@@ -12,6 +12,7 @@ import {
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
   EST_REAL_COST_PER_CLOUD_REEL_USD,
+  REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
@@ -23,6 +24,7 @@ import {
   inferDefaultVideoTags,
   isValidWorkerSecret,
   resolveCommercialVoiceProfile,
+  resolveEffectiveJobCredits,
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
   summarizeMetaWinningSignals,
@@ -31,6 +33,7 @@ import {
   type CreativePermissionKey,
   type PlatformCloudBudgetEvaluation,
   type PlatformCloudBudgetRow,
+  type ReelVoiceEngine,
 } from './helpers.ts';
 
 const corsHeaders = {
@@ -640,7 +643,10 @@ async function generateAiBriefAndOptionalPhoto(params: {
 
 async function synthesizeCommercialReelVoiceScenes(params: {
   scenes: Array<{ index: number; narration: string }>;
+  voiceEngine: ReelVoiceEngine;
   voiceLocale?: string;
+  explicitVoiceId?: string;
+  explicitMusicMood?: string;
   topic: string;
   brandName: string;
   tagline?: string;
@@ -665,6 +671,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
 }> {
   const profile = resolveCommercialVoiceProfile({
     voiceLocale: params.voiceLocale,
+    explicitVoiceId: params.explicitVoiceId,
+    explicitMusicMood: params.explicitMusicMood,
     topic: params.topic,
     brandName: params.brandName,
     tagline: params.tagline,
@@ -676,12 +684,13 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     .map((sc, i) => ({ index: sc.index || i + 1, narration: String(sc.narration || '').replace(/\s+/g, ' ').trim() }))
     .filter((sc) => sc.narration.length > 0);
 
-  if (!cleanScenes.length) {
+  // User explicitly selected FREE Edge-TTS (Rodrigo / Jorge / Gonzalo / Andrés / Dalia) -> $0 external TTS cost!
+  if (params.voiceEngine !== 'elevenlabs' || !cleanScenes.length) {
     return {
       continuousVoice: null,
       preSynthesizedScenes: [],
       musicMood: profile.musicMood,
-      voiceProvider: 'edge_tts_native',
+      voiceProvider: `edge_tts:${profile.nativeEdgeVoice}`,
       nativeEdgeVoice: profile.nativeEdgeVoice,
     };
   }
@@ -695,11 +704,14 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     return btoa(bin);
   };
 
-  // Tier 1 (Agency Commercial Gold Standard): Real ElevenLabs Multilingual v2 via FAL_API_KEY in ONE continuous flowing take!
-  // Zero English-robot accent, zero awkward pauses between scenes, exact studio warmth matching agency Reels (~$0.03/Reel).
+  // User explicitly selected PREMIUM ElevenLabs (+4 tokens): Native Latin American Spanish voice in ONE continuous commercial take!
   if (falKey) {
     try {
       const fullScript = cleanScenes.map((s) => s.narration).join(' ');
+      let audioUrl: string | null = null;
+      let usedVoice = profile.elevenLabsVoice;
+
+      // Primary: Verified Native Latin American Spanish ElevenLabs Voice ID (Fernando Martínez / Enrique / Alberto / Cristina / Lina)
       const falRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/multilingual-v2', {
         method: 'POST',
         headers: {
@@ -709,86 +721,109 @@ async function synthesizeCommercialReelVoiceScenes(params: {
         body: JSON.stringify({
           text: fullScript,
           voice: profile.elevenLabsVoice,
-          stability: 0.46,
-          similarity_boost: 0.78,
-          style: 0.26,
+          stability: 0.40,
+          similarity_boost: 0.80,
+          style: 0.35,
           speed: profile.speed,
         }),
       });
 
       if (falRes.ok) {
         const falData = await falRes.json();
-        const audioUrl = falData?.audio?.url || falData?.data?.audio?.url;
-        if (audioUrl && String(audioUrl).startsWith('https://')) {
-          const mp3Res = await fetch(audioUrl);
-          if (mp3Res.ok) {
-            const mp3Bytes = new Uint8Array(await mp3Res.arrayBuffer());
-            if (mp3Bytes.byteLength > 4000) {
-              // Exact millisecond word + sentence timestamps via Groq whisper-large-v3-turbo (~0.35s)
-              let whisperWords: Array<{ text: string; start: number; end: number }> = [];
-              let whisperDur = 0;
-              if (groqKey) {
-                try {
-                  const fd = new FormData();
-                  fd.append('file', new Blob([mp3Bytes], { type: 'audio/mpeg' }), 'reel_voice.mp3');
-                  fd.append('model', 'whisper-large-v3-turbo');
-                  fd.append('language', 'es');
-                  fd.append('response_format', 'verbose_json');
-                  fd.append('timestamp_granularities[]', 'word');
-                  const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${groqKey}` },
-                    body: fd,
-                  });
-                  if (wRes.ok) {
-                    const wData = await wRes.json();
-                    whisperDur = Number(wData?.duration) || 0;
-                    if (Array.isArray(wData?.words) && wData.words.length > 0) {
-                      whisperWords = wData.words
-                        .map((w: any) => ({
-                          text: String(w.word || '').trim(),
-                          start: Number(w.start) || 0,
-                          end: Number(w.end) || 0,
-                        }))
-                        .filter((w: any) => w.text.length > 0);
-                    }
-                  }
-                } catch (wErr: any) {
-                  console.warn('[creative-agent-engine] Groq continuous align warning:', wErr?.message || wErr);
-                }
-              }
+        audioUrl = falData?.audio?.url || falData?.data?.audio?.url || null;
+      } else {
+        console.warn('[creative-agent-engine] fal ElevenLabs LATAM voice status:', falRes.status, (await falRes.text().catch(() => '')).slice(0, 140));
+        // Secondary fallback on fal.ai: turbo-v2.5 with explicit language_code="es" + preset voice
+        const retryRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/turbo-v2.5', {
+          method: 'POST',
+          headers: {
+            Authorization: `Key ${falKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            text: fullScript,
+            voice: profile.elevenLabsFallbackPreset,
+            language_code: 'es',
+            stability: 0.42,
+            similarity_boost: 0.78,
+            speed: profile.speed,
+          }),
+        });
+        if (retryRes.ok) {
+          const retryData = await retryRes.json();
+          audioUrl = retryData?.audio?.url || retryData?.data?.audio?.url || null;
+          usedVoice = profile.elevenLabsFallbackPreset;
+        } else {
+          console.warn('[creative-agent-engine] fal ElevenLabs turbo retry status:', retryRes.status);
+        }
+      }
 
-              const aligned = alignScenesToContinuousWords(cleanScenes, whisperWords, whisperDur);
-              return {
-                continuousVoice: {
-                  audio_b64: uint8ToBase64(mp3Bytes),
-                  provider: 'elevenlabs_fal',
-                  voice: profile.elevenLabsVoice,
-                  sentences: aligned.sentences,
-                  words: aligned.words,
-                },
-                preSynthesizedScenes: [],
-                musicMood: profile.musicMood,
-                voiceProvider: `elevenlabs_fal:${profile.elevenLabsVoice}`,
-                nativeEdgeVoice: profile.nativeEdgeVoice,
-              };
+      if (audioUrl && String(audioUrl).startsWith('https://')) {
+        const mp3Res = await fetch(audioUrl);
+        if (mp3Res.ok) {
+          const mp3Bytes = new Uint8Array(await mp3Res.arrayBuffer());
+          if (mp3Bytes.byteLength > 4000) {
+            let whisperWords: Array<{ text: string; start: number; end: number }> = [];
+            let whisperDur = 0;
+            if (groqKey) {
+              try {
+                const fd = new FormData();
+                fd.append('file', new Blob([mp3Bytes], { type: 'audio/mpeg' }), 'reel_voice.mp3');
+                fd.append('model', 'whisper-large-v3-turbo');
+                fd.append('language', 'es');
+                fd.append('response_format', 'verbose_json');
+                fd.append('timestamp_granularities[]', 'word');
+                const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${groqKey}` },
+                  body: fd,
+                });
+                if (wRes.ok) {
+                  const wData = await wRes.json();
+                  whisperDur = Number(wData?.duration) || 0;
+                  if (Array.isArray(wData?.words) && wData.words.length > 0) {
+                    whisperWords = wData.words
+                      .map((w: any) => ({
+                        text: String(w.word || '').trim(),
+                        start: Number(w.start) || 0,
+                        end: Number(w.end) || 0,
+                      }))
+                      .filter((w: any) => w.text.length > 0);
+                  }
+                }
+              } catch (wErr: any) {
+                console.warn('[creative-agent-engine] Groq continuous align warning:', wErr?.message || wErr);
+              }
             }
+
+            const aligned = alignScenesToContinuousWords(cleanScenes, whisperWords, whisperDur);
+            return {
+              continuousVoice: {
+                audio_b64: uint8ToBase64(mp3Bytes),
+                provider: 'elevenlabs_fal',
+                voice: usedVoice,
+                sentences: aligned.sentences,
+                words: aligned.words,
+              },
+              preSynthesizedScenes: [],
+              musicMood: profile.musicMood,
+              voiceProvider: `elevenlabs_fal:${usedVoice}`,
+              nativeEdgeVoice: profile.nativeEdgeVoice,
+            };
           }
         }
-      } else {
-        console.warn('[creative-agent-engine] fal ElevenLabs status:', falRes.status, (await falRes.text().catch(() => '')).slice(0, 140));
       }
     } catch (e: any) {
       console.warn('[creative-agent-engine] fal ElevenLabs error:', e?.message || e);
     }
   }
 
-  // Tier 2 (Zero-gringo Native Latin American Spanish Backup): Cloud Run native edge-tts (NEVER robotic OpenAI Spanish TTS)
+  // Graceful native Spanish backup if fal.ai is unavailable (NEVER robotic OpenAI Spanish TTS)
   return {
     continuousVoice: null,
     preSynthesizedScenes: [],
     musicMood: profile.musicMood,
-    voiceProvider: 'edge_tts_native',
+    voiceProvider: `edge_tts_fallback:${profile.nativeEdgeVoice}`,
     nativeEdgeVoice: profile.nativeEdgeVoice,
   };
 }
@@ -1371,8 +1406,21 @@ Deno.serve(async (req) => {
 
     const costSpec = CREATIVE_CREDIT_COSTS[format];
     const workerUrlPrecheck = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
-    // Fair Phase-1 credit charge: while Phase-2 Remotion video worker isn't attached yet, Reel 9:16 charges 2 cr. (cover + script) instead of 10 cr.
-    const effectiveCredits = format === 'reel_9_16' && !workerUrlPrecheck ? 2 : costSpec.credits;
+    const requestedVoiceEngine: ReelVoiceEngine =
+      body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
+    const requestedVoiceId = typeof body.voice_id === 'string' ? body.voice_id.trim() : '';
+    const requestedMusicMood = typeof body.music_mood === 'string' ? body.music_mood.trim() : 'auto';
+    const requestedReelStyle =
+      typeof body.reel_style === 'string' &&
+      ['executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
+        ? body.reel_style
+        : 'executive_focus_reel';
+
+    // Exact credit charge: 10 cr. for FREE Edge-TTS Reel (Rodrigo/Jorge/Gonzalo/Andrés/Dalia), 14 cr. (+4 tokens) for Premium ElevenLabs Reel!
+    const effectiveCredits = resolveEffectiveJobCredits(format, {
+      workerConfigured: Boolean(workerUrlPrecheck),
+      voiceEngine: requestedVoiceEngine,
+    });
     const actionType = format === 'brief_copy' ? 'radar_brief' : format;
 
     // 0) Global Super-Admin Cloud Budget Hard Stop BEFORE spending a single cent on Cloud Run
@@ -1528,7 +1576,10 @@ Deno.serve(async (req) => {
               adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath),
               synthesizeCommercialReelVoiceScenes({
                 scenes: rawScenes,
+                voiceEngine: requestedVoiceEngine,
                 voiceLocale: brandKit.voice_locale || brief?.reel_script?.voice_locale,
+                explicitVoiceId: requestedVoiceId || undefined,
+                explicitMusicMood: requestedMusicMood,
                 topic,
                 brandName: brandKit.name || 'Arias CRM',
                 tagline: brandKit.tagline || '',
@@ -1538,8 +1589,7 @@ Deno.serve(async (req) => {
             const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
             const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
 
-            const reelStyle =
-              requestedVisualStyle === 'editorial_pro' ? 'executive_tablet_reel' : 'glass_cards_reel';
+            const reelStyle = requestedReelStyle;
 
             const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
               method: 'POST',

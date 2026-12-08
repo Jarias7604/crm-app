@@ -2,6 +2,20 @@
 // Shared between Edge Function runtime (Deno) and automated regression tests (Node).
 
 export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel_9_16';
+export type ReelVoiceEngine = 'edge_tts' | 'elevenlabs';
+export type ReelVisualStyle = 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+export const REEL_ELEVENLABS_EXTRA_CREDITS = 4;
+
+export function resolveEffectiveJobCredits(
+  format: CreativeFormat,
+  opts?: { workerConfigured?: boolean; voiceEngine?: ReelVoiceEngine },
+): number {
+  const base = CREATIVE_CREDIT_COSTS[format]?.credits ?? 2;
+  if (format !== 'reel_9_16') return base;
+  if (opts?.workerConfigured === false) return 2;
+  return base + (opts?.voiceEngine === 'elevenlabs' ? REEL_ELEVENLABS_EXTRA_CREDITS : 0);
+}
 export type CreativePermissionKey =
   | 'creative_agent.view'
   | 'creative_agent.generate'
@@ -1003,59 +1017,91 @@ export function buildDynamicPortraitPrompt(params: {
 
 export interface CommercialVoiceProfile {
   openaiVoice: 'ash' | 'onyx' | 'echo' | 'coral' | 'nova';
-  elevenLabsVoice: 'Brian' | 'Chris' | 'Roger' | 'Aria' | 'Laura';
+  elevenLabsVoice: string;
+  elevenLabsFallbackPreset: 'Roger' | 'Brian' | 'Chris' | 'Aria' | 'Laura';
+  elevenLabsLabel: string;
+  isFemale: boolean;
   nativeEdgeVoice: 'es-MX-JorgeNeural' | 'es-CO-GonzaloNeural' | 'es-SV-RodrigoNeural' | 'es-GT-AndresNeural' | 'es-MX-DaliaNeural';
   instructions: string;
   musicMood: 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
   speed: number;
 }
 
+// Verified Native Latin American Spanish ElevenLabs Voice IDs (zero English accent!)
+export const NATIVE_LATAM_ELEVENLABS_VOICES: Record<string, { id: string; label: string; preset: 'Roger' | 'Brian' | 'Chris' | 'Aria' | 'Laura'; isFemale: boolean }> = {
+  fernando_latam: { id: 'dlGxemPxFMTY7iXagmOj', label: 'Fernando Martínez (LATAM Persuasivo Pro)', preset: 'Roger', isFemale: false },
+  enrique_mx:     { id: 'iDEmt5MnqUotdwCIVplo', label: 'Enrique Mondragón (México Comercial Dinámico)', preset: 'Chris', isFemale: false },
+  alberto_latam:  { id: 'l1zE9xgNpUTaQCZzpNJa', label: 'Alberto Rodríguez (LATAM Ejecutivo Grave)', preset: 'Brian', isFemale: false },
+  cristina_latam: { id: 'ODO4sbmD3pTjhgRVVRP6', label: 'Cristina Campos (LATAM Cálida Cercana)', preset: 'Aria', isFemale: true },
+  lina_co:        { id: 'VmejBeYhbrcTPwDniox7', label: 'Lina (Colombia Fresca Comercial)', preset: 'Laura', isFemale: true },
+};
+
 export function resolveCommercialVoiceProfile(params: {
   voiceLocale?: string | null;
+  explicitVoiceId?: string | null;
+  explicitMusicMood?: string | null;
   topic?: string;
   brandName?: string;
   tagline?: string;
   tone?: string;
 }): CommercialVoiceProfile {
-  const loc = String(params.voiceLocale || 'es-GT-AndresNeural').toLowerCase();
+  const explicit = String(params.explicitVoiceId || '').trim();
+  const loc = (explicit || String(params.voiceLocale || 'es-SV-RodrigoNeural')).toLowerCase();
   const hay = `${params.topic || ''} ${params.brandName || ''} ${params.tagline || ''}`.toLowerCase();
   const isChurchOrCommunity = /iglesia|iclesia|church|pastor|ministerio|comunidad|culto|diezmo|fe|familia/.test(hay);
   const isHealthOrEdu = /clinic|medic|doctor|dental|dentist|farmacia|salud|escuela|academ|educac/.test(hay);
   const isRetailOrFood = /tienda|restaur|cafe|café|cocina|comida|boutique|panader|reposter/.test(hay);
 
   let openaiVoice: CommercialVoiceProfile['openaiVoice'] = 'ash';
-  let elevenLabsVoice: CommercialVoiceProfile['elevenLabsVoice'] = 'Brian';
-  let nativeEdgeVoice: CommercialVoiceProfile['nativeEdgeVoice'] = 'es-MX-JorgeNeural';
+  let elKey: keyof typeof NATIVE_LATAM_ELEVENLABS_VOICES = 'fernando_latam';
+  let nativeEdgeVoice: CommercialVoiceProfile['nativeEdgeVoice'] = 'es-SV-RodrigoNeural';
 
-  if (loc.includes('marta') || loc.includes('lorena') || loc.includes('coral')) {
+  if (NATIVE_LATAM_ELEVENLABS_VOICES[explicit]) {
+    elKey = explicit as keyof typeof NATIVE_LATAM_ELEVENLABS_VOICES;
+    nativeEdgeVoice = NATIVE_LATAM_ELEVENLABS_VOICES[elKey].isFemale ? 'es-MX-DaliaNeural' : 'es-SV-RodrigoNeural';
+    openaiVoice = NATIVE_LATAM_ELEVENLABS_VOICES[elKey].isFemale ? 'coral' : 'ash';
+  } else if (loc.includes('marta') || loc.includes('lorena') || loc.includes('cristina') || loc.includes('coral')) {
     openaiVoice = 'coral';
-    elevenLabsVoice = 'Aria';
+    elKey = 'cristina_latam';
     nativeEdgeVoice = 'es-MX-DaliaNeural';
-  } else if (loc.includes('dalia') || loc.includes('paloma') || loc.includes('ava') || loc.includes('nova')) {
+  } else if (loc.includes('dalia') || loc.includes('paloma') || loc.includes('lina') || loc.includes('ava') || loc.includes('nova')) {
     openaiVoice = 'nova';
-    elevenLabsVoice = 'Laura';
+    elKey = 'lina_co';
     nativeEdgeVoice = 'es-MX-DaliaNeural';
-  } else if (loc.includes('jorge') || loc.includes('onyx')) {
+  } else if (loc.includes('gonzalo') || loc.includes('alberto')) {
     openaiVoice = 'onyx';
-    elevenLabsVoice = 'Roger';
+    elKey = 'alberto_latam';
     nativeEdgeVoice = 'es-CO-GonzaloNeural';
-  } else if (loc.includes('rodrigo') || loc.includes('echo')) {
+  } else if (loc.includes('jorge') || loc.includes('enrique') || loc.includes('onyx')) {
+    openaiVoice = 'onyx';
+    elKey = 'enrique_mx';
+    nativeEdgeVoice = 'es-MX-JorgeNeural';
+  } else if (loc.includes('rodrigo') || loc.includes('fernando') || loc.includes('echo')) {
     openaiVoice = 'echo';
-    elevenLabsVoice = 'Chris';
+    elKey = 'fernando_latam';
     nativeEdgeVoice = 'es-SV-RodrigoNeural';
+  } else if (loc.includes('andres')) {
+    openaiVoice = 'ash';
+    elKey = 'fernando_latam';
+    nativeEdgeVoice = 'es-GT-AndresNeural';
   } else {
     openaiVoice = 'ash';
-    elevenLabsVoice = 'Brian';
-    nativeEdgeVoice = 'es-MX-JorgeNeural';
+    elKey = 'fernando_latam';
+    nativeEdgeVoice = 'es-SV-RodrigoNeural';
   }
 
-  const musicMood: CommercialVoiceProfile['musicMood'] = isChurchOrCommunity
-    ? 'warm_inspiring'
-    : isHealthOrEdu
-      ? 'clean_piano'
-      : isRetailOrFood
-        ? 'upbeat_acoustic'
-        : 'corporate_pop';
+  const elSpec = NATIVE_LATAM_ELEVENLABS_VOICES[elKey];
+  const explicitMood = String(params.explicitMusicMood || '').trim().toLowerCase();
+  const validMoods = ['corporate_pop', 'upbeat_acoustic', 'warm_inspiring', 'clean_piano'];
+  const musicMood: CommercialVoiceProfile['musicMood'] = validMoods.includes(explicitMood)
+    ? (explicitMood as CommercialVoiceProfile['musicMood'])
+    : isChurchOrCommunity
+      ? 'warm_inspiring'
+      : isHealthOrEdu
+        ? 'clean_piano'
+        : isRetailOrFood
+          ? 'upbeat_acoustic'
+          : 'corporate_pop';
 
   const deliveryStyle = isChurchOrCommunity
     ? 'Voz cálida, inspiradora, cercana y esperanzadora con sonrisa genuina, ideal para comunidad y ministerio moderno.'
@@ -1069,7 +1115,10 @@ export function resolveCommercialVoiceProfile(params: {
 
   return {
     openaiVoice,
-    elevenLabsVoice,
+    elevenLabsVoice: elSpec.id,
+    elevenLabsFallbackPreset: elSpec.preset,
+    elevenLabsLabel: elSpec.label,
+    isFemale: elSpec.isFemale,
     nativeEdgeVoice,
     instructions,
     musicMood,

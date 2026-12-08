@@ -20,7 +20,7 @@ const DEFAULT_PROPS: ReelCompositionProps = {
   keywords: ['control', 'ventas', 'inventario', 'ERP', 'DTE'],
   photoDataUrls: [],
   videoClipUrls: [],
-  reelStyle: 'glass_cards_reel',
+  reelStyle: 'executive_focus_reel',
   timings: {
     voice: 'es-GT-AndresNeural',
     offset: 0.25,

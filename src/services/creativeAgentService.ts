@@ -323,6 +323,10 @@ export const creativeAgentService = {
     customPhotoUrl?: string | null;
     generateAiBackground?: boolean;
     visualStyle?: string;
+    voiceEngine?: 'edge_tts' | 'elevenlabs';
+    voiceId?: string;
+    reelStyle?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+    musicMood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
     triggerSource?: 'manual' | 'meta_recommendation' | 'planning_gap' | 'autopilot';
     sourceRecommendationKey?: string | null;
     sourceCampaignId?: string | null;
@@ -339,6 +343,10 @@ export const creativeAgentService = {
       custom_photo_url: params.customPhotoUrl || null,
       generate_ai_background: params.generateAiBackground !== false,
       visual_style: params.visualStyle || 'bright_wave',
+      voice_engine: params.voiceEngine || 'edge_tts',
+      voice_id: params.voiceId || '',
+      reel_style: params.reelStyle || 'executive_focus_reel',
+      music_mood: params.musicMood || 'auto',
       trigger_source: params.triggerSource || 'manual',
       source_recommendation_key: params.sourceRecommendationKey || null,
       source_campaign_id: params.sourceCampaignId || null,

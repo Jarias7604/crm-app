@@ -118,6 +118,11 @@ export default function CreativeAgent() {
   const [extraNotes, setExtraNotes] = useState('');
   const [selectedStockPhoto, setSelectedStockPhoto] = useState<string>('');
   const [visualStyle, setVisualStyle] = useState<CreativeVisualStyle>('auto');
+  const [reelVoiceEngine, setReelVoiceEngine] = useState<'edge_tts' | 'elevenlabs'>('edge_tts');
+  const [reelEdgeVoice, setReelEdgeVoice] = useState<string>('es-SV-RodrigoNeural');
+  const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('fernando_latam');
+  const [reelStyle, setReelStyle] = useState<'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
+  const [reelMusicMood, setReelMusicMood] = useState<'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano'>('auto');
   const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
   // True multi-tenant SaaS default: generate a 100% unique AI human portrait on every click!
@@ -256,6 +261,10 @@ export default function CreativeAgent() {
         customPhotoUrl: selectedStockPhoto || null,
         generateAiBackground: !selectedStockPhoto && generateAiBg,
         visualStyle: resolvedStyleForRun,
+        voiceEngine: format === 'reel_9_16' ? reelVoiceEngine : 'edge_tts',
+        voiceId: format === 'reel_9_16' ? (reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice) : undefined,
+        reelStyle: format === 'reel_9_16' ? reelStyle : undefined,
+        musicMood: format === 'reel_9_16' ? reelMusicMood : undefined,
         triggerSource: sourceRec
           ? sourceRec.source === 'planning_gap'
             ? 'planning_gap'
@@ -489,8 +498,11 @@ export default function CreativeAgent() {
   const activePreviewUrl = previewUrls[safeSlideIdx] || '';
   const isVideoAsset = /\.(mp4|mov|webm)(\?|$)/i.test(activePreviewUrl);
 
-  const effectiveCreditCost = (fmt: CreativeFormat) =>
-    fmt === 'reel_9_16' && !overview.worker_configured ? 2 : overview.credit_costs[fmt].credits;
+  const effectiveCreditCost = (fmt: CreativeFormat) => {
+    if (fmt !== 'reel_9_16') return overview.credit_costs[fmt].credits;
+    if (!overview.worker_configured) return 2;
+    return overview.credit_costs[fmt].credits + (reelVoiceEngine === 'elevenlabs' ? 4 : 0);
+  };
 
   return (
     <div className="min-h-screen bg-[#F6F7FC] pb-12" data-testid="creative-agent-page">
@@ -1137,7 +1149,7 @@ export default function CreativeAgent() {
                         <SecurityHelpTip
                           align="left"
                           title="4 estilos comerciales que rotan solos"
-                          text="En modo Auto (Variado) cada arte cambia de composición (Retrato Cine con cinta 3D, Comercial + Ola, Tarjetas Cristal o Corporativo) y le indica a la IA en qué lado encuadrar a la persona para un acabado de agencia."
+                          text="En modo Auto (Variado) cada arte cambia de composición (Retrato Cine con cinta 3D, Comercial + Ola, Tarjetas Cristal o Editorial Dark Pro) y encuadra a la persona para un acabado real de agencia."
                         />
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -1159,6 +1171,135 @@ export default function CreativeAgent() {
                             </button>
                           );
                         })}
+                      </div>
+                    </div>
+                  )}
+
+                  {format === 'reel_9_16' && (
+                    <div className="space-y-3 pt-1">
+                      {/* 5. Dual Voice Engine Switcher (Free Edge-TTS 10 cr. vs Premium ElevenLabs 14 cr. / +4 tokens) */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-xs font-bold text-[#032D60]">5. Motor de voz y locutor (Reels)</label>
+                          <SecurityHelpTip
+                            align="left"
+                            title="Elige voz gratis incluida o ElevenLabs Pro con tokens"
+                            text="Edge-TTS Neural (Rodrigo, Jorge, Gonzalo, Andrés, Dalia) no tiene costo externo y consume 10 créditos. ElevenLabs Pro usa locutores comerciales nativos de Latinoamérica y consume +4 tokens (14 cr. en total)."
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setReelVoiceEngine('edge_tts')}
+                            className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                              reelVoiceEngine === 'edge_tts'
+                                ? 'border-[#0176D3] bg-[#EEF5FC]/80 ring-1 ring-[#0176D3]/25'
+                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-bold text-[#032D60]">Edge-TTS Neural</span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
+                                Gratis · 10 cr.
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                              Rodrigo (SV), Jorge (MX), Gonzalo (CO), Andrés y Dalia ($0 externo).
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReelVoiceEngine('elevenlabs')}
+                            className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                              reelVoiceEngine === 'elevenlabs'
+                                ? 'border-violet-600 bg-violet-50/80 ring-1 ring-violet-600/25'
+                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-bold text-[#032D60]">ElevenLabs Pro</span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9.5px] font-extrabold">
+                                +4 cr. · 14 cr.
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                              Locutores comerciales nativos LATAM en toma continua de estudio.
+                            </p>
+                          </button>
+                        </div>
+
+                        {reelVoiceEngine === 'edge_tts' ? (
+                          <select
+                            value={reelEdgeVoice}
+                            onChange={(e) => setReelEdgeVoice(e.target.value)}
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                          >
+                            <option value="es-SV-RodrigoNeural">Rodrigo — El Salvador (Comercial Natural · Gratis)</option>
+                            <option value="es-MX-JorgeNeural">Jorge — México (Locutor Dinámico · Gratis)</option>
+                            <option value="es-CO-GonzaloNeural">Gonzalo — Colombia (Claro Ejecutivo · Gratis)</option>
+                            <option value="es-GT-AndresNeural">Andrés — Guatemala (Cálido Cercano · Gratis)</option>
+                            <option value="es-MX-DaliaNeural">Dalia — México (Femenina Comercial · Gratis)</option>
+                          </select>
+                        ) : (
+                          <select
+                            value={reelElevenLabsVoice}
+                            onChange={(e) => setReelElevenLabsVoice(e.target.value)}
+                            className="w-full h-9 px-3 rounded-xl border border-violet-300 bg-violet-50/40 text-xs font-semibold text-slate-900"
+                          >
+                            <option value="fernando_latam">Fernando Martínez — LATAM Persuasivo Pro (ElevenLabs · +4 cr.)</option>
+                            <option value="enrique_mx">Enrique Mondragón — México Comercial Dinámico (ElevenLabs · +4 cr.)</option>
+                            <option value="alberto_latam">Alberto Rodríguez — LATAM Ejecutivo Grave (ElevenLabs · +4 cr.)</option>
+                            <option value="cristina_latam">Cristina Campos — LATAM Femenina Cálida (ElevenLabs · +4 cr.)</option>
+                            <option value="lina_co">Lina — Colombia Femenina Fresca Comercial (ElevenLabs · +4 cr.)</option>
+                          </select>
+                        )}
+                      </div>
+
+                      {/* 6. Reel Style (Zoom + Focus Callouts vs Glass Cards vs Cinema KPI) + Commercial Music */}
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-[#032D60]">6. Estilo de Reel y música comercial</label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            { id: 'executive_focus_reel' as const, label: 'Comercial Pro (Zoom + Enfoque + Karaoke)' },
+                            { id: 'glass_cards_reel' as const, label: 'Tarjetas Cristal Agencia' },
+                            { id: 'cinema_kpi_reel' as const, label: 'Impacto Cine + KPIs' },
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setReelStyle(st.id)}
+                              className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition ${
+                                reelStyle === st.id
+                                  ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/25'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {[
+                            { id: 'auto' as const, label: 'Música: Auto' },
+                            { id: 'corporate_pop' as const, label: 'Pop Corporativo' },
+                            { id: 'upbeat_acoustic' as const, label: 'Acústico' },
+                            { id: 'warm_inspiring' as const, label: 'Inspirador' },
+                            { id: 'clean_piano' as const, label: 'Piano Pro' },
+                          ].map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setReelMusicMood(m.id)}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition ${
+                                reelMusicMood === m.id
+                                  ? 'border-slate-800 bg-slate-900 text-white'
+                                  : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:border-slate-300'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}

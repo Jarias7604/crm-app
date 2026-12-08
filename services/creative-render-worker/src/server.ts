@@ -454,7 +454,10 @@ export async function renderReelJob(body: any): Promise<{
     keywords,
     photoDataUrls,
     videoClipUrls,
-    reelStyle: body.reel_style === 'executive_tablet_reel' ? 'executive_tablet_reel' : 'glass_cards_reel',
+    reelStyle:
+      body.reel_style === 'glass_cards_reel' || body.reel_style === 'cinema_kpi_reel' || body.reel_style === 'executive_tablet_reel'
+        ? body.reel_style
+        : 'executive_focus_reel',
     timings,
   };
 
@@ -566,10 +569,11 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '2.5.0',
+    version: '3.0.0',
     moving_video_engine: true,
     commercial_audio_engine: true,
     elevenlabs_continuous_engine: true,
+    focus_callout_engine: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
 });

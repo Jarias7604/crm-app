@@ -45,6 +45,6 @@ export interface ReelCompositionProps {
   keywords: string[];
   photoDataUrls: string[];
   videoClipUrls?: string[];
-  reelStyle?: 'glass_cards_reel' | 'executive_tablet_reel';
+  reelStyle?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel' | 'executive_tablet_reel';
   timings: NarrationTimings;
 }

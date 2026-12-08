@@ -181,21 +181,116 @@ const AnimatedTablet3D: React.FC<{
         : { label: 'Cumplimiento', val: '99.2%', delta: 'Al día' };
   const bars = [0.42, 0.56, 0.50, 0.72, 0.64, 0.85, 0.96];
 
+  // Dynamic 3-phase Focus Spotlight + Zoom + Animated Pointer Arrow pointing straight at the spoken area!
+  const phaseLen = Math.max(24, Math.floor(durationFrames / 3));
+  const focusPhase = Math.min(2, Math.floor(localFrame / phaseLen));
+  const phaseLocal = localFrame - focusPhase * phaseLen;
+  const focusPop = spring({ frame: Math.max(0, phaseLocal), fps, config: { damping: 12, stiffness: 165 } });
+  const pulseGlow = 0.75 + Math.sin(localFrame / 4.5) * 0.25;
+
+  // Dynamic camera pan & zoom slightly toward the active focused area on the dashboard
+  const zoomTarget = focusPhase === 0 ? { x: 18, y: 14 } : focusPhase === 1 ? { x: -24, y: 14 } : { x: 0, y: -18 };
+  const zoomScale = 1.0 + 0.055 * focusPop;
+
+  const focusBadges = isChurch
+    ? ['● EN VIVO · +14% Miembros', '✓ 96.2% Asistencia activa', '↗ Crecimiento ministerial']
+    : isHealth
+      ? ['● EN VIVO · 98.5% Citas', '✓ Atención 4.9 ★ verificada', '↗ Agenda optimizada']
+      : isErp
+        ? ['● EN VIVO · Ventas +18%', '✓ Stock exacto 99.4% · DTE', '↗ Crecimiento real hoy']
+        : ['● EN VIVO · +34% Resultados', '✓ 99.2% Cumplimiento', '↗ Crecimiento continuo'];
+
+  const activeCalloutText = focusBadges[focusPhase] || focusBadges[0];
+  const calloutPos =
+    focusPhase === 0
+      ? { left: 252, top: -72, arrowPath: 'M 218 66 Q 238 118, 224 156', arrowTip: 'M 212 142 L 224 159 L 238 144' }
+      : focusPhase === 1
+        ? { left: 536, top: -72, arrowPath: 'M 176 66 Q 192 118, 178 156', arrowTip: 'M 164 142 L 178 159 L 192 144' }
+        : { left: 446, top: 242, arrowPath: 'M 192 66 Q 222 108, 248 134', arrowTip: 'M 230 135 L 252 137 L 244 116' };
+
   return (
     <div
       style={{
         position: 'absolute',
-        left: 88,
-        right: 88,
+        left: 82,
+        right: 82,
         top,
         opacity: op,
-        transform: `translateY(${(1 - enter) * 80 + floatY}px) scale(${0.92 + 0.08 * enter}) rotate(-1.6deg)`,
+        transform: `translateY(${(1 - enter) * 80 + floatY}px) translate(${zoomTarget.x * focusPop}px, ${zoomTarget.y * focusPop}px) scale(${(0.92 + 0.08 * enter) * zoomScale}) rotate(-1.2deg)`,
         borderRadius: 34,
         background: '#181C24',
         padding: 16,
-        boxShadow: '0 36px 80px rgba(10, 14, 24, 0.52)',
+        boxShadow: '0 36px 80px rgba(10, 14, 24, 0.56)',
       }}
     >
+      {/* Floating Animated Focus Callout Pill + Curved SVG Pointer Arrow pointing at the exact highlighted area */}
+      <div
+        style={{
+          position: 'absolute',
+          left: calloutPos.left,
+          top: calloutPos.top,
+          zIndex: 25,
+          opacity: clamp01(focusPop),
+          transform: `scale(${0.82 + 0.18 * focusPop}) translateY(${(1 - focusPop) * -18}px)`,
+          pointerEvents: 'none',
+        }}
+      >
+        <div
+          style={{
+            background: brand.primary_color,
+            color: '#FFFFFF',
+            borderRadius: 999,
+            padding: '13px 26px',
+            fontSize: 23,
+            fontWeight: 800,
+            letterSpacing: -0.2,
+            border: '3px solid rgba(255,255,255,0.92)',
+            boxShadow: `0 14px 36px ${brand.primary_color}CC, 0 8px 20px rgba(0,0,0,0.42)`,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {activeCalloutText}
+        </div>
+        <svg
+          width="280"
+          height="168"
+          viewBox="0 0 280 168"
+          style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}
+        >
+          <path
+            d={calloutPos.arrowPath}
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="9"
+            strokeLinecap="round"
+            opacity="0.95"
+          />
+          <path
+            d={calloutPos.arrowPath}
+            fill="none"
+            stroke={brand.primary_color}
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <path
+            d={calloutPos.arrowTip}
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={calloutPos.arrowTip}
+            fill="none"
+            stroke={brand.primary_color}
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+
       <div
         style={{
           borderRadius: 22,
@@ -206,7 +301,7 @@ const AnimatedTablet3D: React.FC<{
           fontFamily: FONT,
         }}
       >
-        {/* Dark Sidebar */}
+        {/* Dark Sidebar with active highlight tracking current spoken focus */}
         <div
           style={{
             width: 226,
@@ -222,7 +317,7 @@ const AnimatedTablet3D: React.FC<{
           </div>
           <div
             style={{
-              background: brand.primary_color,
+              background: focusPhase === 2 ? brand.primary_color : 'rgba(255,255,255,0.08)',
               color: '#FFFFFF',
               borderRadius: 10,
               padding: '10px 14px',
@@ -232,11 +327,24 @@ const AnimatedTablet3D: React.FC<{
           >
             Panel en vivo
           </div>
-          {sidebarItems.map((lbl) => (
-            <div key={lbl} style={{ color: '#94A3B8', fontSize: 15, fontWeight: 600, padding: '6px 14px' }}>
-              {lbl}
-            </div>
-          ))}
+          {sidebarItems.map((lbl, sIdx) => {
+            const isHighlighted = (focusPhase === 0 && sIdx === 0) || (focusPhase === 1 && sIdx === 1);
+            return (
+              <div
+                key={lbl}
+                style={{
+                  background: isHighlighted ? brand.primary_color : 'transparent',
+                  color: isHighlighted ? '#FFFFFF' : '#94A3B8',
+                  borderRadius: 10,
+                  fontSize: 15,
+                  fontWeight: isHighlighted ? 800 : 600,
+                  padding: '8px 14px',
+                }}
+              >
+                {lbl}
+              </div>
+            );
+          })}
         </div>
 
         {/* Main Content */}
@@ -261,42 +369,47 @@ const AnimatedTablet3D: React.FC<{
             <div
               style={{
                 flex: 1,
-                background: '#FFFFFF',
+                background: focusPhase === 0 ? '#FFF5F6' : '#FFFFFF',
                 borderRadius: 16,
-                border: '1.5px solid #E2E8F0',
+                border: focusPhase === 0 ? `3.5px solid ${brand.primary_color}` : '1.5px solid #E2E8F0',
+                boxShadow: focusPhase === 0 ? `0 0 ${Math.round(28 * pulseGlow)}px ${brand.primary_color}88` : 'none',
+                transform: focusPhase === 0 ? `scale(${1 + 0.045 * focusPop})` : 'scale(1)',
                 padding: '16px 18px',
               }}
             >
-              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>{kpi1.label}</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: focusPhase === 0 ? brand.primary_color : '#64748B' }}>{kpi1.label}</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
-                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>{kpi1.val}</span>
-                <span style={{ fontSize: 16, fontWeight: 800, color: brand.primary_color }}>{kpi1.delta}</span>
+                <span style={{ fontSize: 32, fontWeight: 800, color: '#0F172A' }}>{kpi1.val}</span>
+                <span style={{ fontSize: 17, fontWeight: 800, color: brand.primary_color }}>{kpi1.delta}</span>
               </div>
             </div>
             <div
               style={{
                 flex: 1,
-                background: '#FFFFFF',
+                background: focusPhase === 1 ? '#FFF5F6' : '#FFFFFF',
                 borderRadius: 16,
-                border: '1.5px solid #E2E8F0',
+                border: focusPhase === 1 ? `3.5px solid ${brand.primary_color}` : '1.5px solid #E2E8F0',
+                boxShadow: focusPhase === 1 ? `0 0 ${Math.round(28 * pulseGlow)}px ${brand.primary_color}88` : 'none',
+                transform: focusPhase === 1 ? `scale(${1 + 0.045 * focusPop})` : 'scale(1)',
                 padding: '16px 18px',
               }}
             >
-              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>{kpi2.label}</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: focusPhase === 1 ? brand.primary_color : '#64748B' }}>{kpi2.label}</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
-                <span style={{ fontSize: 30, fontWeight: 800, color: '#0F172A' }}>{kpi2.val}</span>
-                <span style={{ fontSize: 16, fontWeight: 800, color: '#059669' }}>{kpi2.delta}</span>
+                <span style={{ fontSize: 32, fontWeight: 800, color: '#0F172A' }}>{kpi2.val}</span>
+                <span style={{ fontSize: 17, fontWeight: 800, color: '#059669' }}>{kpi2.delta}</span>
               </div>
             </div>
           </div>
 
-          {/* Animated Bar Chart */}
+          {/* Animated Bar Chart with glowing Focus Ring on Phase 2 */}
           <div
             style={{
               flex: 1,
-              background: '#FFFFFF',
+              background: focusPhase === 2 ? '#FFF5F6' : '#FFFFFF',
               borderRadius: 16,
-              border: '1.5px solid #E2E8F0',
+              border: focusPhase === 2 ? `3.5px solid ${brand.primary_color}` : '1.5px solid #E2E8F0',
+              boxShadow: focusPhase === 2 ? `0 0 ${Math.round(28 * pulseGlow)}px ${brand.primary_color}88` : 'none',
               padding: '20px 22px',
               display: 'flex',
               alignItems: 'flex-end',
@@ -808,9 +921,226 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   );
 };
 
+const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
+  brand,
+  kicker,
+  headline,
+  bullets,
+  cta,
+  keywords,
+  photoDataUrls,
+  videoClipUrls,
+  timings,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const primary = brand.primary_color || '#A71929';
+  const secondary = brand.secondary_color || '#24070B';
+  const darkBgAccent = liftAccentForDarkVideo(primary);
+  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  const off = timings.offset ?? 0.22;
+  const sents = timings.sentences || [];
+  const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
+  const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
+
+  let punch = 0;
+  for (const w of timings.words || []) {
+    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
+    const atF = Math.round((w.start + off) * fps) - 2;
+    const d = frame - atF;
+    if (d >= 0 && d < 18) {
+      punch += Math.sin((Math.min(d, 5) / 5) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 5) / 6);
+    }
+  }
+  punch = Math.min(punch, 0.9);
+
+  const sceneSegments = sents.length > 0
+    ? sents.map((s, idx) => {
+        const isFinalScene = sents.length > 1 && idx === sents.length - 1;
+        const pickedVideo = videos.length === 0 ? null : isFinalScene && videos.length >= 4 ? videos[videos.length - 1] : videos[idx % videos.length];
+        return {
+          idx,
+          text: s.text,
+          from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
+          to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : durationInFrames,
+          video: pickedVideo,
+          photo: photos[idx % photos.length],
+          zoomIn: idx % 2 === 0,
+        };
+      })
+    : [{ idx: 0, text: headline, from: 0, to: durationInFrames, video: videos[0] || null, photo: photos[0], zoomIn: true }];
+
+  const activeSegIdx = Math.max(
+    0,
+    sceneSegments.findIndex((seg, i) => frame >= seg.from && (i === sceneSegments.length - 1 || frame < sceneSegments[i + 1].from)),
+  );
+  const activeSeg = sceneSegments[activeSegIdx] || sceneSegments[0];
+  const segLocal = Math.max(0, frame - activeSeg.from);
+  const enter = spring({ frame: segLocal, fps, config: { damping: 13, stiffness: 140 } });
+  const isLast = sceneSegments.length > 1 && activeSegIdx === sceneSegments.length - 1;
+  const isMid = activeSegIdx > 0 && !isLast;
+  const hasNativeWhiteLogo = Boolean(brand.logo_white_data_url);
+  const logoSrc = brand.logo_white_data_url || brand.logo_data_url;
+  const ctaPulse = 1 + Math.sin(segLocal / 7) * 0.025;
+  const activeBullet = bullets[(activeSegIdx - 1) % Math.max(1, bullets.length)] || bullets[0] || 'Resultados en tiempo real';
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.065})` }}>
+        {sceneSegments.map((seg, i) => {
+          const len = Math.max(15, seg.to - seg.from);
+          return (
+            <Sequence key={i} from={seg.from} durationInFrames={len}>
+              {seg.video ? <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} /> : <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />}
+            </Sequence>
+          );
+        })}
+        <AbsoluteFill
+          style={{
+            background: `linear-gradient(180deg, rgba(10,12,18,0.58) 0%, rgba(10,12,18,0) 22%, rgba(10,12,18,0) 56%, rgba(10,12,18,0.82) 100%)`,
+          }}
+        />
+      </AbsoluteFill>
+
+      <BrandRibbonSvg primary={primary} secondary={secondary} drift={Math.sin(frame / 36)} />
+
+      {/* Top-Left Pure-White Official Logo */}
+      <div style={{ position: 'absolute', left: 60, top: 88, pointerEvents: 'none' }}>
+        {logoSrc ? (
+          <Img
+            src={logoSrc}
+            style={{
+              height: 62,
+              maxWidth: 340,
+              objectFit: 'contain',
+              ...(hasNativeWhiteLogo ? {} : { filter: 'brightness(0) invert(1)' }),
+            }}
+          />
+        ) : (
+          <div style={{ fontSize: 38, fontWeight: 800, color: '#FFFFFF', letterSpacing: 2 }}>{cleanName.toUpperCase()}</div>
+        )}
+      </div>
+
+      {/* Animated Floating Focus Spotlight Badge with Pointing Arrow in Middle Scenes */}
+      {isMid && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 60,
+            top: 310 + (activeSegIdx % 2) * 140,
+            opacity: clamp01(enter),
+            transform: `translateX(${(1 - enter) * 80}px) scale(${0.9 + 0.1 * enter})`,
+            background: 'rgba(255,255,255,0.95)',
+            borderRadius: 28,
+            padding: '24px 32px',
+            borderLeft: `10px solid ${primary}`,
+            boxShadow: `0 24px 56px rgba(10,14,24,0.42), 0 0 28px ${primary}66`,
+            maxWidth: 660,
+          }}
+        >
+          <div style={{ fontSize: 20, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1 }}>
+            ● ENFOQUE CLAVE #{activeSegIdx}
+          </div>
+          <div style={{ fontSize: 38, fontWeight: 800, color: '#0F172A', lineHeight: 1.15, marginTop: 6 }}>
+            {activeBullet}
+          </div>
+        </div>
+      )}
+
+      {/* Lower-Third Bold Kinetic Typography or Glowing CTA */}
+      {!isLast ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: 64,
+            right: 84,
+            bottom: 320,
+            opacity: clamp01(enter),
+            transform: `translateY(${(1 - enter) * 32}px)`,
+          }}
+        >
+          <div
+            style={{
+              display: 'inline-block',
+              background: primary,
+              color: '#FFFFFF',
+              padding: '8px 22px',
+              borderRadius: 999,
+              fontSize: 22,
+              fontWeight: 800,
+              letterSpacing: 1,
+              textTransform: 'uppercase',
+              marginBottom: 18,
+            }}
+          >
+            {kicker.slice(0, 30)}
+          </div>
+          <div
+            style={{
+              fontSize: activeSeg.text.length > 48 ? 62 : 76,
+              fontWeight: 800,
+              lineHeight: 1.06,
+              letterSpacing: -1.8,
+              color: '#FFFFFF',
+              textShadow: '0 8px 30px rgba(0,0,0,0.72)',
+            }}
+          >
+            {activeSeg.text.split(' ').map((tok, i, arr) => (
+              <span key={i} style={{ color: i >= Math.max(1, arr.length - 2) ? darkBgAccent : '#FFFFFF', marginRight: '0.24em', display: 'inline-block' }}>
+                {tok}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            position: 'absolute',
+            left: 64,
+            right: 64,
+            bottom: 330,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            gap: 26,
+            opacity: clamp01(enter),
+            transform: `translateY(${(1 - enter) * 34}px)`,
+          }}
+        >
+          <div
+            style={{
+              background: `linear-gradient(180deg, ${primary} 0%, ${secondary} 100%)`,
+              border: '3px solid rgba(255,255,255,0.82)',
+              borderRadius: 999,
+              padding: '28px 42px 28px 56px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 24,
+              boxShadow: `0 0 46px ${primary}BB, 0 18px 44px rgba(0,0,0,0.44)`,
+              transform: `scale(${ctaPulse})`,
+            }}
+          >
+            <span style={{ fontSize: 44, fontWeight: 800, color: '#FFFFFF' }}>{cta.slice(0, 28)}</span>
+            <div style={{ width: 64, height: 64, borderRadius: 999, border: '3px solid #FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFFFFF', fontSize: 34, fontWeight: 800 }}>
+              →
+            </div>
+          </div>
+          <div style={{ fontSize: 52, fontWeight: 800, lineHeight: 1.12, color: '#FFFFFF', textShadow: '0 6px 26px rgba(0,0,0,0.76)', maxWidth: 880 }}>
+            {activeSeg.text.length <= 72 ? activeSeg.text : `${cleanName} · ${headline}`}
+          </div>
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
 export const CreativeReel916: React.FC<ReelCompositionProps> = (props) => {
-  if (props.reelStyle !== 'executive_tablet_reel') {
+  if (props.reelStyle === 'glass_cards_reel') {
     return <GlassCardsAgencyReel916 {...props} />;
+  }
+  if (props.reelStyle === 'cinema_kpi_reel') {
+    return <CinemaKpiReel916 {...props} />;
   }
   return <ExecutiveTabletReel916 {...props} />;
 };
@@ -1208,6 +1538,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
 }) => {
   const primary = brand.primary_color || '#A71929';
   const secondary = brand.secondary_color || '#24070B';
+  const darkBgAccent = liftAccentForDarkVideo(primary);
   const heroPhoto = photoDataUrls[0] || '';
 
   return (
@@ -1215,18 +1546,30 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
       {heroPhoto && (
         <Img
           src={heroPhoto}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 22%' }}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 20%' }}
         />
       )}
+      {/* Clear center portrait veil — ZERO tablet blocking the smiling face on Reel cover thumbnails! */}
       <AbsoluteFill
         style={{
-          background: `linear-gradient(180deg, ${secondary}CC 0%, ${secondary}70 34%, ${secondary}D9 70%, ${secondary}FA 100%)`,
+          background: `linear-gradient(180deg, rgba(12,8,14,0.58) 0%, rgba(12,8,14,0.02) 22%, rgba(12,8,14,0.06) 54%, rgba(12,6,12,0.82) 76%, rgba(10,4,10,0.97) 100%)`,
         }}
       />
       <BrandRibbonSvg primary={primary} secondary={secondary} />
       <BrandPill brand={brand} opacity={1} />
 
-      <div style={{ position: 'absolute', left: 68, right: 68, top: 280 }}>
+      <div
+        style={{
+          position: 'absolute',
+          left: 68,
+          right: 68,
+          bottom: 112,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          gap: 24,
+        }}
+      >
         <div
           style={{
             display: 'inline-block',
@@ -1238,79 +1581,45 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
             fontWeight: 800,
             letterSpacing: 1,
             textTransform: 'uppercase',
-            marginBottom: 24,
+            boxShadow: '0 10px 26px rgba(0,0,0,0.38)',
           }}
         >
-          {kicker.slice(0, 28)}
+          {kicker.slice(0, 30)}
         </div>
         <div
           style={{
-            fontSize: 82,
+            fontSize: 80,
             fontWeight: 800,
-            lineHeight: 1.06,
+            lineHeight: 1.05,
             letterSpacing: -2,
             color: '#FFFFFF',
             textTransform: 'uppercase',
-            textShadow: '0 8px 26px rgba(0,0,0,0.45)',
+            textShadow: '0 8px 30px rgba(0,0,0,0.65)',
           }}
         >
-          {hookOverlay[0] || headline}
+          <div>{hookOverlay[0] || headline}</div>
+          {hookOverlay[1] && <div style={{ color: darkBgAccent }}>{hookOverlay[1]}</div>}
         </div>
-        {hookOverlay[1] && (
-          <div
-            style={{
-              fontSize: 82,
-              fontWeight: 800,
-              lineHeight: 1.06,
-              letterSpacing: -2,
-              color: '#FCA5A5',
-              textTransform: 'uppercase',
-              textShadow: '0 8px 26px rgba(0,0,0,0.45)',
-            }}
-          >
-            {hookOverlay[1]}
-          </div>
-        )}
-      </div>
-
-      <AnimatedTablet3D
-        brand={brand}
-        localFrame={40}
-        fps={30}
-        durationFrames={900}
-        top={740}
-        contextText={`${headline} ${subheadline}`}
-      />
-
-      <div
-        style={{
-          position: 'absolute',
-          left: 72,
-          right: 72,
-          bottom: 100,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 28,
-          textAlign: 'center',
-        }}
-      >
-        <div style={{ fontSize: 32, fontWeight: 600, color: '#E2E8F0', lineHeight: 1.32 }}>{subheadline}</div>
+        <div style={{ fontSize: 32, fontWeight: 600, color: 'rgba(241,245,249,0.94)', lineHeight: 1.32, maxWidth: 920 }}>
+          {subheadline}
+        </div>
         <div
           style={{
-            background: primary,
+            marginTop: 8,
+            background: `linear-gradient(180deg, ${primary} 0%, ${secondary} 100%)`,
+            border: '3px solid rgba(255,255,255,0.82)',
             color: '#FFFFFF',
-            padding: '26px 68px',
+            padding: '26px 64px',
             borderRadius: 999,
             fontSize: 34,
             fontWeight: 800,
             textTransform: 'uppercase',
-            boxShadow: `0 18px 44px ${primary}77`,
+            boxShadow: `0 0 42px ${primary}AA, 0 18px 44px rgba(0,0,0,0.45)`,
           }}
         >
           {cta.slice(0, 28)} →
         </div>
-        <div style={{ fontSize: 20, fontWeight: 600, color: '#94A3B8' }}>
+        <div style={{ fontSize: 20, fontWeight: 600, color: 'rgba(203,213,225,0.72)' }}>
           Portada 9:16 HD · Imagen ilustrativa
         </div>
       </div>
