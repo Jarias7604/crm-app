@@ -79,3 +79,50 @@ test('UI Glossary translates exact CRM phrases, colon/asterisk variants, and dyn
   assert.equal(translateSpanishUiPhrase('Distribuidora San Miguel S.A.'), 'Distribuidora San Miguel S.A.');
   assert.equal(translateSpanishUiPhrase('maria@empresa.com'), 'maria@empresa.com');
 });
+
+test('UI Glossary handles ALL-CAPS headers, accents, leading emojis, split JSX parens, slash compounds, and short dates', () => {
+  // Companies (/admin/companies)
+  assert.equal(translateSpanishUiPhrase('ORGANIZACIÓN'), 'ORGANIZATION');
+  assert.equal(translateSpanishUiPhrase('SUSCRIPCIÓN'), 'SUBSCRIPTION');
+  assert.equal(translateSpanishUiPhrase(' organizaciones registradas'), ' registered organizations');
+  assert.equal(translateSpanishUiPhrase('+ Nueva empresa'), '+ New Company');
+
+  // Quotes (/cotizaciones)
+  assert.equal(translateSpanishUiPhrase('💰 Cotizaciones'), '💰 Quotes');
+  assert.equal(translateSpanishUiPhrase('TOTAL COTIZ.'), 'TOTAL QUOTES');
+  assert.equal(translateSpanishUiPhrase('ACEPTADAS'), 'ACCEPTED');
+  assert.equal(translateSpanishUiPhrase('VALOR PIPELINE'), 'PIPELINE VALUE');
+  assert.equal(translateSpanishUiPhrase('VALOR CERRADO'), 'CLOSED VALUE');
+  assert.equal(translateSpanishUiPhrase('PLAN / PRODUCTO'), 'PLAN / PRODUCT');
+  assert.equal(translateSpanishUiPhrase('VOLUMEN'), 'VOLUME');
+  assert.equal(translateSpanishUiPhrase('TOTAL ANUAL'), 'ANNUAL TOTAL');
+  assert.equal(translateSpanishUiPhrase('Período'), 'Period');
+  assert.equal(translateSpanishUiPhrase('Periodo'), 'Period');
+  assert.equal(translateSpanishUiPhrase('🌐 Todas las Estaciones ('), '🌐 All Stations (');
+  assert.equal(translateSpanishUiPhrase('07 DIC 2026'), '07 DEC 2026');
+  assert.equal(translateSpanishUiPhrase('15 ENE 2026'), '15 JAN 2026');
+
+  // Clients (/clientes)
+  assert.equal(translateSpanishUiPhrase('Pipeline de Onboarding'), 'Onboarding Pipeline');
+  assert.equal(translateSpanishUiPhrase('EN PIPELINE'), 'IN PIPELINE');
+  assert.equal(translateSpanishUiPhrase('GO-LIVE SEMANA'), 'WEEKLY GO-LIVE');
+  assert.equal(translateSpanishUiPhrase('En Proceso (12)'), 'In Progress (12)');
+  assert.equal(translateSpanishUiPhrase('Activos (200)'), 'Active (200)');
+  assert.equal(translateSpanishUiPhrase('CXC PENDIENTE'), 'PENDING A/R');
+  assert.equal(translateSpanishUiPhrase('Falta Contrato Go-Live'), 'Missing Go-Live Contract');
+
+  // Team (/company/team)
+  assert.equal(translateSpanishUiPhrase('DIRECTORIO'), 'DIRECTORY');
+  assert.equal(translateSpanishUiPhrase('PERFILES DE ACCESO'), 'ACCESS PROFILES');
+  assert.equal(translateSpanishUiPhrase('SEGURIDAD 2FA'), '2FA SECURITY');
+  assert.equal(translateSpanishUiPhrase('NUEVO COLABORADOR'), 'NEW MEMBER');
+  assert.equal(translateSpanishUiPhrase('WORKSPACE / DEPARTAMENTO'), 'WORKSPACE / DEPARTMENT');
+  assert.equal(translateSpanishUiPhrase('👑 Principal (Empresa Raíz)'), '👑 Main (Root Company)');
+  assert.equal(translateSpanishUiPhrase('ENVIAR POR CORREO (RECOMENDADO)'), 'SEND BY EMAIL (RECOMMENDED)');
+  assert.equal(translateSpanishUiPhrase('(Recomendado)'), '(Recommended)');
+  assert.equal(translateSpanishUiPhrase('BUSCAR MIEMBRO...'), 'SEARCH MEMBER...');
+  assert.equal(translateSpanishUiPhrase('TODOS ('), 'ALL (');
+  assert.equal(translateSpanishUiPhrase('ACTIVOS ('), 'ACTIVE (');
+  assert.equal(translateSpanishUiPhrase('PAUSADOS ('), 'PAUSED (');
+  assert.equal(translateSpanishUiPhrase('PAUSADO'), 'PAUSED');
+});

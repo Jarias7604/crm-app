@@ -1,7 +1,9 @@
 // =============================================================================
-// uiGlossaryEn.ts — Curated, deterministic ES -> EN UI Glossary for Arias CRM
-// Covers all 243 TSX surfaces (navigation, tables, buttons, statuses, modals,
-// filters, placeholders, forms, reports, quotes, invoices, planning, admin).
+// uiGlossaryEn.ts — Curated, deterministic, case- & accent-smart ES -> EN UI
+// Glossary for Arias CRM. Covers all CRM modules (Leads, Companies, Quotes,
+// Clients, Team, Permissions, Dashboard, Invoices, Finances, Projects,
+// Calendar, Timesheet, Payroll, Catalog, Reports, Support, Social Planning,
+// Integrations, Admin).
 // NEVER alters database values or customer-entered content.
 // =============================================================================
 
@@ -10,17 +12,21 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Guardar': 'Save',
     'Guardar cambios': 'Save changes',
     'Guardar y Activar': 'Save & Activate',
+    'Guardar configuración': 'Save settings',
+    'Guardar filtros': 'Save filters',
+    'Guardar borrador': 'Save draft',
     'Guardando...': 'Saving...',
     'Guardando…': 'Saving…',
     'Cancelar': 'Cancel',
     'Cerrar': 'Close',
     'Editar': 'Edit',
     'Eliminar': 'Delete',
-    'ELIMINAR': 'DELETE',
     'Borrar': 'Delete',
     'Agregar': 'Add',
     'Nuevo': 'New',
     'Nueva': 'New',
+    'Nuevas': 'New',
+    'Nuevos': 'New',
     'Crear': 'Create',
     'Actualizar': 'Update',
     'Refrescar': 'Refresh',
@@ -35,7 +41,9 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Limpiar': 'Clear',
     'Limpiar búsqueda': 'Clear search',
     'Limpiar filtros': 'Clear filters',
+    'Limpiar filtro': 'Clear filter',
     'Restablecer': 'Reset',
+    'Restaurar': 'Reset',
     'Buscar': 'Search',
     'Buscar...': 'Search...',
     'Filtros': 'Filters',
@@ -55,14 +63,16 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Compartir enlace / WhatsApp': 'Share link / WhatsApp',
     'Copiar': 'Copy',
     'Copiar enlace': 'Copy link',
+    'Copiar contraseña': 'Copy password',
     'Copiado': 'Copied',
     'Ver': 'View',
     'Ver detalle': 'View details',
-    'Ver Detalle': 'View Details',
     'Ver todos': 'View all',
-    'Ver Todos': 'View All',
+    'Ver todas': 'View all',
     'Ver más': 'View more',
     'Ver menos': 'View less',
+    'Ver Recibo': 'View Receipt',
+    'Ver Comprobante': 'View Proof',
     'Configurar': 'Configure',
     'Configuración': 'Settings',
     'Activar': 'Activate',
@@ -70,6 +80,12 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Conectar': 'Connect',
     'Desconectar': 'Disconnect',
     'Enviar': 'Send',
+    'Enviar Ahora': 'Send Now',
+    'Enviar por correo': 'Send by email',
+    'Programar': 'Schedule',
+    'Publicar': 'Publish',
+    'Publicar ahora': 'Publish now',
+    'Programar fecha': 'Schedule date',
     'Procesando...': 'Processing...',
     'Cargando...': 'Loading...',
     'Cargando…': 'Loading…',
@@ -78,14 +94,19 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Sin fecha': 'No date',
     'Sin fecha registrada': 'No date recorded',
     'Sin asignar': 'Unassigned',
-    'Sin Asignar': 'Unassigned',
     '— Sin asignar —': '— Unassigned —',
     'Sin responsable': 'Unassigned',
     'Sin especificar': 'Unspecified',
     'Sin categoría': 'Uncategorized',
     'Sin producto': 'No product',
+    'Sin descripción': 'No description',
+    'Sin módulos': 'No modules',
+    'Sin contrato': 'No contract',
+    'Sin líder asignado': 'No leader assigned',
     'Por defecto': 'Default',
-    '(Opcional)': '(Optional)',
+    'Predeterminado': 'Default',
+    'Recomendado': 'Recommended',
+    'Más Popular': 'Most Popular',
     'Opcional': 'Optional',
     'Requerido': 'Required',
     'Requerido antes de activar': 'Required before activating',
@@ -94,6 +115,8 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Todos': 'All',
     'Todas': 'All',
     'Todo': 'All',
+    'Todo On': 'All On',
+    'Todo Off': 'All Off',
     'Otros': 'Other',
     'Otro': 'Other',
     'Acción': 'Action',
@@ -111,10 +134,12 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Insertar': 'Insert',
     'Duplicar': 'Duplicate',
     'Archivar': 'Archive',
-    'Restaurar': 'Restore',
     'Abrir': 'Open',
     'Abrir chat': 'Open chat',
     'TÚ': 'YOU',
+    'Auto-generar': 'Auto-generate',
+    'Próximamente': 'Coming Soon',
+    'En Construcción': 'Under Construction',
 
     // ── Time & Date Filters ───────────────────────────────────────────────────
     'Hoy': 'Today',
@@ -122,7 +147,11 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Mañana': 'Tomorrow',
     'Día': 'Day',
     'Semana': 'Week',
+    'Semana anterior': 'Previous week',
+    'Semana siguiente': 'Next week',
+    'Última Semana': 'Last Week',
     'Mes': 'Month',
+    'Mes anterior': 'Previous month',
     'Año': 'Year',
     'Esta semana': 'This week',
     'Este mes': 'This month',
@@ -142,6 +171,11 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     '+60 días': '+60 days',
     '+90 días': '+90 days',
     'Periodo': 'Period',
+    'Período': 'Period',
+    'Mismo período': 'Same period',
+    'Período anterior': 'Previous period',
+    'Período siguiente': 'Next period',
+    'Período Actual': 'Current Period',
     'Rango de fechas': 'Date range',
     'Desde': 'From',
     'Hasta': 'To',
@@ -150,13 +184,19 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Fecha': 'Date',
     'Hora': 'Time',
     'Horas': 'Hours',
+    'Fecha & Hora': 'Date & Time',
     'Fecha Emisión': 'Issue Date',
     'Fecha de Emisión': 'Issue Date',
+    'Fecha de Creación': 'Created Date',
+    'Fecha de Nacimiento': 'Birth Date',
+    'Fecha Envío': 'Ship Date',
     'Fecha Cierre': 'Close Date',
+    'Fecha límite': 'Due Date',
     'Fecha de Vencimiento': 'Due Date',
     'Vencimiento': 'Due Date',
     'Fecha de Pago': 'Payment Date',
     'Vigencia': 'Validity',
+    'Fecha original': 'Original date',
     'Fecha de entrega por definir': 'Delivery date TBD',
     'Entrega est.': 'Est. delivery',
     'Mensual': 'Monthly',
@@ -164,6 +204,7 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Semanal': 'Weekly',
     'Diario': 'Daily',
     'Frecuencia': 'Frequency',
+    'Por Hora': 'Hourly',
     'Lunes': 'Monday',
     'Martes': 'Tuesday',
     'Miércoles': 'Wednesday',
@@ -196,6 +237,7 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Gestión de Leads': 'Leads Management',
     'Todos los Leads': 'All Leads',
     'Calificador IA': 'AI Qualifier',
+    'Calificador comercial': 'Sales Qualifier',
     'Cotizaciones': 'Quotes',
     'Cotización': 'Quote',
     'Nueva Cotización': 'New Quote',
@@ -204,43 +246,79 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Facturas': 'Invoices',
     'Factura': 'Invoice',
     'Nueva Factura': 'New Invoice',
+    'Crear Factura': 'Create Invoice',
+    'Crear Factura Directa': 'Create Direct Invoice',
+    'Anular Factura': 'Void Invoice',
+    'Compartir Factura': 'Share Invoice',
     'Finanzas': 'Finances',
     'Calendario': 'Calendar',
     'Mi Agenda': 'My Schedule',
     'Agenda': 'Schedule',
+    'Agenda Global': 'Global Calendar',
+    'Agenda hoy': 'Today’s Schedule',
     'Mi Jornada': 'My Timesheet',
     'Academia & Training': 'Academy & Training',
     'Reportes BI': 'BI Reports',
     'Reportes': 'Reports',
+    'Reporte': 'Report',
     'Clientes': 'Clients',
     'Cliente': 'Client',
     'Proyectos': 'Projects',
+    'Proyecto': 'Project',
     'Gestión de Proyectos': 'Project Management',
+    'Crear Nuevo Proyecto': 'Create New Project',
+    'Eliminar Proyecto': 'Delete Project',
     'Equipo': 'Team',
     'Miembros': 'Members',
     'Estructura': 'Teams Structure',
     'Rendimiento': 'Performance',
     'Planilla y Comisiones': 'Payroll & Commissions',
+    'Nómina': 'Payroll',
+    'Nómina & Control de Overtime': 'Payroll & Overtime Control',
     'Permisos': 'Permissions',
     'Roles y Permisos': 'Roles & Permissions',
     'Empresas': 'Companies',
     'Empresa': 'Company',
+    'Empresa Raíz': 'Root Company',
+    'Empresa Destino': 'Destination Company',
+    'Empresa Cliente': 'Client Company',
+    'Empresa Seleccionada': 'Selected Company',
+    'Organización': 'Organization',
+    'Organizaciones': 'Organizations',
+    'organizaciones registradas': 'registered organizations',
     'Marca de Empresa': 'Company Brand',
+    'Marca Corporativa': 'Corporate Brand',
     'Integraciones': 'Integrations',
     'Integraciones y API': 'Integrations & API',
     'Integraciones y Canales': 'Integrations & Channels',
     'Workspaces & Departamentos': 'Workspaces & Departments',
+    'Workspace Activo': 'Active Workspace',
+    'Departamento': 'Department',
+    'Principal': 'Main',
+    'Matriz': 'HQ',
     'Pipeline Clientes': 'Client Pipeline',
+    'Catálogo': 'Catalog',
     'Catálogo de Productos': 'Product Catalog',
     'Catálogo CRM': 'CRM Catalog',
+    'Productos y Servicios': 'Products & Services',
+    'Categorías': 'Categories',
+    'Nuevo Producto': 'New Product',
+    'Nueva Categoría': 'New Category',
     'Gestión Financiera': 'Financial Rules',
     'Reglas Financieras': 'Financial Rules',
+    'Reglas Financ.': 'Financial Rules',
+    'Reglas Finanzas': 'Financial Rules',
+    'Montos Financieros': 'Financial Amounts',
     'Motivos de Pérdida': 'Loss Reasons',
+    'Mot. Pérdida': 'Loss Reasons',
     'Rubros / Industrias': 'Industries',
     'Rubro / Industria': 'Industry',
+    'Rubros': 'Industries',
     'Orígenes de Leads': 'Lead Sources',
+    'Orígenes (Fuentes)': 'Lead Sources',
     'Chat WhatsApp': 'WhatsApp Chat',
     'Solicitudes Clientes': 'Client Requests',
+    'Solicitudes de Clientes': 'Client Requests',
     'Inteligencia & QA (IA)': 'AI Support QA',
     'Atrasados': 'Overdue',
     'Manual CRM': 'CRM Manual',
@@ -252,6 +330,7 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Auditoría': 'Audit Logs',
     'Cerrar Sesión': 'Sign Out',
     'Suscripción y Facturación': 'Subscription & Billing',
+    'Suscripción': 'Subscription',
     'Planes SaaS': 'SaaS Plans',
     'Facturación SaaS': 'SaaS Billing',
 
@@ -259,8 +338,11 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Nuevo Prospecto': 'New Prospect',
     'Agregar Lead': 'Add Lead',
     'Prospecto': 'Prospect',
+    'Prospectos': 'Prospects',
     'Llamada fría': 'Cold Call',
     'En Nutrición': 'Nurturing',
+    'Nutrición': 'Nurturing',
+    'Mover a En Nutrición': 'Move to Nurturing',
     'Lead calificado': 'Qualified Lead',
     'En seguimiento': 'Follow-up',
     'Negociación': 'Negotiation',
@@ -268,19 +350,27 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Perdido': 'Lost',
     'Erróneo': 'Invalid',
     'Ganados': 'Won',
+    'Ganados (Monto)': 'Won (Amount)',
     'Perdidos': 'Lost',
+    'Total Perdidos': 'Total Lost',
     'Erróneos': 'Invalid',
     'Sin contactar': 'Uncontacted',
-    'Sin Contactar': 'Uncontacted',
     'En riesgo': 'At risk',
     'Críticos': 'Critical',
     'Activos': 'Active',
     'Activas': 'Active',
     'Activo': 'Active',
-    'ACTIVO': 'ACTIVE',
+    'Activa': 'Active',
     'Inactivo': 'Inactive',
+    'Inactiva': 'Inactive',
+    'Pausado': 'Paused',
+    'Pausados': 'Paused',
+    'Oculto': 'Hidden',
+    'Bloqueado': 'Locked',
     'Estado': 'Status',
+    'Estados': 'Statuses',
     'Prioridad': 'Priority',
+    'Por Prioridad': 'By Priority',
     'Muy Alta': 'Very High',
     'Alta': 'High',
     'Media': 'Medium',
@@ -290,37 +380,22 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Temperatura': 'Temperature',
     'Fuente / Origen': 'Lead Source',
     'Fuente': 'Source',
-    'FUENTE': 'SOURCE',
-    'Nombre / Empresa': 'Name / Company',
-    'NOMBRE / EMPRESA': 'NAME / COMPANY',
     'Origen': 'Source',
-    'Origen:': 'Source:',
+    'Origen de Prospectos': 'Lead Sources',
     'Vista': 'View',
-    'VISTA': 'VIEW',
     'Pipeline Activo': 'Active Pipeline',
     'Pool de Campañas': 'Campaign Pool',
     'Sin respuesta': 'No reply',
-    'SIN RESPUESTA': 'NO REPLY',
     'Sin seguimiento': 'No follow-up',
     'Duplicados': 'Duplicates',
     'Inteligencia de Pipeline': 'Pipeline Intelligence',
-    'INTELIGENCIA DE PIPELINE': 'PIPELINE INTELLIGENCE',
     'Alta prioridad fríos': 'Cold high-priority',
-    'Limpiar filtro': 'Clear filter',
     'Ajustar Pipeline': 'Configure Pipeline',
-    'Guardar configuración': 'Save settings',
     'Guardado localmente por empresa': 'Saved locally per company',
-    '⚡ 1er contacto': '⚡ 1st contact',
-    '⚡ 1er contacto:': '⚡ 1st contact:',
-    '🕐 Último contacto': '🕐 Last contact',
-    '🕐 Último contacto:': '🕐 Last contact:',
     '1er contacto': '1st contact',
     'Último contacto': 'Last contact',
     'd prom.': 'd avg.',
     '% activo': '% active',
-    'Workspace Activo': 'Active Workspace',
-    'WORKSPACE ACTIVO': 'ACTIVE WORKSPACE',
-    'General (Principal)': 'General (Main)',
     'Próximo Seguimiento': 'Next Follow-up',
     'Seguimientos': 'Follow-ups',
     'Seguimiento': 'Follow-up',
@@ -329,45 +404,88 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Llamada': 'Call',
     'Llamando...': 'Calling...',
     'Reunión': 'Meeting',
+    'Nueva Reunión': 'New Meeting',
+    'Demo / Reunión': 'Demo / Meeting',
     'Correo': 'Email',
     'Correo Electrónico': 'Email Address',
+    'Correo Electrónico (Acceso CRM)': 'Email Address (CRM Login)',
     'Teléfono': 'Phone',
+    'Teléfono Contacto': 'Contact Phone',
+    'Número de Contacto': 'Contact Number',
     'Dirección': 'Address',
+    'Dirección Física': 'Physical Address',
+    'Dirección de la empresa': 'Company address',
+    'Dirección de Facturación': 'Billing Address',
+    'Dirección de Envío': 'Shipping Address',
+    'Dirección Fiscal o Entrega': 'Billing or Delivery Address',
     'País': 'Country',
+    'Todos los países': 'All countries',
     'Nombre': 'Name',
-    'Nombre *': 'Name *',
     'Nombre completo': 'Full Name',
-    'Nombre Completo': 'Full Name',
+    'Nombre del Cliente': 'Client Name',
+    'Nombre de la Empresa': 'Company Name',
+    'Nombre del Plan': 'Plan Name',
     'Descripción': 'Description',
-    'Descripción (opcional)': 'Description (optional)',
+    'Descripción Comercial': 'Commercial Description',
+    'Descripción del Ítem': 'Item Description',
     'Notas': 'Notes',
-    'Notas (opcional)': 'Notes (optional)',
     'Valor': 'Value',
+    'Valor Pipeline': 'Pipeline Value',
+    'Valor Cerrado': 'Closed Value',
+    'Valor cerrado por período': 'Closed value by period',
     'Monto': 'Amount',
     'Monto ($)': 'Amount ($)',
+    'Monto Total Factura': 'Total Invoice Amount',
+    'Monto líquido disponible para pago': 'Net payable amount available',
     'Producto': 'Product',
+    'Productos': 'Products',
     'Todos los productos': 'All products',
     'Ver todos los productos': 'View all products',
     'Categoría': 'Category',
     'Tipo': 'Type',
+    'Tipo de solicitud': 'Request type',
     'Código': 'Code',
     'Orden': 'Order',
     'Responsable': 'Owner',
+    'Responsable técnico': 'Technical owner',
     'Asignado': 'Assigned',
+    'Asignados': 'Assigned',
     'Asignado a': 'Assigned to',
     'Mismo responsable': 'Same owner',
+    'Vendedor asignado': 'Assigned rep',
     'Asesor': 'Advisor',
     'Vendedor': 'Sales Rep',
     'Agente': 'Agent',
     'Colaborador': 'Collaborator',
     'Administrador': 'Administrator',
+    'Administradores': 'Administrators',
+    'Admin de Empresa': 'Company Admin',
+    'Usuario': 'User',
+    'Usuarios': 'Users',
     'Rol': 'Role',
+    'Perfil': 'Profile',
+    'Perfiles de Acceso': 'Access Profiles',
+    'Perfil de Acceso': 'Access Profile',
+    'Nuevo Perfil de Acceso': 'New Access Profile',
+    'Eliminar Perfil de Acceso': 'Delete Access Profile',
+    'Eliminar Perfil Seleccionado': 'Delete Selected Profile',
     'Accesos': 'Access',
+    'Acceso Total del Sistema': 'Full System Access',
     'Ficha': 'Profile',
     'Conversión': 'Conversion',
+    'Conversión por etapa': 'Conversion by stage',
+    'Conversión Pipeline': 'Pipeline Conversion',
+    'Conversión Ref.': 'Ref. Conversion',
+    'Tasa de Apertura': 'Open Rate',
+    'Tasa de Clic': 'Click Rate',
+    'Tasa Recuperación': 'Recovery Rate',
     'Total Leads': 'Total Leads',
     'Total Acciones': 'Total Actions',
+    'Total Cotiz.': 'Total Quotes',
+    'Total Facturas': 'Total Invoices',
     'Ventas': 'Sales',
+    'Ventas Totales': 'Total Sales',
+    'Ventas Potenciales': 'Potential Sales',
     'Soporte': 'Support',
     'Soporte Técnico': 'Technical Support',
     'Contabilidad': 'Accounting',
@@ -382,44 +500,167 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Asignación masiva': 'Bulk assign',
     'Vista Tabla': 'Table View',
     'Vista Tarjetas': 'Grid View',
+    'Vista de Cuadrícula': 'Grid View',
     'Vista Kanban': 'Kanban View',
     'Tabla': 'Table',
     'Tarjetas': 'Cards',
+    'Todas las Estaciones': 'All Stations',
+
+    // ── Clients & Onboarding (/clientes) ──────────────────────────────────────
+    'Pipeline de Onboarding': 'Onboarding Pipeline',
+    'En Pipeline': 'In Pipeline',
+    'Go-Live Semana': 'Weekly Go-Live',
+    'En Proceso': 'In Progress',
+    'CxC Pendiente': 'Pending A/R',
+    'Pagado (Income)': 'Paid (Income)',
+    'Falta Contrato Go-Live': 'Missing Go-Live Contract',
+    'Cliente Activo': 'Active Client',
+    'Cliente en Go-Live sin contrato formalizado': 'Client in Go-Live without finalized contract',
+    'Documentos': 'Documents',
+    'Configuración inicial': 'Initial setup',
+    'Pagos': 'Payments',
+    'Capacitación': 'Training',
+    'Detalles de paquete facturación electrónica': 'E-Invoicing package details',
+
+    // ── Team, Directory & 2FA (/company/team) ─────────────────────────────────
+    'Gestión integral de colaboradores y accesos': 'Unified team & access management',
+    'Ahora gestionas los perfiles de acceso desde un panel unificado y más claro.': 'Manage access profiles from one unified, clearer panel.',
+    'Directorio': 'Directory',
+    'Directorio de Usuarios': 'User Directory',
+    'Directorio de Tenants': 'Tenant Directory',
+    'Seguridad 2FA': '2FA Security',
+    'Nuevo Colaborador': 'New Member',
+    'Editar colaborador': 'Edit member',
+    'Eliminar usuario': 'Delete user',
+    'Editar mis datos': 'Edit my profile',
+    'Miembros activos': 'Active members',
+    'Contraseña de Acceso': 'Login Password',
+    'Contraseña Manual': 'Manual Password',
+    'Nueva contraseña': 'New password',
+    'Generar nueva contraseña': 'Generate new password',
+    'Crear y enviar link': 'Create & send link',
+    'Vincular con Contraseña B': 'Create with Password B',
+    'El colaborador recibirá un link para crear su propia contraseña.': 'The team member will receive a link to set their own password.',
+    'Para usuarios sin correo. Comparte la contraseña de forma segura.': 'For users without email. Share the password securely.',
+    'Asigna al agente a un departamento específico.': 'Assign the agent to a specific department.',
+    'Principal (Sin departamento específico)': 'Main (No specific department)',
+    'Fuente única de verdad — lo que configures aquí es lo que ve cada integrante.': 'Single source of truth — what you configure here is exactly what each member sees.',
+    'Organiza tu equipo por áreas de trabajo': 'Organize your team by departments',
+    'Métricas de ventas, cierres y productividad por persona y equipo': 'Sales, closing, and productivity metrics by rep and team',
+    'Todos los Equipos': 'All Teams',
+    'Meta Global': 'Global Goal',
+    'Meta diaria': 'Daily goal',
+    'Meta periodo': 'Period goal',
+    'Meta a la fecha': 'Goal to date',
+    'Meta Personalizada': 'Custom Goal',
+    'Facturación Potencial': 'Potential Billing',
+    'Pipeline Proyectado': 'Projected Pipeline',
+    'Rendimiento Máximo': 'Peak Performance',
+    'Monto de Pérdida (Est.)': 'Estimated Loss Amount',
+    'Gráficas': 'Charts',
+    'Conectadas': 'Connected',
+    'Leads Únicos': 'Unique Leads',
 
     // ── Quotes, Invoices & Finance ────────────────────────────────────────────
+    'Gestión de cotizaciones de facturación electrónica': 'E-invoicing & commercial quotes management',
+    'Sistema de cotización profesional — Servicios, Productos y Paquetes': 'Professional quoting engine — Services, Products & Packages',
+    'Información del Cliente': 'Client Information',
+    'Configure los detalles del cliente para esta cotización': 'Configure client details for this quote',
+    'Catálogo de Productos, Equipos y Servicios': 'Products, Equipment & Services Catalog',
+    'Cotización Oficial': 'Official Quote',
+    'Plan Seleccionado': 'Selected Plan',
+    'Desglose de Productos y Servicios': 'Products & Services Breakdown',
+    'Resumen de Inversión': 'Investment Summary',
+    'Opciones de Pago': 'Payment Options',
+    'Módulo Adicional': 'Add-on Module',
+    'Lo que pidió': 'Requested',
+    'Términos y Condiciones': 'Terms & Conditions',
+    'Términos y Condiciones Predeterminados': 'Default Terms & Conditions',
+    'Términos y Notas de Envío': 'Shipping Terms & Notes',
+    'Propuesta Aceptada Digitalmente': 'Digitally Accepted Proposal',
+    'Convertir a Factura': 'Convert to Invoice',
+    'Link del cliente': 'Client link',
+    'Enlace público para el cliente': 'Public client link',
+    'Enviar mensaje + link directo': 'Send message + direct link',
+    'Control de ingresos y facturación de la empresa': 'Company revenue and invoicing control',
+    'Factura #': 'Invoice #',
+    'Factura Comercial': 'Commercial Invoice',
+    'Facturado a': 'Billed To',
+    'Estado de Pago': 'Payment Status',
+    'Detalle de Ítems': 'Item Details',
+    'Agregar Ítem': 'Add Item',
+    'Tasa de IVA (%)': 'Tax Rate (%)',
+    'Módulo Financiero': 'Financial Module',
+    'Cotizaciones aceptadas': 'Accepted quotes',
+    'Ingreso real a bancos': 'Actual bank income',
+    'Ingresos en banco': 'Bank income',
+    'Cuentas por Cobrar': 'Accounts Receivable',
+    'Ingresos vs. Cuentas por Cobrar (CxC)': 'Revenue vs. Accounts Receivable (A/R)',
+    'Tendencia Últimos 6 Meses': 'Last 6 Months Trend',
+    'Gastos': 'Expenses',
+    'Historial de Ingresos': 'Income History',
+    'Historial de Egresos': 'Expense History',
+    'Estado de Resultados (P&L)': 'Profit & Loss Statement (P&L)',
+    'Reporte Acumulado': 'Cumulative Report',
     'Propuesta': 'Proposal',
     'Borrador': 'Draft',
+    'Borradores': 'Drafts',
     'Enviada': 'Sent',
+    'Enviado': 'Sent',
     'Aceptada': 'Accepted',
+    'Aceptadas': 'Accepted',
     'Rechazada': 'Rejected',
     'Pendiente': 'Pending',
     'Pendientes': 'Pending',
+    'Aprobado': 'Approved',
+    'Corrección': 'Revision Needed',
+    'En Revisión': 'Under Review',
+    'Revisión': 'Review',
     'Completada': 'Completed',
     'Completadas': 'Completed',
+    'Completado': 'Completed',
     'Cancelada': 'Canceled',
     'En Progreso': 'In Progress',
     'Solicitada': 'Requested',
     'Pagada': 'Paid',
     'Pagado': 'Paid',
+    'Pago Fallido': 'Failed Payment',
     'Vencida': 'Overdue',
     'Por Cobrar': 'Receivable',
     'Cobrado': 'Collected',
+    'Cobro Exitoso': 'Successful Charge',
     'Total Facturado': 'Total Invoiced',
+    'Inversión': 'Investment',
     'Inversión (USD)': 'Investment (USD)',
     'Subtotal': 'Subtotal',
     'Subtotal recurrente': 'Recurring subtotal',
     'Total': 'Total',
+    'Total Anual': 'Annual Total',
     'TOTAL A PAGAR HOY': 'TOTAL DUE TODAY',
     'PAGO ÚNICO': 'ONE-TIME PAYMENT',
     'Pago Único': 'One-Time Payment',
     'PAGO INICIAL': 'INITIAL PAYMENT',
     'Implementación': 'Implementation',
     'Precio Anual ($)': 'Annual Price ($)',
+    'Precio Anual ($/año)': 'Annual Price ($/yr)',
     'Precio Mensual ($)': 'Monthly Price ($)',
+    'Precio Mensual ($/mes)': 'Monthly Price ($/mo)',
+    'Precio Mensual': 'Monthly Price',
     'Precio Base': 'Base Price',
+    'Volumen': 'Volume',
+    'Volumen DTEs': 'DTE Volume',
+    'Volumen Contratado': 'Contracted Volume',
+    'Volumen Mínimo': 'Min Volume',
+    'Volumen Máximo': 'Max Volume',
+    'Por volumen': 'By volume',
     'Descuento': 'Discount',
     'Financiamiento': 'Financing',
     'Plan de Pago': 'Payment Plan',
+    'Plan': 'Plan',
+    'Plan Contratado': 'Contracted Plan',
+    'Plan Facturado': 'Billed Plan',
+    'Plan Relacionado': 'Related Plan',
+    'Plan de suscripción': 'Subscription plan',
     'Método de Pago': 'Payment Method',
     'Método': 'Method',
     'Transferencia Bancaria': 'Bank Transfer',
@@ -429,45 +670,228 @@ export const ES_TO_EN_EXACT: Record<string, string> = {
     'Facturar A (Bill To)': 'Bill To',
     'Enviar A (Ship To)': 'Ship To',
     'Módulos': 'Modules',
+    'Módulo': 'Module',
+    'Todos los módulos': 'All modules',
     'Paquetes': 'Packages',
-    'Entregables:': 'Deliverables:',
+    'Entregables': 'Deliverables',
     'Gastado': 'Spent',
     'Presupuesto': 'Budget',
     'Campaña': 'Campaign',
+    'Top 10 Campañas': 'Top 10 Campaigns',
+    'Sin campañas registradas': 'No campaigns recorded',
     'Solicitante': 'Requester',
     'Solicitud': 'Request',
     'Ticket Padre': 'Parent Ticket',
+    'Nuevo Ticket': 'New Ticket',
+    'No hay tickets': 'No tickets',
+    'Creados Hoy': 'Created Today',
+    'Gestión Inteligente de Soporte': 'Smart Support Management',
     'Formularios Meta': 'Meta Lead Forms',
     'Acceso Restringido': 'Restricted Access',
     'Editar respuesta': 'Edit reply',
     'Guardar respuesta': 'Save reply',
+
+    // ── SaaS Admin, Companies, Billing, Audit ─────────────────────────────────
     'Nueva Empresa': 'New Company',
+    'Crear empresa': 'Create company',
+    'Eliminar empresa': 'Delete company',
     'Licencia': 'License',
-    'Usuarios': 'Users',
+    'Licencias': 'Licenses',
+    'Máx. usuarios': 'Max users',
     'Módulos Permitidos': 'Allowed Modules',
+    'Configuración de módulos': 'Module Configuration',
+    'Módulos desactivados no son visibles para nadie': 'Disabled modules are hidden for everyone',
+    'Activa o desactiva los módulos de esta empresa': 'Enable or disable modules for this company',
+    'Add-on Comercial: Seguridad 2FA (TOTP)': 'Commercial Add-on: 2FA Security (TOTP)',
+    'Política 2FA inicial': 'Initial 2FA Policy',
+    'Cierre por inactividad (min)': 'Inactivity timeout (min)',
+    'Se creará el primer administrador para esta empresa.': 'The initial administrator for this company will be created.',
     'Administrador Inicial': 'Initial Administrator',
     'Información General': 'General Information',
     'Estado Licencia': 'License Status',
+    'Estado de Licencia': 'License Status',
     'Ciclo Facturación': 'Billing Cycle',
     'Vencimiento Prueba': 'Trial Expiration',
     'Inicio Periodo': 'Period Start',
     'Fin Periodo': 'Period End',
+    'Inicio Facturación': 'Billing Start',
+    'Fin Facturación': 'Billing End',
     'Periodo de Prueba': 'Trial Period',
+    'Periodos de Prueba': 'Trial Periods',
+    'Prueba': 'Trial',
+    'Expirada': 'Expired',
+    'Retenida': 'On Hold',
     'Expirada / Impaga': 'Expired / Past Due',
     'Retención Manual': 'Manual Hold',
+    'Ingresos Totales (SaaS)': 'Total Revenue (SaaS)',
+    'Suscripciones Activas': 'Active Subscriptions',
+    'Clientes con plan contratado': 'Paying plan clients',
+    'Clientes potenciales': 'Prospective clients',
+    'Pendiente de Cobro': 'Pending Collection',
+    'Facturas Pendientes': 'Pending Invoices',
+    'Sin suscripción activa': 'No active subscription',
+    'Límite / Renovación': 'Limit / Renewal',
+    'Renovación': 'Renewal',
+    'Número de Factura': 'Invoice Number',
+    'Administra tu plan activo, límites de uso y facturas': 'Manage your active plan, usage limits, and invoices',
+    'Auditoría completa de cambios en la plataforma': 'Complete platform change audit log',
+    'Historial de Cambios de Contraseña': 'Password Change History',
+    'Registro completo de quién cambió la contraseña de cada usuario': 'Full log of who changed each user’s password',
+    'Sin cambios de contraseña registrados': 'No password changes recorded',
+    'Auditoría de Seguridad 2FA (Autenticador)': '2FA Security Audit (Authenticator)',
+    'Sin eventos 2FA registrados aún': 'No 2FA events recorded yet',
+    'Todas las acciones': 'All actions',
+    'Todas las entidades': 'All entities',
+    'Inicio Sesión': 'Sign In',
+    'Exportación': 'Export',
+    'Importación': 'Import',
+    'Operación': 'Operation',
+    'Valores anteriores': 'Previous values',
+    'Valores nuevos': 'New values',
+
+    // ── Dashboard, Calendar, Timesheet, Social Planning, Branding, Integrations
+    'Análisis de rendimiento y prospección en tiempo real': 'Real-time prospecting & performance analytics',
+    'Acción Inmediata': 'Immediate Action',
+    'Escalación': 'Escalation',
+    'Leads que requieren escalación': 'Leads requiring escalation',
+    'Umbral de escalación': 'Escalation threshold',
+    'Filtrar por responsable': 'Filter by owner',
+    'Dónde concentrar energía ahora': 'Where to focus energy now',
+    'Pipeline sin datos aún': 'No pipeline data yet',
+    'Volumen de cierres a lo largo del tiempo': 'Closing volume over time',
+    'Gráfico Confidencial': 'Confidential Chart',
+    'Auto-Reactivación': 'Auto-Reactivation',
+    'Leads Recuperados del Pool de Campañas': 'Leads Recovered from Campaign Pool',
+    'respuestas automáticas': 'auto-replies',
+    'valor desbloqueado': 'unlocked value',
+    'Últimos Leads Reactivados': 'Latest Reactivated Leads',
+    'Capitalización (Upfront)': 'Upfront Capitalization',
+    'Términos acordados': 'Agreed terms',
+    'Al día': 'Up to date',
+    'Distribución por Rubro': 'Distribution by Industry',
+    'Dónde se están perdiendo las oportunidades': 'Where opportunities are being lost',
+    'Mayor acumulación': 'Highest backlog',
+    'Más cerca del cierre': 'Closest to closing',
+    'Gestiones hechas': 'Completed actions',
+    'Ver reporte y tiempos': 'View report & times',
+    '¡Día libre!': 'Free day!',
+    'Sin compromisos agendados para este día.': 'No meetings scheduled for this day.',
+    'Sin gestiones registradas en este día.': 'No activities logged on this day.',
+    'Mi Registro de Jornada & Horas Extras': 'My Timesheet & Overtime Log',
+    'Historial de Jornadas': 'Timesheet History',
+    'Horas Regulares Ordinarias': 'Regular Working Hours',
+    'Desde (Hora Inicio)': 'From (Start Time)',
+    'Hasta (Hora Fin)': 'To (End Time)',
+    '¿Qué hiciste hoy? (Entregables y Solución)': 'What did you complete today? (Deliverables & Solution)',
+    'Analiza tus métricas de conversión y exporta datos crudos.': 'Analyze conversion metrics and export raw data.',
+    'Pipeline por Etapa': 'Pipeline by Stage',
+    'Notas de Exportación': 'Export Notes',
+    'Programados': 'Scheduled',
+    'Publicados': 'Published',
+    'Crear Post': 'Create Post',
+    'Marcas y redes': 'Brands & channels',
+    'Acceso Agencias': 'Agency Access',
+    'Línea editorial': 'Content pillar',
+    'Página o canal destino': 'Target page or channel',
+    'Todas las cuentas': 'All accounts',
+    'Gestionar conexiones': 'Manage connections',
+    'Gestionar conexiones de redes sociales': 'Manage social media connections',
+    'Gestiona tu identidad visual y términos legales globales.': 'Manage your visual identity and global legal terms.',
+    'Configuración de Localización e Idioma': 'Localization & Language Settings',
+    'Zona Horaria de Operación': 'Operating Timezone',
+    'Estilo del Menú Lateral (Sidebar)': 'Sidebar Theme Style',
+    'Editar Logo': 'Edit Logo',
+    'Webhooks de Salida': 'Outgoing Webhooks',
+    'Nuevo Webhook': 'New Webhook',
+    'Crear Webhook': 'Create Webhook',
+    'No hay webhooks activos': 'No active webhooks',
+    'Conectado': 'Connected',
+    'No conectado': 'Not connected',
+    'Bidireccional': 'Bidirectional',
+    'Citas Directas': 'Direct Booking',
+    'Conectar Google Workspace': 'Connect Google Workspace',
+    'Conectar Office 365': 'Connect Office 365',
+    'Sincronización nativa con Google Workspace.': 'Native sync with Google Workspace.',
+    'Sincronización con Outlook y Office 365.': 'Sync with Outlook and Office 365.',
+    'Envía datos en tiempo real a Zapier, Make o tu propio servidor.': 'Send real-time data to Zapier, Make, or your own server.',
+    'Genera credenciales para acceso programático a la API del CRM.': 'Generate credentials for programmatic CRM API access.',
+    'Cambiar estado': 'Change status',
 
     // ── Common Placeholders ───────────────────────────────────────────────────
     'Buscar cliente...': 'Search client...',
     'Buscar empresa...': 'Search company...',
     'Buscar leads...': 'Search leads...',
     'Buscar prospecto...': 'Search prospect...',
+    'Buscar cotización...': 'Search quote...',
+    'Buscar tarea...': 'Search task...',
+    'Buscar ticket...': 'Search ticket...',
+    'Buscar miembro...': 'Search member...',
+    'Buscar colaborador...': 'Search member...',
+    'Buscar colaborador o tarea...': 'Search member or task...',
+    'Buscar factura por número, cliente...': 'Search invoice by number or client...',
     'Buscar por nombre, empresa, teléfono o correo...': 'Search by name, company, phone, or email...',
     'Buscar por nombre, teléfono o correo...': 'Search by name, phone, or email...',
-    'Buscar miembro...': 'Search member...',
+    'Buscar por nombre, empresa o email...': 'Search by name, company, or email...',
+    'Buscar por nombre, código o descripción...': 'Search by name, code, or description...',
+    'Buscar por nombre, email, entidad...': 'Search by name, email, or entity...',
+    'Buscar por empresa o plan...': 'Search by company or plan...',
+    'Buscar por cliente o vendedor...': 'Search by client or rep...',
+    'Buscar código, título o detalle...': 'Search code, title, or detail...',
+    'Buscar categoría...': 'Search category...',
+    'Buscar rubro por nombre...': 'Search industry by name...',
+    'Buscar origen por nombre o slug...': 'Search source by name or slug...',
     'Filtrar por Tipo de Producto (ERP, Sin Producto, etc.)': 'Filter by Product Type (ERP, No Product, etc.)',
     'Escribe un mensaje...': 'Write a message...',
     'Agregar nota...': 'Add a note...',
+    'Mínimo 6 caracteres': 'Minimum 6 characters',
+    'Mínimo 6 caracteres...': 'Minimum 6 characters...',
+    'Contraseña...': 'Password...',
+    'P. Ej: Jhon Doe': 'e.g. John Doe',
+    'email@empresa.com': 'email@company.com',
+    'correo@empresa.com': 'email@company.com',
+    'admin@empresa.com': 'admin@company.com',
+    'Ir a Roles y Permisos': 'Go to Roles & Permissions',
 };
+
+function normalizeLookupKey(s: string): string {
+    return s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+const ES_TO_EN_NORM = new Map<string, string>();
+for (const [es, en] of Object.entries(ES_TO_EN_EXACT)) {
+    const key = normalizeLookupKey(es);
+    if (!ES_TO_EN_NORM.has(key)) {
+        ES_TO_EN_NORM.set(key, en);
+    }
+}
+
+const SHORT_MONTHS_ES_TO_EN: Record<string, string> = {
+    ENE: 'JAN',
+    FEB: 'FEB',
+    MAR: 'MAR',
+    ABR: 'APR',
+    MAY: 'MAY',
+    JUN: 'JUN',
+    JUL: 'JUL',
+    AGO: 'AUG',
+    SEP: 'SEP',
+    OCT: 'OCT',
+    NOV: 'NOV',
+    DIC: 'DEC',
+};
+
+function preserveCasing(src: string, en: string): string {
+    const letters = src.replace(/[^a-zA-ZáéíóúñÁÉÍÓÚÑ]/g, '');
+    if (letters.length >= 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) {
+        return en.toUpperCase();
+    }
+    return en;
+}
 
 // Dynamic patterns for structured phrases with numbers/variables
 export const ES_TO_EN_PATTERNS: Array<{ re: RegExp; replace: (...args: any[]) => string }> = [
@@ -480,57 +904,154 @@ export const ES_TO_EN_PATTERNS: Array<{ re: RegExp; replace: (...args: any[]) =>
     { re: /^(\d+)\s+leads?$/i, replace: (_, n) => `${n} leads` },
     { re: /^(\d+)\s+mensajes?$/i, replace: (_, n) => `${n} messages` },
     { re: /^(\d+)\s+usuarios?$/i, replace: (_, n) => `${n} users` },
+    { re: /^(\d+)\s+miembros?$/i, replace: (_, n) => `${n} members` },
+    { re: /^(\d+)\s+permisos activos$/i, replace: (_, n) => `${n} active permissions` },
     { re: /^(\d+)\s+d[ií]as?$/i, replace: (_, n) => `${n} days` },
-    { re: /^Últimos (\d+) días$/i, replace: (_, n) => `Last ${n} days` },
+    { re: /^(\d+)m\s+gratis$/i, replace: (_, n) => `${n}m free` },
+    { re: /^(\d[\d,.]*)\s+organizaciones registradas$/i, replace: (_, n) => `${n} registered organizations` },
+    { re: /^(\d+)\s*\/\s*(\d+)\s+habilitados$/i, replace: (_, a, b) => `${a} / ${b} enabled` },
+    { re: /^Últimos (\d+) d[ií]as$/i, replace: (_, n) => `Last ${n} days` },
     { re: /^Total \((.+)\)$/i, replace: (_, inner) => `Total (${inner})` },
     { re: /^Mostrando (\d+) de (\d+)$/i, replace: (_, a, b) => `Showing ${a} of ${b}` },
+    { re: /^P[aá]gina (\d+) de (\d+)$/i, replace: (_, a, b) => `Page ${a} of ${b}` },
     { re: /^(\d+)\s+seleccionados?$/i, replace: (_, n) => `${n} selected` },
     { re: /^Todas las Estaciones\s*\((\d+)\)$/i, replace: (_, n) => `All Stations (${n})` },
-    { re: /^Sin campaña WA\s*\((\d+)\)$/i, replace: (_, n) => `No WA campaign (${n})` },
-    { re: /^Ya en campaña WA\s*\((\d+)\)$/i, replace: (_, n) => `In WA campaign (${n})` },
-    { re: /^Con campaña WA\s*\((\d+)\)$/i, replace: (_, n) => `With WA campaign (${n})` },
+    { re: /^Sin campa[ñn]a WA\s*\((\d+)\)$/i, replace: (_, n) => `No WA campaign (${n})` },
+    { re: /^Ya en campa[ñn]a WA\s*\((\d+)\)$/i, replace: (_, n) => `In WA campaign (${n})` },
+    { re: /^Con campa[ñn]a WA\s*\((\d+)\)$/i, replace: (_, n) => `With WA campaign (${n})` },
     { re: /^([\d,.]+)\s+de\s+([\d,.]+)\s+prospectos$/i, replace: (_, a, b) => `${a} of ${b} prospects` },
     { re: /^(-?\d+)d\s+prom\.$/i, replace: (_, n) => `${n}d avg.` },
     { re: /^(\d+)%\s+activo$/i, replace: (_, n) => `${n}% active` },
     { re: /^Rol:\s*(.+)$/i, replace: (_, role) => `Role: ${role}` },
-    { re: /^(.+?)\s*\(Matriz\)$/i, replace: (_, name) => `${name} (HQ)` },
-    { re: /^(.+?)\s*\(Principal\)$/i, replace: (_, name) => `${name} (Main)` },
+    { re: /^Desde\s+(\d{1,2}\/\d{4})$/i, replace: (_, d) => `From ${d}` },
+    {
+        re: /^(\d{1,2})\s+(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)(?:\s+(\d{4}))?$/i,
+        replace: (full, day, mon, yr) => {
+            const upper = mon.toUpperCase();
+            const enMon = SHORT_MONTHS_ES_TO_EN[upper];
+            if (!enMon) return full;
+            const formattedMon = mon === upper ? enMon : mon[0] === mon[0].toUpperCase() ? enMon[0] + enMon.slice(1).toLowerCase() : enMon.toLowerCase();
+            return yr ? `${day} ${formattedMon} ${yr}` : `${day} ${formattedMon}`;
+        },
+    },
+    { re: /^Ver Factura\s*\((.+)\)$/i, replace: (_, inv) => `View Invoice (${inv})` },
+    { re: /^Licencia Anual\s+(.+)$/i, replace: (_, plan) => `Annual License ${plan}` },
+    { re: /^Meta Cierres\s*\((.+)\)$/i, replace: (_, p) => `Closing Goal (${p})` },
+    { re: /^Meta Valor\s*\((.+)\)$/i, replace: (_, p) => `Value Goal (${p})` },
+    { re: /^Filtrar por p[aá]gina\s*\((\d+)\)$/i, replace: (_, n) => `Filter by page (${n})` },
+    { re: /^Publicar en\s*\((\d+) seleccionadas\)$/i, replace: (_, n) => `Publish to (${n} selected)` },
 ];
+
+function lookupSinglePhrase(phrase: string): string | null {
+    const exact = ES_TO_EN_EXACT[phrase];
+    if (exact) return exact;
+
+    const norm = normalizeLookupKey(phrase);
+    const normHit = ES_TO_EN_NORM.get(norm);
+    if (normHit) return preserveCasing(phrase, normHit);
+
+    return null;
+}
+
+function translateCore(trimmed: string, depth = 0): string {
+    if (!trimmed || depth > 3) return trimmed;
+
+    // 1. Direct exact or case-/accent-insensitive lookup
+    const direct = lookupSinglePhrase(trimmed);
+    if (direct) return direct;
+
+    // 1b. Standalone parenthetical (e.g. "(Recomendado)" -> "(Recommended)")
+    if (trimmed.startsWith('(') && trimmed.endsWith(')') && trimmed.length > 2) {
+        const inner = trimmed.slice(1, -1).trim();
+        if (inner && !inner.includes('(') && !inner.includes(')')) {
+            const translatedInner = translateCore(inner, depth + 1);
+            if (translatedInner !== inner) {
+                return `(${translatedInner})`;
+            }
+        }
+    }
+
+    // 2. Leading non-letter symbol / emoji / bullet / plus prefix (e.g. "💰 Cotizaciones", "+ Nueva empresa", "🌐 Todas las Estaciones (")
+    const prefixMatch = trimmed.match(/^([^\p{L}\p{N}]+|\d+\.\s+)(.+)$/u);
+    if (prefixMatch && prefixMatch[2].trim()) {
+        const prefix = prefixMatch[1];
+        const rest = prefixMatch[2].trim();
+        const translatedRest = translateCore(rest, depth + 1);
+        if (translatedRest !== rest) {
+            return `${prefix}${translatedRest}`;
+        }
+    }
+
+    // 3. Trailing colon, asterisk, ellipsis, or split-JSX open paren (e.g. "Todos (", "En Proceso (", "Estado:")
+    const trailingDelims = [' *', ':', ' (', '(', '...', '…'];
+    for (const delim of trailingDelims) {
+        if (trimmed.endsWith(delim)) {
+            const base = trimmed.slice(0, -delim.length).trim();
+            if (base) {
+                const translatedBase = translateCore(base, depth + 1);
+                if (translatedBase !== base) {
+                    return `${translatedBase}${delim}`;
+                }
+            }
+        }
+    }
+
+    // 4. Trailing numeric counter in parens (e.g. "En Proceso (12)" -> "In Progress (12)", "Activos (200)" -> "Active (200)")
+    const countParen = trimmed.match(/^(.+?)\s*\((\d[\d,.]*)\)$/);
+    if (countParen) {
+        const base = countParen[1].trim();
+        const translatedBase = translateCore(base, depth + 1);
+        if (translatedBase !== base) {
+            return `${translatedBase} (${countParen[2]})`;
+        }
+    }
+
+    // 5. Text parenthetical suffix (e.g. "Enviar por correo (Recomendado)", "Principal (Empresa Raíz)")
+    const textParen = trimmed.match(/^(.+?)\s*\(([^()]+)\)$/);
+    if (textParen) {
+        const base = textParen[1].trim();
+        const inner = textParen[2].trim();
+        const tBase = translateCore(base, depth + 1);
+        const tInner = translateCore(inner, depth + 1);
+        if (tBase !== base || tInner !== inner) {
+            return `${tBase} (${tInner})`;
+        }
+    }
+
+    // 6. Compound slash-separated headers (e.g. "PLAN / PRODUCTO", "WORKSPACE / DEPARTAMENTO", "CLIENTE / EMPRESA")
+    if (trimmed.includes(' / ')) {
+        const parts = trimmed.split(' / ');
+        if (parts.length <= 3) {
+            const translatedParts = parts.map((p) => translateCore(p.trim(), depth + 1));
+            if (translatedParts.some((tp, i) => tp !== parts[i].trim())) {
+                return translatedParts.join(' / ');
+            }
+        }
+    }
+
+    // 7. Structured dynamic/date patterns
+    for (const pat of ES_TO_EN_PATTERNS) {
+        if (pat.re.test(trimmed)) {
+            return trimmed.replace(pat.re, pat.replace);
+        }
+    }
+
+    return trimmed;
+}
 
 export function translateSpanishUiPhrase(raw: string): string {
     if (!raw) return raw;
     const trimmed = raw.trim();
     if (!trimmed) return raw;
 
-    // Preserve exact leading/trailing whitespace so inline JSX spacing never collapses
     const leadingMatch = raw.match(/^\s*/);
     const trailingMatch = raw.match(/\s*$/);
     const leading = leadingMatch ? leadingMatch[0] : '';
     const trailing = trailingMatch ? trailingMatch[0] : '';
 
-    // 1. Direct exact glossary match
-    const exact = ES_TO_EN_EXACT[trimmed];
-    if (exact) return `${leading}${exact}${trailing}`;
-
-    // 2. Trailing colon variant (e.g. "Estado:" -> "Status:")
-    if (trimmed.endsWith(':')) {
-        const withoutColon = trimmed.slice(0, -1).trim();
-        const baseMatch = ES_TO_EN_EXACT[withoutColon];
-        if (baseMatch) return `${leading}${baseMatch}:${trailing}`;
-    }
-
-    // 3. Trailing asterisk variant (e.g. "Teléfono *" -> "Phone *")
-    if (trimmed.endsWith(' *')) {
-        const withoutStar = trimmed.slice(0, -2).trim();
-        const baseMatch = ES_TO_EN_EXACT[withoutStar];
-        if (baseMatch) return `${leading}${baseMatch} *${trailing}`;
-    }
-
-    // 4. Structured numeric/relative date patterns
-    for (const pat of ES_TO_EN_PATTERNS) {
-        if (pat.re.test(trimmed)) {
-            return `${leading}${trimmed.replace(pat.re, pat.replace)}${trailing}`;
-        }
+    const translated = translateCore(trimmed);
+    if (translated !== trimmed) {
+        return `${leading}${translated}${trailing}`;
     }
 
     return raw;

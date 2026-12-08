@@ -218,7 +218,7 @@ const hdr = (code = 'SOP-COM-2026-17 | Uso interno') => `
 
 const ftr = (page, total) => `
   <div class="footer-rule">
-    <span>Experiencia SaaS · Idioma Nativo ES / EN y Blindaje Anti-Traductor / Versión 1.1</span>
+    <span>Experiencia SaaS · Idioma Nativo ES / EN y Blindaje Anti-Traductor / Versión 1.2</span>
     <span>${String(page).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span>
   </div>`;
 
@@ -238,8 +238,8 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
       <div class="kicker" style="margin-top:12px;">CONTROL DOCUMENTAL</div>
       <table class="kv-table">
         <tr><td class="kv-key">Código</td><td class="kv-val">SOP-COM-2026-17</td></tr>
-        <tr><td class="kv-key">Versión</td><td class="kv-val">1.1 · Blindaje 4 Capas Anti-Traductor + Motor Nativo Bilingüe ES / EN (100% Lead Discovery + Ayuda Contextual ?)</td></tr>
-        <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Validado con 333 pruebas automatizadas, Invariante 17 y prueba visual en navegador)</td></tr>
+        <tr><td class="kv-key">Versión</td><td class="kv-val">1.2 · Motor Nativo ES / EN Insensible a Mayúsculas/Tildes + Encabezados Compuestos + Fechas Cortas + Cobertura Global CRM</td></tr>
+        <tr><td class="kv-key">Vigencia</td><td class="kv-val">Diciembre 2026 (Validado con 341 pruebas automatizadas, Invariante 17 y auditoría global de módulos)</td></tr>
         <tr><td class="kv-key">Idiomas nativos</td><td class="kv-val"><strong>Español (ES)</strong> por defecto · <strong>Inglés (EN)</strong> instantáneo en 1 clic sin recargar</td></tr>
         <tr><td class="kv-key">Alcance</td><td class="kv-val">Todos los módulos de Arias CRM (Leads, Cotizaciones Pro, Facturación, Integraciones, Roles, Admin y Sidebar)</td></tr>
       </table>
@@ -337,9 +337,9 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
         <tr><th style="width:28%;">Categoría</th><th style="width:18%;">Comportamiento</th><th style="width:54%;">Ejemplos reales en Arias CRM</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>Menús, botones y filtros</strong></td><td><span class="badge-pill b-indigo">Se traduce 100%</span></td><td><code>Panel Principal → Dashboard</code>, <code>Cotizaciones → Quotes</code>, <code>Nuevo Prospecto → New Prospect</code>, <code>Herramientas → Tools</code>.</td></tr>
+        <tr><td><strong>Menús, encabezados y filtros</strong></td><td><span class="badge-pill b-indigo">Se traduce 100%</span></td><td><code>ORGANIZACIÓN → ORGANIZATION</code>, <code>PLAN / PRODUCTO → PLAN / PRODUCT</code>, <code>En Proceso (12) → In Progress (12)</code>, <code>Período → Period</code>, <code>DIRECTORIO → DIRECTORY</code>.</td></tr>
         <tr><td><strong>Estados y prioridades</strong></td><td><span class="badge-pill b-indigo">Visual en EN / BD ES</span></td><td>En pantalla muestra <code>PROSPECT</code>, <code>FOLLOW-UP</code>, <code>QUALIFIED LEAD</code>, <code>HIGH</code>, pero guarda <code>Prospecto</code> / <code>En seguimiento</code> en PostgreSQL sin romper filtros ni reportes.</td></tr>
-        <tr><td><strong>Fechas del sistema</strong></td><td><span class="badge-pill b-indigo">Formato según idioma</span></td><td><code>LUNES, 7 DE DICIEMBRE DE 2026</code> ↔ <code>MONDAY, DECEMBER 7, 2026</code>.</td></tr>
+        <tr><td><strong>Fechas del sistema</strong></td><td><span class="badge-pill b-indigo">Formato según idioma</span></td><td><code>LUNES, 7 DE DICIEMBRE DE 2026</code> ↔ <code>MONDAY, DECEMBER 7, 2026</code> y fechas cortas <code>07 DIC 2026</code> → <code>07 DEC 2026</code>.</td></tr>
         <tr><td><strong>Datos del cliente</strong></td><td><span class="badge-pill b-green">Intacto siempre</span></td><td>Nombres de personas y empresas, teléfonos, correos, notas comerciales, mensajes de WhatsApp y números de factura nunca se alteran.</td></tr>
       </tbody>
     </table>
@@ -463,7 +463,7 @@ const html = `${commonHead('SOP-COM-2026-17 — Selector Nativo de Idioma (ES / 
 
     <div class="privacy-box">
       <div class="privacy-title">CLÁUSULA DE USO INTERNO Y CONTROL DE CALIDAD</div>
-      <p class="body-p" style="margin-bottom:0;">Documento oficial de uso interno de <strong>Arias Group</strong>. Distribución autorizada para todo el personal operativo, soporte técnico y empresas cliente de Arias CRM. Validado mediante <code>npm run verify:all</code> (333 pruebas automatizadas y 18 invariantes críticos con 0 fallos).</p>
+      <p class="body-p" style="margin-bottom:0;">Documento oficial de uso interno de <strong>Arias Group</strong>. Distribución autorizada para todo el personal operativo, soporte técnico y empresas cliente de Arias CRM. Validado mediante <code>npm run verify:all</code> (341 pruebas automatizadas y 18 invariantes críticos con 0 fallos).</p>
     </div>
   </div>
   ${ftr(5, TOTAL)}

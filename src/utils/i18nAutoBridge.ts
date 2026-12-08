@@ -11,7 +11,8 @@
 // =============================================================================
 import { translateSpanishUiPhrase } from '../locales/uiGlossaryEn';
 
-const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'CODE', 'PRE', 'TEXTAREA', 'NOSCRIPT', 'SVG']);
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'CODE', 'PRE', 'NOSCRIPT', 'SVG']);
+const SKIP_TEXT_INSIDE_TAGS = new Set(['TEXTAREA']);
 const ATTRS_TO_TRANSLATE = ['placeholder', 'title', 'aria-label'] as const;
 
 const originalTextNodes = new WeakMap<Text, string>();
@@ -36,6 +37,7 @@ function shouldSkipElement(el: Element | null): boolean {
 
 function applyToTextNode(node: Text) {
     if (!node.parentElement || shouldSkipElement(node.parentElement)) return;
+    if (SKIP_TEXT_INSIDE_TAGS.has(node.parentElement.tagName)) return;
     const current = node.nodeValue || '';
     if (!current.trim()) return;
 
