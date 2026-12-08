@@ -366,3 +366,68 @@ test('13. Dynamic Super-Admin Cloud Budget Guard enforces $5/$10/$20 hard stop, 
   assert.equal(raised.canDispatchVideo, true);
   assert.equal(raised.monthlyCapUsd, 20);
 });
+
+test('14. Logo color extractor identifies dominant brand colors and synthesizes harmonious secondary/accent palettes', async () => {
+  const { extractPaletteFromRgbaPixels } = await loadTsModule(
+    'src/components/creative-agent/logoPaletteExtractor.ts',
+  );
+
+  // Build synthetic RGBA pixel buffers: transparent background + white fill + dominant brand color + dark ink
+  const makeLogoPixels = (brandRgb, darkRgb = [22, 24, 30]) => {
+    const pixels = [];
+    for (let i = 0; i < 40; i++) pixels.push(255, 255, 255, 0); // transparent
+    for (let i = 0; i < 30; i++) pixels.push(252, 252, 252, 255); // white background
+    for (let i = 0; i < 80; i++) pixels.push(brandRgb[0], brandRgb[1], brandRgb[2], 255); // vibrant logo mark
+    for (let i = 0; i < 30; i++) pixels.push(darkRgb[0], darkRgb[1], darkRgb[2], 255); // dark wordmark
+    return new Uint8ClampedArray(pixels);
+  };
+
+  // Crimson brand (ARIAS ERP)
+  const crimson = extractPaletteFromRgbaPixels(makeLogoPixels([167, 25, 41]));
+  assert.ok(crimson, 'Expected extracted crimson palette');
+  assert.equal(crimson.primary.startsWith('#'), true);
+  assert.equal(crimson.secondary.startsWith('#'), true);
+  assert.equal(crimson.accent.startsWith('#'), true);
+  assert.ok(crimson.swatches.length >= 1);
+  // Check primary red channel dominates
+  const crR = parseInt(crimson.primary.slice(1, 3), 16);
+  const crG = parseInt(crimson.primary.slice(3, 5), 16);
+  assert.equal(crR > 130 && crG < 60, true, `Expected crimson primary, got ${crimson.primary}`);
+
+  // Purple brand (Iclesia)
+  const purple = extractPaletteFromRgbaPixels(makeLogoPixels([109, 40, 217]));
+  assert.ok(purple, 'Expected extracted purple palette');
+  const puR = parseInt(purple.primary.slice(1, 3), 16);
+  const puG = parseInt(purple.primary.slice(3, 5), 16);
+  const puB = parseInt(purple.primary.slice(5, 7), 16);
+  assert.equal(puB > 180 && puR > 80 && puG < 80, true, `Expected purple primary, got ${purple.primary}`);
+
+  // Purely transparent image falls back safely to corporate palette without crashing
+  const empty = extractPaletteFromRgbaPixels(new Uint8ClampedArray([0, 0, 0, 0, 255, 255, 255, 0]));
+  assert.equal(empty.primary, '#0176D3');
+  assert.equal(empty.secondary, '#032D60');
+});
+
+test('15. Agency visual style resolver adapts to portrait framing, rotates across 4 styles, and preserves full 44-char kickers', async () => {
+  const { resolveVisualStyle, CREATIVE_VISUAL_STYLES } = await loadTsModule(
+    'src/components/creative-agent/creativeCompositor.ts',
+  );
+  const { sanitizeAndScoreCreativeBrief, buildFallbackCreativeBrief } = await helpersPromise;
+
+  assert.equal(CREATIVE_VISUAL_STYLES.length, 5); // auto + 4 concrete styles
+  assert.equal(resolveVisualStyle('cinema_ribbon', '/creative-stock/pos_retail.jpg', 0), 'cinema_ribbon');
+  assert.equal(resolveVisualStyle('auto', '/creative-stock/accounting.jpg', 0), 'glass_cards');
+  assert.equal(resolveVisualStyle('auto', '/creative-stock/pos_retail.jpg', 0), 'bright_wave');
+  assert.equal(resolveVisualStyle('auto', '/creative-stock/multibranch.jpg', 0), 'cinema_ribbon');
+
+  // Consecutive seeds cover all 4 distinct agency styles without cloning
+  const rotated = new Set([0, 1, 2, 3].map((seed) => resolveVisualStyle('auto', '/creative-stock/pos_retail.jpg', seed)));
+  assert.equal(rotated.size, 4);
+
+  // Full 33-char Spanish kicker is NEVER sliced mid-word
+  const kit = { name: 'ARIAS ERP', primary_color: '#A71929', secondary_color: '#24070B', privacy_guard_enabled: true };
+  const brief = buildFallbackCreativeBrief('Control total', 'Leads', 'flyer_4_5', kit);
+  brief.kicker = 'SOLUCIÓN INTEGRAL PARA SU EMPRESA';
+  const { brief: clean } = sanitizeAndScoreCreativeBrief(brief, kit, 'flyer_4_5');
+  assert.equal(clean.kicker, 'SOLUCIÓN INTEGRAL PARA SU EMPRESA');
+});

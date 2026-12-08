@@ -491,7 +491,7 @@ export function sanitizeAndScoreCreativeBrief(
   const subheadline = cleanStr(raw.subheadline || brandKit.tagline || '', 130);
   const kicker = cleanStr(
     raw.kicker && raw.kicker.trim().toLowerCase() !== 'general' ? raw.kicker : cleanBrandName.toUpperCase(),
-    32,
+    44,
   );
   const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite su demostración', 42);
   const bullets = (Array.isArray(raw.bullets) ? raw.bullets : [])

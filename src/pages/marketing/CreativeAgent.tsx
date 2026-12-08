@@ -39,8 +39,10 @@ import {
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
 import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAccessTab';
 import {
+  CREATIVE_VISUAL_STYLES,
   CURATED_STOCK_BANK,
   renderCreativeAssetsLocally,
+  type CreativeVisualStyle,
   type RenderedCreativeAsset,
 } from '../../components/creative-agent/creativeCompositor';
 import {
@@ -116,6 +118,8 @@ export default function CreativeAgent() {
   const [objective, setObjective] = useState('Captar clientes potenciales calificados');
   const [extraNotes, setExtraNotes] = useState('');
   const [selectedStockPhoto, setSelectedStockPhoto] = useState<string>('');
+  const [visualStyle, setVisualStyle] = useState<CreativeVisualStyle>('auto');
+  const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
   const [generateAiBg, setGenerateAiBg] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -260,7 +264,10 @@ export default function CreativeAgent() {
             topic: topic.trim(),
             objective: objective.trim(),
             customPhotoUrl: selectedStockPhoto || null,
+            visualStyle,
+            variationSeed,
           });
+          setVariationSeed((v) => v + 1);
           setLocalPreviews(rendered);
           // Only persist local JPEG output when the Phase-2 Cloud Run worker is NOT rendering the MP4 asynchronously
           if (finalJob.status !== 'rendering_video') {
@@ -1034,24 +1041,58 @@ export default function CreativeAgent() {
                   </div>
 
                   {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
-                    <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
-                        <span className="text-[11px] font-semibold text-slate-700">
-                          Crear foto nueva con IA (opcional)
-                        </span>
-                        <SecurityHelpTip
-                          title="Fondo fotográfico sin texto"
-                          text="Si activas esta opción, la IA genera una escena fotográfica exclusiva (sin letras) y encima aplicamos tu plantilla editorial con logo, tablet 3D y tipografía exacta."
+                    <div className="space-y-2.5 pt-1">
+                      {/* 5. Visual Agency Style Selector */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-xs font-bold text-[#032D60]">5. Estilo visual de agencia</label>
+                          <SecurityHelpTip
+                            align="left"
+                            title="4 estilos comerciales que rotan solos"
+                            text="En modo Auto (Variado) cada arte cambia de composición (Retrato Cine con cinta 3D, Comercial + Ola, Tarjetas Cristal o Corporativo) para que tu feed nunca se vea repetitivo."
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CREATIVE_VISUAL_STYLES.map((st) => {
+                            const active = visualStyle === st.id;
+                            return (
+                              <button
+                                key={st.id}
+                                type="button"
+                                title={st.desc}
+                                onClick={() => setVisualStyle(st.id)}
+                                className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition ${
+                                  active
+                                    ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/25'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
+                          <span className="text-[11px] font-semibold text-slate-700">
+                            Crear foto nueva con IA (opcional)
+                          </span>
+                          <SecurityHelpTip
+                            title="Fondo fotográfico sin texto"
+                            text="Si activas esta opción, la IA genera una escena fotográfica exclusiva (sin letras) y encima aplicamos tu plantilla editorial con logo, tablet 3D y tipografía exacta."
+                          />
+                        </div>
+                        <Switch
+                          checked={generateAiBg}
+                          onChange={(val) => {
+                            setGenerateAiBg(val);
+                            if (val) setSelectedStockPhoto('');
+                          }}
                         />
                       </div>
-                      <Switch
-                        checked={generateAiBg}
-                        onChange={(val) => {
-                          setGenerateAiBg(val);
-                          if (val) setSelectedStockPhoto('');
-                        }}
-                      />
                     </div>
                   )}
                 </div>

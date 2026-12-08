@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Loader2, Palette, ShieldCheck, Upload, X } from 'lucide-react';
+import { Loader2, Palette, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { SecurityHelpTip } from '../ui/SecurityHelpTip';
 import { creativeAgentService, type CreativeBrandKit } from '../../services/creativeAgentService';
+import {
+  deriveHarmonyFromPrimary,
+  extractPaletteFromLogoFile,
+  extractPaletteFromLogoUrl,
+} from './logoPaletteExtractor';
 
 interface BrandKitModalProps {
   open: boolean;
@@ -23,6 +28,18 @@ const PRESET_PALETTES = [
 export function BrandKitModal({ open, companyId, initial, saving, onClose, onSave }: BrandKitModalProps) {
   const [form, setForm] = useState<Partial<CreativeBrandKit>>({});
   const [uploadingLogo, setUploadingLogo] = useState<'light' | 'white' | null>(null);
+  const [extractingColors, setExtractingColors] = useState(false);
+  const [detectedSwatches, setDetectedSwatches] = useState<string[]>([]);
+
+  const applyDetectedPalette = (pal: { primary: string; secondary: string; accent: string; swatches: string[] }) => {
+    setDetectedSwatches(pal.swatches);
+    setForm((p) => ({
+      ...p,
+      primary_color: pal.primary,
+      secondary_color: pal.secondary,
+      accent_color: pal.accent,
+    }));
+  };
 
   const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>, variant: 'light' | 'white') => {
     const file = e.target.files?.[0];
@@ -30,9 +47,34 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
     if (!file || !companyId) return;
     setUploadingLogo(variant);
     try {
+      // 1) Automatically extract brand palette from local file (zero CORS!) when uploading primary light logo
+      let autoPalette: { primary: string; secondary: string; accent: string; swatches: string[] } | null = null;
+      if (variant === 'light') {
+        try {
+          autoPalette = await extractPaletteFromLogoFile(file);
+        } catch {
+          // Non-blocking if SVG/exotic format
+        }
+      }
+      // 2) Upload logo PNG to Supabase Storage
       const url = await creativeAgentService.uploadBrandLogo(companyId, file, variant);
-      setForm((p) => (variant === 'light' ? { ...p, logo_url: url } : { ...p, logo_white_url: url }));
-      toast.success(variant === 'light' ? 'Logo oficial subido' : 'Logo blanco subido');
+      setForm((p) => ({
+        ...p,
+        ...(variant === 'light' ? { logo_url: url } : { logo_white_url: url }),
+        ...(autoPalette
+          ? {
+              primary_color: autoPalette.primary,
+              secondary_color: autoPalette.secondary,
+              accent_color: autoPalette.accent,
+            }
+          : {}),
+      }));
+      if (autoPalette) {
+        setDetectedSwatches(autoPalette.swatches);
+        toast.success(`Logo subido y paleta detectada automáticamente (${autoPalette.primary} / ${autoPalette.secondary})`);
+      } else {
+        toast.success(variant === 'light' ? 'Logo oficial subido' : 'Logo blanco subido');
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Error subiendo logo PNG');
     } finally {
@@ -40,8 +82,27 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
     }
   };
 
+  const handleDetectFromExistingLogo = async () => {
+    const targetUrl = form.logo_url || form.logo_white_url;
+    if (!targetUrl) {
+      toast.error('Primero sube o pega la URL de tu logo PNG');
+      return;
+    }
+    setExtractingColors(true);
+    try {
+      const pal = await extractPaletteFromLogoUrl(targetUrl);
+      applyDetectedPalette(pal);
+      toast.success(`Paleta detectada desde el logo (${pal.primary} / ${pal.secondary})`);
+    } catch {
+      toast.error('No se pudieron leer los píxeles de esa URL; sube el PNG directo con «Subir PNG»');
+    } finally {
+      setExtractingColors(false);
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
+    setDetectedSwatches([]);
     setForm({
       id: initial?.id,
       name: initial?.name || '',
@@ -129,16 +190,27 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
 
           {/* Preset palettes + custom hex */}
           <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <span className="font-bold text-[#032D60]">Paleta de colores oficial</span>
                 <SecurityHelpTip
                   align="left"
-                  title="Paleta de Brand Kit"
-                  text="El compositor HD usa exactamente estos códigos hexadecimales para cintillos, titulares y botones CTA. Cada marca conserva su identidad sin mezclarse con otras."
+                  title="Detección automática desde tu logo"
+                  text="Al subir el logo PNG de cualquier marca (ARIAS ERP, Iclesia o un cliente), detectamos automáticamente sus colores principales y generamos la paleta completa. También puedes tocar cualquier color detectado para elegirlo como primario."
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(form.logo_url || form.logo_white_url) && (
+                  <button
+                    type="button"
+                    disabled={extractingColors}
+                    onClick={handleDetectFromExistingLogo}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#032D60] text-white hover:bg-[#022147] text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {extractingColors ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Sparkles className="w-2.5 h-2.5" />}
+                    Detectar del logo
+                  </button>
+                )}
                 {PRESET_PALETTES.map((pr) => (
                   <button
                     key={pr.name}
@@ -159,6 +231,40 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
                 ))}
               </div>
             </div>
+
+            {detectedSwatches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white border border-[#C6DEF7] px-2.5 py-2">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0176D3]">
+                  <Sparkles className="w-3 h-3" /> Colores detectados del logo (clic para usar como Primario):
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {detectedSwatches.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={`Usar ${hex} como primario y generar armonía`}
+                      onClick={() => {
+                        const h = deriveHarmonyFromPrimary(hex);
+                        setForm((p) => ({
+                          ...p,
+                          primary_color: h.primary,
+                          secondary_color: h.secondary,
+                          accent_color: h.accent,
+                        }));
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold cursor-pointer transition ${
+                        form.primary_color?.toUpperCase() === hex.toUpperCase()
+                          ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60]'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+                      }`}
+                    >
+                      <span className="w-3 h-3 rounded-full border border-black/10" style={{ background: hex }} />
+                      {hex}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-2.5">
               {[
