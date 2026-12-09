@@ -277,7 +277,7 @@ export default function CreativeAgent() {
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
         customPhotoUrl: selectedStockPhoto || null,
-        generateAiBackground: !selectedStockPhoto && generateAiBg,
+        generateAiBackground: format !== 'reel_9_16' && !selectedStockPhoto && generateAiBg,
         visualStyle: resolvedStyleForRun,
         voiceEngine: format === 'reel_9_16' ? reelVoiceEngine : 'edge_tts',
         voiceId: format === 'reel_9_16' ? (reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice) : undefined,
@@ -300,8 +300,8 @@ export default function CreativeAgent() {
       let finalJob = res.job;
       setSelectedJob(finalJob);
 
-      // Deterministic agency-grade HD composition (Flyer 4:5, 4-slide Carousel, or 9:16 Reel Cover)
-      if (format !== 'brief_copy') {
+      // Deterministic agency-grade HD composition (Flyer 4:5 or 4-slide Carousel — Reels 9:16 NEVER render local fake AI cover!)
+      if (format !== 'brief_copy' && finalJob.status !== 'rendering_video') {
         try {
           const rendered = await renderCreativeAssetsLocally(format, finalJob.brief_payload, activeBrandKit, {
             topic: topic.trim(),
@@ -1185,42 +1185,57 @@ export default function CreativeAgent() {
                     </label>
                   </div>
 
-                  {/* Primary SaaS default card: 100% Unique AI Portrait per click */}
-                  <div
-                    className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 transition ${
-                      generateAiBg && !selectedStockPhoto
-                        ? 'bg-[#EEF5FC]/80 border-[#93C5FD]'
-                        : 'bg-[#F8FAFC] border-slate-200/80'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
-                        <span className="text-[11px] font-bold text-[#032D60] truncate">
-                          {format === 'reel_9_16'
-                            ? 'Video HD en movimiento + Portada IA única'
-                            : 'Retrato IA único automático (por marca y Meta Ads)'}
-                        </span>
+                  {/* Primary SaaS default card: For Reels 9:16 ALWAYS real video footage + real frame cover (ZERO fake AI plastic faces!) */}
+                  {format === 'reel_9_16' ? (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-2 flex items-center justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="text-[11px] font-bold text-emerald-900 truncate">
+                            Video HD real + Portada real del video (Cero caras IA)
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-emerald-800/85 leading-snug truncate">
+                          Personas reales grabadas en cámara. Portada luminosa extraída del video real.
+                        </p>
                       </div>
-                      <p className="text-[10px] text-slate-600 leading-snug truncate">
-                        {format === 'reel_9_16'
-                          ? 'Personas reales en movimiento + voz comercial y música.'
-                          : 'Persona y escena nueva en cada clic sin repetir caras.'}
-                      </p>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-extrabold shrink-0">
+                        100% Real
+                      </span>
                     </div>
-                    <Switch
-                      checked={generateAiBg && !selectedStockPhoto}
-                      onChange={(val) => {
-                        setGenerateAiBg(val);
-                        if (val) {
-                          setSelectedStockPhoto('');
-                          setShowQuickBank(false);
-                        } else {
-                          setShowQuickBank(true);
-                        }
-                      }}
-                    />
-                  </div>
+                  ) : (
+                    <div
+                      className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 transition ${
+                        generateAiBg && !selectedStockPhoto
+                          ? 'bg-[#EEF5FC]/80 border-[#93C5FD]'
+                          : 'bg-[#F8FAFC] border-slate-200/80'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
+                          <span className="text-[11px] font-bold text-[#032D60] truncate">
+                            Retrato IA único automático (por marca y Meta Ads)
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 leading-snug truncate">
+                          Persona y escena nueva en cada clic sin repetir caras.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={generateAiBg && !selectedStockPhoto}
+                        onChange={(val) => {
+                          setGenerateAiBg(val);
+                          if (val) {
+                            setSelectedStockPhoto('');
+                            setShowQuickBank(false);
+                          } else {
+                            setShowQuickBank(true);
+                          }
+                        }}
+                      />
+                    </div>
+                  )}
 
                   {/* Show uploaded photo preview badge if user uploaded their own image */}
                   {selectedStockPhoto && !selectedStockPhoto.startsWith('/creative-stock/') && (
@@ -1831,6 +1846,23 @@ export default function CreativeAgent() {
                                     LOGO ({Math.round(logoScaleDraft * 100)}%)
                                   </div>
                                 )}
+                              </div>
+                            ) : selectedJob.format === 'reel_9_16' && selectedJob.status === 'rendering_video' ? (
+                              <div className="relative w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-gradient-to-b from-[#F7F8FC] via-white to-[#EEF5FC] ring-1 ring-slate-200 flex flex-col items-center justify-center p-6 text-center gap-4">
+                                <div className="w-14 h-14 rounded-2xl bg-[#0176D3]/10 border border-[#0176D3]/25 flex items-center justify-center">
+                                  <Loader2 className="w-7 h-7 text-[#0176D3] animate-spin" />
+                                </div>
+                                <div className="space-y-1.5">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                                    100% Video Real · Cero Caras IA
+                                  </span>
+                                  <h4 className="text-base font-extrabold text-[#032D60] leading-tight">
+                                    {selectedJob.title}
+                                  </h4>
+                                  <p className="text-xs text-slate-600 leading-relaxed">
+                                    Renderizando escenas reales en movimiento, voz comercial, subtítulos exactos, portada real del video y cierre luminoso…
+                                  </p>
+                                </div>
                               </div>
                             ) : selectedJob.format === 'reel_9_16' ? (
                               <div className="relative w-full max-w-[335px] xl:max-w-[380px] aspect-[9/16] rounded-xl overflow-hidden shadow-lg bg-slate-950 ring-1 ring-slate-900/10">

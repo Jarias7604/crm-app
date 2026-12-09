@@ -957,7 +957,7 @@ test('27. Studio Agency v4.0 Claude Luminous Broadcast Standard: universal lumin
   assert.equal(pySrc.includes('1568.0'), true, 'Audio engine must preserve Claude crystalline keyword tick (1568 Hz)');
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
-  assert.equal(srvSrc.includes("version: '4.0.0'"), true, 'Worker /health must report v4.0.0');
+  assert.equal(/version:\s*'4\.\d+\.\d+'/.test(srvSrc), true, 'Worker /health must report v4.x');
   assert.equal(srvSrc.includes('claude_luminous_standard: true'), true, 'Worker /health must advertise claude_luminous_standard');
   assert.equal(srvSrc.includes('editorial_clean_reel'), true, 'Worker must accept editorial_clean_reel style');
 
@@ -968,4 +968,46 @@ test('27. Studio Agency v4.0 Claude Luminous Broadcast Standard: universal lumin
 
   const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
   assert.equal(uiSrc.includes('editorial_clean_reel'), true, 'Studio UI must offer Editorial Limpio (Estilo Iclesia) reel style');
+});
+
+test('28. Studio Agency v4.1 Anti-AI-Plastic-Cover & Exact Brand Spelling Lock: Iclesia NEVER becomes Iglesia in subtitles/voice, Reels NEVER call AI face generator, real video frame used for Claude Thumb cover, coffee clip 8900 purged', async () => {
+  const { alignScenesToContinuousWords, enforceExactBrandSpelling } = await helpersPromise;
+
+  assert.equal(enforceExactBrandSpelling('Simplifique su gestión con iClesia y iclesia.ai', 'Iclesia™'), 'Simplifique su gestión con Iclesia y iclesia.ai');
+
+  // Simulate Groq Whisper mishearing "Iclesia." as "Iglesia." — aligned subtitles MUST keep exact script word "Iclesia."!
+  const aligned = alignScenesToContinuousWords(
+    [
+      { index: 1, narration: 'Pastor, recupere su tiempo hoy.' },
+      { index: 2, narration: 'Simplifique su gestión con Iclesia.' },
+    ],
+    [
+      { text: 'Pastor,', start: 0.0, end: 0.45 },
+      { text: 'recupere', start: 0.48, end: 0.95 },
+      { text: 'su', start: 0.96, end: 1.1 },
+      { text: 'tiempo', start: 1.12, end: 1.5 },
+      { text: 'hoy.', start: 1.52, end: 1.9 },
+      { text: 'Simplifique', start: 2.1, end: 2.75 },
+      { text: 'su', start: 2.76, end: 2.9 },
+      { text: 'gestión', start: 2.92, end: 3.4 },
+      { text: 'con', start: 3.42, end: 3.6 },
+      { text: 'Iglesia.', start: 3.62, end: 4.2 }, // Whisper misheard "Iclesia." as "Iglesia."!
+    ],
+    4.5,
+  );
+  const subtitleWords = aligned.words.map((w) => w.text);
+  assert.equal(subtitleWords.includes('Iclesia.'), true, 'Subtitles MUST preserve exact script word "Iclesia."');
+  assert.equal(subtitleWords.includes('Iglesia.'), false, 'Whisper ASR MUST NEVER corrupt "Iclesia." into "Iglesia."');
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("format !== 'reel_9_16'"), true, 'Reels 9:16 must NEVER invoke synthetic AI close-up portrait generator');
+  assert.equal(engineSrc.includes('Íklesia'), true, 'ElevenLabs TTS must receive phonetic "Íklesia" guide so voice never says "iglesia"');
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('8900-720.mp4'), false, 'Street coffee-cups clip 8900 must be purged from church catalog');
+  assert.equal(srvSrc.includes('cover_real_frame.jpg'), true, 'Worker must extract a REAL video frame from scene_0.mp4 for CreativeReelCover916');
+  assert.equal(srvSrc.includes("version: '4.1.0'"), true, 'Worker /health must report v4.1.0');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('Cero caras IA'), true, 'Reel studio UI must clearly show Zero-AI-Faces real video cover mode');
 });

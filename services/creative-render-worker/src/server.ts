@@ -249,12 +249,6 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     latam: true,
   },
   {
-    url: 'https://assets.mixkit.co/videos/8900/8900-720.mp4',
-    industries: ['church'],
-    semantics: ['jovenes', 'comunidad', 'visitantes', 'alegres', 'felices', 'reunidos', 'bienvenida', 'equipo', 'ministerios', 'iglesia', 'iclesia'],
-    latam: true,
-  },
-  {
     url: 'https://assets.mixkit.co/videos/24119/24119-720.mp4',
     industries: ['church'],
     semantics: ['oracion', 'orar', 'familias', 'congregacion', 'pastor', 'acompanamiento', 'cuidado', 'fe', 'iglesia', 'iclesia'],
@@ -453,7 +447,7 @@ async function resolveMovingVideoClips(params: {
   targetCount: number;
   talentRegion?: 'latam' | 'international';
   creativeDirection?: string;
-}): Promise<string[]> {
+}): Promise<{ clipUrls: string[]; realCoverDataUrl: string | null }> {
   const clipsDir = path.join(params.workDir, 'clips');
   fs.mkdirSync(clipsDir, { recursive: true });
   activeClipDirs.set(params.jobId, clipsDir);
@@ -474,6 +468,7 @@ async function resolveMovingVideoClips(params: {
   const globalBackup = region === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL.business : VERIFIED_HISPANIC_VIDEO_POOL.business;
   const candidates = Array.from(new Set([...semanticCandidates, ...globalBackup])).slice(0, 12);
   const localUrls: string[] = [];
+  let firstClipLocalPath: string | null = null;
 
   // 2. Download & normalize into BRIGHT daylight broadcast-graded 720x1280 9:16 30fps muted H.264 clips
   for (let i = 0; i < candidates.length && localUrls.length < params.targetCount; i++) {
@@ -509,6 +504,7 @@ async function resolveMovingVideoClips(params: {
 
       try { fs.unlinkSync(rawPath); } catch {}
       if (fs.existsSync(normPath) && fs.statSync(normPath).size > 40_000) {
+        if (!firstClipLocalPath) firstClipLocalPath = normPath;
         localUrls.push(`http://127.0.0.1:${PORT}/_local_clip/${encodeURIComponent(params.jobId)}/${normName}`);
       }
     } catch {
@@ -516,8 +512,30 @@ async function resolveMovingVideoClips(params: {
     }
   }
 
-  console.log(`[render-worker] Resolved ${localUrls.length} HD moving-people clips for job=${params.jobId} (tags=${cleanTags.join(',')})`);
-  return localUrls;
+  // 3. Extract a 100% REAL photographic frame from scene_0.mp4 for CreativeReelCover916 (Claude src_ic_Thumb.tsx rule — ZERO synthetic AI faces!)
+  let realCoverDataUrl: string | null = null;
+  if (firstClipLocalPath && fs.existsSync(firstClipLocalPath)) {
+    const coverFramePath = path.join(clipsDir, 'cover_real_frame.jpg');
+    try {
+      await execFileAsync(FFMPEG_BIN, [
+        '-y',
+        '-v', 'error',
+        '-ss', '1.2',
+        '-i', firstClipLocalPath,
+        '-frames:v', '1',
+        '-q:v', '2',
+        coverFramePath,
+      ]);
+      if (fs.existsSync(coverFramePath) && fs.statSync(coverFramePath).size > 15_000) {
+        realCoverDataUrl = fileToDataUrl(coverFramePath, 'image/jpeg');
+      }
+    } catch {
+      // Fallback handled below
+    }
+  }
+
+  console.log(`[render-worker] Resolved ${localUrls.length} HD moving-people clips + realCover=${Boolean(realCoverDataUrl)} for job=${params.jobId} (tags=${cleanTags.join(',')})`);
+  return { clipUrls: localUrls, realCoverDataUrl };
 }
 
 function timingSafeSecretEqual(provided: string, expected: string): boolean {
@@ -740,10 +758,10 @@ export async function renderReelJob(body: any): Promise<{
   const rawLogoScale = Number(body.logo_scale ?? brief?.logo_scale ?? 1);
   const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.75, Math.min(1.8, rawLogoScale)) : 1;
 
-  const [logoDataUrl, logoWhiteDataUrl, customPhotoDataUrl, videoClipUrls] = await Promise.all([
+  const [logoDataUrl, logoWhiteDataUrl, explicitUserPhotoDataUrl, clipResult] = await Promise.all([
     fetchImageAsDataUrl(brandKit.logo_url),
     fetchImageAsDataUrl(brandKit.logo_white_url),
-    fetchImageAsDataUrl(body.custom_photo_url || brief.background_image_url),
+    fetchImageAsDataUrl(body.custom_photo_url || null),
     resolveMovingVideoClips({
       workDir,
       jobId,
@@ -755,8 +773,10 @@ export async function renderReelJob(body: any): Promise<{
       creativeDirection: String(body.extra_notes || brief.creative_direction || ''),
     }),
   ]);
-
-  const photoDataUrls = pickScenePhotos(topicComposite, customPhotoDataUrl);
+  const videoClipUrls = clipResult.clipUrls;
+  // ALWAYS prefer real frame extracted from the Reel video (or user's own uploaded photo) — NEVER synthetic AI portraits!
+  const heroCoverPhotoDataUrl = explicitUserPhotoDataUrl || clipResult.realCoverDataUrl;
+  const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhotoDataUrl);
 
   const hookArr = Array.isArray(brief?.reel_script?.hook_overlay) ? brief.reel_script.hook_overlay : [];
   const headline = String(brief.headline || brandKit.name || 'Control total').slice(0, 58);
@@ -906,11 +926,14 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.0.0',
+    version: '4.1.0',
     claude_luminous_standard: true,
     luminous_endcard_all_styles: true,
     claude_sfx_chime_engine: true,
     editorial_clean_style: true,
+    real_video_frame_covers: true,
+    zero_ai_plastic_reel_faces: true,
+    exact_script_subtitle_lock: true,
     moving_video_engine: true,
     commercial_audio_engine: true,
     elevenlabs_continuous_engine: true,

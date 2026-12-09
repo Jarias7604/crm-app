@@ -732,6 +732,14 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   if (falKey) {
     try {
       const fullScript = cleanScenes.map((s) => s.narration).join(' ');
+      // Phonetic guide for ElevenLabs Spanish TTS so brand names NEVER auto-correct ("Iclesia" must say /ik-le-sia/, NEVER "iglesia"!)
+      const spokenForElevenLabs = fullScript
+        .replace(/\biclesia\.ai\b/gi, 'Íklesia punto a i')
+        .replace(/\biclesia\b/gi, 'Íklesia')
+        .replace(/\bERP\b/g, 'e erre pe')
+        .replace(/\bCRM\b/g, 'ce erre eme')
+        .replace(/\bDTE\b/g, 'de te e')
+        .replace(/\b24\s*\/\s*7\b/g, 'veinticuatro siete');
       let audioUrl: string | null = null;
       let usedVoice = profile.elevenLabsVoice;
 
@@ -743,7 +751,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          text: fullScript,
+          text: spokenForElevenLabs,
           voice: profile.elevenLabsVoice,
           stability: 0.40,
           similarity_boost: 0.80,
@@ -765,7 +773,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            text: fullScript,
+            text: spokenForElevenLabs,
             voice: profile.elevenLabsFallbackPreset,
             language_code: 'es',
             stability: 0.42,
@@ -795,6 +803,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
                 fd.append('file', new Blob([mp3Bytes], { type: 'audio/mpeg' }), 'reel_voice.mp3');
                 fd.append('model', 'whisper-large-v3-turbo');
                 fd.append('language', 'es');
+                fd.append('prompt', fullScript.slice(0, 420));
                 fd.append('response_format', 'verbose_json');
                 fd.append('timestamp_granularities[]', 'word');
                 const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -1521,9 +1530,11 @@ Deno.serve(async (req) => {
       }
 
       const explicitCustomPhoto = body.custom_photo_url ? String(body.custom_photo_url).trim() : '';
-      // True multi-tenant SaaS default: generate a 100% unique AI portrait unless user picked/uploaded an explicit photo or explicitly opted out
+      // STRICT ANTI-AI-PLASTIC-FACE GUARDRAIL: Reels 9:16 NEVER generate synthetic AI close-up portraits!
+      // Reels extract a REAL photographic frame directly from the real human HD video clip (Claude src_ic_Thumb.tsx standard).
       const shouldGenerateAiPhoto =
         format !== 'brief_copy' &&
+        format !== 'reel_9_16' &&
         !explicitCustomPhoto &&
         body.generate_ai_background !== false;
 

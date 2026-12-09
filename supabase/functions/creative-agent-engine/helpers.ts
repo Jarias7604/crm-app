@@ -495,6 +495,23 @@ export function stripSensitivePii(text: string): { clean: string; redactedCount:
   return { clean, redactedCount: count };
 }
 
+export function enforceExactBrandSpelling(text: string, brandName?: string | null): string {
+  let out = String(text || '');
+  if (!out) return out;
+  // Always fix deformed Iclesia casing (e.g. "iClesia" -> "Iclesia", "iClesia.ai" -> "iclesia.ai")
+  out = out.replace(/\biclesia\.ai\b/gi, 'iclesia.ai');
+  out = out.replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, prefix: string, _offset: number) => {
+    return `${prefix}Iclesia`;
+  });
+  const cleanBrand = String(brandName || '').replace(/™|®/g, '').trim();
+  if (cleanBrand.length >= 3 && cleanBrand.toLowerCase() !== 'general' && cleanBrand.toLowerCase() !== 'iclesia') {
+    const escaped = cleanBrand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rx = new RegExp(`\\b${escaped}\\b`, 'gi');
+    out = out.replace(rx, (match) => (match === match.toUpperCase() ? match : cleanBrand));
+  }
+  return out;
+}
+
 export function truncateWholeWords(text: string, maxLen: number, ellipsis = ''): string {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (clean.length <= maxLen) return clean;
@@ -530,7 +547,7 @@ export function sanitizeAndScoreCreativeBrief(
   let piiRedactedCount = 0;
 
   const cleanStr = (s: string, maxLen: number): string => {
-    const trimmed = String(s || '').replace(/\s+/g, ' ').trim();
+    const trimmed = enforceExactBrandSpelling(String(s || '').replace(/\s+/g, ' ').trim(), brandKit.name);
     if (!guardOn) return truncateWholeWords(trimmed, maxLen);
     const res = stripSensitivePii(trimmed);
     piiRedactedCount += res.redactedCount;
@@ -555,7 +572,7 @@ export function sanitizeAndScoreCreativeBrief(
     .slice(0, 3);
 
   const cleanLong = (s: string): string => {
-    const trimmed = String(s || '').trim();
+    const trimmed = enforceExactBrandSpelling(String(s || '').trim(), brandKit.name);
     if (!guardOn) return trimmed;
     const res = stripSensitivePii(trimmed);
     piiRedactedCount += res.redactedCount;
@@ -1309,13 +1326,43 @@ export function alignScenesToContinuousWords(
       start: Number(st.toFixed(4)),
       end: Number(en.toFixed(4)),
     });
-    for (const w of slice) {
-      words.push({
-        s: sIdx,
-        text: w.text,
-        start: Number((Number(w.start) || st).toFixed(4)),
-        end: Number((Number(w.end) || (Number(w.start) || st) + 0.15).toFixed(4)),
-      });
+    // CRITICAL (Claude assemble_ic.py rule): ALWAYS keep the EXACT original script words for subtitles
+    // and borrow ONLY timestamps from Whisper so ASR NEVER corrupts brand names (e.g. "Iclesia" -> "Iglesia")!
+    const origToks = sceneTokens[sIdx] || [];
+    if (origToks.length > 0 && slice.length === origToks.length) {
+      for (let wi = 0; wi < origToks.length; wi++) {
+        const w = slice[wi];
+        words.push({
+          s: sIdx,
+          text: origToks[wi],
+          start: Number((Number(w.start) || st).toFixed(4)),
+          end: Number((Number(w.end) || (Number(w.start) || st) + 0.15).toFixed(4)),
+        });
+      }
+    } else if (origToks.length > 0) {
+      const spanStart = Number(slice[0]?.start) || st;
+      const spanEnd = Math.max(spanStart + 0.25, Number(slice[slice.length - 1]?.end) || en);
+      const step = (spanEnd - spanStart) / origToks.length;
+      for (let wi = 0; wi < origToks.length; wi++) {
+        const mappedW = slice[Math.min(slice.length - 1, Math.floor((wi / origToks.length) * slice.length))];
+        const ws = slice.length >= origToks.length && mappedW ? Number(mappedW.start) || (spanStart + wi * step) : spanStart + wi * step;
+        const we = Math.max(ws + 0.08, spanStart + (wi + 1) * step);
+        words.push({
+          s: sIdx,
+          text: origToks[wi],
+          start: Number(ws.toFixed(4)),
+          end: Number(we.toFixed(4)),
+        });
+      }
+    } else {
+      for (const w of slice) {
+        words.push({
+          s: sIdx,
+          text: w.text,
+          start: Number((Number(w.start) || st).toFixed(4)),
+          end: Number((Number(w.end) || (Number(w.start) || st) + 0.15).toFixed(4)),
+        });
+      }
     }
   }
 

@@ -2512,6 +2512,12 @@ const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: bo
   );
 };
 
+/**
+ * Claude Golden Luminous Cover (src_ic_Thumb.tsx standard — matching ICLESIA_R05_PORTADA & ARIAS_ERP_R01_PORTADA):
+ * REAL photographic frame extracted from the Reel video (top 58%, ZERO synthetic AI faces!) fading smoothly into
+ * a luminous pearl-white lower half (#F7F8FC) with brand bokeh halos, white pill logo, white chip + vector icon,
+ * bold deep-navy headline with vibrant gradient focal line, clean slate subtitle, and glowing gradient CTA pill!
+ */
 export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   brand,
   kicker,
@@ -2523,31 +2529,69 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   logoPosition,
   logoScale,
 }) => {
-  const primary = brand.primary_color || '#A71929';
-  const secondary = brand.secondary_color || '#24070B';
-  const darkBgAccent = liftAccentForDarkVideo(primary);
+  const primary = brand.primary_color || '#2563EB';
+  const secondary = brand.secondary_color || '#071640';
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
   const heroPhoto = photoDataUrls[0] || '';
+  const line1 = String(hookOverlay[0] || headline.slice(0, 26)).trim();
+  const line2 = String(hookOverlay[1] || '').trim();
+  const maxLen = Math.max(line1.length, line2.length, 10);
+  const titleSize = Math.min(104, Math.max(66, Math.floor(940 / (maxLen * 0.62))));
 
   return (
-    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
-      {heroPhoto && (
-        <Img
-          src={heroPhoto}
+    <AbsoluteFill style={{ backgroundColor: '#F7F8FC', fontFamily: FONT, overflow: 'hidden' }}>
+      {/* 1. Upper 60% REAL Video Frame (ZERO synthetic AI faces!) smoothly fading into luminous pearl-white */}
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1180, overflow: 'hidden' }}>
+        {heroPhoto && (
+          <Img
+            src={heroPhoto}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              objectPosition: '50% 18%',
+              filter: 'brightness(1.06) contrast(1.04) saturate(1.08)',
+            }}
+          />
+        )}
+        <AbsoluteFill
           style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            objectPosition: '50% 20%',
-            filter: 'brightness(1.06) contrast(1.04) saturate(1.08)',
+            background:
+              'linear-gradient(180deg, rgba(7,22,64,0.26) 0%, rgba(7,22,64,0) 24%, rgba(247,248,252,0) 58%, rgba(247,248,252,0.88) 84%, #F7F8FC 100%)',
           }}
         />
-      )}
-      {/* Bright clear-center portrait veil — ZERO tablet blocking face, bright luminous portrait! */}
-      <AbsoluteFill
+      </div>
+
+      {/* 2. Soft luminous brand bokeh halos in lower corners (exact src_ic_Thumb.tsx atmosphere!) */}
+      <div
         style={{
-          background: `linear-gradient(180deg, rgba(12,16,28,0.34) 0%, rgba(12,16,28,0) 18%, rgba(12,16,28,0) 56%, rgba(12,10,18,0.72) 78%, rgba(10,6,14,0.92) 100%)`,
+          position: 'absolute',
+          left: -220,
+          top: 1220,
+          width: 640,
+          height: 640,
+          borderRadius: '50%',
+          background: orbLeft,
+          opacity: 0.16,
+          filter: 'blur(90px)',
         }}
       />
+      <div
+        style={{
+          position: 'absolute',
+          right: -240,
+          top: 1380,
+          width: 680,
+          height: 680,
+          borderRadius: '50%',
+          background: orbRight,
+          opacity: 0.16,
+          filter: 'blur(100px)',
+        }}
+      />
+
+      {/* 3. Subtle brand corner swoosh + crisp floating white BrandPill */}
       <BrandRibbonSvg primary={primary} secondary={secondary} />
       <BrandPill
         brand={brand}
@@ -2558,69 +2602,119 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         mode="pill"
       />
 
+      {/* 4. Clean Pearl-White Lower Editorial Lockup (IG/FB 4:5 Safe Zone!) */}
       <div
         style={{
           position: 'absolute',
-          left: 68,
-          right: 68,
-          bottom: 112,
+          left: 66,
+          right: 60,
+          top: 1055,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'flex-start',
           gap: 24,
         }}
       >
+        {/* Crisp white pill chip with brand gradient checkmark shield icon */}
         <div
           style={{
-            display: 'inline-block',
-            background: primary,
-            color: '#FFFFFF',
-            padding: '10px 28px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 16,
+            background: '#FFFFFF',
             borderRadius: 999,
-            fontSize: 22,
-            fontWeight: 800,
-            letterSpacing: 1,
-            textTransform: 'uppercase',
-            boxShadow: '0 10px 26px rgba(0,0,0,0.38)',
+            padding: '14px 32px 14px 18px',
+            boxShadow: `0 12px 30px ${primary}2E`,
+            border: `2px solid ${primary}1F`,
           }}
         >
-          {kicker.slice(0, 30)}
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              background: grad,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z" />
+              <path d="M9 12l2.2 2.2 4-4.2" />
+            </svg>
+          </div>
+          <GradText
+            gradient={grad}
+            style={{
+              fontSize: 32,
+              fontWeight: 800,
+              letterSpacing: 1.8,
+              textTransform: 'uppercase',
+            }}
+          >
+            {kicker.slice(0, 28)}
+          </GradText>
         </div>
-        <div
-          style={{
-            fontSize: 80,
-            fontWeight: 800,
-            lineHeight: 1.05,
-            letterSpacing: -2,
-            color: '#FFFFFF',
-            textTransform: 'uppercase',
-            textShadow: '0 8px 30px rgba(0,0,0,0.65)',
-          }}
-        >
-          <div>{hookOverlay[0] || headline}</div>
-          {hookOverlay[1] && <div style={{ color: darkBgAccent }}>{hookOverlay[1]}</div>}
+
+        {/* Bold Navy Headline + Gradient Line 2 */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div
+            style={{
+              fontSize: titleSize,
+              fontWeight: 800,
+              lineHeight: 1.04,
+              letterSpacing: -2,
+              color: '#071640',
+              textTransform: 'uppercase',
+            }}
+          >
+            {line1}
+          </div>
+          {line2 && (
+            <GradText
+              gradient={grad}
+              style={{
+                fontSize: titleSize,
+                fontWeight: 800,
+                lineHeight: 1.04,
+                letterSpacing: -2,
+                textTransform: 'uppercase',
+                display: 'inline-block',
+              }}
+            >
+              {line2}
+            </GradText>
+          )}
         </div>
-        <div style={{ fontSize: 32, fontWeight: 600, color: 'rgba(241,245,249,0.94)', lineHeight: 1.32, maxWidth: 920 }}>
-          {subheadline}
-        </div>
-        <div
-          style={{
-            marginTop: 8,
-            background: `linear-gradient(180deg, ${primary} 0%, ${secondary} 100%)`,
-            border: '3px solid rgba(255,255,255,0.82)',
-            color: '#FFFFFF',
-            padding: '26px 64px',
-            borderRadius: 999,
-            fontSize: 34,
-            fontWeight: 800,
-            textTransform: 'uppercase',
-            boxShadow: `0 0 42px ${primary}AA, 0 18px 44px rgba(0,0,0,0.45)`,
-          }}
-        >
-          {cta.slice(0, 28)} →
-        </div>
-        <div style={{ fontSize: 20, fontWeight: 600, color: 'rgba(203,213,225,0.72)' }}>
-          Portada 9:16 HD · Imagen ilustrativa
+
+        {/* Clean Slate Subheadline */}
+        {subheadline && (
+          <div style={{ fontSize: 38, fontWeight: 600, color: '#475569', lineHeight: 1.26, maxWidth: 920 }}>
+            {truncateWords(subheadline, 95)}
+          </div>
+        )}
+
+        {/* Glowing Gradient CTA Pill + Brand Name (exact Claude Thumb lockup!) */}
+        <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              background: grad,
+              color: '#FFFFFF',
+              padding: '22px 48px',
+              borderRadius: 999,
+              fontSize: 34,
+              fontWeight: 800,
+              letterSpacing: 0.6,
+              textTransform: 'uppercase',
+              boxShadow: `0 16px 38px ${primary}55`,
+            }}
+          >
+            {cta.slice(0, 26)}
+          </div>
+          <div style={{ fontSize: 36, fontWeight: 800, color: '#071640', letterSpacing: -0.5 }}>
+            {cleanName.toLowerCase().includes('iclesia') ? 'iclesia.ai' : cleanName}
+          </div>
         </div>
       </div>
     </AbsoluteFill>
