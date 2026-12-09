@@ -51,6 +51,9 @@ SPOKEN_MAP = [
     (re.compile(r"\bSaaS\b", re.I), "sas"),
     (re.compile(r"\bIA\b"), "inteligencia artificial"),
     (re.compile(r"\b24\s*/\s*7\b"), "veinticuatro siete"),
+    (re.compile(r"\biclesia\.ai\b", re.I), "iclesia punto a i"),
+    (re.compile(r"\bariascrm\.com\b", re.I), "arias ce erre eme punto com"),
+    (re.compile(r"\bCAPI\b"), "capi"),
 ]
 
 
@@ -158,15 +161,19 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
     return merged
 
 
-def make_upbeat_music(dur: float, out_wav: str, seed: int = 7):
+def make_upbeat_music(dur: float, out_wav: str, seed: int = 7, bpm: float = 118.0, transp: int = 0, prog_idx: int = 0):
+    """Claude V3 upbeat commercial music engine: 3 major progressions, transposition,
+    sidechain pump, 16th-note pluck arpeggio, pulsing bass, 4/4 kick/clap/hat & convolution reverb."""
     rng = np.random.default_rng(seed)
     SR = 44100
     n = int(SR * dur)
-    bpm = 118
-    beat = 60.0 / bpm
+    beat = 60.0 / float(bpm)
     bar = 4.0 * beat
     hz = lambda m: 440.0 * (2.0 ** ((m - 69) / 12.0))
-    prog = [[50, 62, 66, 69, 74], [45, 61, 64, 69, 73], [47, 62, 66, 71, 74], [43, 62, 67, 71, 74]]
+    P0 = [[50, 62, 66, 69, 74], [45, 61, 64, 69, 73], [47, 62, 66, 71, 74], [43, 62, 67, 71, 74]]
+    P1 = [[50, 62, 66, 69, 74], [47, 62, 66, 71, 74], [43, 62, 67, 71, 74], [45, 61, 64, 69, 73]]
+    P2 = [[47, 62, 66, 71, 74], [43, 62, 67, 71, 74], [50, 62, 66, 69, 74], [45, 61, 64, 69, 73]]
+    prog = [[m + int(transp) for m in ch] for ch in [P0, P1, P2][int(prog_idx) % 3]]
     L = np.zeros(n)
     R = np.zeros(n)
 
@@ -261,14 +268,120 @@ def make_upbeat_music(dur: float, out_wav: str, seed: int = 7):
         w.writeframes((np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2").tobytes())
 
 
+def make_iclesia_warm_music(dur: float, out_wav: str, t_build: float = 8.0, seed: int = 1, transp: int = 0):
+    """Claude Iclesia warm emotional music engine: intimate acoustic piano + lush string pads;
+    after t_build enters soft hopeful bass, pulse & shimmer arpeggio with warm hall reverb."""
+    rng = np.random.default_rng(seed)
+    SR = 44100
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    bpm = 84.0
+    beat = 60.0 / bpm
+    bar = beat * 4.0
+    hz = lambda m: 440.0 * (2.0 ** ((m - 69 + int(transp)) / 12.0))
+    # D, A/C#, Bm, G — luminous & inspiring progression
+    prog = [
+        [50, 57, 62, 66, 69, 74],
+        [49, 57, 61, 64, 69, 73],
+        [47, 54, 62, 66, 69, 74],
+        [43, 55, 62, 67, 71, 74],
+    ]
+    L = np.zeros(n)
+    R = np.zeros(n)
+
+    def add(s, j, pan):
+        k = min(n, j + len(s))
+        if 0 <= j < n and k > j:
+            L[j:k] += s[:k - j] * (1.0 - pan)
+            R[j:k] += s[:k - j] * pan
+
+    def piano(m, ts, vel, pan):
+        ln = int(2.6 * SR)
+        x = np.arange(ln) / SR
+        f = hz(m)
+        s = sum(
+            a * np.sin(2 * np.pi * f * h * x * (1.0 + 0.0004 * h * h)) * np.exp(-x * (1.6 + h * 0.9))
+            for h, a in [(1, 1.0), (2, 0.45), (3, 0.22), (4, 0.12), (5, 0.06)]
+        )
+        s *= np.minimum(1.0, x / 0.003) * vel
+        add(s, int(ts * SR), pan)
+
+    nb = int(dur / bar) + 1
+    for b in range(nb):
+        t0 = b * bar
+        ch = prog[b % 4]
+        after = t0 >= t_build - 0.01
+        i0 = int(t0 * SR)
+        ln = int((bar + 1.2) * SR)
+        x = np.arange(ln) / SR
+        e = np.minimum(1.0, x / 1.2) * np.clip((bar + 1.2 - x) / 1.2, 0.0, 1.0)
+        g = 0.030 if not after else 0.042
+        for k_idx, m in enumerate(ch[1:]):
+            f = hz(m)
+            s = np.zeros(ln)
+            for d in (-0.003, 0.0, 0.003):
+                s += np.sin(2 * np.pi * f * (1.0 + d) * x + rng.random() * 6.0)
+            s *= e * g * (1.0 + 0.15 * np.sin(2 * np.pi * 5.0 * x) * 0.1)
+            add(s, i0, 0.25 + 0.5 * k_idx / 4.0)
+
+        pat = [2, 3, 4, 3] if not after else [2, 3, 4, 5, 4, 3, 4, 5]
+        step = beat if not after else beat / 2.0
+        for q, ix in enumerate(pat):
+            piano(ch[ix] + 12, t0 + q * step, 0.07 if q else 0.09, 0.4 if q % 2 else 0.6)
+        piano(ch[0], t0, 0.08, 0.5)
+
+        if after:
+            ln_b = int(bar * SR)
+            xb = np.arange(ln_b) / SR
+            fb = hz(ch[0] - 12)
+            add((np.sin(2 * np.pi * fb * xb) + 0.3 * np.sin(4 * np.pi * fb * xb)) * np.minimum(1.0, xb / 0.02) * np.exp(-xb * 0.6) * 0.10, i0, 0.5)
+            for q in (0, 2):
+                ln_k = int(0.4 * SR)
+                xk = np.arange(ln_k) / SR
+                add(np.sin(2 * np.pi * (50.0 + 50.0 * np.exp(-xk * 28.0)) * xk) * np.exp(-xk * 8.0) * 0.13, int((t0 + q * beat) * SR), 0.5)
+            for q in range(8):
+                ln_h = int(0.05 * SR)
+                sh = np.diff(np.concatenate([[0], rng.standard_normal(ln_h)])) * np.exp(-np.arange(ln_h) / SR * 70.0) * 0.008
+                add(sh, int((t0 + q * beat / 2.0 + beat / 4.0) * SR), 0.5)
+
+    ir_len = int(2.4 * SR)
+    ir = rng.standard_normal(ir_len) * np.exp(-np.arange(ir_len) / SR * 2.6)
+    ir /= np.sqrt((ir ** 2).sum())
+
+    def conv(x_sig):
+        N = 1 << int(np.ceil(np.log2(len(x_sig) + ir_len)))
+        return np.fft.irfft(np.fft.rfft(x_sig, N) * np.fft.rfft(ir, N), N)[:len(x_sig)]
+
+    L = L + 0.45 * conv(L)
+    R = R + 0.45 * conv(R)
+    fade = np.minimum(1.0, t / 0.6) * np.clip((dur - t) / 2.2, 0.0, 1.0)
+    L *= fade
+    R *= fade
+    pk = max(abs(L).max(), abs(R).max(), 1e-6)
+    L /= pk / 0.72
+    R /= pk / 0.72
+    with wave.open(out_wav, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2").tobytes())
+
+
 def make_sfx(timings: dict, dur: float, off: float, endt: float, out_wav: str, keywords: list[str]):
+    """Claude V4 Luminous Broadcast SFX engine (ALWAYS active on EVERY Reel):
+    1) Opening diagonal light-sweep whoosh + gentle spark
+    2) Silky stereo-panning whoosh on every scene cut (tools_build_sfx_v3.py exact!)
+    3) Crystalline harmonic 'tick' (1568 Hz + 2352 Hz) -0.05s before EVERY highlighted keyword
+    4) Signature Luminous Finale Bloom Sound: wide upward air whoosh + sparkling major-9th crystalline shimmer chime
+       right as the Luminous White Circular-Wipe End Card opens + soft glint sparkle when the CTA shine sweeps!
+    """
     SR = 48000
     n = int(SR * dur)
     L = np.zeros(n)
     R = np.zeros(n)
     rng = np.random.default_rng(5)
 
-    def whoosh(t, gain=0.11, ln_s=0.48):
+    def whoosh(t, gain=0.12, ln_s=0.50, pan_a=0.28, pan_b=0.72):
         ln = int(ln_s * SR)
         x = np.arange(ln) / SR
         noise = rng.standard_normal(ln)
@@ -282,31 +395,89 @@ def make_sfx(timings: dict, dur: float, off: float, endt: float, out_wav: str, k
         s = y * e * gain / (np.abs(y).max() + 1e-9) * 4.0
         j = int(t * SR)
         k = min(n, j + ln)
-        if 0 <= j < n:
-            pan = np.linspace(0.3, 0.7, k - j)
+        if 0 <= j < n and k > j:
+            pan = np.linspace(pan_a, pan_b, k - j)
             L[j:k] += s[:k - j] * (1.0 - pan)
             R[j:k] += s[:k - j] * pan
 
-    def tick(t, f=1568, gain=0.08):
-        ln = int(0.12 * SR)
+    def tick(t, f=1568.0, gain=0.095, pan=0.5):
+        ln = int(0.14 * SR)
         x = np.arange(ln) / SR
-        s = np.sin(2 * np.pi * f * x) * np.exp(-x * 45) * gain + np.sin(2 * np.pi * f * 1.5 * x) * np.exp(-x * 60) * gain * 0.4
+        s = (
+            np.sin(2 * np.pi * f * x) * np.exp(-x * 42.0) * gain
+            + np.sin(2 * np.pi * f * 1.5 * x) * np.exp(-x * 58.0) * gain * 0.42
+        )
         j = int(t * SR)
         k = min(n, j + ln)
-        if 0 <= j < n:
+        if 0 <= j < n and k > j:
+            L[j:k] += s[:k - j] * (1.0 - pan) * 1.4
+            R[j:k] += s[:k - j] * pan * 1.4
+
+    def focus_pop(t, gain=0.085):
+        ln = int(0.11 * SR)
+        x = np.arange(ln) / SR
+        freq = 540.0 + 480.0 * (1.0 - np.exp(-x * 45.0))
+        phase = 2 * np.pi * np.cumsum(freq) / SR
+        s = np.sin(phase) * np.minimum(1.0, x / 0.004) * np.exp(-x * 34.0) * gain
+        j = int(t * SR)
+        k = min(n, j + ln)
+        if 0 <= j < n and k > j:
             L[j:k] += s[:k - j]
             R[j:k] += s[:k - j]
 
-    for s in timings["sentences"][1:]:
-        whoosh(s["start"] + off - 0.38)
-    whoosh(endt - 0.32, 0.06)
+    def luminous_finale_shimmer(t_open):
+        """Signature warm luminous chime arpeggio + airy bloom right when the white luminous End Card reveals!"""
+        # 1) Silky wide whoosh swelling right into the circular wipe
+        whoosh(max(0.0, t_open - 0.36), gain=0.14, ln_s=0.62, pan_a=0.2, pan_b=0.8)
+        # 2) Sparkling ascending major-9th crystal bells (D5, F#5, A5, C#6, D6, F#6)
+        notes = [
+            (587.33, 0.00, 0.075, 0.34),
+            (739.99, 0.055, 0.070, 0.66),
+            (880.00, 0.110, 0.072, 0.38),
+            (1108.73, 0.165, 0.064, 0.62),
+            (1174.66, 0.220, 0.082, 0.50),
+            (1479.98, 0.280, 0.048, 0.52),
+        ]
+        for freq, dt, gain, pan in notes:
+            ln = int(1.35 * SR)
+            x = np.arange(ln) / SR
+            env = np.minimum(1.0, x / 0.006) * np.exp(-x * 3.1)
+            bell = (
+                np.sin(2 * np.pi * freq * x)
+                + 0.38 * np.sin(2 * np.pi * freq * 2.0 * x) * np.exp(-x * 3.5)
+                + 0.14 * np.sin(2 * np.pi * freq * 3.0 * x) * np.exp(-x * 6.0)
+            ) * env * gain
+            j = int((t_open + dt) * SR)
+            k = min(n, j + ln)
+            if 0 <= j < n and k > j:
+                L[j:k] += bell[:k - j] * (1.0 - pan) * 1.4
+                R[j:k] += bell[:k - j] * pan * 1.4
+        # 3) Delicate CTA button glint sparkle 0.72s later when CTA pill pops in
+        tick(t_open + 0.72, f=1760.0, gain=0.075, pan=0.5)
 
+    # 1) Opening light-sweep whoosh + gentle spark
+    whoosh(0.03, gain=0.10, ln_s=0.44, pan_a=0.22, pan_b=0.78)
+    tick(0.24, f=1318.5, gain=0.065, pan=0.5)
+
+    # 2) Scene cut stereo whooshes + mid-scene focus pops
+    sents = timings.get("sentences") or []
+    for idx, s in enumerate(sents[1:], start=1):
+        t_cut = max(0.05, float(s["start"]) + off - 0.40)
+        if idx < len(sents) - 1:
+            whoosh(t_cut, gain=0.115, ln_s=0.48, pan_a=0.30 if idx % 2 else 0.70, pan_b=0.70 if idx % 2 else 0.30)
+            focus_pop(float(s["start"]) + off + 0.08, gain=0.065)
+
+    # 3) Signature Luminous Finale Bloom Sound (ALWAYS plays on the closing reveal!)
+    luminous_finale_shimmer(endt)
+
+    # 4) Crystalline keyword 'tick' pings synced -0.05s before EVERY keyword (exact Claude V3!)
     used = set()
-    for kw in keywords:
-        for wd in timings["words"]:
+    kw_list = list(keywords or [])
+    for idx_kw, kw in enumerate(kw_list):
+        for wd in timings.get("words") or []:
             if norm(wd["text"]) == norm(kw) and (wd["start"], kw) not in used:
                 used.add((wd["start"], kw))
-                tick(wd["start"] + off - 0.05)
+                tick(float(wd["start"]) + off - 0.05, f=1568.0, gain=0.095, pan=0.42 if idx_kw % 2 else 0.58)
                 break
 
     data = (np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2")
@@ -417,10 +588,10 @@ async def main():
         raise ValueError("No scenes provided for voiceover synthesis")
 
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
-    music_mood = str(cfg.get("music_mood") or "corporate_pop").strip()
-    off = 0.22
-    tail = 1.50
-    gap_s = 0.14
+    music_mood = str(cfg.get("music_mood") or "corporate_pop").strip().lower()
+    off = 0.25
+    tail = 2.30
+    gap_cycle = [0.24, 0.22, 0.26, 0.22, 0.24]
 
     voz_wav = os.path.join(out_dir, "voz.wav")
     sentences_out = []
@@ -476,8 +647,18 @@ async def main():
                     step = seg_dur / max(1, len(tokens))
                     bw = [{"text": tok, "offset": wi * step, "duration": step * 0.9} for wi, tok in enumerate(tokens)]
             else:
-                rate = "+8%" if idx == 0 else "+7%"
-                pitch = "+0Hz"
+                # Claude expressive broadcast prosody curve (warm hook -> reflective pain -> uplifting solution -> memorable CTA)
+                total_sc = len(source_items)
+                if idx == 0:
+                    rate, pitch = "+0%", "+3Hz"
+                elif idx == 1:
+                    rate, pitch = "-3%", "-1Hz"
+                elif idx == total_sc - 1:
+                    rate, pitch = "-1%", "+4Hz"
+                elif idx == total_sc - 2:
+                    rate, pitch = "-2%", "+1Hz"
+                else:
+                    rate, pitch = ("+2%", "+3Hz") if idx % 2 == 0 else ("+0%", "+2Hz")
                 bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
                 subprocess.run(
                     [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
@@ -504,13 +685,14 @@ async def main():
             t_cursor += seg_dur
 
             if idx < len(source_items) - 1:
+                cur_gap = gap_cycle[idx % len(gap_cycle)]
                 gap_wav = os.path.join(out_dir, f"gap_{idx}.wav")
                 subprocess.run(
-                    [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", str(gap_s), "-c:a", "pcm_s16le", gap_wav],
+                    [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", str(cur_gap), "-c:a", "pcm_s16le", gap_wav],
                     check=True,
                 )
                 concat_list.append(gap_wav)
-                t_cursor += gap_s
+                t_cursor += cur_gap
 
         list_txt = os.path.join(out_dir, "concat.txt")
         with open(list_txt, "w", encoding="utf-8") as lf:
@@ -545,28 +727,39 @@ async def main():
     sfx_wav = os.path.join(out_dir, "sfx.wav")
     mix_wav = os.path.join(out_dir, "mix.wav")
 
-    used_studio_music = prepare_studio_music(total_dur + 1.0, music_wav, mood=music_mood, seed=int(cfg.get("music_seed") or 7))
-    if not used_studio_music:
-        make_upbeat_music(total_dur + 1.0, music_wav, seed=int(cfg.get("music_seed") or 7))
+    m_seed = int(cfg.get("music_seed") or 7)
+    used_studio_music = False
+    if music_mood in ("warm_inspiring", "clean_piano"):
+        # Claude Iclesia signature warm piano + strings with emotional build at ~35% of the Reel
+        t_build = round(max(3.5, total_voice_dur * 0.36), 2)
+        make_iclesia_warm_music(total_dur + 1.0, music_wav, t_build=t_build, seed=m_seed, transp=(m_seed % 5) - 2)
+    elif music_mood == "upbeat_acoustic":
+        used_studio_music = prepare_studio_music(total_dur + 1.0, music_wav, mood=music_mood, seed=m_seed)
+        if not used_studio_music:
+            make_upbeat_music(total_dur + 1.0, music_wav, seed=m_seed, bpm=116.0, transp=(m_seed % 5) - 2, prog_idx=m_seed % 3)
+    else:
+        # Claude V3 upbeat commercial engine (exact ARIAS_ERP_R01 / commercial standard: pump + pluck + bass + reverb!)
+        make_upbeat_music(total_dur + 1.0, music_wav, seed=m_seed, bpm=118.0, transp=(m_seed % 5) - 2, prog_idx=m_seed % 3)
 
-    used_studio_sfx = prepare_studio_sfx(timings, total_dur, off, sfx_wav)
-    if not used_studio_sfx:
-        make_sfx(timings, total_dur, off, end_s, sfx_wav, keywords)
+    # ALWAYS run Claude Luminous Broadcast SFX (stereo scene whooshes + keyword crystalline ticks + luminous closing chime + CTA sparkle!)
+    make_sfx(timings, total_dur, off, end_s, sfx_wav, keywords)
+    used_studio_sfx = True
 
     delay_ms = int(off * 1000)
-    fade_st = max(0.5, total_dur - 1.4)
-    # Silky warm agency broadcast mix (-14 LUFS, smooth musical ducking, zero metallic harshness)
+    fade_st = max(0.5, total_dur - 1.6)
+    music_db = -14.5 if music_mood in ("warm_inspiring", "clean_piano") else -15.5
+    # Claude Golden Broadcast Mix (-14 LUFS, crisp warm vocal EQ, true sidechain music ducking, zero harshness)
     fc = (
-        f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=75,"
-        f"equalizer=f=145:t=q:w=1.2:g=2.2,"
-        f"equalizer=f=2600:t=q:w=1.6:g=1.0,"
-        f"acompressor=threshold=-18dB:ratio=2.8:attack=5:release=110:makeup=1.8,"
+        f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=70,"
+        f"equalizer=f=150:t=q:w=1.2:g=1.8,"
+        f"equalizer=f=3000:t=q:w=1.2:g=2.0,"
+        f"acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,"
         f"adelay={delay_ms}|{delay_ms},apad,atrim=0:{total_dur},asplit=2[v][vsc];"
-        f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=-10.5dB,apad,atrim=0:{total_dur},afade=t=out:st={fade_st}:d=1.4[m];"
-        f"[m][vsc]sidechaincompress=threshold=0.035:ratio=2.8:attack=25:release=320[md];"
+        f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={music_db}dB,apad,atrim=0:{total_dur},afade=t=out:st={fade_st}:d=1.6[m];"
+        f"[m][vsc]sidechaincompress=threshold=0.03:ratio=4.5:attack=25:release=450[md];"
         f"[2:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{total_dur}[fx];"
         f"[v][md][fx]amix=inputs=3:duration=first:normalize=0[mix];"
-        f"[mix]loudnorm=I=-14:TP=-1.5:LRA=6:linear=true,aresample=48000,alimiter=limit=0.84:level=false:attack=2:release=45[out]"
+        f"[mix]loudnorm=I=-14:TP=-1.8:LRA=8:linear=true,aresample=48000,alimiter=limit=0.80:level=false:attack=2:release=50[out]"
     )
     subprocess.run(
         [FFMPEG, "-y", "-v", "error", "-i", voz_wav, "-i", music_wav, "-i", sfx_wav,

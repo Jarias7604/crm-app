@@ -1436,7 +1436,7 @@ Deno.serve(async (req) => {
     const requestedMusicMood = typeof body.music_mood === 'string' ? body.music_mood.trim() : 'auto';
     const requestedReelStyle =
       typeof body.reel_style === 'string' &&
-      ['executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
+      ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
         ? body.reel_style
         : 'executive_focus_reel';
     const requestedDuration: ReelDurationSeconds = Number(body.duration_seconds) === 30 ? 30 : 15;

@@ -82,7 +82,7 @@ export interface CreativeBriefPayload {
   talent_region?: TalentRegion;
   logo_position?: LogoPosition;
   logo_scale?: number;
-  reel_style?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+  reel_style?: 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
   voice_engine?: 'edge_tts' | 'elevenlabs';
   voice_id?: string;
   music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
@@ -337,7 +337,7 @@ export const creativeAgentService = {
     visualStyle?: string;
     voiceEngine?: 'edge_tts' | 'elevenlabs';
     voiceId?: string;
-    reelStyle?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+    reelStyle?: 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
     musicMood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
     durationSeconds?: ReelDurationSeconds;
     talentRegion?: TalentRegion;

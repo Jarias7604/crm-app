@@ -21,6 +21,15 @@ interface BrandKitModalProps {
 const PRESET_PALETTES = [
   { name: 'Arias CRM (Azul)', primary: '#0176D3', secondary: '#032D60', accent: '#EEF5FC' },
   { name: 'Arias ERP (Carmesí)', primary: '#A71929', secondary: '#24070B', accent: '#FDF2F3' },
+  {
+    name: 'Iclesia™ (Cyan · Violeta)',
+    primary: '#2563EB',
+    secondary: '#071640',
+    accent: '#06C7D9',
+    defaultLogo: '/images/marketing/iclesia-brand-logo.png',
+    defaultCta: '30 días gratis · iclesia.ai',
+  },
+  { name: 'AI + LEAN™ (Azul Eléctrico)', primary: '#2563EB', secondary: '#060D28', accent: '#38BDF8' },
   { name: 'Ejecutivo Esmeralda', primary: '#059669', secondary: '#064E3B', accent: '#ECFDF5' },
   { name: 'Tech Índigo', primary: '#4449AA', secondary: '#1E1B4B', accent: '#EEF2FF' },
 ];
@@ -116,7 +125,7 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
       tone: initial?.tone || 'corporativo',
       audience_address: initial?.audience_address || 'usted',
       tagline: initial?.tagline || '',
-      default_cta: initial?.default_cta || 'Solicite su demostración',
+      default_cta: initial?.default_cta || 'Solicite una demo',
       privacy_guard_enabled: initial?.privacy_guard_enabled !== false,
       is_default: Boolean(initial?.is_default),
     });
@@ -172,7 +181,7 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
               <input
                 value={form.default_cta || ''}
                 onChange={(e) => setForm((p) => ({ ...p, default_cta: e.target.value }))}
-                placeholder="Solicite su demostración"
+                placeholder="Solicite una demo"
                 className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
               />
             </div>
@@ -221,6 +230,10 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
                         primary_color: pr.primary,
                         secondary_color: pr.secondary,
                         accent_color: pr.accent,
+                        ...('defaultLogo' in pr && pr.defaultLogo && !p.logo_url ? { logo_url: pr.defaultLogo } : {}),
+                        ...('defaultCta' in pr && pr.defaultCta && (!p.default_cta || p.default_cta === 'Solicite una demo')
+                          ? { default_cta: pr.defaultCta }
+                          : {}),
                       }))
                     }
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 hover:border-[#0176D3] text-[10px] font-semibold text-slate-700 cursor-pointer"

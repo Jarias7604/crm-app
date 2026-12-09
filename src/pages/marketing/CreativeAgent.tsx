@@ -129,7 +129,7 @@ export default function CreativeAgent() {
   const [reelVoiceEngine, setReelVoiceEngine] = useState<'edge_tts' | 'elevenlabs'>('edge_tts');
   const [reelEdgeVoice, setReelEdgeVoice] = useState<string>('es-SV-RodrigoNeural');
   const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('fernando_latam');
-  const [reelStyle, setReelStyle] = useState<'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
+  const [reelStyle, setReelStyle] = useState<'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
   const [reelMusicMood, setReelMusicMood] = useState<'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano'>('auto');
   const [reelDuration, setReelDuration] = useState<ReelDurationSeconds>(30);
   const [talentRegion, setTalentRegion] = useState<TalentRegion>('latam');
@@ -1452,12 +1452,13 @@ export default function CreativeAgent() {
                             value={reelStyle}
                             onChange={(e) =>
                               setReelStyle(
-                                e.target.value as 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel',
+                                e.target.value as 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel',
                               )
                             }
                             className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
                           >
-                            <option value="executive_focus_reel">Comercial Pro (Zoom)</option>
+                            <option value="editorial_clean_reel">Editorial Limpio (Estilo Iclesia · Brillo)</option>
+                            <option value="executive_focus_reel">Comercial Pro (Zoom + Tablero 3D)</option>
                             <option value="glass_cards_reel">Tarjetas Cristal</option>
                             <option value="cinema_kpi_reel">Impacto Cine + KPIs</option>
                           </select>

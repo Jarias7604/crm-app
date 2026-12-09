@@ -47,7 +47,12 @@ export interface ReelCompositionProps {
   keywords: string[];
   photoDataUrls: string[];
   videoClipUrls?: string[];
-  reelStyle?: 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel' | 'executive_tablet_reel';
+  reelStyle?:
+    | 'editorial_clean_reel'
+    | 'executive_focus_reel'
+    | 'glass_cards_reel'
+    | 'cinema_kpi_reel'
+    | 'executive_tablet_reel';
   logoPosition?: LogoPosition;
   logoScale?: number;
   timings: NarrationTimings;

@@ -49,6 +49,628 @@ function liftAccentForDarkVideo(hex: string): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
+function hexSaturation(hex: string): number {
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return 0;
+  const r = parseInt(m[1], 16) / 255;
+  const g = parseInt(m[2], 16) / 255;
+  const b = parseInt(m[3], 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max === min) return 0;
+  const l = (max + min) / 2;
+  return l > 0.5 ? (max - min) / (2 - max - min) : (max - min) / (max + min);
+}
+
+function hexLuminance(hex: string): number {
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return 0.5;
+  return (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255;
+}
+
+function buildBrandGradient(primary: string, secondary: string, accent?: string, brandName?: string): {
+  grad: string;
+  orbLeft: string;
+  orbRight: string;
+} {
+  const nameL = String(brandName || '').toLowerCase();
+  const acc = String(accent || '').trim();
+  const accL = acc.toLowerCase();
+  // Exact Claude Iclesia™ 3-stop luminous gradient (cyan -> azul -> violeta)
+  if (nameL.includes('iclesia') || accL === '#06c7d9' || primary.toLowerCase() === '#06c7d9') {
+    return {
+      grad: 'linear-gradient(90deg, #06C7D9 0%, #2563EB 52%, #6D4AFF 100%)',
+      orbLeft: '#06C7D9',
+      orbRight: '#6D4AFF',
+    };
+  }
+  // Exact Claude AI + LEAN™ luminous gradient (celeste -> azul eléctrico -> índigo)
+  if (nameL.includes('lean') || accL === '#38bdf8') {
+    return {
+      grad: 'linear-gradient(90deg, #0EA5E9 0%, #2563EB 55%, #1D4ED8 100%)',
+      orbLeft: '#38BDF8',
+      orbRight: '#2563EB',
+    };
+  }
+  // Only treat accent as a gradient stop if it is a vibrant mid-tone color (NEVER near-white pastel tints like #EEF5FC or #FDF2F3!)
+  const accLum = hexLuminance(acc);
+  if (/^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.22 && accLum <= 0.68 && accL !== primary.toLowerCase()) {
+    return {
+      grad: `linear-gradient(90deg, ${acc} 0%, ${primary} 54%, ${secondary} 100%)`,
+      orbLeft: acc,
+      orbRight: primary,
+    };
+  }
+  // Rich high-contrast gradient on white backgrounds: primary -> deep vivid secondary (razor-sharp legibility!)
+  const pLum = hexLuminance(primary);
+  const brightMid = pLum < 0.34 ? liftAccentForDarkVideo(primary) : primary;
+  return {
+    grad: `linear-gradient(90deg, ${primary} 0%, ${brightMid} 48%, ${secondary} 100%)`,
+    orbLeft: liftAccentForDarkVideo(primary),
+    orbRight: primary,
+  };
+}
+
+const GradText: React.FC<{ gradient: string; children: React.ReactNode; style?: React.CSSProperties }> = ({
+  gradient,
+  children,
+  style,
+}) => (
+  <span
+    style={{
+      backgroundImage: gradient,
+      WebkitBackgroundClip: 'text',
+      backgroundClip: 'text',
+      color: 'transparent',
+      WebkitTextFillColor: 'transparent',
+      ...style,
+    }}
+  >
+    {children}
+  </span>
+);
+
+function computeKeywordPunch(
+  frame: number,
+  fps: number,
+  off: number,
+  words: WordTiming[] | undefined,
+  keywords: string[],
+  maxPunch = 1.15,
+): number {
+  let p = 0;
+  for (const w of words || []) {
+    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
+    const atF = Math.round((w.start + off) * fps) - 2;
+    const d = frame - atF;
+    if (d >= 0 && d < 22) {
+      p += Math.sin((Math.min(d, 6) / 6) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 6) / 7);
+    }
+  }
+  return Math.min(p, maxPunch);
+}
+
+/**
+ * Claude Golden Luminous Closing Finale (STANDARD ON 100% OF REELS):
+ * Circular iris light-bloom reveal -> radiant white flash synced to chime SFX ->
+ * pearl-white canvas (#F7F8FC) with drifting brand light halos & sparkle motes ->
+ * crisp large official logo with specular light glint -> bold navy headline ->
+ * giant gradient offer callout -> 3 trust pills -> glowing gradient CTA button with continuous diagonal shine!
+ */
+const LuminousBrandEndCard: React.FC<{
+  brand: ReelBrandKitProps;
+  kicker?: string;
+  headline: string;
+  subheadline: string;
+  bullets: string[];
+  cta: string;
+  localFrame: number;
+  totalOutroFrames: number;
+  fps: number;
+  logoScale?: number;
+}> = ({ brand, kicker, headline, subheadline, bullets, cta, localFrame, totalOutroFrames, fps, logoScale = 1 }) => {
+  const primary = brand.primary_color || '#0176D3';
+  const secondary = brand.secondary_color || '#071640';
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+
+  // Smooth circular iris wipe reveal (exact src_ic_Reel.tsx clipPath bloom!)
+  const rawBg = interpolate(localFrame, [0, 15], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const bg = 1 - Math.pow(1 - rawBg, 3);
+  const drift = localFrame / Math.max(1, totalOutroFrames);
+
+  // Radiant light-bloom flash peaking cleanly right as the luminous audio chime rings
+  const flashOp =
+    localFrame < 5
+      ? interpolate(localFrame, [0, 4], [0, 0.72], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : interpolate(localFrame, [4, 20], [0.72, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+
+  const logoSp = spring({ frame: Math.max(0, localFrame - 4), fps, config: { damping: 14, mass: 0.8, stiffness: 140 } });
+  const headOp = interpolate(localFrame, [10, 22], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const subOp = interpolate(localFrame, [16, 28], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const calloutSp = spring({ frame: Math.max(0, localFrame - 20), fps, config: { damping: 12, mass: 0.75, stiffness: 150 } });
+  const ctaSp = spring({ frame: Math.max(0, localFrame - 28), fps, config: { damping: 13, mass: 0.7, stiffness: 145 } });
+  const ctaPulse = 1 + Math.sin(Math.max(0, localFrame - 34) / 9) * 0.018;
+
+  // Continuous diagonal specular shine sweep across CTA button (exact src_ic_Reel.tsx shine!)
+  const ctaShine = interpolate(Math.max(0, localFrame - 32) % 66, [0, 38], [-125, 225], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  // Specular glint sweeping across the brand logo right after arrival
+  const logoGlint = interpolate(localFrame, [12, 36], [-160, 680], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  const heroScale = Math.max(0.85, Math.min(1.65, Number(logoScale) || 1));
+  const darkInk = '#071640';
+
+  // Floating subtle luminous diamond sparkle motes around outer frame (NEVER touching text)
+  const sparkles = [
+    { x: 132, y: 290, size: 22, phase: 0 },
+    { x: 928, y: 360, size: 26, phase: 1.4 },
+    { x: 112, y: 1440, size: 20, phase: 2.8 },
+    { x: 942, y: 1380, size: 24, phase: 4.1 },
+    { x: 860, y: 220, size: 16, phase: 5.0 },
+    { x: 185, y: 1580, size: 18, phase: 0.9 },
+  ];
+
+  return (
+    <AbsoluteFill
+      style={{
+        opacity: clamp01(rawBg * 1.4),
+        clipPath: `circle(${bg * 150}% at 50% 60%)`,
+        backgroundColor: '#F7F8FC',
+        fontFamily: FONT,
+        overflow: 'hidden',
+        zIndex: 38,
+      }}
+    >
+      {/* Drifting soft brand bokeh light halos (exact Claude luminous atmosphere!) */}
+      <div
+        style={{
+          position: 'absolute',
+          width: 940,
+          height: 940,
+          borderRadius: 470,
+          left: -360 + drift * 75,
+          top: -260,
+          background: `radial-gradient(circle, ${orbLeft}55 0%, ${orbLeft}18 46%, transparent 72%)`,
+          filter: 'blur(42px)',
+          pointerEvents: 'none',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          width: 960,
+          height: 960,
+          borderRadius: 480,
+          right: -390 - drift * 75,
+          bottom: -240,
+          background: `radial-gradient(circle, ${orbRight}50 0%, ${orbRight}16 46%, transparent 72%)`,
+          filter: 'blur(48px)',
+          pointerEvents: 'none',
+        }}
+      />
+      {/* Top-right & subtle bottom-left signature brand corner ribbons */}
+      <BrandRibbonSvg primary={primary} secondary={secondary} drift={drift * 2} variant="finale" />
+      <svg
+        viewBox="0 0 1080 340"
+        style={{ position: 'absolute', bottom: 0, left: 0, width: 1080, height: 340, pointerEvents: 'none', opacity: 0.22 }}
+      >
+        <path d="M 0 130 C 170 215, 340 280, 560 340 L 0 340 Z" fill={orbLeft} />
+        <path d="M 0 215 C 145 268, 280 310, 440 340 L 0 340 Z" fill={orbRight} />
+      </svg>
+
+      {/* Subtle twinkling luminous sparkle stars */}
+      {sparkles.map((spItem, si) => {
+        const tw = 0.28 + 0.62 * (0.5 + 0.5 * Math.sin(localFrame / 10 + spItem.phase));
+        const sc = 0.72 + 0.35 * tw;
+        return (
+          <svg
+            key={si}
+            width={spItem.size}
+            height={spItem.size}
+            viewBox="0 0 24 24"
+            style={{
+              position: 'absolute',
+              left: spItem.x,
+              top: spItem.y,
+              opacity: tw * headOp,
+              transform: `scale(${sc}) rotate(${localFrame * 0.7}deg)`,
+              pointerEvents: 'none',
+            }}
+          >
+            <path
+              d="M12 1 L14.6 9.4 L23 12 L14.6 14.6 L12 23 L9.4 14.6 L1 12 L9.4 9.4 Z"
+              fill={si % 2 === 0 ? orbLeft : orbRight}
+            />
+          </svg>
+        );
+      })}
+
+      {/* Center Luminous Composition */}
+      <AbsoluteFill
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '0 68px 40px',
+          textAlign: 'center',
+          gap: 26,
+        }}
+      >
+        {/* Huge Crisp Official Logo directly on clean pearl-white stage with specular glint */}
+        <div
+          style={{
+            position: 'relative',
+            overflow: 'hidden',
+            padding: '14px 36px',
+            borderRadius: 36,
+            opacity: clamp01(logoSp * 1.3),
+            transform: `scale(${(0.82 + 0.18 * logoSp) * heroScale})`,
+          }}
+        >
+          {brand.logo_data_url ? (
+            <Img
+              src={brand.logo_data_url}
+              style={{
+                height: 112,
+                maxWidth: 620,
+                objectFit: 'contain',
+                display: 'block',
+                filter: 'drop-shadow(0 12px 26px rgba(7, 22, 64, 0.12))',
+              }}
+            />
+          ) : (
+            <GradText
+              gradient={grad}
+              style={{
+                fontSize: 78,
+                fontWeight: 800,
+                letterSpacing: -2,
+                textTransform: 'uppercase',
+                display: 'inline-block',
+              }}
+            >
+              {cleanName}
+            </GradText>
+          )}
+          <div
+            style={{
+              position: 'absolute',
+              top: -30,
+              left: logoGlint,
+              width: 110,
+              height: 220,
+              transform: 'rotate(22deg)',
+              background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.88), transparent)',
+              pointerEvents: 'none',
+            }}
+          />
+        </div>
+
+        {/* Bold Navy Headline */}
+        <div
+          style={{
+            fontSize: headline.length > 36 ? 54 : 62,
+            fontWeight: 800,
+            lineHeight: 1.12,
+            letterSpacing: -1.4,
+            color: darkInk,
+            maxWidth: 920,
+            opacity: headOp,
+            transform: `translateY(${(1 - headOp) * 26}px)`,
+          }}
+        >
+          {headline}
+        </div>
+
+        {/* Clean Slate Subheadline */}
+        {subheadline && (
+          <div
+            style={{
+              fontSize: 33,
+              fontWeight: 600,
+              lineHeight: 1.32,
+              color: '#475569',
+              maxWidth: 860,
+              opacity: subOp,
+              transform: `translateY(${(1 - subOp) * 20}px)`,
+            }}
+          >
+            {subheadline}
+          </div>
+        )}
+
+        {/* Giant Luminous Brand-Gradient Impact Offer Callout (distinct from CTA button — ZERO duplicate text!) */}
+        {(() => {
+          const ctaNorm = norm(cta);
+          const headNorm = norm(headline);
+          const cand1 = String(bullets[0] || '').trim();
+          const cand2 = String(kicker || '').trim();
+          const calloutLabel =
+            cand1 && cand1.length <= 28 && norm(cand1) !== ctaNorm && norm(cand1) !== headNorm
+              ? cand1
+              : cand2 && cand2.length <= 28 && norm(cand2) !== ctaNorm && norm(cand2) !== headNorm
+                ? cand2
+                : '';
+          if (!calloutLabel) return null;
+          return (
+            <div
+              style={{
+                marginTop: 6,
+                opacity: clamp01(calloutSp * 1.4),
+                transform: `scale(${0.74 + 0.26 * calloutSp})`,
+              }}
+            >
+              <GradText
+                gradient={grad}
+                style={{
+                  fontSize: calloutLabel.length > 22 ? 56 : 70,
+                  fontWeight: 800,
+                  letterSpacing: -1.8,
+                  lineHeight: 1.06,
+                  textTransform: 'uppercase',
+                  display: 'inline-block',
+                }}
+              >
+                {calloutLabel}
+              </GradText>
+            </div>
+          );
+        })()}
+
+        {/* 3 Crisp Luminous White Trust Badges (whole-word safe — ZERO cut-off words!) */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 14, maxWidth: 940, marginTop: 4 }}>
+          {bullets.slice(0, 3).map((b, bi) => {
+            const chipSp = spring({
+              frame: Math.max(0, localFrame - 16 - bi * 4),
+              fps,
+              config: { damping: 14, stiffness: 150 },
+            });
+            return (
+              <div
+                key={bi}
+                style={{
+                  background: 'rgba(255,255,255,0.96)',
+                  border: `2px solid ${primary}28`,
+                  borderRadius: 999,
+                  padding: '12px 24px',
+                  color: darkInk,
+                  fontSize: 23,
+                  fontWeight: 700,
+                  boxShadow: '0 10px 26px rgba(7, 22, 64, 0.08)',
+                  opacity: chipSp,
+                  transform: `translateY(${(1 - chipSp) * 16}px)`,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <span style={{ color: primary, fontWeight: 800 }}>✓</span>
+                <span>{truncateWords(b, 38)}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Signature Gradient CTA Pill Button with Continuous Diagonal White Light Shine Sweep */}
+        <div
+          style={{
+            position: 'relative',
+            overflow: 'hidden',
+            marginTop: 18,
+            background: grad,
+            borderRadius: 999,
+            padding: '28px 66px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 22,
+            boxShadow: `0 22px 54px ${primary}58, 0 0 0 3px rgba(255,255,255,0.65) inset`,
+            opacity: clamp01(ctaSp * 1.4),
+            transform: `scale(${(0.7 + 0.3 * ctaSp) * ctaPulse})`,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 42,
+              fontWeight: 800,
+              color: '#FFFFFF',
+              letterSpacing: -0.4,
+              textTransform: 'uppercase',
+            }}
+          >
+            {cta.slice(0, 26)}
+          </span>
+          <span
+            style={{
+              width: 54,
+              height: 54,
+              borderRadius: 999,
+              background: 'rgba(255,255,255,0.22)',
+              border: '2px solid rgba(255,255,255,0.82)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#FFFFFF',
+              fontSize: 30,
+              fontWeight: 800,
+            }}
+          >
+            →
+          </span>
+          {/* Continuous diagonal specular light shine (exact src_ic_Reel.tsx!) */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -20,
+              bottom: -20,
+              width: 110,
+              left: `${ctaShine}%`,
+              transform: 'skewX(-20deg)',
+              background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.46), transparent)',
+              pointerEvents: 'none',
+            }}
+          />
+        </div>
+
+        <div style={{ fontSize: 21, fontWeight: 600, color: '#64748B', marginTop: 4 }}>
+          {cleanName} · Calidad comercial HD
+        </div>
+      </AbsoluteFill>
+
+      {/* Radiant white light-bloom flash peaking right as the luminous audio chime plays */}
+      {flashOp > 0.01 && (
+        <AbsoluteFill
+          style={{
+            opacity: flashOp,
+            pointerEvents: 'none',
+            background: `radial-gradient(circle at 50% 52%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.45) 45%, transparent 78%)`,
+          }}
+        />
+      )}
+    </AbsoluteFill>
+  );
+};
+
+/**
+ * Claude Signature White Floating Opening Hook Pill (clean luminous card — NEVER dark/heavy, NEVER covers faces!)
+ */
+const LuminousHookPill: React.FC<{
+  brand: ReelBrandKitProps;
+  kicker: string;
+  lines: [string, string];
+  frame: number;
+  hookEndFrame: number;
+  fps: number;
+  bottom?: number;
+}> = ({ brand, kicker, lines, frame, hookEndFrame, fps, bottom = 220 }) => {
+  if (frame > hookEndFrame + 6) return null;
+  const primary = brand.primary_color || '#0176D3';
+  const secondary = brand.secondary_color || '#071640';
+  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const inS = spring({ frame, fps, config: { damping: 15, mass: 0.72, stiffness: 145 } });
+  const out = interpolate(frame, [hookEndFrame - 9, hookEndFrame], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const shineX = interpolate(frame, [10, 38], [-120, 220], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const line1 = String(lines[0] || '').trim();
+  const line2 = String(lines[1] || '').trim();
+  const maxLen = Math.max(line1.length, line2.length, 10);
+  const fontSize = Math.min(72, Math.max(48, Math.floor(860 / (maxLen * 0.62))));
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 56,
+        right: 56,
+        bottom,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 14,
+        opacity: clamp01(inS * out),
+        transform: `translateY(${(1 - inS) * 36}px) scale(${0.88 + 0.12 * inS})`,
+        zIndex: 26,
+        pointerEvents: 'none',
+      }}
+    >
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 10,
+          background: grad,
+          color: '#FFFFFF',
+          padding: '10px 28px',
+          borderRadius: 999,
+          fontSize: 22,
+          fontWeight: 800,
+          letterSpacing: 1.1,
+          textTransform: 'uppercase',
+          boxShadow: `0 12px 30px ${primary}66`,
+          border: '2px solid rgba(255,255,255,0.85)',
+        }}
+      >
+        <span style={{ width: 10, height: 10, borderRadius: 999, background: '#FFFFFF', display: 'inline-block' }} />
+        {kicker.slice(0, 28)}
+      </div>
+
+      <div
+        style={{
+          position: 'relative',
+          overflow: 'hidden',
+          width: '100%',
+          background: 'rgba(255, 255, 255, 0.94)',
+          borderRadius: 40,
+          padding: '38px 46px 42px',
+          boxShadow: '0 24px 62px rgba(7, 22, 64, 0.28), inset 0 2px 0 rgba(255,255,255,1)',
+          border: '2px solid rgba(255,255,255,0.96)',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 8,
+            background: grad,
+          }}
+        />
+        <div
+          style={{
+            fontSize,
+            fontWeight: 800,
+            lineHeight: 1.08,
+            letterSpacing: -1.6,
+            color: '#071640',
+            textTransform: 'uppercase',
+          }}
+        >
+          {line1}
+        </div>
+        {line2 && (
+          <div style={{ marginTop: 6 }}>
+            <GradText
+              gradient={grad}
+              style={{
+                fontSize,
+                fontWeight: 800,
+                lineHeight: 1.08,
+                letterSpacing: -1.6,
+                textTransform: 'uppercase',
+                display: 'inline-block',
+              }}
+            >
+              {line2}
+            </GradText>
+          </div>
+        )}
+        <div
+          style={{
+            position: 'absolute',
+            top: -20,
+            bottom: -20,
+            width: 110,
+            left: `${shineX}%`,
+            transform: 'skewX(-20deg)',
+            background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent)',
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
 const BrandRibbonSvg: React.FC<{ primary: string; secondary: string; drift?: number; variant?: 'corner' | 'finale' }> = ({
   primary,
   secondary,
@@ -377,9 +999,9 @@ const AnimatedTablet3D: React.FC<{
   const focusPop = spring({ frame: Math.max(0, phaseLocal), fps, config: { damping: 12, stiffness: 165 } });
   const pulseGlow = 0.75 + Math.sin(localFrame / 4.5) * 0.25;
 
-  // Dynamic camera pan & zoom slightly toward the active focused area on the dashboard
-  const zoomTarget = focusPhase === 0 ? { x: 14, y: 10 } : focusPhase === 1 ? { x: -18, y: 10 } : { x: 0, y: -12 };
-  const zoomScale = 1.0 + 0.04 * focusPop;
+  // Dynamic camera pan & zoom directed right onto the active focused area on the dashboard (ARIAS_ERP_R01 style!)
+  const zoomTarget = focusPhase === 0 ? { x: 26, y: 18 } : focusPhase === 1 ? { x: -32, y: 18 } : { x: 0, y: -22 };
+  const zoomScale = 1.0 + 0.11 * focusPop;
 
   const focusBadges = isChurch
     ? ['● EN VIVO · +14% Miembros', '✓ 96.2% Asistencia activa', '↗ Crecimiento ministerial']
@@ -805,71 +1427,89 @@ const KaraokeCaption: React.FC<{
   currentTimeS: number;
   primary: string;
   secondary: string;
+  accent?: string;
+  brandName?: string;
+  keywords?: string[];
   bottom?: number;
-}> = ({ words, currentTimeS, primary, bottom = 195 }) => {
+}> = ({ words, currentTimeS, primary, secondary, accent, brandName, keywords = [], bottom = 195 }) => {
   if (!words.length) return null;
 
-  // Find active word index and show a crisp 4-word broadcast caption window
+  const { grad } = buildBrandGradient(primary, secondary, accent, brandName);
+
+  // Find active word index and show a crisp 4-to-5-word Claude floating luminous white pill
   let activeIdx = words.findIndex((w) => currentTimeS >= w.start - 0.06 && currentTimeS <= w.end + 0.14);
   if (activeIdx < 0) {
     activeIdx = words.findIndex((w) => w.start > currentTimeS) - 1;
     if (activeIdx < 0) activeIdx = words.length - 1;
   }
 
-  const chunkSize = 4;
+  const chunkSize = 5;
   const chunkStart = Math.floor(Math.max(0, activeIdx) / chunkSize) * chunkSize;
   const visible = words.slice(chunkStart, chunkStart + chunkSize);
-  const brightPrimary = liftAccentForDarkVideo(primary);
 
   return (
     <div
       style={{
         position: 'absolute',
-        left: 52,
-        right: 52,
+        left: 56,
+        right: 56,
         bottom,
         display: 'flex',
         justifyContent: 'center',
         zIndex: 28,
+        pointerEvents: 'none',
       }}
     >
       <div
         style={{
-          background: 'rgba(12, 18, 32, 0.76)',
-          borderRadius: 28,
-          padding: '20px 34px',
-          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.36)',
-          border: '2px solid rgba(255, 255, 255, 0.22)',
+          position: 'relative',
+          overflow: 'hidden',
+          background: 'rgba(255, 255, 255, 0.94)',
+          borderRadius: 34,
+          padding: '24px 38px 26px',
+          boxShadow: '0 20px 50px rgba(7, 22, 64, 0.26), inset 0 2px 0 rgba(255,255,255,1)',
+          border: '2px solid rgba(255, 255, 255, 0.96)',
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'center',
           alignItems: 'center',
-          gap: '8px 12px',
-          maxWidth: 960,
+          gap: '10px 22px',
+          maxWidth: 940,
         }}
       >
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 6,
+            background: grad,
+          }}
+        />
         {visible.map((w, idx) => {
-          const isCurrent = chunkStart + idx === activeIdx;
-          return (
-            <span
-              key={`${w.start}-${idx}`}
-              style={{
-                fontFamily: FONT,
-                fontSize: 48,
-                fontWeight: 800,
-                lineHeight: 1.12,
-                letterSpacing: -0.7,
-                color: '#FFFFFF',
-                background: isCurrent
-                  ? `linear-gradient(135deg, ${brightPrimary} 0%, ${primary} 100%)`
-                  : 'transparent',
-                padding: isCurrent ? '4px 16px' : '4px 4px',
-                borderRadius: 16,
-                boxShadow: isCurrent ? `0 8px 22px ${primary}99` : 'none',
-                transform: isCurrent ? 'scale(1.06)' : 'scale(1)',
-                display: 'inline-block',
-              }}
-            >
+          const absIdx = chunkStart + idx;
+          const spoken = absIdx <= activeIdx;
+          const isCurrent = absIdx === activeIdx;
+          const isKw = keywords.some((k) => norm(k) === norm(w.text));
+          const highlight = isCurrent || (spoken && isKw);
+          const wordStyle: React.CSSProperties = {
+            fontFamily: FONT,
+            fontSize: 52,
+            fontWeight: 800,
+            lineHeight: 1.14,
+            letterSpacing: -0.6,
+            padding: isCurrent ? '0 5px' : '0 1px',
+            opacity: spoken ? 1 : 0.34,
+            transform: isCurrent ? 'scale(1.08)' : highlight ? 'scale(1.03)' : 'scale(1)',
+            display: 'inline-block',
+          };
+          return highlight ? (
+            <GradText key={`${w.start}-${idx}`} gradient={grad} style={wordStyle}>
+              {w.text}
+            </GradText>
+          ) : (
+            <span key={`${w.start}-${idx}`} style={{ ...wordStyle, color: '#071640' }}>
               {w.text}
             </span>
           );
@@ -888,6 +1528,8 @@ const STOP_WORDS = new Set([
 const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   brand,
   headline,
+  subheadline,
+  bullets,
   cta,
   keywords,
   photoDataUrls,
@@ -900,24 +1542,17 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   const { fps, durationInFrames } = useVideoConfig();
   const primary = brand.primary_color || '#A71929';
   const secondary = brand.secondary_color || '#24070B';
-  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
-  const off = timings.offset ?? 0.22;
+  const off = timings.offset ?? 0.25;
 
   const sents = timings.sentences || [];
   const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
 
-  // Subtle camera punch on keywords
-  let punch = 0;
-  for (const w of timings.words || []) {
-    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
-    const atF = Math.round((w.start + off) * fps) - 2;
-    const d = frame - atF;
-    if (d >= 0 && d < 18) {
-      punch += Math.sin((Math.min(d, 5) / 5) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 5) / 6);
-    }
-  }
-  punch = Math.min(punch, 0.85);
+  const outroStartFrame = Math.min(
+    durationInFrames - Math.round(fps * 3.0),
+    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
+  );
+  const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.0);
 
   const sceneSegments = sents.length > 0
     ? sents.map((s, idx) => {
@@ -1030,14 +1665,14 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
       <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
       <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
 
-      {/* 2. Configurable Floating Pure-White Official Brand Logo (respects user logoPosition + logoScale!) */}
+      {/* 2. Configurable Floating Official Brand Pill (fades cleanly as Luminous End Card opens!) */}
       <BrandPill
         brand={brand}
-        opacity={1}
+        opacity={clamp01(interpolate(frame, [outroStartFrame - 8, outroStartFrame], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }))}
         logoPosition={logoPosition}
         logoScale={logoScale}
-        defaultPosition="top-center"
-        mode="white_floating"
+        defaultPosition="top-left"
+        mode="pill"
       />
 
       {/* 3. Scene 0 Hook — Giant Bold Lower-Left 2-Tone Typography directly over full-bleed warm human footage */}
@@ -1062,7 +1697,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
       )}
 
       {/* 4. Middle Scenes — Face-Safe Lower-Half Frosted Agency Card (keeps upper 54% 100% clear over human faces!) */}
-      {isMiddleCard && (
+      {isMiddleCard && frame < outroStartFrame && (
         <div
           style={{
             position: 'absolute',
@@ -1107,79 +1742,19 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
-      {/* 5. Final CTA Scene — Glowing Glossy Pill Button with Arrow Circle floating directly over live moving footage (FB/IG Safe Zone!) */}
-      {isLast && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 64,
-            right: 64,
-            bottom: 330,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            gap: 28,
-            opacity: clamp01(cardEnter),
-            transform: `translateY(${(1 - cardEnter) * 34}px)`,
-          }}
-        >
-          <div
-            style={{
-              background: `linear-gradient(180deg, ${primary} 0%, ${secondary} 100%)`,
-              border: '3px solid rgba(255,255,255,0.78)',
-              borderRadius: 999,
-              padding: '28px 42px 28px 58px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 26,
-              boxShadow: `0 0 46px ${primary}BB, 0 18px 44px rgba(0,0,0,0.42)`,
-              transform: `scale(${ctaPulse})`,
-            }}
-          >
-            <span
-              style={{
-                fontSize: cta.length > 22 ? 42 : 48,
-                fontWeight: 800,
-                color: '#FFFFFF',
-                letterSpacing: -0.6,
-              }}
-            >
-              {cta.slice(0, 28)}
-            </span>
-            <div
-              style={{
-                width: 68,
-                height: 68,
-                borderRadius: 999,
-                border: '3px solid rgba(255,255,255,0.9)',
-                background: 'rgba(255,255,255,0.14)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#FFFFFF',
-                fontSize: 36,
-                fontWeight: 800,
-              }}
-            >
-              →
-            </div>
-          </div>
-
-          <div
-            style={{
-              fontSize: 54,
-              fontWeight: 800,
-              lineHeight: 1.12,
-              letterSpacing: -1.4,
-              color: '#FFFFFF',
-              textShadow: '0 6px 26px rgba(0,0,0,0.72)',
-              maxWidth: 880,
-            }}
-          >
-            {activeSeg.text.length <= 68 ? activeSeg.text : `${cleanName} · ${headline}`}
-          </div>
-        </div>
+      {/* 5. Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
+      {frame >= outroStartFrame - 4 && (
+        <LuminousBrandEndCard
+          brand={brand}
+          headline={headline}
+          subheadline={subheadline}
+          bullets={bullets}
+          cta={cta}
+          localFrame={Math.max(0, frame - outroStartFrame)}
+          totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
+          fps={fps}
+          logoScale={logoScale}
+        />
       )}
     </AbsoluteFill>
   );
@@ -1189,6 +1764,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   brand,
   kicker,
   headline,
+  subheadline,
   bullets,
   cta,
   keywords,
@@ -1203,22 +1779,16 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   const primary = brand.primary_color || '#A71929';
   const secondary = brand.secondary_color || '#24070B';
   const darkBgAccent = liftAccentForDarkVideo(primary);
-  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
-  const off = timings.offset ?? 0.22;
+  const off = timings.offset ?? 0.25;
   const sents = timings.sentences || [];
   const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
 
-  let punch = 0;
-  for (const w of timings.words || []) {
-    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
-    const atF = Math.round((w.start + off) * fps) - 2;
-    const d = frame - atF;
-    if (d >= 0 && d < 18) {
-      punch += Math.sin((Math.min(d, 5) / 5) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 5) / 6);
-    }
-  }
-  punch = Math.min(punch, 0.9);
+  const outroStartFrame = Math.min(
+    durationInFrames - Math.round(fps * 3.0),
+    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
+  );
+  const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.05);
 
   const sceneSegments = sents.length > 0
     ? sents.map((s, idx) => {
@@ -1272,18 +1842,18 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
       <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
       <BrandRibbonSvg primary={primary} secondary={secondary} drift={Math.sin(frame / 36)} />
 
-      {/* Configurable Pure-White Official Logo */}
+      {/* Configurable Brand Pill (fades cleanly before Luminous End Card opens!) */}
       <BrandPill
         brand={brand}
-        opacity={1}
+        opacity={clamp01(interpolate(frame, [outroStartFrame - 8, outroStartFrame], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }))}
         logoPosition={logoPosition}
         logoScale={logoScale}
         defaultPosition="top-left"
-        mode="white_floating"
+        mode="pill"
       />
 
       {/* Face-Safe Lower-Deck Focus Spotlight Badge in Middle Scenes (NEVER covers upper-half faces!) */}
-      {isMid && (
+      {isMid && frame < outroStartFrame && (
         <div
           style={{
             position: 'absolute',
@@ -1308,14 +1878,14 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
-      {/* Lower-Third Bold Kinetic Typography or Glowing CTA */}
-      {!isLast ? (
+      {/* Lower-Third Bold Kinetic Typography until Luminous Closing Finale */}
+      {frame < outroStartFrame && (
         <div
           style={{
             position: 'absolute',
             left: 64,
             right: 84,
-            bottom: 320,
+            bottom: 300,
             opacity: clamp01(enter),
             transform: `translateY(${(1 - enter) * 32}px)`,
           }}
@@ -1353,50 +1923,236 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
             ))}
           </div>
         </div>
-      ) : (
-        <div
+      )}
+
+      {/* Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
+      {frame >= outroStartFrame - 4 && (
+        <LuminousBrandEndCard
+          brand={brand}
+          headline={headline}
+          subheadline={subheadline}
+          bullets={bullets}
+          cta={cta}
+          localFrame={Math.max(0, frame - outroStartFrame)}
+          totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
+          fps={fps}
+          logoScale={logoScale}
+        />
+      )}
+    </AbsoluteFill>
+  );
+};
+
+/**
+ * NEW 4TH STYLE: EditorialCleanReel916 ("Editorial Limpio · Estilo Iclesia")
+ * Faithful port of Claude's golden Iclesia R05 template (src_ic_Reel.tsx):
+ * Full-bleed bright sunlit moving-people video -> elastic keyword camera punch zoom ->
+ * floating white BrandPill -> crisp white lower HookPill -> floating white KaraokeCaption pill ->
+ * floating gradient Feature Badge -> Universal LuminousBrandEndCard!
+ */
+const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
+  brand,
+  kicker,
+  headline,
+  subheadline,
+  hookOverlay,
+  bullets,
+  cta,
+  keywords,
+  photoDataUrls,
+  videoClipUrls,
+  logoPosition,
+  logoScale,
+  timings,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const primary = brand.primary_color || '#2563EB';
+  const secondary = brand.secondary_color || '#071640';
+  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const off = timings.offset ?? 0.25;
+  const narrTimeS = frame / fps - off;
+
+  const sents = timings.sentences || [];
+  const outroStartFrame = Math.min(
+    durationInFrames - Math.round(fps * 3.0),
+    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
+  );
+  const hookEndFrame =
+    sents.length > 1
+      ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps))
+      : Math.round(fps * 4.0);
+
+  const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.2);
+  const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
+  const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
+  const sceneSegments = sents.length > 0
+    ? sents.map((s, idx) => ({
+        from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
+        to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : outroStartFrame + 10,
+        video: videos.length > 0 ? videos[idx % videos.length] : null,
+        photo: photos[idx % photos.length],
+        zoomIn: idx % 2 === 0,
+      }))
+    : [{ from: 0, to: outroStartFrame + 10, video: videos[0] || null, photo: photos[0], zoomIn: true }];
+
+  const pillOp = Math.min(
+    interpolate(frame, [2, 16], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }),
+    interpolate(frame, [outroStartFrame - 8, outroStartFrame], [1, 0], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    }),
+  );
+
+  const activeSent = sents.find(
+    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeS >= s.start - 0.1 && narrTimeS <= s.end + 0.25,
+  );
+  const activeSentWords = activeSent ? (timings.words || []).filter((w) => w.s === activeSent.index) : [];
+
+  // Floating gradient Feature Badge (exact src_ic_Reel.tsx Badge!) during middle act
+  const badgeStart = hookEndFrame + Math.round((outroStartFrame - hookEndFrame) * 0.28);
+  const badgeEnd = Math.min(outroStartFrame - 12, badgeStart + Math.round(fps * 3.8));
+  const badgeText = truncateWords(bullets[0] || kicker, 30);
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+      {/* 1. Full-Bleed Bright Moving Footage with Claude Keyword Camera Punch Zoom (scale 1 + punch*0.075) */}
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.075})` }}>
+        {sceneSegments.map((seg, i) => {
+          const len = Math.max(15, seg.to - seg.from);
+          return (
+            <Sequence key={i} from={seg.from} durationInFrames={len}>
+              {seg.video ? (
+                <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              ) : (
+                <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+              )}
+            </Sequence>
+          );
+        })}
+        {/* Exact Iclesia subtle top/bottom edge veil — faces stay 100% sunlit & unobstructed */}
+        <AbsoluteFill
           style={{
-            position: 'absolute',
-            left: 64,
-            right: 64,
-            bottom: 330,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            gap: 26,
-            opacity: clamp01(enter),
-            transform: `translateY(${(1 - enter) * 34}px)`,
+            background: 'linear-gradient(180deg, rgba(7,22,64,0.26) 0%, rgba(7,22,64,0) 16%, rgba(7,22,64,0) 56%, rgba(7,22,64,0.40) 100%)',
           }}
-        >
+        />
+      </AbsoluteFill>
+
+      <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
+      <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
+
+      {/* 2. Floating Crisp White LogoPill (top-left by default, customizable!) */}
+      <BrandPill
+        brand={brand}
+        opacity={clamp01(pillOp)}
+        translateY={(1 - clamp01(pillOp)) * -16}
+        logoPosition={logoPosition}
+        logoScale={logoScale}
+        defaultPosition="top-left"
+        mode="pill"
+      />
+
+      {/* 3. Opening Luminous White Hook Pill (lower third — never blocks faces!) */}
+      <LuminousHookPill
+        brand={brand}
+        kicker={kicker}
+        lines={[hookOverlay[0] || headline.slice(0, 26), hookOverlay[1] || '']}
+        frame={frame}
+        hookEndFrame={hookEndFrame}
+        fps={fps}
+        bottom={240}
+      />
+
+      {/* 4. Floating Gradient Feature Badge (exact src_ic_Reel.tsx Badge!) */}
+      {badgeEnd > badgeStart + 18 && frame >= badgeStart && frame <= badgeEnd && (() => {
+        const bf = frame - badgeStart;
+        const blen = badgeEnd - badgeStart;
+        const bs = spring({ frame: bf, fps, config: { damping: 14, mass: 0.65, stiffness: 150 } });
+        const bo = interpolate(bf, [blen - 8, blen], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+        return (
           <div
             style={{
-              background: `linear-gradient(180deg, ${primary} 0%, ${secondary} 100%)`,
-              border: '3px solid rgba(255,255,255,0.82)',
-              borderRadius: 999,
-              padding: '28px 42px 28px 56px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 24,
-              boxShadow: `0 0 46px ${primary}BB, 0 18px 44px rgba(0,0,0,0.44)`,
-              transform: `scale(${ctaPulse})`,
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 430,
+              display: 'flex',
+              justifyContent: 'center',
+              opacity: clamp01(bo),
+              zIndex: 27,
+              pointerEvents: 'none',
             }}
           >
-            <span style={{ fontSize: 44, fontWeight: 800, color: '#FFFFFF' }}>{cta.slice(0, 28)}</span>
-            <div style={{ width: 64, height: 64, borderRadius: 999, border: '3px solid #FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFFFFF', fontSize: 34, fontWeight: 800 }}>
-              →
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 16,
+                background: grad,
+                borderRadius: 999,
+                padding: '14px 32px 14px 16px',
+                boxShadow: `0 16px 36px ${primary}55`,
+                transform: `scale(${0.75 + 0.25 * bs})`,
+                opacity: clamp01(bs * 1.4),
+              }}
+            >
+              <div
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  background: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24">
+                  <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke={primary} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </div>
+              <span style={{ fontFamily: FONT, fontWeight: 800, fontSize: 34, color: '#FFFFFF' }}>{badgeText}</span>
             </div>
           </div>
-          <div style={{ fontSize: 52, fontWeight: 800, lineHeight: 1.12, color: '#FFFFFF', textShadow: '0 6px 26px rgba(0,0,0,0.76)', maxWidth: 880 }}>
-            {activeSeg.text.length <= 72 ? activeSeg.text : `${cleanName} · ${headline}`}
-          </div>
-        </div>
+        );
+      })()}
+
+      {/* 5. Claude Floating Crisp White Karaoke Pill Captions */}
+      {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
+        <KaraokeCaption
+          words={activeSentWords}
+          currentTimeS={narrTimeS}
+          primary={primary}
+          secondary={secondary}
+          accent={brand.accent_color}
+          brandName={brand.name}
+          keywords={keywords}
+          bottom={200}
+        />
+      )}
+
+      {/* 6. Universal Claude Luminous White Closing Finale */}
+      {frame >= outroStartFrame - 4 && (
+        <LuminousBrandEndCard
+          brand={brand}
+          headline={headline}
+          subheadline={subheadline}
+          bullets={bullets}
+          cta={cta}
+          localFrame={Math.max(0, frame - outroStartFrame)}
+          totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
+          fps={fps}
+          logoScale={logoScale}
+        />
       )}
     </AbsoluteFill>
   );
 };
 
 export const CreativeReel916: React.FC<ReelCompositionProps> = (props) => {
+  if (props.reelStyle === 'editorial_clean_reel') {
+    return <EditorialCleanReel916 {...props} />;
+  }
   if (props.reelStyle === 'glass_cards_reel') {
     return <GlassCardsAgencyReel916 {...props} />;
   }
@@ -1556,37 +2312,52 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         </AbsoluteFill>
       </div>
 
-      {/* Face-Safe Luminous Lower Broadcast Studio Deck (slides up cleanly under the video window when 3D Tablet / Advantage Cards show!) */}
-      {splitProgress > 0.01 && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            top: videoWindowHeight - 10,
-            bottom: 0,
-            opacity: splitProgress,
-            background: `linear-gradient(165deg, ${secondary} 0%, ${primary}E8 52%, ${secondary} 100%)`,
-            borderTop: `5px solid rgba(255,255,255,0.88)`,
-            boxShadow: `0 -18px 48px rgba(10,14,24,0.38)`,
-            zIndex: 8,
-            pointerEvents: 'none',
-          }}
-        >
+      {/* Face-Safe Luminous Pearl-White Broadcast Studio Deck (slides up cleanly under the video window when 3D Tablet / Advantage Cards show!) */}
+      {splitProgress > 0.01 && (() => {
+        const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+        return (
           <div
             style={{
               position: 'absolute',
-              left: '50%',
-              top: 60,
-              width: 780,
-              height: 780,
-              marginLeft: -390,
-              borderRadius: 999,
-              background: 'radial-gradient(circle, rgba(255,255,255,0.22) 0%, transparent 68%)',
+              left: 0,
+              right: 0,
+              top: videoWindowHeight - 10,
+              bottom: 0,
+              opacity: splitProgress,
+              background: 'linear-gradient(180deg, #F7F8FC 0%, #EEF4FA 100%)',
+              borderTop: '7px solid transparent',
+              borderImage: `${grad} 1`,
+              boxShadow: '0 -18px 48px rgba(7,22,64,0.22)',
+              zIndex: 8,
+              pointerEvents: 'none',
+              overflow: 'hidden',
             }}
-          />
-        </div>
-      )}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                left: -180,
+                top: 40,
+                width: 620,
+                height: 620,
+                borderRadius: 999,
+                background: `radial-gradient(circle, ${orbLeft}28 0%, transparent 68%)`,
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                right: -180,
+                bottom: -120,
+                width: 640,
+                height: 640,
+                borderRadius: 999,
+                background: `radial-gradient(circle, ${orbRight}24 0%, transparent 68%)`,
+              }}
+            />
+          </div>
+        );
+      })()}
 
       {/* Broadcast Opening Stinger Wipe + Animated Top Progress Bar */}
       <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
@@ -1606,86 +2377,16 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         />
       </div>
 
-      {/* 3. Scene 0 Broadcast Kinetic Hook Lockup (Translucent Glass Lower-Third — NEVER blocks the smiling face!) */}
-      {frame < hookEndFrame + 6 && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 54,
-            right: 54,
-            bottom: 190,
-            opacity: clamp01(hookSpring * hookFadeOut),
-            transform: `translateY(${(1 - hookSpring) * 44}px) scale(${0.92 + 0.08 * hookSpring})`,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-start',
-            gap: 16,
-            zIndex: 24,
-          }}
-        >
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 12,
-              background: `linear-gradient(135deg, ${liftAccentForDarkVideo(primary)} 0%, ${primary} 100%)`,
-              color: '#FFFFFF',
-              padding: '10px 26px',
-              borderRadius: 999,
-              fontSize: 23,
-              fontWeight: 800,
-              letterSpacing: 1.2,
-              textTransform: 'uppercase',
-              boxShadow: `0 12px 30px ${primary}88`,
-              border: '2px solid rgba(255,255,255,0.65)',
-            }}
-          >
-            <span style={{ width: 11, height: 11, borderRadius: 999, background: '#FFFFFF', display: 'inline-block' }} />
-            {kicker.slice(0, 28)}
-          </div>
-          <div
-            style={{
-              width: '100%',
-              background: 'linear-gradient(145deg, rgba(12, 18, 32, 0.78) 0%, rgba(18, 24, 40, 0.68) 100%)',
-              borderRadius: 32,
-              padding: '32px 38px 32px 42px',
-              border: '2px solid rgba(255, 255, 255, 0.28)',
-              borderLeft: `10px solid ${liftAccentForDarkVideo(primary)}`,
-              boxShadow: '0 26px 64px rgba(8, 12, 24, 0.44)',
-              textAlign: 'left',
-            }}
-          >
-            <div
-              style={{
-                fontSize: 64,
-                fontWeight: 800,
-                lineHeight: 1.07,
-                letterSpacing: -1.6,
-                color: '#FFFFFF',
-                textTransform: 'uppercase',
-                textShadow: '0 4px 18px rgba(0,0,0,0.4)',
-              }}
-            >
-              {hookOverlay[0] || headline.slice(0, 26)}
-            </div>
-            {hookOverlay[1] && (
-              <div
-                style={{
-                  fontSize: 64,
-                  fontWeight: 800,
-                  lineHeight: 1.07,
-                  letterSpacing: -1.6,
-                  color: liftAccentForDarkVideo(primary),
-                  textTransform: 'uppercase',
-                  marginTop: 6,
-                }}
-              >
-                {hookOverlay[1]}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* 3. Scene 0 Claude Luminous White Floating Hook Pill (NEVER blocks faces!) */}
+      <LuminousHookPill
+        brand={brand}
+        kicker={kicker}
+        lines={[hookOverlay[0] || headline.slice(0, 26), hookOverlay[1] || '']}
+        frame={frame}
+        hookEndFrame={hookEndFrame}
+        fps={fps}
+        bottom={200}
+      />
 
       {/* 4. Centerpiece Animated 3D Brand Tablet Mockup — cleanly inside Face-Safe Lower Studio Deck! */}
       {isTabletActive && (
@@ -1713,212 +2414,34 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         />
       )}
 
-      {/* 6. Karaoke Synchronized Subtitles (sits below lower deck during split scenes — ZERO overlap!) */}
+      {/* 6. Claude Floating Crisp White Karaoke Subtitles (sits cleanly below lower deck during split scenes — ZERO overlap!) */}
       {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
         <KaraokeCaption
           words={activeSentWords}
           currentTimeS={narrTimeS}
           primary={primary}
           secondary={secondary}
-          bottom={splitProgress > 0.25 ? 104 : 188}
+          accent={brand.accent_color}
+          brandName={brand.name}
+          keywords={keywords}
+          bottom={splitProgress > 0.25 ? 88 : 188}
         />
       )}
 
-      {/* 7. Broadcast Luminous Hero Closing Finale (bright bokeh backdrop + logo glint + 3 trust badges + glossy CTA sheen!) */}
-      {frame >= outroStartFrame - 10 && (() => {
-        const brightPrimary = liftAccentForDarkVideo(primary);
-        const glintPos = interpolate(outroLocal, [8, 34], [-140, 520], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-        const ctaSheen = interpolate(outroLocal % 54, [12, 36], [-180, 760], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-        const heroScale = Math.max(0.85, Math.min(1.65, Number(logoScale) || 1));
-        return (
-          <AbsoluteFill
-            style={{
-              opacity: outroFade,
-              overflow: 'hidden',
-            }}
-          >
-            {/* Luminous translucent agency wash over the live moving footage (NEVER a flat black wall!) */}
-            <AbsoluteFill
-              style={{
-                background: `radial-gradient(circle at 50% 24%, ${brightPrimary}E0 0%, ${primary}D8 46%, ${secondary}EC 100%)`,
-              }}
-            />
-            {/* Soft luminous studio light-bloom orbs for bright commercial elegance */}
-            <div
-              style={{
-                position: 'absolute',
-                left: '50%',
-                top: 240,
-                width: 820,
-                height: 820,
-                marginLeft: -410,
-                borderRadius: 999,
-                background: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 48%, transparent 72%)',
-                pointerEvents: 'none',
-              }}
-            />
-            <BrandRibbonSvg primary={primary} secondary={secondary} variant="finale" />
-            {/* Bottom architectural arc */}
-            <svg viewBox="0 0 1080 340" style={{ position: 'absolute', bottom: 0, left: 0, width: 1080, height: 340, pointerEvents: 'none' }}>
-              <path d="M 0 210 Q 540 50, 1080 185 L 1080 340 L 0 340 Z" fill="rgba(255,255,255,0.10)" />
-              <path d="M 0 265 Q 540 130, 1080 240 L 1080 340 L 0 340 Z" fill="rgba(255,255,255,0.08)" />
-            </svg>
-
-            <AbsoluteFill
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0 68px',
-                textAlign: 'center',
-                gap: 30,
-              }}
-            >
-              {/* Hero Logo Badge with animated specular glass glint sweep (honors user logoScale!) */}
-              <div
-                style={{
-                  position: 'relative',
-                  overflow: 'hidden',
-                  background: 'rgba(255,255,255,0.98)',
-                  borderRadius: 999,
-                  padding: '26px 56px',
-                  boxShadow: '0 26px 68px rgba(0,0,0,0.30), 0 0 42px rgba(255,255,255,0.28)',
-                  border: '3px solid rgba(255,255,255,0.95)',
-                  transform: `scale(${(0.84 + 0.16 * outroEnter) * heroScale})`,
-                }}
-              >
-                {brand.logo_data_url ? (
-                  <Img src={brand.logo_data_url} style={{ height: 78, maxWidth: 400, objectFit: 'contain', display: 'block' }} />
-                ) : (
-                  <span style={{ fontSize: 50, fontWeight: 800, color: primary, letterSpacing: -1 }}>
-                    {(brand.name || 'ARIAS').toUpperCase()}
-                  </span>
-                )}
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: -20,
-                    left: glintPos,
-                    width: 90,
-                    height: 180,
-                    transform: 'rotate(24deg)',
-                    background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.85), transparent)',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </div>
-
-              <div
-                style={{
-                  fontSize: 68,
-                  fontWeight: 800,
-                  lineHeight: 1.08,
-                  color: '#FFFFFF',
-                  letterSpacing: -1.6,
-                  textShadow: '0 8px 28px rgba(0,0,0,0.28)',
-                  transform: `translateY(${(1 - outroEnter) * 28}px)`,
-                }}
-              >
-                {headline}
-              </div>
-
-              <div
-                style={{
-                  fontSize: 33,
-                  fontWeight: 600,
-                  lineHeight: 1.32,
-                  color: 'rgba(255,255,255,0.94)',
-                  maxWidth: 860,
-                }}
-              >
-                {subheadline}
-              </div>
-
-              {/* 3 Crisp Broadcast Trust Badges */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 14, maxWidth: 920 }}>
-                {bullets.slice(0, 3).map((b, bi) => {
-                  const chipSpring = spring({ frame: Math.max(0, outroLocal - 5 - bi * 4), fps, config: { damping: 14, stiffness: 145 } });
-                  return (
-                    <div
-                      key={bi}
-                      style={{
-                        background: 'rgba(255,255,255,0.18)',
-                        border: '1.8px solid rgba(255,255,255,0.44)',
-                        borderRadius: 999,
-                        padding: '12px 24px',
-                        color: '#FFFFFF',
-                        fontSize: 23,
-                        fontWeight: 700,
-                        opacity: chipSpring,
-                        transform: `translateY(${(1 - chipSpring) * 16}px)`,
-                      }}
-                    >
-                      ✓ {truncateWords(b, 38)}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* High-Gloss 3D Pulsing CTA Pill with Animated Light Sheen */}
-              <div
-                style={{
-                  position: 'relative',
-                  overflow: 'hidden',
-                  marginTop: 12,
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%)',
-                  color: primary,
-                  padding: '26px 40px 26px 60px',
-                  borderRadius: 999,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 24,
-                  fontSize: 36,
-                  fontWeight: 800,
-                  letterSpacing: 0.2,
-                  textTransform: 'uppercase',
-                  boxShadow: '0 24px 58px rgba(0,0,0,0.32), 0 0 40px rgba(255,255,255,0.36)',
-                  transform: `scale(${ctaPulse})`,
-                }}
-              >
-                <span>{cta.slice(0, 28)}</span>
-                <div
-                  style={{
-                    width: 62,
-                    height: 62,
-                    borderRadius: 999,
-                    background: `linear-gradient(135deg, ${brightPrimary} 0%, ${primary} 100%)`,
-                    color: '#FFFFFF',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 34,
-                    fontWeight: 800,
-                  }}
-                >
-                  →
-                </div>
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: -20,
-                    left: ctaSheen,
-                    width: 100,
-                    height: 160,
-                    transform: 'rotate(22deg)',
-                    background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent)',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </div>
-
-              <div style={{ fontSize: 21, fontWeight: 600, color: 'rgba(255,255,255,0.74)', marginTop: 8 }}>
-                Imagen ilustrativa · Calidad comercial HD
-              </div>
-            </AbsoluteFill>
-          </AbsoluteFill>
-        );
-      })()}
+      {/* 7. Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
+      {frame >= outroStartFrame - 4 && (
+        <LuminousBrandEndCard
+          brand={brand}
+          headline={headline}
+          subheadline={subheadline}
+          bullets={bullets}
+          cta={cta}
+          localFrame={Math.max(0, frame - outroStartFrame)}
+          totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
+          fps={fps}
+          logoScale={logoScale}
+        />
+      )}
     </AbsoluteFill>
   );
 };

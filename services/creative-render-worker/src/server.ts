@@ -219,23 +219,63 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     latam: true,
     heroOpener: true,
   },
-  // Church / Ministry clips ONLY matched when industry is strictly 'church' (NEVER leaked to business/finance!)
+  // Church / Ministry sunlit clips ONLY matched when industry is strictly 'church' (NEVER leaked to business/finance!)
+  // Visually audited sunlit children, families, Hispanic classroom teacher, joyful community, prayer & church facade
   {
-    url: 'https://assets.mixkit.co/videos/12489/12489-720.mp4',
+    url: 'https://assets.mixkit.co/videos/48169/48169-720.mp4',
     industries: ['church'],
-    semantics: ['iglesia', 'iclesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'parroquia'],
+    semantics: ['ninos', 'hijos', 'infantil', 'familias', 'tranquilidad', 'cuidado', 'seguridad', 'iglesia', 'iclesia', 'alegres', 'felices'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/36046/36046-720.mp4',
+    industries: ['church'],
+    semantics: ['ninos', 'infantil', 'registro', 'registrar', 'maestra', 'escuela', 'seguridad', 'ministerio', 'organizar', 'digitalice', 'cuidado', 'iglesia', 'iclesia'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/23095/23095-720.mp4',
+    industries: ['church'],
+    semantics: ['familias', 'comunidad', 'reunidos', 'alegres', 'congregacion', 'visitantes', 'bienvenida', 'eventos', 'domingo', 'iglesia', 'iclesia'],
+    latam: true,
+    heroOpener: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/33784/33784-720.mp4',
+    industries: ['church'],
+    semantics: ['familia', 'familias', 'hijos', 'ninos', 'padres', 'tranquilidad', 'cuidado', 'felices', 'bienvenida', 'iglesia', 'iclesia'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/8900/8900-720.mp4',
+    industries: ['church'],
+    semantics: ['jovenes', 'comunidad', 'visitantes', 'alegres', 'felices', 'reunidos', 'bienvenida', 'equipo', 'ministerios', 'iglesia', 'iclesia'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/24119/24119-720.mp4',
+    industries: ['church'],
+    semantics: ['oracion', 'orar', 'familias', 'congregacion', 'pastor', 'acompanamiento', 'cuidado', 'fe', 'iglesia', 'iclesia'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/33729/33729-720.mp4',
+    industries: ['church'],
+    semantics: ['familia', 'familias', 'hijos', 'tranquilidad', 'acompanamiento', 'domingo', 'regresar', 'iglesia', 'iclesia'],
+    latam: true,
+  },
+  {
+    url: 'https://assets.mixkit.co/videos/20845/20845-720.mp4',
+    industries: ['church'],
+    semantics: ['iglesia', 'iclesia', 'templo', 'domingo', 'parroquia', 'culto', 'pastor', 'congregacion', 'ministerio'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/46785/46785-720.mp4',
     industries: ['church'],
-    semantics: ['iglesia', 'iclesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'templo'],
-    latam: true,
-  },
-  {
-    url: 'https://assets.mixkit.co/videos/19490/19490-720.mp4',
-    industries: ['church'],
-    semantics: ['iglesia', 'iclesia', 'esperanza', 'oracion', 'ministerio', 'culto'],
+    semantics: ['iglesia', 'iclesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'templo', 'esperanza'],
     latam: true,
   },
   // Bright international additions (used when user selects "Mixto")
@@ -503,11 +543,12 @@ async function fetchImageAsDataUrl(url?: string | null): Promise<string | null> 
     if (fs.existsSync(localStock)) return fileToDataUrl(localStock, 'image/jpeg');
     return null;
   }
-  if (!clean.startsWith('https://')) return null;
+  const resolvedUrl = clean.startsWith('/images/') ? `https://www.ariascrm.com${clean}` : clean;
+  if (!resolvedUrl.startsWith('https://')) return null;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(clean, { signal: controller.signal });
+    const res = await fetch(resolvedUrl, { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return null;
     const ct = res.headers.get('content-type') || 'image/png';
@@ -644,7 +685,17 @@ export async function renderReelJob(body: any): Promise<{
   const keywords = extractKeywords(brief);
   const voiceLocale = String(brandKit.voice_locale || brief?.reel_script?.voice_locale || 'es-GT-AndresNeural');
 
-  // 1. Studio audio mastering (pre-synthesized OpenAI gpt-4o-mini-tts commercial voice + real studio music & SFX, or edge-tts fallback)
+  const topicComposite = `${brandKit.name || ''} ${brandKit.tagline || ''} ${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''}`;
+  const detectedInd = detectStrictIndustry(topicComposite);
+  const rawMood = String(body.music_mood || 'auto').trim().toLowerCase();
+  const resolvedMusicMood =
+    !rawMood || rawMood === 'auto'
+      ? detectedInd === 'church' || detectedInd === 'health'
+        ? 'warm_inspiring'
+        : 'corporate_pop'
+      : rawMood;
+
+  // 1. Studio audio mastering (Claude Luminous Broadcast SFX + warm Iclesia piano / V3 upbeat music + expressive prosody)
   const audioInputPath = path.join(workDir, 'audio_input.json');
   const audioDir = path.join(workDir, 'audio');
   fs.writeFileSync(
@@ -655,7 +706,7 @@ export async function renderReelJob(body: any): Promise<{
       scenes: rawScenes,
       continuous_voice: body.continuous_voice || null,
       pre_synthesized_scenes: Array.isArray(body.pre_synthesized_scenes) ? body.pre_synthesized_scenes : [],
-      music_mood: String(body.music_mood || 'corporate_pop'),
+      music_mood: resolvedMusicMood,
       keywords,
       music_seed: Math.floor(Math.random() * 50) + 1,
     }),
@@ -679,7 +730,6 @@ export async function renderReelJob(body: any): Promise<{
     : Array.isArray(brief.video_tags)
       ? brief.video_tags
       : [];
-  const topicComposite = `${brandKit.name || ''} ${brandKit.tagline || ''} ${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''}`;
 
   const talentRegion = body.talent_region === 'international' ? 'international' : 'latam';
   const validLogoPos = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'] as const;
@@ -732,12 +782,15 @@ export async function renderReelJob(body: any): Promise<{
     bullets: Array.isArray(brief.bullets) && brief.bullets.length > 0
       ? brief.bullets.slice(0, 3).map(String)
       : ['Control en tiempo real', 'Cero errores manuales', 'Soporte local'],
-    cta: String(brief.cta || brandKit.default_cta || 'Solicite su demostración'),
+    cta: String(brief.cta || brandKit.default_cta || 'Solicite una demo'),
     keywords,
     photoDataUrls,
     videoClipUrls,
     reelStyle:
-      body.reel_style === 'glass_cards_reel' || body.reel_style === 'cinema_kpi_reel' || body.reel_style === 'executive_tablet_reel'
+      body.reel_style === 'editorial_clean_reel' ||
+      body.reel_style === 'glass_cards_reel' ||
+      body.reel_style === 'cinema_kpi_reel' ||
+      body.reel_style === 'executive_tablet_reel'
         ? body.reel_style
         : 'executive_focus_reel',
     logoPosition,
@@ -853,7 +906,11 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '3.3.0',
+    version: '4.0.0',
+    claude_luminous_standard: true,
+    luminous_endcard_all_styles: true,
+    claude_sfx_chime_engine: true,
+    editorial_clean_style: true,
     moving_video_engine: true,
     commercial_audio_engine: true,
     elevenlabs_continuous_engine: true,

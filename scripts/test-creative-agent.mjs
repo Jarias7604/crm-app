@@ -939,3 +939,33 @@ test('26. Studio Agency v3.3 Face-Safe Split Stage, Zero-Excel Hispanic catalog,
   assert.equal(engineSrc.includes('nextReelScript'), true, 'rerender_reel_logo must sync closing narration when user edits CTA (0 cr.)');
   assert.equal(engineSrc.includes('brief_patch'), true, 'update_job_assets must persist 0-credit CTA/text patches for Flyers/Carousels');
 });
+
+test('27. Studio Agency v4.0 Claude Luminous Broadcast Standard: universal luminous circular-wipe End Card on ALL 4 styles, luminous chime SFX, warm piano + V3 upbeat music, Editorial Clean style & Iclesia/AI+Lean palettes', () => {
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('LuminousBrandEndCard'), true, 'Universal LuminousBrandEndCard must exist');
+  const endCardUsages = (reelSrc.match(/<LuminousBrandEndCard/g) || []).length;
+  assert.equal(endCardUsages >= 4, true, `LuminousBrandEndCard must be attached to ALL 4 reel styles (found ${endCardUsages})`);
+  assert.equal(reelSrc.includes('EditorialCleanReel916'), true, 'Must include Editorial Clean (Iclesia R05) style');
+  assert.equal(reelSrc.includes('buildBrandGradient'), true, 'Must support multi-stop brand gradient including Iclesia cyan->blue->violet');
+  assert.equal(reelSrc.includes('#06C7D9'), true, 'Must preserve exact Claude Iclesia cyan stop');
+  assert.equal(reelSrc.includes('clipPath: `circle('), true, 'LuminousBrandEndCard must use Claude circular iris reveal');
+  assert.equal(reelSrc.includes("skewX(-20deg)"), true, 'CTA button must include continuous diagonal white shine sweep');
+
+  const pySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
+  assert.equal(pySrc.includes('make_iclesia_warm_music'), true, 'Audio engine must include Claude Iclesia warm piano + strings music');
+  assert.equal(pySrc.includes('luminous_finale_shimmer'), true, 'Audio engine must play luminous closing chime arpeggio on End Card reveal');
+  assert.equal(pySrc.includes('1568.0'), true, 'Audio engine must preserve Claude crystalline keyword tick (1568 Hz)');
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes("version: '4.0.0'"), true, 'Worker /health must report v4.0.0');
+  assert.equal(srvSrc.includes('claude_luminous_standard: true'), true, 'Worker /health must advertise claude_luminous_standard');
+  assert.equal(srvSrc.includes('editorial_clean_reel'), true, 'Worker must accept editorial_clean_reel style');
+
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
+  assert.equal(modalSrc.includes('Iclesia™'), true, 'BrandKitModal must include Iclesia™ Claude palette preset');
+  assert.equal(modalSrc.includes('#06C7D9'), true, 'BrandKitModal must include exact Iclesia™ cyan accent #06C7D9');
+  assert.equal(modalSrc.includes('AI + LEAN™'), true, 'BrandKitModal must include AI + LEAN™ Claude palette preset');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('editorial_clean_reel'), true, 'Studio UI must offer Editorial Limpio (Estilo Iclesia) reel style');
+});
