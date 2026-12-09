@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Film,
   Gauge,
+  Image as ImageIcon,
   Layers,
   Loader2,
   Lock,
@@ -40,6 +41,7 @@ import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAcces
 import {
   CREATIVE_VISUAL_STYLES,
   CURATED_STOCK_BANK,
+  extractRealVideoFrameDataUrl,
   renderCreativeAssetsLocally,
   type CreativeVisualStyle,
   type RenderedCreativeAsset,
@@ -143,10 +145,15 @@ export default function CreativeAgent() {
   const [applyingLogo, setApplyingLogo] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
-  // True multi-tenant SaaS default: generate a 100% unique AI human portrait on every click!
-  const [generateAiBg, setGenerateAiBg] = useState(true);
-  const [showQuickBank, setShowQuickBank] = useState(false);
+  // Studio Agency v4.2: 100% REAL human photography / REAL video frames by default across ALL formats (ZERO plastic AI faces!)
+  const [showQuickBank, setShowQuickBank] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [repairingJobId, setRepairingJobId] = useState<string | null>(null);
+  const [batchRepairProgress, setBatchRepairProgress] = useState<{ current: number; total: number } | null>(null);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [coverFrameSecond, setCoverFrameSecond] = useState<number>(2.4);
+  const [coverPhotoDraft, setCoverPhotoDraft] = useState<string>('');
+  const [coverStyleDraft, setCoverStyleDraft] = useState<CreativeVisualStyle>('auto');
   const [sourceRec, setSourceRec] = useState<CreativeRadarItem | null>(null);
 
   // Active preview job + rendered local assets
@@ -277,7 +284,7 @@ export default function CreativeAgent() {
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
         customPhotoUrl: selectedStockPhoto || null,
-        generateAiBackground: format !== 'reel_9_16' && !selectedStockPhoto && generateAiBg,
+        generateAiBackground: false,
         visualStyle: resolvedStyleForRun,
         voiceEngine: format === 'reel_9_16' ? reelVoiceEngine : 'edge_tts',
         voiceId: format === 'reel_9_16' ? (reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice) : undefined,
@@ -306,11 +313,12 @@ export default function CreativeAgent() {
           const rendered = await renderCreativeAssetsLocally(format, finalJob.brief_payload, activeBrandKit, {
             topic: topic.trim(),
             objective: objective.trim(),
-            customPhotoUrl: selectedStockPhoto || finalJob.brief_payload?.background_image_url || null,
+            customPhotoUrl: selectedStockPhoto || null,
             visualStyle: resolvedStyleForRun,
             variationSeed,
             logoPosition: logoPosDraft,
             logoScale: logoScaleDraft,
+            ignoreLegacyAiBackground: true,
           });
           setVariationSeed((v) => v + 1);
           setLocalPreviews(rendered);
@@ -395,6 +403,8 @@ export default function CreativeAgent() {
           logo_position: logoPosDraft,
           logo_scale: logoScaleDraft,
         };
+        const existingBg = selectedJob.brief_payload?.background_image_url || null;
+        const safeBg = existingBg && !existingBg.includes('/creative-agent/portraits/') ? existingBg : null;
         const rendered = await renderCreativeAssetsLocally(
           selectedJob.format,
           patchedBrief,
@@ -402,10 +412,11 @@ export default function CreativeAgent() {
           {
             topic: selectedJob.title,
             objective: selectedJob.objective || '',
-            customPhotoUrl: selectedJob.brief_payload?.background_image_url || null,
+            customPhotoUrl: safeBg,
             visualStyle: (selectedJob.brief_payload?.visual_style as CreativeVisualStyle) || 'bright_wave',
             logoPosition: logoPosDraft,
             logoScale: logoScaleDraft,
+            ignoreLegacyAiBackground: true,
           },
         );
         setLocalPreviews(rendered);
@@ -525,7 +536,6 @@ export default function CreativeAgent() {
     try {
       const url = await creativeAgentService.uploadBrandLogo(overview.company.id, file, 'photo');
       setSelectedStockPhoto(url);
-      setGenerateAiBg(false);
       toast.success('Fotografía comercial cargada para tu pieza');
     } catch (err: any) {
       toast.error(err?.message || 'No se pudo subir la fotografía');
@@ -569,6 +579,217 @@ export default function CreativeAgent() {
     } catch (e: any) {
       toast.error(e?.message || 'No se pudo archivar');
     }
+  };
+
+  /**
+   * 0-Credit Real-Photo / Real-Video-Frame Cover & Flyer Repair:
+   * - For Reels 9:16: extracts a 100% REAL frame from the existing MP4 video (or chosen real photo) via Cloud Run /render-cover-only (~3s) and syncs Social Planning!
+   * - For Flyers / Carousels: re-composes in bright Claude Luminous Standard with a 100% REAL human photo (zero plastic AI faces) and syncs Social Planning!
+   */
+  const repairSingleJobWithRealPhoto = async (
+    job: CreativeJob,
+    opts?: {
+      customPhotoUrl?: string | null;
+      frameSecond?: number;
+      visualStyle?: CreativeVisualStyle;
+      seedOffset?: number;
+      silent?: boolean;
+    },
+  ): Promise<CreativeJob | null> => {
+    if (!overview || job.format === 'brief_copy' || job.status === 'rendering_video') return null;
+    const kit =
+      overview.brand_kits.find((k) => k.id === job.brand_kit_id) ||
+      activeBrandKit ||
+      overview.brand_kits[0];
+    if (!kit) return null;
+
+    setRepairingJobId(job.id);
+    try {
+      if (job.format === 'reel_9_16') {
+        try {
+          const res = await creativeAgentService.regenerateCoverReal({
+            companyId: overview.company.id,
+            jobId: job.id,
+            frameSecond: opts?.frameSecond ?? 2.4,
+            customPhotoUrl: opts?.customPhotoUrl || null,
+          });
+          if (selectedJob?.id === job.id) {
+            setSelectedJob(res.job);
+            setLocalPreviews([]);
+          }
+          if (!opts?.silent) {
+            const srcLabel =
+              res.frame_source === 'reel_video_frame'
+                ? `fotograma real del video (${res.frame_second ?? 2.4}s)`
+                : 'fotografía real';
+            toast.success(
+              `Portada del Reel actualizada con ${srcLabel} (0 cr.)${res.synced_planning_posts ? ' · Planning sincronizado' : ''}`,
+            );
+          }
+          return res.job;
+        } catch (workerErr: any) {
+          // Instant zero-latency browser fallback: extract REAL video frame directly from the Reel MP4 + render Claude Luminous 9:16 Cover locally!
+          console.warn('[CreativeAgent] Worker /render-cover-only fallback to real-frame browser cover:', workerErr?.message);
+          const existingMp4 = (Array.isArray(job.output_urls) ? job.output_urls : []).find((u) =>
+            /\.(mp4|mov|webm)(\?|$)/i.test(String(u)),
+          );
+          const extractedFrameUrl =
+            !opts?.customPhotoUrl && existingMp4
+              ? await extractRealVideoFrameDataUrl(existingMp4, opts?.frameSecond ?? 2.4)
+              : null;
+
+          const cleanHead = (job.brief_payload?.headline || job.title || '')
+            .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
+            .replace(/\biclesia\b/gi, 'Iclesia');
+          const rendered = await renderCreativeAssetsLocally(
+            'reel_9_16',
+            { ...job.brief_payload, headline: cleanHead, ai_photo_provider: null },
+            kit,
+            {
+              topic: cleanHead,
+              objective: job.objective || '',
+              customPhotoUrl: opts?.customPhotoUrl || extractedFrameUrl || null,
+              variationSeed: opts?.seedOffset ?? variationSeed,
+              logoPosition: job.brief_payload?.logo_position,
+              logoScale: job.brief_payload?.logo_scale,
+              ignoreLegacyAiBackground: true,
+            },
+          );
+          const coverUrl = await creativeAgentService.uploadRenderedBlob(
+            overview.company.id,
+            job.id,
+            'reel_9_16_cover_real.jpg',
+            rendered[0].blob,
+          );
+          const nextOutputs = existingMp4 ? [existingMp4, coverUrl] : [coverUrl];
+          const upd = await creativeAgentService.updateJobAssets(
+            overview.company.id,
+            job.id,
+            nextOutputs,
+            coverUrl,
+            {
+              headline: cleanHead,
+              background_image_url: opts?.customPhotoUrl || null,
+              ai_photo_provider: null,
+            },
+          );
+          if (selectedJob?.id === job.id) {
+            setSelectedJob(upd.job);
+            setLocalPreviews([]);
+          }
+          if (!opts?.silent) {
+            toast.success(
+              extractedFrameUrl
+                ? `Portada del Reel actualizada con fotograma real del video (${opts?.frameSecond ?? 2.4}s) (0 cr.)`
+                : 'Portada del Reel actualizada con fotografía 100% real (0 cr.)',
+            );
+          }
+          return upd.job;
+        }
+      }
+
+      const styleCycle: Array<Exclude<CreativeVisualStyle, 'auto'>> = [
+        'bright_wave',
+        'glass_cards',
+        'editorial_pro',
+        'cinema_ribbon',
+      ];
+      const seed = opts?.seedOffset ?? variationSeed;
+      const chosenStyle: Exclude<CreativeVisualStyle, 'auto'> =
+        opts?.visualStyle && opts.visualStyle !== 'auto'
+          ? opts.visualStyle
+          : styleCycle[seed % styleCycle.length];
+
+      const cleanHeadline = (job.brief_payload?.headline || job.title || '')
+        .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
+        .replace(/\biclesia\b/gi, 'Iclesia');
+      const patchedBrief = {
+        ...job.brief_payload,
+        headline: cleanHeadline,
+        visual_style: chosenStyle,
+        ai_photo_provider: null,
+      };
+
+      const rendered = await renderCreativeAssetsLocally(job.format, patchedBrief, kit, {
+        topic: cleanHeadline,
+        objective: job.objective || '',
+        customPhotoUrl: opts?.customPhotoUrl || null,
+        visualStyle: chosenStyle,
+        variationSeed: seed,
+        logoPosition: job.brief_payload?.logo_position,
+        logoScale: job.brief_payload?.logo_scale,
+        ignoreLegacyAiBackground: true,
+      });
+
+      const uploadedUrls: string[] = [];
+      for (const asset of rendered) {
+        const url = await creativeAgentService.uploadRenderedBlob(
+          overview.company.id,
+          job.id,
+          asset.fileName,
+          asset.blob,
+        );
+        uploadedUrls.push(url);
+      }
+
+      if (uploadedUrls.length > 0) {
+        const upd = await creativeAgentService.updateJobAssets(
+          overview.company.id,
+          job.id,
+          uploadedUrls,
+          uploadedUrls[0],
+          {
+            headline: cleanHeadline,
+            visual_style: chosenStyle,
+            background_image_url: rendered[0]?.resolvedPhotoUrl || opts?.customPhotoUrl || null,
+            ai_photo_provider: null,
+          },
+        );
+        if (selectedJob?.id === job.id) {
+          setSelectedJob(upd.job);
+          setLocalPreviews(rendered);
+        }
+        if (!opts?.silent) {
+          toast.success('Arte regenerado con fotografía 100% real y diseño luminoso (0 cr.)');
+        }
+        return upd.job;
+      }
+      return null;
+    } catch (e: any) {
+      if (!opts?.silent) {
+        toast.error(e?.message || 'No se pudo actualizar con foto real');
+      }
+      return null;
+    } finally {
+      setRepairingJobId(null);
+    }
+  };
+
+  const handleBatchRepairAllRealCovers = async () => {
+    if (!overview || batchRepairProgress) return;
+    const repairable = overview.jobs.filter(
+      (j) => j.format !== 'brief_copy' && j.status !== 'rendering_video' && j.status !== 'failed',
+    );
+    if (repairable.length === 0) {
+      toast('No hay piezas pendientes para actualizar.');
+      return;
+    }
+    setBatchRepairProgress({ current: 0, total: repairable.length });
+    let fixed = 0;
+    for (let i = 0; i < repairable.length; i++) {
+      setBatchRepairProgress({ current: i + 1, total: repairable.length });
+      const res = await repairSingleJobWithRealPhoto(repairable[i], {
+        seedOffset: i,
+        frameSecond: 2.4,
+        silent: true,
+      });
+      if (res) fixed += 1;
+    }
+    setBatchRepairProgress(null);
+    await loadOverview(true);
+    toast.success(
+      `¡${fixed} de ${repairable.length} piezas actualizadas con fotos reales y diseño luminoso (0 cr.)!`,
+    );
   };
 
   if (loading) {
@@ -858,15 +1079,42 @@ export default function CreativeAgent() {
 
             {/* Recent Generated Library */}
             <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#032D60]">Biblioteca reciente ({jobs.length})</h3>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('studio')}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0176D3] hover:underline cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Nueva pieza
-                </button>
+              <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-[#032D60]">Biblioteca reciente ({jobs.length})</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                    100% Gente Real · Cero caras IA
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {viewer.can_generate && jobs.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="btn-batch-repair-real-covers"
+                      disabled={Boolean(batchRepairProgress || repairingJobId)}
+                      onClick={handleBatchRepairAllRealCovers}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 shadow-xs"
+                    >
+                      {batchRepairProgress ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Reparando {batchRepairProgress.current}/{batchRepairProgress.total}…
+                        </>
+                      ) : (
+                        <>
+                          <ImageIcon className="w-3.5 h-3.5" /> Reparar portadas con foto real (0 cr.)
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('studio')}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0176D3] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Nueva pieza
+                  </button>
+                </div>
               </div>
               {jobs.length === 0 ? (
                 <div className="p-10 text-center text-slate-400 space-y-2">
@@ -940,16 +1188,41 @@ export default function CreativeAgent() {
                           >
                             Ver / Exportar
                           </button>
-                          {viewer.can_admin && (
-                            <button
-                              type="button"
-                              onClick={() => handleArchiveJob(job.id)}
-                              title="Archivar"
-                              className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {viewer.can_generate && job.format !== 'brief_copy' && job.status !== 'rendering_video' && (
+                              <button
+                                type="button"
+                                disabled={repairingJobId === job.id || Boolean(batchRepairProgress)}
+                                onClick={async () => {
+                                  await repairSingleJobWithRealPhoto(job, {
+                                    seedOffset: variationSeed,
+                                    frameSecond: 2.4,
+                                  });
+                                  setVariationSeed((v) => v + 1);
+                                  await loadOverview(true);
+                                }}
+                                title="Regenerar portada con fotografía/fotograma 100% real (0 créditos)"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {repairingJobId === job.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <ImageIcon className="w-3 h-3" />
+                                )}
+                                Foto real
+                              </button>
+                            )}
+                            {viewer.can_admin && (
+                              <button
+                                type="button"
+                                onClick={() => handleArchiveJob(job.id)}
+                                title="Archivar"
+                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1164,8 +1437,8 @@ export default function CreativeAgent() {
                       <label className="text-xs font-bold text-[#032D60]">4. Fotografía / Escena comercial</label>
                       <SecurityHelpTip
                         align="left"
-                        title="Retratos IA únicos por marca y campaña Meta"
-                        text="Por defecto la IA crea una persona y escena 100% nueva en cada clic según tu Brand Kit, rubro, tema, estilo visual y datos de Meta Ads (nunca repite caras entre empresas clientes). Para Reels 9:16 busca automáticamente videos HD reales de personas en movimiento de tu industria."
+                        title="Fotografía 100% real de personas (Estándar Claude)"
+                        text="Cero caras plásticas generadas por IA. Cada Flyer y Carrusel usa fotografías 100% reales de personas licenciadas según tu industria (o tu foto propia), y los Reels 9:16 extraen su portada luminosa directamente de un fotograma real del video."
                       />
                     </div>
                     <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer">
@@ -1185,7 +1458,7 @@ export default function CreativeAgent() {
                     </label>
                   </div>
 
-                  {/* Primary SaaS default card: For Reels 9:16 ALWAYS real video footage + real frame cover (ZERO fake AI plastic faces!) */}
+                  {/* Primary SaaS default card: 100% REAL human photography / REAL video frames across ALL formats (ZERO fake plastic AI faces!) */}
                   {format === 'reel_9_16' ? (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-2 flex items-center justify-between gap-2.5">
                       <div className="min-w-0">
@@ -1196,7 +1469,7 @@ export default function CreativeAgent() {
                           </span>
                         </div>
                         <p className="text-[10px] text-emerald-800/85 leading-snug truncate">
-                          Personas reales grabadas en cámara. Portada luminosa extraída del video real.
+                          Personas reales grabadas en cámara. Portada luminosa estilo Claude extraída del video real.
                         </p>
                       </div>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-extrabold shrink-0">
@@ -1204,36 +1477,21 @@ export default function CreativeAgent() {
                       </span>
                     </div>
                   ) : (
-                    <div
-                      className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 transition ${
-                        generateAiBg && !selectedStockPhoto
-                          ? 'bg-[#EEF5FC]/80 border-[#93C5FD]'
-                          : 'bg-[#F8FAFC] border-slate-200/80'
-                      }`}
-                    >
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-2 flex items-center justify-between gap-2.5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
-                          <span className="text-[11px] font-bold text-[#032D60] truncate">
-                            Retrato IA único automático (por marca y Meta Ads)
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="text-[11px] font-bold text-emerald-900 truncate">
+                            Fotografía real de personas (Estándar Claude · Cero caras IA)
                           </span>
                         </div>
-                        <p className="text-[10px] text-slate-600 leading-snug truncate">
-                          Persona y escena nueva en cada clic sin repetir caras.
+                        <p className="text-[10px] text-emerald-800/85 leading-snug truncate">
+                          Banco de 16 fotos reales licenciadas que rotan según tu rubro o sube tu foto propia.
                         </p>
                       </div>
-                      <Switch
-                        checked={generateAiBg && !selectedStockPhoto}
-                        onChange={(val) => {
-                          setGenerateAiBg(val);
-                          if (val) {
-                            setSelectedStockPhoto('');
-                            setShowQuickBank(false);
-                          } else {
-                            setShowQuickBank(true);
-                          }
-                        }}
-                      />
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-extrabold shrink-0">
+                        100% Real
+                      </span>
                     </div>
                   )}
 
@@ -1254,16 +1512,15 @@ export default function CreativeAgent() {
                         type="button"
                         onClick={() => {
                           setSelectedStockPhoto('');
-                          setGenerateAiBg(true);
                         }}
                         className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
                       >
-                        Volver a IA
+                        Usar banco real
                       </button>
                     </div>
                   )}
 
-                  {/* Compact Talent Region Selector (Hispanic / LATAM vs Mixed International) + Quick Bank link */}
+                  {/* Compact Talent Region Selector (Hispanic / LATAM vs Mixed International) + Real Photo Bank toggle */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div className="inline-flex items-center gap-1.5">
                       <span className="text-[10.5px] font-bold text-[#032D60]">Personas:</span>
@@ -1295,9 +1552,9 @@ export default function CreativeAgent() {
                     <button
                       type="button"
                       onClick={() => setShowQuickBank((v) => !v)}
-                      className="text-[10px] font-semibold text-slate-500 hover:text-[#0176D3] cursor-pointer"
+                      className="text-[10px] font-semibold text-slate-600 hover:text-[#0176D3] cursor-pointer"
                     >
-                      {showQuickBank ? '▾ Ocultar banco rápido' : '▸ Banco rápido (sin IA)'}
+                      {showQuickBank ? '▾ Ocultar fotos reales (16)' : '▸ Elegir foto real (16)'}
                     </button>
                   </div>
                   {showQuickBank && (
@@ -1306,41 +1563,48 @@ export default function CreativeAgent() {
                         type="button"
                         onClick={() => {
                           setSelectedStockPhoto('');
-                          setGenerateAiBg(true);
                         }}
-                        className={`shrink-0 w-16 h-14 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
-                          !selectedStockPhoto && generateAiBg
-                            ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3] ring-1 ring-[#0176D3]/30'
+                        className={`shrink-0 w-16 h-14 rounded-xl border text-[9.5px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                          !selectedStockPhoto
+                            ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/30'
                             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        IA Única
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Auto Real
                       </button>
-                      {CURATED_STOCK_BANK.map((st) => {
-                        const active = selectedStockPhoto === st.src;
-                        return (
-                          <button
-                            key={st.id}
-                            type="button"
-                            title={st.label}
-                            onClick={() => {
-                              setSelectedStockPhoto(st.src);
-                              setGenerateAiBg(false);
-                            }}
-                            className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
-                              active
-                                ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
-                                : 'border-slate-200 opacity-85 hover:opacity-100'
-                            }`}
-                          >
-                            <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
-                            <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                              {st.label.split(' / ')[0]}
-                            </span>
-                          </button>
-                        );
-                      })}
+                      {[...CURATED_STOCK_BANK]
+                        .sort((a, b) => {
+                          const isChurchBrand = /iglesia|iclesia|church|ministerio/i.test(
+                            `${activeBrandKit?.name || ''} ${topic}`,
+                          );
+                          const aMatch = isChurchBrand ? a.category === 'church' : a.category !== 'church';
+                          const bMatch = isChurchBrand ? b.category === 'church' : b.category !== 'church';
+                          return Number(bMatch) - Number(aMatch);
+                        })
+                        .map((st) => {
+                          const active = selectedStockPhoto === st.src;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              title={st.label}
+                              onClick={() => {
+                                setSelectedStockPhoto(st.src);
+                              }}
+                              className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                                active
+                                  ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
+                                  : 'border-slate-200 opacity-90 hover:opacity-100'
+                              }`}
+                            >
+                              <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                              <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                {st.label.replace(/^Iglesia · /, '').split(' / ')[0]}
+                              </span>
+                            </button>
+                          );
+                        })}
                     </div>
                   )}
 
@@ -1350,8 +1614,8 @@ export default function CreativeAgent() {
                         <label className="text-xs font-bold text-[#032D60]">5. Estilo visual de agencia</label>
                         <SecurityHelpTip
                           align="left"
-                          title="4 estilos comerciales que rotan solos"
-                          text="En modo Auto (Variado) cada arte cambia de composición (Retrato Cine con cinta 3D, Comercial + Ola, Tarjetas Cristal o Editorial Dark Pro) y encuadra a la persona para un acabado real de agencia."
+                          title="4 estilos luminosos comerciales (Estándar Claude)"
+                          text="En modo Auto (Variado) cada arte rota entre 4 composiciones luminosas de agencia sobre fondo perla claro (Editorial + Tablet 3D, Foto Real + Tarjetas Cristal, Tablero Pro 3D con retrato circular, y Portada Estándar con vista móvil 3D) siempre con personas reales."
                         />
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -1532,10 +1796,8 @@ export default function CreativeAgent() {
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
                     {format === 'reel_9_16'
-                      ? 'Creando guión y despachando Reel HD con gente en movimiento…'
-                      : generateAiBg && !selectedStockPhoto
-                        ? 'Creando retrato humano único con IA + diseño HD (~10 s)…'
-                        : 'Produciendo pieza y pasando QA…'}
+                      ? 'Creando guión y despachando Reel HD con gente real en movimiento…'
+                      : 'Componiendo arte luminoso con fotografía real y pasando QA…'}
                   </>
                 ) : (
                   <>
@@ -1578,17 +1840,41 @@ export default function CreativeAgent() {
                             <CheckCircle2 className="w-3 h-3" /> QA {selectedJob.qa_score}/100
                           </span>
                         )}
-                        {selectedJob.brief_payload?.ai_photo_provider && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 text-[10px] font-bold">
-                            <Sparkles className="w-3 h-3" /> Retrato IA único
+                        {selectedJob.brief_payload?.ai_photo_provider ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                            Portada IA anterior · Usa «Portada / Foto real (0 cr.)»
                           </span>
-                        )}
+                        ) : selectedJob.format !== 'brief_copy' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" /> 100% Foto real
+                          </span>
+                        ) : null}
                       </div>
                       <h3 className="text-sm font-black text-[#032D60] mt-1 truncate">{selectedJob.title}</h3>
                     </div>
 
                     {/* Smart Destination Buttons (adapts to standalone vs Planning vs Meta!) */}
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
+                        <button
+                          type="button"
+                          data-testid="btn-repair-cover-studio"
+                          onClick={() => {
+                            setCoverPhotoDraft('');
+                            setCoverFrameSecond(2.4);
+                            setCoverStyleDraft((selectedJob.brief_payload?.visual_style as CreativeVisualStyle) || 'auto');
+                            setCoverPickerOpen((v) => !v);
+                            setLogoEditorOpen(false);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                            coverPickerOpen
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                              : 'border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" /> Portada / Foto real (0 cr.)
+                        </button>
+                      )}
                       {selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
                         <button
                           type="button"
@@ -1603,6 +1889,7 @@ export default function CreativeAgent() {
                               : [];
                             setBulletsDraft([bList[0] || '', bList[1] || '', bList[2] || '']);
                             setLogoEditorOpen((v) => !v);
+                            setCoverPickerOpen(false);
                           }}
                           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
                             logoEditorOpen
@@ -1662,6 +1949,163 @@ export default function CreativeAgent() {
                       )}
                     </div>
                   </div>
+
+                  {/* 0-Credit Real Photo / Real Video-Frame Cover Picker Drawer */}
+                  {coverPickerOpen && selectedJob.format !== 'brief_copy' && (
+                    <div
+                      data-testid="inline-real-cover-picker"
+                      className="rounded-xl border border-emerald-200 bg-emerald-50/55 p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] font-bold text-emerald-950">
+                          {selectedJob.format === 'reel_9_16'
+                            ? 'Cambiar portada del Reel con fotograma REAL del video o foto real (0 créditos · ~3 s)'
+                            : 'Cambiar foto real y estilo luminoso del Flyer (0 créditos · al instante)'}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCoverPickerOpen(false)}
+                          className="text-[10.5px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+
+                      {selectedJob.format === 'reel_9_16' && (
+                        <div className="space-y-1.5">
+                          <span className="block text-[10px] font-bold text-emerald-900">
+                            Opción A — Extraer fotograma REAL directo de este mismo Reel:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              { sec: 1.5, label: 'Escena 1 (1.5s)' },
+                              { sec: 2.4, label: 'Escena 1 (2.4s · Rec.)' },
+                              { sec: 5.0, label: 'Escena 2 (5.0s)' },
+                              { sec: 8.5, label: 'Escena 3 (8.5s)' },
+                              { sec: 12.0, label: 'Escena 4 (12.0s)' },
+                            ].map((m) => (
+                              <button
+                                key={m.sec}
+                                type="button"
+                                onClick={() => {
+                                  setCoverFrameSecond(m.sec);
+                                  setCoverPhotoDraft('');
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-bold cursor-pointer transition ${
+                                  !coverPhotoDraft && coverFrameSecond === m.sec
+                                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-500'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedJob.format !== 'reel_9_16' && (
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-bold text-emerald-900">
+                            Estilo luminoso estándar Claude:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {CREATIVE_VISUAL_STYLES.map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => setCoverStyleDraft(st.id)}
+                                className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                                  coverStyleDraft === st.id
+                                    ? 'border-[#0176D3] bg-[#0176D3] text-white'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0176D3]'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-bold text-emerald-900">
+                          {selectedJob.format === 'reel_9_16'
+                            ? 'Opción B — O elegir una fotografía 100% real de personas:'
+                            : 'Fotografía 100% real de personas (sin caras IA):'}
+                        </span>
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                          <button
+                            type="button"
+                            onClick={() => setCoverPhotoDraft('')}
+                            className={`shrink-0 w-16 h-14 rounded-xl border text-[9.5px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                              !coverPhotoDraft
+                                ? 'border-emerald-600 bg-emerald-100 text-emerald-900'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {selectedJob.format === 'reel_9_16' ? 'Del Video' : 'Auto Real'}
+                          </button>
+                          {[...CURATED_STOCK_BANK]
+                            .sort((a, b) => {
+                              const isChurch = /iglesia|iclesia|church|ministerio|eclesi/i.test(
+                                `${selectedJob.title} ${activeBrandKit?.name || ''}`,
+                              );
+                              const am = isChurch ? a.category === 'church' : a.category !== 'church';
+                              const bm = isChurch ? b.category === 'church' : b.category !== 'church';
+                              return Number(bm) - Number(am);
+                            })
+                            .map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                title={st.label}
+                                onClick={() => setCoverPhotoDraft(st.src)}
+                                className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                                  coverPhotoDraft === st.src
+                                    ? 'border-emerald-600 ring-2 ring-emerald-500/40'
+                                    : 'border-slate-200 opacity-90 hover:opacity-100'
+                                }`}
+                              >
+                                <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                                <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                  {st.label.replace(/^Iglesia · /, '').split(' / ')[0]}
+                                </span>
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1 border-t border-emerald-200/70">
+                        <button
+                          type="button"
+                          disabled={repairingJobId === selectedJob.id}
+                          onClick={async () => {
+                            await repairSingleJobWithRealPhoto(selectedJob, {
+                              customPhotoUrl: coverPhotoDraft || null,
+                              frameSecond: coverFrameSecond,
+                              visualStyle: coverStyleDraft,
+                              seedOffset: variationSeed,
+                            });
+                            setVariationSeed((v) => v + 1);
+                            setCoverPickerOpen(false);
+                            await loadOverview(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-55"
+                        >
+                          {repairingJobId === selectedJob.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          {selectedJob.format === 'reel_9_16'
+                            ? 'Aplicar portada real (0 cr.)'
+                            : 'Aplicar foto real y estilo (0 cr.)'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Safe Inline Logo + Texts/CTA Editor (0 extra credits!) */}
                   {logoEditorOpen && selectedJob.format !== 'brief_copy' && (

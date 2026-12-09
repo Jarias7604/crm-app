@@ -26,14 +26,22 @@ const FFMPEG_BIN = process.env.FFMPEG_PATH || 'ffmpeg';
 const BROWSER_EXEC = process.env.REMOTION_BROWSER_EXECUTABLE || process.env.PUPPETEER_EXECUTABLE_PATH || undefined;
 
 const STOCK_BANK = [
-  { file: 'executive.jpg', keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa'] },
-  { file: 'pos_retail.jpg', keywords: ['pos', 'punto de venta', 'caja', 'tienda', 'mostrador', 'cobro', 'venta'] },
-  { file: 'warehouse.jpg', keywords: ['bodega', 'inventario', 'ferreter', 'compra', 'stock', 'almacen'] },
-  { file: 'accounting.jpg', keywords: ['dte', 'hacienda', 'factura', 'contab', 'impuesto', 'iva', 'fiscal'] },
-  { file: 'pharmacy.jpg', keywords: ['farmacia', 'clinica', 'medic', 'salud', 'lote'] },
-  { file: 'restaurant.jpg', keywords: ['restaurante', 'cafe', 'café', 'mesa', 'cocina', 'comida'] },
-  { file: 'multibranch.jpg', keywords: ['sucursal', 'multisucursal', 'tiendas', 'traslado', 'cadena'] },
-  { file: 'sales_team.jpg', keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'equipo'] },
+  { file: 'executive.jpg', category: 'business', keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa'] },
+  { file: 'pos_retail.jpg', category: 'business', keywords: ['pos', 'punto de venta', 'caja', 'tienda', 'mostrador', 'cobro', 'venta'] },
+  { file: 'warehouse.jpg', category: 'business', keywords: ['bodega', 'inventario', 'ferreter', 'compra', 'stock', 'almacen'] },
+  { file: 'accounting.jpg', category: 'business', keywords: ['dte', 'hacienda', 'factura', 'contab', 'impuesto', 'iva', 'fiscal'] },
+  { file: 'pharmacy.jpg', category: 'business', keywords: ['farmacia', 'clinica', 'medic', 'salud', 'lote'] },
+  { file: 'restaurant.jpg', category: 'business', keywords: ['restaurante', 'cafe', 'café', 'mesa', 'cocina', 'comida'] },
+  { file: 'multibranch.jpg', category: 'business', keywords: ['sucursal', 'multisucursal', 'tiendas', 'traslado', 'cadena', 'equipo'] },
+  { file: 'sales_team.jpg', category: 'business', keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'ventas'] },
+  { file: 'marketing_agency.jpg', category: 'business', keywords: ['marketing', 'agencia', 'meta', 'anuncios', 'planning', 'redes'] },
+  { file: 'church_pastor.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'pastor', 'ministerio', 'culto', 'visitantes', 'bienvenida'] },
+  { file: 'church_kids.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'ninos', 'niños', 'infantil', 'maestra', 'escuela', 'registro'] },
+  { file: 'church_families.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'familias', 'comunidad', 'eventos', 'domingo'] },
+  { file: 'church_worship.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'alabanza', 'adoracion', 'culto', 'oracion'] },
+  { file: 'church_community.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'comunidad', 'miembros', 'cuidado', 'ofrendas'] },
+  { file: 'church_sanctuary.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'templo', 'santuario', 'parroquia', 'asistencia'] },
+  { file: 'church_children_park.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'tranquilidad', 'hijos', 'padres', 'seguridad'] },
 ];
 
 // Visually-audited semantic bright clip catalog (100% inspected via contact sheets — ZERO dark rooms, ZERO unrelated footage!)
@@ -580,7 +588,9 @@ async function fetchImageAsDataUrl(url?: string | null): Promise<string | null> 
 
 function pickScenePhotos(topicText: string, customPhotoDataUrl: string | null): string[] {
   const hay = topicText.toLowerCase();
-  const scored = STOCK_BANK.map((item, idx) => ({
+  const isChurch = detectStrictIndustry(topicText) === 'church';
+  const eligible = STOCK_BANK.filter((item) => (isChurch ? item.category === 'church' : item.category !== 'church'));
+  const scored = eligible.map((item, idx) => ({
     ...item,
     score: idx === 0 ? 0.5 : item.keywords.reduce((acc, kw) => acc + (hay.includes(kw) ? 1 : 0), 0),
   })).sort((a, b) => b.score - a.score);
@@ -595,6 +605,69 @@ function pickScenePhotos(topicText: string, customPhotoDataUrl: string | null): 
     }
   }
   return selected;
+}
+
+async function extractRealFrameFromMp4Url(params: {
+  mp4Url: string;
+  workDir: string;
+  requestedSecond?: number;
+}): Promise<{ dataUrl: string | null; usedSecond: number }> {
+  const cleanUrl = String(params.mp4Url || '').trim();
+  if (!cleanUrl.startsWith('https://')) return { dataUrl: null, usedSecond: 0 };
+
+  const localMp4 = path.join(params.workDir, 'source_reel.mp4');
+  const frameOut = path.join(params.workDir, 'extracted_real_frame.jpg');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18000);
+    const res = await fetch(cleanUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return { dataUrl: null, usedSecond: 0 };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength < 60_000 || buf.byteLength > 80_000_000) return { dataUrl: null, usedSecond: 0 };
+    fs.writeFileSync(localMp4, buf);
+
+    // Probe duration cleanly so we NEVER sample past the end card
+    let totalDur = 18;
+    try {
+      const ffprobeBin = FFMPEG_BIN.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+      const { stdout } = await execFileAsync(ffprobeBin, [
+        '-v', 'error',
+        '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        localMp4,
+      ]);
+      const parsed = parseFloat(String(stdout || '').trim());
+      if (Number.isFinite(parsed) && parsed > 2) totalDur = parsed;
+    } catch {
+      // keep safe default
+    }
+
+    const rawSec = Number(params.requestedSecond);
+    const safeMax = Math.max(1.2, totalDur - 3.8);
+    const targetSec = Number.isFinite(rawSec) && rawSec >= 0.4
+      ? Math.min(safeMax, Math.max(0.6, rawSec))
+      : Math.min(safeMax, 2.4);
+
+    await execFileAsync(FFMPEG_BIN, [
+      '-y',
+      '-v', 'error',
+      '-ss', targetSec.toFixed(2),
+      '-i', localMp4,
+      '-frames:v', '1',
+      '-vf', 'eq=brightness=0.04:contrast=1.04:saturation=1.08',
+      '-q:v', '2',
+      frameOut,
+    ]);
+
+    if (fs.existsSync(frameOut) && fs.statSync(frameOut).size > 12_000) {
+      return { dataUrl: fileToDataUrl(frameOut, 'image/jpeg'), usedSecond: Number(targetSec.toFixed(2)) };
+    }
+    return { dataUrl: null, usedSecond: targetSec };
+  } catch (err: any) {
+    console.warn('[render-worker] extractRealFrameFromMp4Url fallback:', err?.message || err);
+    return { dataUrl: null, usedSecond: 0 };
+  }
 }
 
 function extractKeywords(brief: any): string[] {
@@ -758,10 +831,14 @@ export async function renderReelJob(body: any): Promise<{
   const rawLogoScale = Number(body.logo_scale ?? brief?.logo_scale ?? 1);
   const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.75, Math.min(1.8, rawLogoScale)) : 1;
 
+  // Strictly ignore any legacy synthetic AI portrait URL so Reels ALWAYS use a real video frame or user's real photo!
+  const rawExplicitUrl = String(body.custom_photo_url || '').trim();
+  const safeExplicitPhotoUrl = rawExplicitUrl && !rawExplicitUrl.includes('/creative-agent/portraits/') ? rawExplicitUrl : null;
+
   const [logoDataUrl, logoWhiteDataUrl, explicitUserPhotoDataUrl, clipResult] = await Promise.all([
     fetchImageAsDataUrl(brandKit.logo_url),
     fetchImageAsDataUrl(brandKit.logo_white_url),
-    fetchImageAsDataUrl(body.custom_photo_url || null),
+    fetchImageAsDataUrl(safeExplicitPhotoUrl),
     resolveMovingVideoClips({
       workDir,
       jobId,
@@ -874,7 +951,8 @@ export async function renderReelJob(body: any): Promise<{
     chromiumOptions: { disableWebSecurity: true },
   });
 
-  // 4. Zero-loss fast video copy + Broadcast -14 LUFS AAC 192k + faststart (Instagram/Facebook/Meta Ads ready!)
+  // 4. Mux video + -14 LUFS AAC audio, then prepend Claude's 0.9s luminous real-photo cover + 0.3s fade (so Frame 0 is ALWAYS the real cover on WhatsApp/IG/FB!)
+  const muxedMp4Path = path.join(workDir, 'muxed_reel.mp4');
   await execFileAsync(FFMPEG_BIN, [
     '-y',
     '-v', 'error',
@@ -888,13 +966,176 @@ export async function renderReelJob(body: any): Promise<{
     '-ar', '48000',
     '-shortest',
     '-movflags', '+faststart',
-    finalMp4Path,
+    muxedMp4Path,
   ]);
 
+  let finalOut = muxedMp4Path;
+  try {
+    await execFileAsync(FFMPEG_BIN, [
+      '-y',
+      '-v', 'error',
+      '-loop', '1',
+      '-t', '1.2',
+      '-framerate', '30',
+      '-i', coverPath,
+      '-i', muxedMp4Path,
+      '-filter_complex',
+      '[0:v]scale=720:1280,format=yuv420p,setsar=1,fps=30,settb=1/30[c];[1:v]scale=720:1280,format=yuv420p,setsar=1,fps=30,settb=1/30[m];[c][m]xfade=transition=fade:duration=0.3:offset=0.9,format=yuv420p[v];[1:a]aresample=48000,adelay=900|900[a]',
+      '-map', '[v]',
+      '-map', '[a]',
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-crf', '19',
+      '-profile:v', 'high',
+      '-pix_fmt', 'yuv420p',
+      '-r', '30',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '48000',
+      '-movflags', '+faststart',
+      finalMp4Path,
+    ]);
+    if (fs.existsSync(finalMp4Path) && fs.statSync(finalMp4Path).size > 80_000) {
+      finalOut = finalMp4Path;
+    }
+  } catch (xfadeErr: any) {
+    console.warn('[render-worker] Cover intro xfade fallback to direct mux:', xfadeErr?.message || xfadeErr);
+    finalOut = muxedMp4Path;
+  }
+
   return {
-    mp4Path: finalMp4Path,
+    mp4Path: finalOut,
     coverPath,
-    durationS: timings.total_duration,
+    durationS: Number((timings.total_duration + (finalOut === finalMp4Path ? 0.9 : 0)).toFixed(2)),
+    workDir,
+  };
+}
+
+/**
+ * Ultra-fast (~3s) Real-Frame Reel Cover Repair (0 credits!):
+ * Extracts a 100% REAL frame directly from an existing Reel MP4 (or custom/stock real photo),
+ * renders Claude's CreativeReelCover916 (real frame + 3D angled phone screen + luminous pearl lockup),
+ * and skips full video/voice re-render.
+ */
+export async function renderCoverOnlyJob(body: any): Promise<{
+  coverPath: string;
+  frameSource: 'reel_video_frame' | 'custom_real_photo' | 'curated_real_photo';
+  frameSecond: number;
+  workDir: string;
+}> {
+  const jobId = String(body.job_id || `cover_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  const brandKit = body.brand_kit || {};
+  const brief = body.brief || {};
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `arias-cover-${jobId}-`));
+
+  const topicComposite = `${brandKit.name || ''} ${brandKit.tagline || ''} ${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''}`;
+  const validLogoPos = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'] as const;
+  const rawLogoPos = String(body.logo_position || brief?.logo_position || '').trim();
+  const logoPosition = (validLogoPos as readonly string[]).includes(rawLogoPos)
+    ? (rawLogoPos as ReelCompositionProps['logoPosition'])
+    : undefined;
+  const rawLogoScale = Number(body.logo_scale ?? brief?.logo_scale ?? 1);
+  const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.75, Math.min(1.8, rawLogoScale)) : 1;
+
+  // Reject any legacy AI portrait URL (never reuse fake plastic AI portraits!)
+  const rawCustomPhoto = String(body.custom_photo_url || '').trim();
+  const safeCustomPhoto = rawCustomPhoto && !rawCustomPhoto.includes('/creative-agent/portraits/') ? rawCustomPhoto : null;
+
+  const [logoDataUrl, logoWhiteDataUrl, customPhotoDataUrl, extractedFrame] = await Promise.all([
+    fetchImageAsDataUrl(brandKit.logo_url),
+    fetchImageAsDataUrl(brandKit.logo_white_url),
+    safeCustomPhoto ? fetchImageAsDataUrl(safeCustomPhoto) : Promise.resolve(null),
+    !safeCustomPhoto && body.existing_mp4_url
+      ? extractRealFrameFromMp4Url({
+          mp4Url: String(body.existing_mp4_url),
+          workDir,
+          requestedSecond: body.frame_second,
+        })
+      : Promise.resolve({ dataUrl: null, usedSecond: 0 }),
+  ]);
+
+  let frameSource: 'reel_video_frame' | 'custom_real_photo' | 'curated_real_photo' = 'curated_real_photo';
+  let heroCoverPhoto: string | null = null;
+  if (customPhotoDataUrl) {
+    heroCoverPhoto = customPhotoDataUrl;
+    frameSource = 'custom_real_photo';
+  } else if (extractedFrame.dataUrl) {
+    heroCoverPhoto = extractedFrame.dataUrl;
+    frameSource = 'reel_video_frame';
+  }
+
+  const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhoto);
+  const hookArr = Array.isArray(brief?.reel_script?.hook_overlay) ? brief.reel_script.hook_overlay : [];
+  const headline = String(brief.headline || body.topic || brandKit.name || 'Control total').slice(0, 58);
+
+  const inputProps: ReelCompositionProps = {
+    brand: {
+      name: String(brandKit.name || 'Arias CRM'),
+      primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#2563EB',
+      secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#071640',
+      accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#06C7D9',
+      logo_data_url: logoDataUrl,
+      logo_white_data_url: logoWhiteDataUrl,
+      tagline: brandKit.tagline || '',
+      default_cta: String(brandKit.default_cta || 'Solicite una demo'),
+    },
+    kicker: String(brief.kicker || brandKit.name || 'ARIAS').slice(0, 30),
+    headline,
+    subheadline: String(brief.subheadline || brandKit.tagline || '').slice(0, 130),
+    hookOverlay: [
+      String(hookArr[0] || headline.slice(0, 24)),
+      String(hookArr[1] || (brandKit.name || '').toUpperCase().slice(0, 24)),
+    ],
+    bullets: Array.isArray(brief.bullets) && brief.bullets.length > 0
+      ? brief.bullets.slice(0, 3).map(String)
+      : ['Control en tiempo real', 'Cero errores manuales', 'Soporte local'],
+    cta: String(brief.cta || brandKit.default_cta || 'Solicite una demo'),
+    keywords: extractKeywords(brief),
+    photoDataUrls,
+    videoClipUrls: [],
+    reelStyle: 'editorial_clean_reel',
+    logoPosition,
+    logoScale,
+    timings: {
+      voice: 'es-SV-RodrigoNeural',
+      offset: 0.25,
+      tail: 2.0,
+      voice_duration: 12.75,
+      total_duration: 15,
+      end_from_s: 12.5,
+      sentences: [],
+      words: [],
+    },
+  };
+
+  if (!fs.existsSync(BUNDLE_DIR)) {
+    throw new Error('Remotion bundle missing at dist-remotion. Run npm run bundle first.');
+  }
+
+  const coverPath = path.join(workDir, 'cover_9_16.jpg');
+  const coverComp = await selectComposition({
+    serveUrl: BUNDLE_DIR,
+    id: 'CreativeReelCover916',
+    inputProps: inputProps as unknown as Record<string, unknown>,
+    browserExecutable: BROWSER_EXEC,
+    chromiumOptions: { disableWebSecurity: true },
+  });
+
+  await renderStill({
+    composition: coverComp,
+    serveUrl: BUNDLE_DIR,
+    output: coverPath,
+    imageFormat: 'jpeg',
+    jpegQuality: 93,
+    inputProps: inputProps as unknown as Record<string, unknown>,
+    browserExecutable: BROWSER_EXEC,
+    chromiumOptions: { disableWebSecurity: true },
+  });
+
+  return {
+    coverPath,
+    frameSource,
+    frameSecond: extractedFrame.usedSecond,
     workDir,
   };
 }
@@ -926,13 +1167,18 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.1.0',
+    version: '4.2.0',
     claude_luminous_standard: true,
     luminous_endcard_all_styles: true,
     claude_sfx_chime_engine: true,
     editorial_clean_style: true,
     real_video_frame_covers: true,
     zero_ai_plastic_reel_faces: true,
+    zero_ai_plastic_flyer_faces: true,
+    real_photo_bank_16: true,
+    cover_only_fast_repair: true,
+    claude_phone_mockup_covers: true,
+    mp4_cover_intro_xfade: true,
     exact_script_subtitle_lock: true,
     moving_video_engine: true,
     commercial_audio_engine: true,
@@ -946,6 +1192,56 @@ app.get('/health', (_req, res) => {
     logo_customization: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
+});
+
+app.post('/render-cover-only', async (req, res) => {
+  const providedSecret = String(req.headers['x-creative-worker-secret'] || '');
+  if (!WORKER_SECRET || !timingSafeSecretEqual(providedSecret, WORKER_SECRET)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized worker secret' });
+    return;
+  }
+
+  const { job_id, company_id } = req.body || {};
+  if (!job_id || !company_id) {
+    res.status(400).json({ ok: false, error: 'Missing job_id or company_id' });
+    return;
+  }
+
+  let workDirToClean: string | null = null;
+  const startedAt = Date.now();
+  try {
+    const rendered = await renderCoverOnlyJob(req.body);
+    workDirToClean = rendered.workDir;
+    const targets = req.body?.upload_targets || {};
+    const coverUrl = await uploadAssetFile({
+      companyId: company_id,
+      jobId: job_id,
+      fileName: 'reel_9_16_cover_real.jpg',
+      filePath: rendered.coverPath,
+      contentType: 'image/jpeg',
+      signedUploadUrl: targets.cover_signed_url,
+      publicUrl: targets.cover_public_url,
+    });
+    const elapsedS = Math.round((Date.now() - startedAt) / 1000);
+    console.log(`[render-worker] Cover-only real repair job=${job_id} (${rendered.frameSource} @ ${rendered.frameSecond}s) in ${elapsedS}s -> ${coverUrl}`);
+    res.json({
+      ok: true,
+      cover_url: coverUrl,
+      frame_source: rendered.frameSource,
+      frame_second: rendered.frameSecond,
+      elapsed_s: elapsedS,
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || err || 'cover_only_render_failed').slice(0, 320);
+    console.error(`[render-worker] Cover-only failed job=${job_id}:`, msg);
+    res.status(500).json({ ok: false, error: msg });
+  } finally {
+    if (workDirToClean) {
+      try {
+        fs.rmSync(workDirToClean, { recursive: true, force: true });
+      } catch {}
+    }
+  }
 });
 
 app.post('/render-reel', async (req, res) => {

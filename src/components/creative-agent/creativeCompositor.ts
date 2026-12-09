@@ -14,12 +14,13 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 /**
- * Multi-Style Agency-Grade High-Resolution Visual Compositor (1080×1350 4:5 & 1080×1920 9:16).
- * Ships 4 distinct commercial ad architectures so every brand & campaign looks bespoke (never repetitive):
- *  1. cinema_ribbon  — Full-bleed vibrant portrait + 3D glowing curved brand ribbon + dark cinema bottom + glossy neon CTA
- *  2. bright_wave    — Bright commercial split + clean human portrait + 3D software tablet + frosted glass icon card + curved bottom wave
- *  3. glass_cards    — Vibrant left portrait + 3 stacked frosted-glass vector-icon cards top-right + dark editorial bottom + glowing CTA
- *  4. editorial_pro  — Clean modern corporate split + crisp portrait + vector icon pills + 3D tablet + white CTA bar
+ * Studio Agency v4.2 — Claude Luminous Commercial Compositor (1080×1350 4:5 & 1080×1920 9:16).
+ * 100% REAL HUMAN PHOTOGRAPHY (zero synthetic plastic AI faces) + 4 bright pearl-white agency architectures
+ * modeled directly on Claude's approved Flyer.tsx (FLY01–FLY10) & Thumb.tsx (IC01–IC11 / ERP01–ERP10):
+ *  1. bright_wave    — Editorial Luminoso + Tablet 3D (Claude heroRight: real photo right fade + 3 glass pills + 3D tablet + white CTA bar)
+ *  2. glass_cards    — Foto Real + Tarjetas Cristal (Claude splitPills: bright top real photo + 3 floating cards + clean white bottom typography)
+ *  3. editorial_pro  — Tablero Pro + Retrato Real (Claude tabletShowcase: pure pearl canvas + circular real portrait + large 3D dashboard + 3 pills)
+ *  4. cinema_ribbon  — Portada Luminosa Editorial (Claude Thumb standard: real photo top + angled 3D mobile app card + pearl-white bold gradient lockup)
  */
 
 export type CreativeVisualStyle = 'auto' | 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
@@ -30,38 +31,229 @@ export const CREATIVE_VISUAL_STYLES: Array<{
   label: string;
   desc: string;
 }> = [
-  { id: 'auto', label: 'Auto (Variado)', desc: 'Rota estilos según foto y tema para que cada arte se vea único' },
-  { id: 'cinema_ribbon', label: 'Retrato Cine', desc: 'Foto completa + cinta luminosa 3D + titular potente abajo' },
-  { id: 'bright_wave', label: 'Comercial + Ola', desc: 'Foto nítida + tablet 3D + tarjetas de cristal + ola inferior' },
-  { id: 'glass_cards', label: 'Tarjetas Cristal', desc: 'Retrato ejecutivo + 3 tarjetas flotantes con íconos + cierre oscuro' },
-  { id: 'editorial_pro', label: 'Corporativo', desc: 'Diseño editorial limpio con tablet 3D y barra CTA blanca' },
+  { id: 'auto', label: 'Auto (Variado)', desc: 'Rota los 4 diseños luminosos con fotos reales para que cada pieza sea única' },
+  { id: 'bright_wave', label: 'Editorial + Tablet', desc: 'Foto real luminosa + tarjetas de cristal + tablet 3D + barra CTA limpia' },
+  { id: 'glass_cards', label: 'Foto + Tarjetas', desc: 'Foto real superior iluminada + 3 píldoras flotantes + titular grande sobre blanco' },
+  { id: 'editorial_pro', label: 'Tablero Pro 3D', desc: 'Fondo perla luminoso + retrato real circular + tablero grande 3D + 3 beneficios' },
+  { id: 'cinema_ribbon', label: 'Portada Estándar', desc: 'Foto real + vista móvil 3D inclinada + titular en degradado luminoso' },
 ];
 
-export const CURATED_STOCK_BANK = [
-  { id: 'executive',    label: 'Gerente / Oficina',           src: '/creative-stock/executive.jpg',    subjectSide: 'right' as const,  keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa', 'negocio', 'sistema'] },
-  { id: 'pos_retail',   label: 'Tienda / Punto de Venta',     src: '/creative-stock/pos_retail.jpg',   subjectSide: 'right' as const,  keywords: ['pos', 'punto de venta', 'caja', 'tienda', 'mostrador', 'cobro', 'filas', 'venta', 'comercio'] },
-  { id: 'accounting',   label: 'Contador / DTE / Finanzas',   src: '/creative-stock/accounting.jpg',   subjectSide: 'left' as const,   keywords: ['dte', 'hacienda', 'factura', 'contab', 'contador', 'impuesto', 'iva', 'planilla', 'balance', 'fiscal'] },
-  { id: 'warehouse',    label: 'Bodega / Ferretería / Stock', src: '/creative-stock/warehouse.jpg',    subjectSide: 'right' as const,  keywords: ['bodega', 'inventario', 'ferreter', 'compra', 'stock', 'mercader', 'existencia', 'almacen'] },
-  { id: 'pharmacy',     label: 'Farmacia / Clínica / Salud',  src: '/creative-stock/pharmacy.jpg',     subjectSide: 'right' as const,  keywords: ['farmacia', 'clinica', 'medic', 'salud', 'lote', 'laboratorio'] },
-  { id: 'restaurant',   label: 'Restaurante / Café',          src: '/creative-stock/restaurant.jpg',   subjectSide: 'right' as const,  keywords: ['restaurante', 'cafe', 'café', 'mesa', 'cocina', 'comida', 'bar', 'turno'] },
-  { id: 'multibranch',  label: 'Socios / Multisucursal',      src: '/creative-stock/multibranch.jpg',  subjectSide: 'center' as const, keywords: ['sucursal', 'multisucursal', 'tiendas', 'traslado', 'cadena', 'panel', 'iglesia', 'iclesia', 'equipo'] },
-  { id: 'sales_team',   label: 'Directora Comercial / Ventas',src: '/creative-stock/sales_team.jpg',   subjectSide: 'left' as const,   keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'cliente', 'abono', 'leads', 'whatsapp'] },
-] as const;
+export interface CuratedStockPhotoEntry {
+  id: string;
+  label: string;
+  category: 'business' | 'church' | 'retail' | 'operations' | 'health' | 'food';
+  src: string;
+  subjectSide: 'left' | 'right' | 'center';
+  keywords: string[];
+}
 
-export function pickCommercialStockPhoto(topic: string, objective = '', explicitUrl?: string | null): string {
+// 100% REAL CAMERA PHOTOGRAPHY BANK (licensed Pexels / Mixkit video frames — ZERO AI plastic faces!)
+export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
+  {
+    id: 'executive',
+    label: 'Ejecutivo / Indicadores',
+    category: 'business',
+    src: '/creative-stock/executive.jpg',
+    subjectSide: 'right',
+    keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa', 'negocio', 'sistema', 'metricas', 'graficas'],
+  },
+  {
+    id: 'pos_retail',
+    label: 'Tienda / Punto de Venta',
+    category: 'retail',
+    src: '/creative-stock/pos_retail.jpg',
+    subjectSide: 'right',
+    keywords: ['pos', 'punto de venta', 'caja', 'tienda', 'mostrador', 'cobro', 'filas', 'venta', 'comercio', 'boutique', 'retail'],
+  },
+  {
+    id: 'accounting',
+    label: 'Oficina / DTE / Finanzas',
+    category: 'business',
+    src: '/creative-stock/accounting.jpg',
+    subjectSide: 'left',
+    keywords: ['dte', 'hacienda', 'factura', 'contab', 'contador', 'impuesto', 'iva', 'planilla', 'balance', 'fiscal', 'oficina'],
+  },
+  {
+    id: 'warehouse',
+    label: 'Bodega / Ferretería / Stock',
+    category: 'operations',
+    src: '/creative-stock/warehouse.jpg',
+    subjectSide: 'right',
+    keywords: ['bodega', 'inventario', 'ferreter', 'compra', 'stock', 'mercader', 'existencia', 'almacen', 'logistica', 'despacho'],
+  },
+  {
+    id: 'pharmacy',
+    label: 'Farmacia / Clínica / Salud',
+    category: 'health',
+    src: '/creative-stock/pharmacy.jpg',
+    subjectSide: 'right',
+    keywords: ['farmacia', 'clinica', 'medic', 'salud', 'lote', 'laboratorio', 'doctor', 'dental', 'paciente'],
+  },
+  {
+    id: 'restaurant',
+    label: 'Restaurante / Café',
+    category: 'food',
+    src: '/creative-stock/restaurant.jpg',
+    subjectSide: 'right',
+    keywords: ['restaurante', 'cafe', 'café', 'mesa', 'cocina', 'comida', 'barista', 'turno', 'panaderia', 'comanda'],
+  },
+  {
+    id: 'multibranch',
+    label: 'Equipo Latino / Empresas',
+    category: 'business',
+    src: '/creative-stock/multibranch.jpg',
+    subjectSide: 'center',
+    keywords: ['sucursal', 'multisucursal', 'tiendas', 'traslado', 'cadena', 'panel', 'equipo', 'socios', 'reunion', 'lean'],
+  },
+  {
+    id: 'sales_team',
+    label: 'Equipo Comercial / Ventas',
+    category: 'business',
+    src: '/creative-stock/sales_team.jpg',
+    subjectSide: 'left',
+    keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'cliente', 'abono', 'leads', 'whatsapp', 'ventas'],
+  },
+  {
+    id: 'marketing_agency',
+    label: 'Agencia / Estrategia Meta',
+    category: 'business',
+    src: '/creative-stock/marketing_agency.jpg',
+    subjectSide: 'right',
+    keywords: ['marketing', 'agencia', 'meta', 'anuncios', 'planning', 'campana', 'estrategia', 'reels', 'creativo', 'redes'],
+  },
+  {
+    id: 'church_pastor',
+    label: 'Iglesia · Pastor y Bienvenida',
+    category: 'church',
+    src: '/creative-stock/church_pastor.jpg',
+    subjectSide: 'center',
+    keywords: ['iglesia', 'iclesia', 'pastor', 'pastoral', 'ministerio', 'culto', 'visitantes', 'bienvenida', 'eclesiastica', 'congregacion', 'asistencia'],
+  },
+  {
+    id: 'church_kids',
+    label: 'Iglesia · Ministerio Infantil',
+    category: 'church',
+    src: '/creative-stock/church_kids.jpg',
+    subjectSide: 'right',
+    keywords: ['iglesia', 'iclesia', 'ninos', 'niños', 'infantil', 'escuela', 'maestra', 'registro', 'seguridad', 'ministerio', 'check-in'],
+  },
+  {
+    id: 'church_families',
+    label: 'Iglesia · Familias y Comunidad',
+    category: 'church',
+    src: '/creative-stock/church_families.jpg',
+    subjectSide: 'center',
+    keywords: ['iglesia', 'iclesia', 'familia', 'familias', 'comunidad', 'grupos', 'eventos', 'domingo', 'convivencia', 'congregacion'],
+  },
+  {
+    id: 'church_worship',
+    label: 'Iglesia · Alabanza y Culto',
+    category: 'church',
+    src: '/creative-stock/church_worship.jpg',
+    subjectSide: 'center',
+    keywords: ['iglesia', 'iclesia', 'alabanza', 'culto', 'adoracion', 'domingo', 'oracion', 'oración', 'congregacion', 'ministerio'],
+  },
+  {
+    id: 'church_community',
+    label: 'Iglesia · Alegría y Cuidado',
+    category: 'church',
+    src: '/creative-stock/church_community.jpg',
+    subjectSide: 'center',
+    keywords: ['iglesia', 'iclesia', 'comunidad', 'miembros', 'cuidado', 'seguimiento', 'oracion', 'oración', 'liderazgo', 'ofrendas'],
+  },
+  {
+    id: 'church_sanctuary',
+    label: 'Iglesia · Templo Luminoso',
+    category: 'church',
+    src: '/creative-stock/church_sanctuary.jpg',
+    subjectSide: 'center',
+    keywords: ['iglesia', 'iclesia', 'templo', 'santuario', 'parroquia', 'asistencia', 'domingo', 'administracion', 'eclesiastica'],
+  },
+  {
+    id: 'church_children_park',
+    label: 'Iglesia · Tranquilidad Familiar',
+    category: 'church',
+    src: '/creative-stock/church_children_park.jpg',
+    subjectSide: 'center',
+    keywords: ['iglesia', 'iclesia', 'tranquilidad', 'ninos', 'niños', 'padres', 'hijos', 'familias', 'cuidado', 'seguro'],
+  },
+];
+
+function isChurchContext(text: string): boolean {
+  const hay = String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|eclesiastica|eclesiastico|culto|diezmo|ofrenda|ofrendas|parroquia|congregacion|oracion)\b/.test(
+    hay,
+  );
+}
+
+/**
+ * Picks a 100% REAL photographic scene matching topic/industry.
+ * Supports variationSeed so consecutive Flyers for the same brand (e.g., 4 Iclesia flyers)
+ * automatically rotate across distinct REAL photographs instead of cloning the same image!
+ */
+export function pickCommercialStockPhoto(
+  topic: string,
+  objective = '',
+  explicitUrl?: string | null,
+  variationSeed = 0,
+): string {
   if (explicitUrl && explicitUrl.trim()) return explicitUrl.trim();
-  const hay = `${topic} ${objective}`.toLowerCase();
-  let bestSrc: string = CURATED_STOCK_BANK[0].src;
-  let bestScore = 0;
-  for (let i = 1; i < CURATED_STOCK_BANK.length; i++) {
-    const item = CURATED_STOCK_BANK[i];
-    const score = item.keywords.reduce((acc, kw) => acc + (hay.includes(kw) ? 1 : 0), 0);
-    if (score > bestScore) {
-      bestScore = score;
-      bestSrc = item.src;
+  const rawHay = `${topic} ${objective}`.toLowerCase();
+  const hay = rawHay.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const seed = Math.abs(Math.floor(variationSeed || 0));
+
+  // Dedicated real Church / Ministry pool (7 distinct sunlit real photographs!)
+  if (isChurchContext(rawHay)) {
+    const churchPool = CURATED_STOCK_BANK.filter((item) => item.category === 'church');
+    const scored = churchPool
+      .map((item, idx) => ({
+        item,
+        idx,
+        score: item.keywords.reduce(
+          (acc, kw) => acc + (kw !== 'iglesia' && kw !== 'iclesia' && hay.includes(kw.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 3 : 0),
+          0,
+        ),
+      }))
+      .sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+    // If a specific sub-topic matched strongly (e.g. niños/infantil), honor it on seed 0, otherwise rotate cleanly across real church scenes
+    if (seed === 0 && scored[0] && scored[0].score > 0) {
+      return scored[0].item.src;
     }
+    const ordered = scored.map((s) => s.item.src);
+    return ordered[seed % ordered.length] || '/creative-stock/church_pastor.jpg';
   }
-  return bestSrc;
+
+  // Non-church commercial pool: strictly exclude church-only scenes so ERP/CRM NEVER gets church photos
+  const bizPool = CURATED_STOCK_BANK.filter((item) => item.category !== 'church');
+  const scored = bizPool.map((item, idx) => ({
+    item,
+    idx,
+    score: item.keywords.reduce((acc, kw) => {
+      const k = kw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return acc + (hay.includes(k) ? (k.length >= 6 ? 2 : 1) : 0);
+    }, 0),
+  }));
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  if (scored[0] && scored[0].score > 0) {
+    if (seed === 0) return scored[0].item.src;
+    const topMatches = scored.filter((s) => s.score >= Math.max(1, scored[0].score - 1));
+    if (topMatches.length > 1) {
+      return topMatches[seed % topMatches.length].item.src;
+    }
+    if (seed > 0 && scored.length > 1) {
+      const bizRotation = [scored[0].item.src, '/creative-stock/multibranch.jpg', '/creative-stock/sales_team.jpg', '/creative-stock/executive.jpg', '/creative-stock/marketing_agency.jpg'];
+      const uniqueRot = Array.from(new Set(bizRotation));
+      return uniqueRot[seed % uniqueRot.length];
+    }
+    return scored[0].item.src;
+  }
+
+  return bizPool[seed % bizPool.length]?.src || CURATED_STOCK_BANK[0].src;
 }
 
 export function resolveVisualStyle(
@@ -71,7 +263,6 @@ export function resolveVisualStyle(
 ): ConcreteVisualStyle {
   if (requested && requested !== 'auto') return requested;
   const stockMeta = CURATED_STOCK_BANK.find((s) => stockUrl.endsWith(s.src));
-  // Match natural portrait framing first, then vary cleanly across generations so artworks never feel cloned
   const pool: ConcreteVisualStyle[] =
     stockMeta?.subjectSide === 'left'
       ? ['glass_cards', 'cinema_ribbon', 'editorial_pro', 'bright_wave']
@@ -95,15 +286,77 @@ function lightenHex(hex: string, factor = 0.25): string {
   return `#${lr.toString(16).padStart(2, '0')}${lg.toString(16).padStart(2, '0')}${lb.toString(16).padStart(2, '0')}`;
 }
 
-function boostBrandAccentOnDark(hex: string): string {
-  const [r, g, b] = hexToRgb(hex);
-  const maxC = Math.max(r, g, b, 1);
-  // Scale proportionally so dark brand colors keep 100% saturated agency punch (e.g. #A71929 -> #F02840)
-  const mult = maxC < 235 ? 242 / maxC : 1;
-  const br = Math.min(255, Math.round(r * mult));
-  const bg = Math.min(255, Math.round(g * mult + 12));
-  const bb = Math.min(255, Math.round(b * mult + 12));
-  return `#${br.toString(16).padStart(2, '0')}${bg.toString(16).padStart(2, '0')}${bb.toString(16).padStart(2, '0')}`;
+function normalizeDisplayBrandCopy(text: string): string {
+  return String(text || '')
+    .replace(/\biclesia\.ai\b/gi, 'iclesia.ai')
+    .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
+    .replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, p: string) => `${p}Iclesia`);
+}
+
+function resolveBrandPalette(brandKit: CreativeBrandKit) {
+  const rawName = normalizeDisplayBrandCopy(brandKit.name || 'Arias CRM');
+  const cleanName = rawName.toLowerCase() === 'general' ? 'Arias CRM' : rawName;
+  const lower = cleanName.toLowerCase();
+  const primary = brandKit.primary_color || '#0176D3';
+  const secondary = brandKit.secondary_color || '#071640';
+  const accent = brandKit.accent_color || '';
+
+  if (lower.includes('iclesia') || accent.toLowerCase() === '#06c7d9' || primary.toLowerCase() === '#06c7d9') {
+    return {
+      cleanName: 'Iclesia',
+      domainLabel: 'iclesia.ai',
+      gradStops: ['#06C7D9', '#2563EB', '#6D4AFF'] as [string, string, string],
+      primary: '#2563EB',
+      secondary: '#071640',
+      orbLeft: '#06C7D9',
+      orbRight: '#6D4AFF',
+      tintBg: '#EEF4FF',
+      canvasBg: '#F7F8FC',
+      darkInk: '#071640',
+    };
+  }
+  if (lower.includes('lean') || accent.toLowerCase() === '#38bdf8') {
+    return {
+      cleanName,
+      domainLabel: 'AI + LEAN™',
+      gradStops: ['#0EA5E9', '#2563EB', '#1D4ED8'] as [string, string, string],
+      primary: '#2563EB',
+      secondary: '#0B1736',
+      orbLeft: '#38BDF8',
+      orbRight: '#2563EB',
+      tintBg: '#EFF6FF',
+      canvasBg: '#F7F9FC',
+      darkInk: '#071640',
+    };
+  }
+  const vivid = lightenHex(primary, 0.16);
+  return {
+    cleanName,
+    domainLabel: lower.includes('erp') ? 'Escriba «ERP»' : cleanName,
+    gradStops: [vivid, primary, secondary] as [string, string, string],
+    primary,
+    secondary,
+    orbLeft: vivid,
+    orbRight: primary,
+    tintBg: rgba(primary, 0.11),
+    canvasBg: '#FAF8F8',
+    darkInk: '#0F172A',
+  };
+}
+
+function makeBrandLinearGradient(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  stops: [string, string, string],
+): CanvasGradient {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, stops[0]);
+  g.addColorStop(0.52, stops[1]);
+  g.addColorStop(1, stops[2]);
+  return g;
 }
 
 function loadImgSafe(url?: string | null): Promise<HTMLImageElement | null> {
@@ -183,49 +436,47 @@ function drawCoverPhoto(
   w: number,
   h: number,
   focusX = 0.5,
-  focusY = 0.22,
+  focusY = 0.2,
 ) {
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
+  // Subtle natural sunlit daylight lift — crisp real photography, never muddy!
+  ctx.filter = 'brightness(1.04) contrast(1.03) saturate(1.06)';
   const scale = Math.max(w / img.width, h / img.height);
   const dw = img.width * scale;
   const dh = img.height * scale;
   const dx = x - (dw - w) * focusX;
   const dy = y - (dh - h) * focusY;
   ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.filter = 'none';
   ctx.restore();
 }
 
-function drawStarSparkle(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, color = '#FFFFFF') {
+function drawLuminousOrbs(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  orbLeft: string,
+  orbRight: string,
+) {
   ctx.save();
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 1.4);
-  g.addColorStop(0, color);
-  g.addColorStop(0.35, 'rgba(255,255,255,0.65)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.4, 0, Math.PI * 2);
-  ctx.fill();
+  const g1 = ctx.createRadialGradient(width * 0.08, height * 0.82, 20, width * 0.08, height * 0.82, 420);
+  g1.addColorStop(0, rgba(orbLeft, 0.16));
+  g1.addColorStop(1, rgba(orbLeft, 0));
+  ctx.fillStyle = g1;
+  ctx.fillRect(0, height * 0.45, width * 0.6, height * 0.55);
 
-  ctx.fillStyle = '#FFFFFF';
-  for (let angle = 0; angle < 2; angle++) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate((angle * Math.PI) / 2);
-    ctx.beginPath();
-    ctx.moveTo(0, -radius);
-    ctx.quadraticCurveTo(radius * 0.14, 0, 0, radius);
-    ctx.quadraticCurveTo(-radius * 0.14, 0, 0, -radius);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
+  const g2 = ctx.createRadialGradient(width * 0.92, height * 0.9, 20, width * 0.92, height * 0.9, 440);
+  g2.addColorStop(0, rgba(orbRight, 0.16));
+  g2.addColorStop(1, rgba(orbRight, 0));
+  ctx.fillStyle = g2;
+  ctx.fillRect(width * 0.4, height * 0.45, width * 0.6, height * 0.55);
   ctx.restore();
 }
 
-type AgencyIconKind = 'store' | 'cart' | 'cube' | 'check_shield' | 'building' | 'document_dte' | 'chart_up';
+type AgencyIconKind = 'store' | 'cart' | 'cube' | 'check_shield' | 'building' | 'document_dte' | 'chart_up' | 'heart' | 'users';
 
 function drawAgencyIcon(
   ctx: CanvasRenderingContext2D,
@@ -246,8 +497,32 @@ function drawAgencyIcon(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (kind === 'store') {
-    // Storefront awning + door
+  if (kind === 'heart') {
+    ctx.beginPath();
+    ctx.moveTo(0, 14);
+    ctx.bezierCurveTo(-18, 2, -20, -14, -9, -15);
+    ctx.bezierCurveTo(-3, -16, 0, -10, 0, -8);
+    ctx.bezierCurveTo(0, -10, 3, -16, 9, -15);
+    ctx.bezierCurveTo(20, -14, 18, 2, 0, 14);
+    ctx.closePath();
+    ctx.stroke();
+  } else if (kind === 'users') {
+    ctx.beginPath();
+    ctx.arc(-5, -8, 6.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(10, -6, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-16, 15);
+    ctx.quadraticCurveTo(-15, 2, -5, 2);
+    ctx.quadraticCurveTo(5, 2, 6, 15);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(6, 4);
+    ctx.quadraticCurveTo(16, 4, 18, 15);
+    ctx.stroke();
+  } else if (kind === 'store') {
     ctx.beginPath();
     ctx.moveTo(-20, -6);
     ctx.lineTo(-16, -18);
@@ -314,7 +589,6 @@ function drawAgencyIcon(
     ctx.moveTo(-9, 5);
     ctx.lineTo(0, 5);
     ctx.stroke();
-    // Solid pill badge bottom-right
     drawRoundedRect(ctx, -4, 6, 22, 13, 6);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
@@ -337,7 +611,6 @@ function drawAgencyIcon(
     ctx.lineTo(15, -11);
     ctx.stroke();
   } else {
-    // check_shield
     ctx.beginPath();
     ctx.moveTo(0, -18);
     ctx.lineTo(15, -11);
@@ -356,41 +629,22 @@ function drawAgencyIcon(
   ctx.restore();
 }
 
-function makePureWhiteLogoCanvas(img: HTMLImageElement, maxW: number, maxH: number): HTMLCanvasElement {
-  const ratio = Math.min(maxW / img.width, maxH / img.height);
-  const dw = Math.max(1, Math.round(img.width * ratio));
-  const dh = Math.max(1, Math.round(img.height * ratio));
-  const off = document.createElement('canvas');
-  off.width = dw;
-  off.height = dh;
-  const octx = off.getContext('2d');
-  if (octx) {
-    octx.drawImage(img, 0, 0, dw, dh);
-    octx.globalCompositeOperation = 'source-in';
-    octx.fillStyle = '#FFFFFF';
-    octx.fillRect(0, 0, dw, dh);
-  }
-  return off;
-}
-
 function drawBrandLockup(
   ctx: CanvasRenderingContext2D,
   brandKit: CreativeBrandKit,
   logoImg: HTMLImageElement | null,
-  logoWhiteImg: HTMLImageElement | null,
+  _logoWhiteImg: HTMLImageElement | null,
   x: number,
   y: number,
-  mode: 'light_clean' | 'dark_pill' | 'dark_transparent',
+  mode: 'light_clean' | 'white_pill',
   custom?: { canvasW?: number; canvasH?: number; logoPosition?: LogoPosition; logoScale?: number },
 ) {
-  const primary = brandKit.primary_color || '#A71929';
-  const secondary = brandKit.secondary_color || '#24070B';
-  const cleanName = brandKit.name && brandKit.name.toLowerCase() !== 'general' ? brandKit.name : 'Arias CRM';
+  const pal = resolveBrandPalette(brandKit);
   const scale = Math.max(0.75, Math.min(1.75, Number(custom?.logoScale ?? 1) || 1));
   const canvasW = custom?.canvasW || 1080;
   const canvasH = custom?.canvasH || 1350;
-  const approxW = 296 * scale;
-  const approxH = 72 * scale;
+  const approxW = 280 * scale;
+  const approxH = 74 * scale;
   let drawX = x;
   let drawY = y;
   if (custom?.logoPosition === 'top-center') {
@@ -399,182 +653,79 @@ function drawBrandLockup(
     drawX = Math.max(48, Math.round(canvasW - approxW - 56));
   } else if (custom?.logoPosition === 'bottom-left') {
     drawX = 56;
-    drawY = Math.round(canvasH - approxH - 42);
+    drawY = Math.round(canvasH - approxH - 165);
   } else if (custom?.logoPosition === 'bottom-right') {
     drawX = Math.max(48, Math.round(canvasW - approxW - 56));
-    drawY = Math.round(canvasH - approxH - 42);
+    drawY = Math.round(canvasH - approxH - 165);
   }
 
   ctx.save();
   ctx.translate(drawX, drawY);
   ctx.scale(scale, scale);
-  x = 0;
-  y = 0;
-  if (mode === 'dark_transparent') {
-    const chosen = logoWhiteImg || logoImg;
-    if (chosen) {
-      // Soft dark feathered vignette halo so pure-white logo pops cleanly over any bright photo edge
-      const halo = ctx.createRadialGradient(x + 135, y + 32, 10, x + 135, y + 32, 235);
-      halo.addColorStop(0, 'rgba(0,0,0,0.46)');
-      halo.addColorStop(0.55, 'rgba(0,0,0,0.18)');
-      halo.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = halo;
-      ctx.fillRect(Math.max(0, x - 60), Math.max(0, y - 50), 480, 220);
 
-      if (logoWhiteImg) {
-        const ratio = Math.min(290 / logoWhiteImg.width, 66 / logoWhiteImg.height);
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 12;
-        ctx.drawImage(logoWhiteImg, x, y, logoWhiteImg.width * ratio, logoWhiteImg.height * ratio);
-      } else {
-        const whiteCanvas = makePureWhiteLogoCanvas(chosen, 290, 66);
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 12;
-        ctx.drawImage(whiteCanvas, x, y);
-      }
-      ctx.shadowBlur = 0;
-    } else {
-      ctx.font = '900 40px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = 16;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(cleanName.toUpperCase(), x, y + 40);
-    }
-    ctx.restore();
-    return;
-  }
-
-  if (mode === 'dark_pill') {
-    const pillW = 296;
-    const pillH = 68;
-    drawRoundedRect(ctx, x, y, pillW, pillH, 34);
-    ctx.fillStyle = 'rgba(255,255,255,0.95)';
-    ctx.shadowColor = 'rgba(0,0,0,0.28)';
-    ctx.shadowBlur = 18;
+  if (mode === 'white_pill') {
+    const pillW = 276;
+    const pillH = 74;
+    ctx.shadowColor = 'rgba(7, 22, 64, 0.22)';
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 8;
+    drawRoundedRect(ctx, 0, 0, pillW, pillH, 37);
+    ctx.fillStyle = 'rgba(255,255,255,0.97)';
     ctx.fill();
     ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = rgba(pal.primary, 0.14);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
 
     if (logoImg) {
-      const ratio = Math.min(230 / logoImg.width, 44 / logoImg.height);
+      const ratio = Math.min(212 / logoImg.width, 48 / logoImg.height);
       const dw = logoImg.width * ratio;
       const dh = logoImg.height * ratio;
-      ctx.drawImage(logoImg, x + (pillW - dw) / 2, y + (pillH - dh) / 2, dw, dh);
+      ctx.drawImage(logoImg, (pillW - dw) / 2, (pillH - dh) / 2, dw, dh);
     } else {
       ctx.beginPath();
-      ctx.arc(x + 36, y + pillH / 2, 18, 0, Math.PI * 2);
-      ctx.fillStyle = primary;
+      ctx.arc(38, pillH / 2, 20, 0, Math.PI * 2);
+      ctx.fillStyle = makeBrandLinearGradient(ctx, 18, 17, 58, 57, pal.gradStops);
       ctx.fill();
-      ctx.font = '900 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+      ctx.font = '900 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center';
-      ctx.fillText(cleanName[0].toUpperCase(), x + 36, y + pillH / 2 + 7);
+      ctx.fillText(pal.cleanName[0].toUpperCase(), 38, pillH / 2 + 8);
       ctx.textAlign = 'left';
 
-      ctx.font = '900 25px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = secondary;
-      ctx.fillText(cleanName.slice(0, 15).toUpperCase(), x + 66, y + pillH / 2 + 9);
+      ctx.font = '900 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = pal.darkInk;
+      ctx.fillText(pal.cleanName.slice(0, 14), 70, pillH / 2 + 10);
     }
     ctx.restore();
     return;
   }
 
-  // Light clean mode: crisp logo + accent rule directly beneath
+  // Light clean mode directly on pearl-white canvas (exact Claude FLY01/FLY04/FLY05 header!)
   if (logoImg) {
-    const ratio = Math.min(290 / logoImg.width, 60 / logoImg.height);
+    const ratio = Math.min(270 / logoImg.width, 62 / logoImg.height);
     const dw = logoImg.width * ratio;
     const dh = logoImg.height * ratio;
-    ctx.drawImage(logoImg, x, y, dw, dh);
-    drawRoundedRect(ctx, x, y + dh + 14, 96, 6, 3);
-    ctx.fillStyle = primary;
+    ctx.drawImage(logoImg, 0, 0, dw, dh);
+    drawRoundedRect(ctx, 0, dh + 12, 88, 6, 3);
+    ctx.fillStyle = makeBrandLinearGradient(ctx, 0, dh + 12, 88, dh + 18, pal.gradStops);
     ctx.fill();
   } else {
-    const parts = cleanName.trim().split(/\s+/);
-    const first = (parts[0] || 'ARIAS').toUpperCase();
-    const rest = parts.slice(1).join(' ').toUpperCase();
-    ctx.font = '900 48px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = primary;
-    ctx.fillText(first, x, y + 46);
+    const parts = pal.cleanName.trim().split(/\s+/);
+    const first = parts[0] || 'Arias';
+    const rest = parts.slice(1).join(' ');
+    ctx.font = '900 44px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = pal.darkInk;
+    ctx.fillText(first, 0, 42);
     if (rest) {
       const w1 = ctx.measureText(first).width;
-      ctx.fillStyle = secondary;
-      ctx.fillText(` ${rest}`, x + w1, y + 46);
+      ctx.fillStyle = pal.primary;
+      ctx.fillText(` ${rest}`, w1, 42);
     }
-    drawRoundedRect(ctx, x, y + 62, 102, 7, 3.5);
-    ctx.fillStyle = primary;
+    drawRoundedRect(ctx, 0, 56, 94, 6, 3);
+    ctx.fillStyle = makeBrandLinearGradient(ctx, 0, 56, 94, 62, pal.gradStops);
     ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawGlossyPillCta(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  label: string,
-  primary: string,
-  secondary: string,
-  showArrowCircle = true,
-) {
-  ctx.save();
-  // Outer soft glow
-  ctx.shadowColor = rgba(primary, 0.72);
-  ctx.shadowBlur = 32;
-  ctx.shadowOffsetY = 8;
-  drawRoundedRect(ctx, x, y, w, h, h / 2);
-  const grad = ctx.createLinearGradient(x, y, x, y + h);
-  grad.addColorStop(0, lightenHex(primary, 0.18));
-  grad.addColorStop(0.55, primary);
-  grad.addColorStop(1, secondary);
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  // Crisp luminous border rim
-  ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-  ctx.lineWidth = 2.6;
-  ctx.stroke();
-
-  // Top glossy glass sheen
-  ctx.save();
-  drawRoundedRect(ctx, x + 6, y + 4, w - 12, h * 0.44, h / 2);
-  const sheen = ctx.createLinearGradient(0, y, 0, y + h * 0.48);
-  sheen.addColorStop(0, 'rgba(255,255,255,0.34)');
-  sheen.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = sheen;
-  ctx.fill();
-  ctx.restore();
-
-  // Label text
-  const cleanLabel = label.trim().slice(0, 28);
-  const fontSize = cleanLabel.length > 22 ? 26 : 30;
-  ctx.font = `900 ${fontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  const textCx = showArrowCircle ? x + w / 2 - 22 : x + w / 2;
-  ctx.fillText(cleanLabel, textCx, y + h / 2 + fontSize * 0.35, w - (showArrowCircle ? 92 : 44));
-
-  if (showArrowCircle) {
-    const acx = x + w - h / 2;
-    const acy = y + h / 2;
-    ctx.beginPath();
-    ctx.arc(acx, acy, h * 0.32, 0, Math.PI * 2);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-
-    ctx.strokeStyle = primary;
-    ctx.lineWidth = 3.8;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(acx - 8, acy);
-    ctx.lineTo(acx + 8, acy);
-    ctx.moveTo(acx + 2, acy - 7);
-    ctx.lineTo(acx + 9, acy);
-    ctx.lineTo(acx + 2, acy + 7);
-    ctx.stroke();
   }
   ctx.restore();
 }
@@ -583,34 +734,128 @@ function drawCurvedBrandRibbon(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  primary: string,
-  secondary: string,
+  stops: [string, string, string],
 ) {
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(width * 0.58, 0);
-  ctx.bezierCurveTo(width * 0.74, height * 0.08, width * 0.89, height * 0.16, width, height * 0.24);
+  ctx.moveTo(width * 0.66, 0);
+  ctx.bezierCurveTo(width * 0.79, height * 0.055, width * 0.91, height * 0.125, width, height * 0.195);
   ctx.lineTo(width, 0);
   ctx.closePath();
-  const g1 = ctx.createLinearGradient(width * 0.58, 0, width, height * 0.24);
-  g1.addColorStop(0, lightenHex(primary, 0.12));
-  g1.addColorStop(1, secondary);
-  ctx.fillStyle = g1;
+  ctx.fillStyle = makeBrandLinearGradient(ctx, width * 0.66, 0, width, height * 0.2, stops);
   ctx.fill();
 
   ctx.beginPath();
-  ctx.moveTo(width * 0.68, 0);
-  ctx.bezierCurveTo(width * 0.80, height * 0.06, width * 0.92, height * 0.12, width, height * 0.17);
+  ctx.moveTo(width * 0.76, 0);
+  ctx.bezierCurveTo(width * 0.86, height * 0.045, width * 0.94, height * 0.09, width, height * 0.14);
   ctx.lineTo(width, 0);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillStyle = 'rgba(255,255,255,0.20)';
   ctx.fill();
   ctx.restore();
 }
 
+function drawCleanFooterBar(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  ctaLabel: string,
+  pal: ReturnType<typeof resolveBrandPalette>,
+) {
+  const barX = 52;
+  const barW = width - 104;
+  const barH = 104;
+  const barY = height - barH - 42;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(7, 22, 64, 0.12)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 12;
+  drawRoundedRect(ctx, barX, barY, barW, barH, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = rgba(pal.primary, 0.16);
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Gradient pill CTA button on left (exact Claude FLY01–FLY10 footer!)
+  const cleanCta = normalizeDisplayBrandCopy(ctaLabel || 'Solicite una demo').toUpperCase().slice(0, 26);
+  ctx.font = '800 25px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const measuredW = ctx.measureText(cleanCta).width;
+  const btnW = Math.min(520, Math.max(290, measuredW + 76));
+  const btnH = 66;
+  const btnX = barX + 22;
+  const btnY = barY + (barH - btnH) / 2;
+
+  ctx.shadowColor = rgba(pal.primary, 0.34);
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 8;
+  drawRoundedRect(ctx, btnX, btnY, btnW, btnH, 33);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, btnX, btnY, btnX + btnW, btnY + btnH, pal.gradStops);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.fillText(cleanCta, btnX + btnW / 2, btnY + 42, btnW - 32);
+
+  // Clean brand/domain + subtle caption on right
+  ctx.textAlign = 'right';
+  ctx.font = '800 29px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = pal.darkInk;
+  ctx.fillText(pal.domainLabel, barX + barW - 28, barY + 52, barW - btnW - 72);
+
+  ctx.font = '600 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#64748B';
+  ctx.fillText(`Imagen ilustrativa · ${pal.cleanName}`, barX + barW - 28, barY + 78, barW - btnW - 72);
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
+
+function drawHeadlineWithBrandAccent(
+  ctx: CanvasRenderingContext2D,
+  lines: string[],
+  x: number,
+  startY: number,
+  fontSize: number,
+  lineGap: number,
+  pal: ReturnType<typeof resolveBrandPalette>,
+) {
+  let y = startY;
+  ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  lines.forEach((line, idx) => {
+    const words = line.split(' ');
+    const isLast = idx === lines.length - 1;
+    if (isLast && words.length >= 2) {
+      const accentCount = words[words.length - 1].length <= 4 && words.length >= 3 ? 2 : 1;
+      const headPart = `${words.slice(0, words.length - accentCount).join(' ')} `;
+      const accentPart = words.slice(words.length - accentCount).join(' ');
+      ctx.fillStyle = pal.darkInk;
+      ctx.fillText(headPart, x, y);
+      const w1 = ctx.measureText(headPart).width;
+      const w2 = ctx.measureText(accentPart).width;
+      ctx.fillStyle = makeBrandLinearGradient(ctx, x + w1, y - fontSize, x + w1 + w2, y, pal.gradStops);
+      ctx.fillText(accentPart, x + w1, y);
+    } else if (isLast && lines.length > 1) {
+      const wLine = ctx.measureText(line).width;
+      ctx.fillStyle = makeBrandLinearGradient(ctx, x, y - fontSize, x + wLine, y, pal.gradStops);
+      ctx.fillText(line, x, y);
+    } else {
+      ctx.fillStyle = pal.darkInk;
+      ctx.fillText(line, x, y);
+    }
+    y += fontSize + lineGap;
+  });
+  return y;
+}
+
 /**
- * Vector-sharp 3D Software Tablet Mockup tinted dynamically to the Brand Kit's primary color.
- * Zero real client/supplier PII — purely illustrative SaaS/ERP dashboard UI.
+ * Vector-sharp 3D Software Tablet Mockup tinted dynamically to the Brand Kit's palette.
+ * Adapts automatically to Church/Iclesia, Clinic/Health, ERP/POS/Commerce, or CRM/Marketing.
+ * Zero real client/supplier PII — purely illustrative SaaS UI.
  */
 function drawSoftwareTabletMockup(
   ctx: CanvasRenderingContext2D,
@@ -622,15 +867,14 @@ function drawSoftwareTabletMockup(
   angleDeg = -2.2,
   contextHints?: { topic?: string; bullets?: string[] },
 ) {
-  const primary = brandKit.primary_color || '#A71929';
-  const brandLabel = (brandKit.name && brandKit.name.toLowerCase() !== 'general' ? brandKit.name : 'Arias').slice(0, 14);
+  const pal = resolveBrandPalette(brandKit);
   const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
-  const isErpOrCommerce = /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
-  const isChurch = /iglesia|iclesia|church|ministerio|pastor|comunidad|culto|diezmo|congregac|fe/.test(hay);
+  const isChurch = isChurchContext(hay);
   const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+  const isErpOrCommerce = /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
 
-  const baseW = 476;
-  const baseH = 336;
+  const baseW = 540;
+  const baseH = 360;
   const scaleX = w / baseW;
   const scaleY = h / baseH;
 
@@ -640,139 +884,145 @@ function drawSoftwareTabletMockup(
   ctx.scale(scaleX, scaleY);
   ctx.translate(-baseW / 2, -baseH / 2);
 
-  // Drop shadow + dark hardware bezel
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.36)';
-  ctx.shadowBlur = 32;
-  ctx.shadowOffsetY = 16;
-  drawRoundedRect(ctx, 0, 0, baseW, baseH, 24);
-  ctx.fillStyle = '#181C24';
+  // Soft elevation shadow + crisp dark hardware bezel + white outer rim (exact Claude tablet!)
+  ctx.shadowColor = 'rgba(7, 22, 64, 0.30)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 18;
+  drawRoundedRect(ctx, 0, 0, baseW, baseH, 26);
+  ctx.fillStyle = '#151A28';
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
 
-  const pad = 11;
+  const pad = 12;
   const sx = pad;
   const sy = pad;
   const sw = baseW - pad * 2;
   const sh = baseH - pad * 2;
-  drawRoundedRect(ctx, sx, sy, sw, sh, 15);
+  drawRoundedRect(ctx, sx, sy, sw, sh, 16);
   ctx.fillStyle = '#F8FAFC';
   ctx.fill();
 
   ctx.save();
-  drawRoundedRect(ctx, sx, sy, sw, sh, 15);
+  drawRoundedRect(ctx, sx, sy, sw, sh, 16);
   ctx.clip();
 
-  const sideW = Math.round(sw * 0.26);
-  ctx.fillStyle = '#1F2430';
+  const sideW = Math.round(sw * 0.25);
+  ctx.fillStyle = isChurch ? '#0F1B3D' : '#1B2130';
   ctx.fillRect(sx, sy, sideW, sh);
 
-  ctx.font = '800 13px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '800 14px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(brandLabel.toUpperCase(), sx + 12, sy + 26);
+  ctx.fillText(pal.cleanName.slice(0, 12).toUpperCase(), sx + 14, sy + 28);
 
-  drawRoundedRect(ctx, sx + 8, sy + 40, sideW - 16, 24, 6);
-  ctx.fillStyle = primary;
+  drawRoundedRect(ctx, sx + 10, sy + 42, sideW - 20, 26, 8);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, sx + 10, sy + 42, sx + sideW - 10, sy + 68, pal.gradStops);
   ctx.fill();
-  ctx.font = '700 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '700 11.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText('Panel en vivo', sx + 16, sy + 56);
+  ctx.fillText('Panel en vivo', sx + 18, sy + 59);
 
   const menuItems = isChurch
-    ? ['Comunidad', 'Miembros', 'Eventos', 'Grupos', 'Ofrendas']
+    ? ['Radar Pastoral', 'Familias', 'Niños Check-in', 'Eventos', 'Ofrendas']
     : isHealth
       ? ['Citas hoy', 'Pacientes', 'Expedientes', 'Recetas', 'Seguimiento']
       : isErpOrCommerce
-        ? ['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes']
-        : ['Panel Principal', 'Clientes', 'Servicios', 'Agenda', 'Resultados'];
+        ? ['Ventas / POS', 'Inventario', 'Facturación DTE', 'Cuentas x Cobrar', 'Reportes']
+        : ['Panel Principal', 'Clientes', 'Campañas', 'Agenda', 'Resultados'];
   ctx.fillStyle = '#94A3B8';
-  ctx.font = '600 10.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   menuItems.forEach((lbl, idx) => {
-    ctx.fillText(lbl, sx + 16, sy + 84 + idx * 24);
+    ctx.fillText(lbl, sx + 16, sy + 92 + idx * 28);
   });
 
-  const mx = sx + sideW + 14;
-  const mw = sw - sideW - 28;
-  ctx.font = '800 15px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const mx = sx + sideW + 16;
+  const mw = sw - sideW - 32;
+  ctx.font = '800 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#0F172A';
-  ctx.fillText(isChurch ? 'Panel Ministerial' : isHealth ? 'Agenda Clínica' : 'Resumen Ejecutivo', mx, sy + 28);
+  ctx.fillText(isChurch ? 'Panel Pastoral en Vivo' : isHealth ? 'Agenda Clínica' : 'Resumen Ejecutivo', mx, sy + 30);
 
-  drawRoundedRect(ctx, mx + mw - 86, sy + 13, 86, 20, 10);
+  drawRoundedRect(ctx, mx + mw - 92, sy + 14, 92, 22, 11);
   ctx.fillStyle = '#DCFCE7';
   ctx.fill();
-  ctx.font = '800 9.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#15803D';
   ctx.textAlign = 'center';
-  ctx.fillText('En tiempo real', mx + mw - 43, sy + 26);
+  ctx.fillText('En tiempo real', mx + mw - 46, sy + 29);
   ctx.textAlign = 'left';
 
-  const kpiW = (mw - 10) / 2;
-  const kpiH = 56;
+  const kpiW = (mw - 12) / 2;
+  const kpiH = 62;
   const kpis = isChurch
     ? [
-        { label: 'Miembros activos', value: '1,240', delta: '+14%', accent: primary },
-        { label: 'Asistencia', value: '96.2%', delta: 'En alza', accent: '#059669' },
+        { label: 'Familias activas', value: '1,240', delta: '+16%', accent: pal.primary },
+        { label: 'Asistencia hoy', value: '96.4%', delta: 'Al día', accent: '#059669' },
       ]
     : isHealth
       ? [
-          { label: 'Citas confirmadas', value: '98.5%', delta: '+22%', accent: primary },
+          { label: 'Citas confirmadas', value: '98.5%', delta: '+22%', accent: pal.primary },
           { label: 'Satisfacción', value: '4.9 ★', delta: 'Óptimo', accent: '#059669' },
         ]
       : isErpOrCommerce
         ? [
-            { label: 'Ventas del día', value: '$12,480', delta: '+18%', accent: primary },
+            { label: 'Ventas del día', value: '$12,480', delta: '+18%', accent: pal.primary },
             { label: 'Stock exacto', value: '99.4%', delta: 'Al día', accent: '#059669' },
           ]
         : [
-            { label: 'Crecimiento', value: '+34%', delta: 'Mensual', accent: primary },
+            { label: 'Crecimiento', value: '+34%', delta: 'Mensual', accent: pal.primary },
             { label: 'Cumplimiento', value: '99.2%', delta: 'Al día', accent: '#059669' },
           ];
   kpis.forEach((k, idx) => {
-    const kx = mx + idx * (kpiW + 10);
-    const ky = sy + 44;
-    drawRoundedRect(ctx, kx, ky, kpiW, kpiH, 10);
+    const kx = mx + idx * (kpiW + 12);
+    const ky = sy + 48;
+    drawRoundedRect(ctx, kx, ky, kpiW, kpiH, 11);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.strokeStyle = '#E2E8F0';
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    ctx.font = '600 9.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '600 10px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#64748B';
-    ctx.fillText(k.label, kx + 10, ky + 18);
+    ctx.fillText(k.label, kx + 12, ky + 20);
 
-    ctx.font = '900 18px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '900 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#0F172A';
-    ctx.fillText(k.value, kx + 10, ky + 41);
+    ctx.fillText(k.value, kx + 12, ky + 46);
 
-    ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '800 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = k.accent;
     ctx.textAlign = 'right';
-    ctx.fillText(k.delta, kx + kpiW - 10, ky + 41);
+    ctx.fillText(k.delta, kx + kpiW - 12, ky + 46);
     ctx.textAlign = 'left';
   });
 
-  const chartY = sy + 112;
-  const chartH = sh - 126;
-  if (chartH > 48) {
-    drawRoundedRect(ctx, mx, chartY, mw, chartH, 10);
+  const chartY = sy + 124;
+  const chartH = sh - 140;
+  if (chartH > 54) {
+    drawRoundedRect(ctx, mx, chartY, mw, chartH, 12);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.strokeStyle = '#E2E8F0';
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    const bars = [0.42, 0.58, 0.52, 0.71, 0.65, 0.84, 0.96];
-    const barGap = 8;
-    const barAreaW = mw - 24;
+    const bars = [0.40, 0.56, 0.50, 0.72, 0.66, 0.86, 0.96];
+    const barGap = 10;
+    const barAreaW = mw - 28;
     const barW = (barAreaW - barGap * (bars.length - 1)) / bars.length;
-    const maxBarH = chartH - 28;
+    const maxBarH = chartH - 34;
     bars.forEach((ratio, idx) => {
-      const bh = Math.max(10, Math.round(maxBarH * ratio));
-      const bx = mx + 12 + idx * (barW + barGap);
-      const by = chartY + chartH - 12 - bh;
-      drawRoundedRect(ctx, bx, by, barW, bh, 5);
-      ctx.fillStyle = idx >= bars.length - 2 ? primary : rgba(primary, 0.34);
+      const bh = Math.max(12, Math.round(maxBarH * ratio));
+      const bx = mx + 14 + idx * (barW + barGap);
+      const by = chartY + chartH - 14 - bh;
+      drawRoundedRect(ctx, bx, by, barW, bh, 6);
+      ctx.fillStyle =
+        idx >= bars.length - 2
+          ? makeBrandLinearGradient(ctx, bx, by, bx, by + bh, pal.gradStops)
+          : rgba(pal.primary, 0.30);
       ctx.fill();
     });
   }
@@ -781,16 +1031,172 @@ function drawSoftwareTabletMockup(
   ctx.restore();
 }
 
+/**
+ * Crisp Tilted 3D Mobile App Mockup (exact Claude HOJA_PORTADAS_R01_R11 iPhone mockup!)
+ * Used on Claude Luminous Cover (cinema_ribbon 4:5 & Reel 9:16 Cover).
+ */
+function drawMobileAppPhoneMockup(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  brandKit: CreativeBrandKit,
+  angleDeg = 3.5,
+  contextHints?: { topic?: string; bullets?: string[] },
+) {
+  const pal = resolveBrandPalette(brandKit);
+  const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
+  const isChurch = isChurchContext(hay);
+  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+
+  const bw = 320;
+  const bh = 620;
+  const sx = w / bw;
+  const sy = h / bh;
+
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate((angleDeg * Math.PI) / 180);
+  ctx.scale(sx, sy);
+  ctx.translate(-bw / 2, -bh / 2);
+
+  // Dark sleek phone chassis + crisp luminous rim
+  ctx.shadowColor = 'rgba(7, 22, 64, 0.36)';
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 20;
+  drawRoundedRect(ctx, 0, 0, bw, bh, 48);
+  ctx.fillStyle = '#0B1020';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const pad = 11;
+  const iw = bw - pad * 2;
+  const ih = bh - pad * 2;
+  drawRoundedRect(ctx, pad, pad, iw, ih, 38);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+
+  ctx.save();
+  drawRoundedRect(ctx, pad, pad, iw, ih, 38);
+  ctx.clip();
+
+  // Dynamic Island pill
+  drawRoundedRect(ctx, bw / 2 - 38, pad + 10, 76, 16, 8);
+  ctx.fillStyle = '#0B1020';
+  ctx.fill();
+
+  // App header banner
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(pad, pad, iw, 96);
+  ctx.font = '800 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = pal.darkInk;
+  ctx.fillText(pal.cleanName, pad + 20, pad + 56);
+  ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#64748B';
+  ctx.fillText(isChurch ? 'Gestión ministerial en vivo' : isHealth ? 'Agenda clínica en vivo' : 'Control total en vivo', pad + 20, pad + 76);
+
+  // Active status chip
+  drawRoundedRect(ctx, pad + iw - 74, pad + 42, 56, 22, 11);
+  ctx.fillStyle = '#DCFCE7';
+  ctx.fill();
+  ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#15803D';
+  ctx.textAlign = 'center';
+  ctx.fillText('ACTIVO', pad + iw - 46, pad + 57);
+  ctx.textAlign = 'left';
+
+  // Primary gradient hero card inside phone
+  drawRoundedRect(ctx, pad + 18, pad + 110, iw - 36, 118, 20);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, pad + 18, pad + 110, pad + iw - 18, pad + 228, pal.gradStops);
+  ctx.fill();
+  ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillText(isChurch ? 'Asistencia & Cuidado' : 'Indicador Principal', pad + 34, pad + 138);
+  ctx.font = '900 34px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(isChurch ? '96.4%' : '+34%', pad + 34, pad + 180);
+  ctx.font = '600 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillText(isChurch ? 'Familias conectadas hoy' : 'Crecimiento mensual verificado', pad + 34, pad + 206);
+
+  // 2x2 clean feature tiles inside app (exact Claude Iclesia app screen rhythm!)
+  const tiles = isChurch
+    ? [
+        { t: 'Radar Pastoral', v: 'Al día' },
+        { t: 'Niños Seguro', v: 'QR / NFC' },
+        { t: 'Visitantes', v: '18 nuevos' },
+        { t: 'Ofrendas', v: 'Reportes' },
+      ]
+    : [
+        { t: 'Ventas POS', v: '$12.4k' },
+        { t: 'Inventario', v: '99.4%' },
+        { t: 'Facturas DTE', v: 'Sellado ✓' },
+        { t: 'Reportes', v: 'En vivo' },
+      ];
+  const tileW = (iw - 48) / 2;
+  tiles.forEach((tl, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const tx = pad + 18 + col * (tileW + 12);
+    const ty = pad + 244 + row * 102;
+    drawRoundedRect(ctx, tx, ty, tileW, 88, 16);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fill();
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(tx + 24, ty + 28, 11, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(pal.primary, 0.14);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(tx + 24, ty + 28, 5, 0, Math.PI * 2);
+    ctx.fillStyle = pal.primary;
+    ctx.fill();
+
+    ctx.font = '800 13px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#0F172A';
+    ctx.fillText(tl.t, tx + 14, ty + 58, tileW - 22);
+    ctx.font = '700 11.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = pal.primary;
+    ctx.fillText(tl.v, tx + 14, ty + 76, tileW - 22);
+  });
+
+  // Bottom bar chart strip inside phone
+  drawRoundedRect(ctx, pad + 18, pad + 458, iw - 36, 112, 16);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fill();
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.stroke();
+  const bars = [0.38, 0.55, 0.48, 0.72, 0.85, 0.96];
+  bars.forEach((b, i) => {
+    const bx = pad + 34 + i * 38;
+    const bhBar = Math.round(68 * b);
+    drawRoundedRect(ctx, bx, pad + 554 - bhBar, 24, bhBar, 6);
+    ctx.fillStyle = i >= 4 ? makeBrandLinearGradient(ctx, bx, pad + 486, bx, pad + 554, pal.gradStops) : rgba(pal.primary, 0.28);
+    ctx.fill();
+  });
+
+  ctx.restore();
+  ctx.restore();
+}
+
 function drawSlideBadge(ctx: CanvasRenderingContext2D, width: number, slideBadge?: string) {
   if (!slideBadge) return;
   ctx.save();
-  drawRoundedRect(ctx, width - 196, 56, 132, 48, 24);
-  ctx.fillStyle = 'rgba(15,23,42,0.82)';
+  drawRoundedRect(ctx, width - 190, 52, 128, 46, 23);
+  ctx.fillStyle = 'rgba(7, 22, 64, 0.86)';
   ctx.fill();
   ctx.font = '800 21px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
-  ctx.fillText(slideBadge, width - 130, 87);
+  ctx.fillText(slideBadge, width - 126, 82);
   ctx.restore();
 }
 
@@ -811,195 +1217,47 @@ interface FlyerRenderParams {
 }
 
 /**
- * STYLE 1 — CINEMA RIBBON (Inspired by Reference Photo 2)
- * Full-bleed vibrant smiling portrait + sweeping glowing 3D brand ribbon + dark cinema lower scrim + highlighted subtext + glossy neon CTA.
- */
-function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const primary = p.brandKit.primary_color || '#A71929';
-  const secondary = p.brandKit.secondary_color || '#24070B';
-  const vivid = lightenHex(primary, 0.14);
-
-  ctx.fillStyle = secondary;
-  ctx.fillRect(0, 0, width, height);
-
-  // 1. Full-bleed crisp vibrant portrait (ZERO fog over face!)
-  if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, height, 0.55, 0.18);
-  }
-
-  // 2. Signature 3D metallic framing ribbon hugging OUTER edges — NEVER crossing the person's eyes or forehead!
-  ctx.save();
-  ctx.lineCap = 'round';
-  const ribGrad = ctx.createLinearGradient(0, 0, width, 460);
-  ribGrad.addColorStop(0, secondary);
-  ribGrad.addColorStop(0.32, primary);
-  ribGrad.addColorStop(0.62, vivid);
-  ribGrad.addColorStop(1, primary);
-
-  // Outer sweeping top-right / left-edge dramatic ribbon frame (exact Reference Photo 2 framing!)
-  ctx.shadowColor = rgba(primary, 0.62);
-  ctx.shadowBlur = 32;
-  ctx.beginPath();
-  ctx.moveTo(-48, 390);
-  ctx.bezierCurveTo(60, 48, 960, -18, width + 52, 330);
-  ctx.strokeStyle = ribGrad;
-  ctx.lineWidth = 42;
-  ctx.stroke();
-
-  // Inner bright specular metallic highlight
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.48)';
-  ctx.lineWidth = 4.5;
-  ctx.stroke();
-
-  // Lower-right sweeping curved brand ribbon framing the CTA corner
-  ctx.shadowColor = rgba(primary, 0.55);
-  ctx.shadowBlur = 26;
-  ctx.beginPath();
-  ctx.moveTo(width + 44, 780);
-  ctx.quadraticCurveTo(width - 54, 1110, width - 380, height + 34);
-  ctx.strokeStyle = ribGrad;
-  ctx.lineWidth = 34;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
-  ctx.restore();
-
-  // 2 crisp lens-flare sparkles on the outer ribbon shoulders
-  drawStarSparkle(ctx, 185, 138, 28);
-  drawStarSparkle(ctx, 975, 224, 30);
-
-  // 3. Rich dark bottom cinema gradient ONLY over lower 48% so face stays 100% crisp & vivid
-  const bot = ctx.createLinearGradient(0, height * 0.48, 0, height);
-  bot.addColorStop(0, 'rgba(10, 6, 10, 0)');
-  bot.addColorStop(0.32, 'rgba(10, 6, 10, 0.62)');
-  bot.addColorStop(0.68, 'rgba(10, 6, 10, 0.90)');
-  bot.addColorStop(1, 'rgba(8, 4, 8, 0.96)');
-  ctx.fillStyle = bot;
-  ctx.fillRect(0, height * 0.48, width, height * 0.52);
-
-  // Bottom sweeping brand border curve
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(-20, height - 36);
-  ctx.quadraticCurveTo(width * 0.48, height + 24, width + 20, height - 92);
-  ctx.lineTo(width + 20, height);
-  ctx.lineTo(-20, height);
-  ctx.closePath();
-  ctx.fillStyle = rgba(primary, 0.72);
-  ctx.fill();
-  ctx.restore();
-
-  // 4. Crisp official white logo (honors user logoPosition & logoScale!)
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 58, 52, 'dark_transparent', {
-    canvasW: width,
-    canvasH: height,
-    logoPosition: p.logoPosition,
-    logoScale: p.logoScale,
-  });
-  drawSlideBadge(ctx, width, p.slideBadge);
-
-  // 5. Giant bold 2-tone headline over lower-left (exact Photo 2 punch!)
-  const headFont = 76;
-  ctx.font = `900 ${headFont}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const headLines = wrapTextLines(ctx, p.headline, width - 130, 3);
-  let hy = 842;
-  if (headLines.length === 2) hy = 900;
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 5;
-  headLines.forEach((line, idx) => {
-    const words = line.split(' ');
-    if (idx === headLines.length - 1 && words.length >= 2) {
-      // Highlight the last 1-2 words in glowing vivid brand primary!
-      const splitAt = Math.max(1, words.length - 1);
-      const firstPart = `${words.slice(0, splitAt).join(' ')} `;
-      const accentPart = words.slice(splitAt).join(' ');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(firstPart, 62, hy);
-      const w1 = ctx.measureText(firstPart).width;
-      ctx.fillStyle = vivid;
-      ctx.fillText(accentPart, 62 + w1, hy);
-    } else {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(line, 62, hy);
-    }
-    hy += headFont + 8;
-  });
-  ctx.restore();
-
-  // 6. Bottom-left subheadline with Photo-2 brand highlight backing strip on line 1
-  const subYStart = Math.max(hy + 26, 1112);
-  ctx.font = '600 30px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const subLines = wrapTextLines(ctx, p.subheadline, 445, 3);
-  subLines.forEach((ln, idx) => {
-    const ly = subYStart + idx * 42;
-    if (idx === 0) {
-      const tw = ctx.measureText(ln).width;
-      drawRoundedRect(ctx, 56, ly - 30, Math.min(460, tw + 20), 40, 6);
-      ctx.fillStyle = rgba(primary, 0.88);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(ln, 64, ly);
-  });
-
-  // 7. Bottom-right glossy glowing pill CTA button
-  drawGlossyPillCta(ctx, 550, Math.max(subYStart - 8, 1118), 472, 102, p.cta, primary, secondary, false);
-
-  // Subtle illustrative note
-  ctx.font = '500 17px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.62)';
-  ctx.textAlign = 'right';
-  ctx.fillText('Imagen ilustrativa · Calidad profesional', width - 58, height - 22);
-  ctx.textAlign = 'left';
-}
-
-/**
- * STYLE 2 — BRIGHT COMMERCIAL + BOTTOM WAVE (Inspired by Reference Photo 3)
- * Crisp smiling portrait on right (ZERO fog on face!) + bright upper-left headline + icon sub-card +
- * 3D software tablet bottom-left + frosted glass vector-icon card bottom-right + curved brand wave & glossy CTA.
+ * STYLE 1 (`bright_wave`) — CLAUDE EDITORIAL LUMINOSO + TABLET 3D (Exact Claude FLY01 / FLY05 / FLY08 heroRight!)
+ * Real human photo softly blended on upper-right into luminous pearl-white canvas + crisp left typography +
+ * 3 white glassmorphism benefit cards + tilted 3D software tablet bottom-right + clean white CTA footer bar.
  */
 function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const primary = p.brandKit.primary_color || '#A71929';
-  const secondary = p.brandKit.secondary_color || '#24070B';
-  const vivid = lightenHex(primary, 0.08);
+  const pal = resolveBrandPalette(p.brandKit);
+  const headline = normalizeDisplayBrandCopy(p.headline);
+  const subheadline = normalizeDisplayBrandCopy(p.subheadline);
+  const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 34);
+  const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
 
-  // 1. Clean airy warm-white base + crisp portrait positioned cleanly on right
-  ctx.fillStyle = '#F7F8FA';
+  // 1. Bright pearl-white base
+  ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
+  // 2. Real human photo framed cleanly on RIGHT 76% fading smoothly into luminous pearl-white on left & bottom (ZERO text over faces!)
   if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 120, 0, width - 120, height - 110, 0.56, 0.16);
+    drawCoverPhoto(ctx, p.photoImg, 260, 0, width - 260, Math.round(height * 0.78), 0.36, 0.2);
 
-    // Silky full-height left edge melt so the portrait blends seamlessly with ZERO vertical seam below the tablet
-    const seamFade = ctx.createLinearGradient(0, 0, 440, 0);
-    seamFade.addColorStop(0, '#F7F8FA');
-    seamFade.addColorStop(0.32, '#F7F8FA');
-    seamFade.addColorStop(0.68, 'rgba(247,248,250,0.48)');
-    seamFade.addColorStop(1, 'rgba(247,248,250,0)');
-    ctx.fillStyle = seamFade;
-    ctx.fillRect(0, 0, 440, height - 110);
+    const leftMelt = ctx.createLinearGradient(0, 0, width * 0.68, 0);
+    leftMelt.addColorStop(0, pal.canvasBg);
+    leftMelt.addColorStop(0.42, pal.canvasBg);
+    leftMelt.addColorStop(0.68, rgba(pal.canvasBg, 0.84));
+    leftMelt.addColorStop(0.88, rgba(pal.canvasBg, 0.18));
+    leftMelt.addColorStop(1, rgba(pal.canvasBg, 0));
+    ctx.fillStyle = leftMelt;
+    ctx.fillRect(0, 0, width * 0.72, Math.round(height * 0.8));
 
-    // Upper-left airy veil for crisp headline contrast while leaving face 100% sharp
-    const leftVeil = ctx.createLinearGradient(0, 0, width * 0.62, 0);
-    leftVeil.addColorStop(0, '#F7F8FA');
-    leftVeil.addColorStop(0.56, 'rgba(247,248,250,0.95)');
-    leftVeil.addColorStop(0.76, 'rgba(247,248,250,0.42)');
-    leftVeil.addColorStop(1, 'rgba(247,248,250,0)');
-    ctx.fillStyle = leftVeil;
-    ctx.fillRect(0, 0, width * 0.64, height * 0.64);
+    const bottomMelt = ctx.createLinearGradient(0, height * 0.48, 0, height * 0.82);
+    bottomMelt.addColorStop(0, rgba(pal.canvasBg, 0));
+    bottomMelt.addColorStop(0.66, rgba(pal.canvasBg, 0.90));
+    bottomMelt.addColorStop(1, pal.canvasBg);
+    ctx.fillStyle = bottomMelt;
+    ctx.fillRect(0, height * 0.48, width, height * 0.38);
   }
 
-  // 2. Top-right sweeping brand swoosh
-  drawCurvedBrandRibbon(ctx, width, height, primary, secondary);
+  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
 
-  // 3. Official logo + brand rule (honors user logoPosition & logoScale!)
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 56, 48, 'light_clean', {
+  // 3. Crisp Logo top-left
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 54, 48, 'light_clean', {
     canvasW: width,
     canvasH: height,
     logoPosition: p.logoPosition,
@@ -1007,167 +1265,109 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
   });
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  // 4. Upper-left bold 2-tone editorial headline (auto-fits so even 52-char headlines NEVER clip with "...")
-  let cy = 224;
-  const headSize = p.headline.length > 42 ? 52 : p.headline.length > 32 ? 60 : 68;
-  ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const headLines = wrapTextLines(ctx, p.headline, 540, 4);
-  headLines.forEach((line, idx) => {
-    ctx.fillStyle = idx === headLines.length - 1 && headLines.length > 1 ? primary : '#111827';
-    ctx.fillText(line, 56, cy);
-    cy += headSize + 6;
-  });
-
-  // 5. Middle-left soft white glass sub-card with bespoke vector Storefront icon
-  const subCardY = Math.min(505, Math.max(cy + 14, 415));
-  ctx.save();
-  ctx.shadowColor = 'rgba(15,23,42,0.08)';
-  ctx.shadowBlur = 22;
-  drawRoundedRect(ctx, 54, subCardY, 490, 142, 26);
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  // 4. Tinted pill kicker
+  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const kW = Math.min(520, Math.max(180, ctx.measureText(kicker).width + 44));
+  drawRoundedRect(ctx, 54, 150, kW, 42, 21);
+  ctx.fillStyle = pal.tintBg;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.98)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
+  ctx.fillStyle = pal.primary;
+  ctx.fillText(kicker, 76, 178);
 
-  drawAgencyIcon(ctx, 'store', 112, subCardY + 71, 66, primary);
-  ctx.font = '700 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#1E293B';
-  const subLines = wrapTextLines(ctx, p.subheadline, 310, 3);
+  // 5. Bold dark-navy + brand-gradient headline on left
+  const headSize = headline.length > 40 ? 54 : headline.length > 30 ? 60 : 66;
+  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  const headLines = wrapTextLines(ctx, headline, 585, 3);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 54, 256, headSize, 6, pal);
+
+  // 6. Crisp slate subheadline
+  ctx.font = '600 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  const subLines = wrapTextLines(ctx, subheadline, 520, 3);
   subLines.forEach((ln, idx) => {
-    ctx.fillText(ln, 168, subCardY + 46 + idx * 34);
+    ctx.fillText(ln, 54, afterHeadY + 12 + idx * 36);
   });
 
-  // 6. Lower-left angled 3D Software Terminal / Tablet Mockup
-  drawSoftwareTabletMockup(ctx, 44, 678, 520, 368, p.brandKit, 1.8, { topic: p.headline, bullets: p.bullets });
-
-  // 7. Lower-right Frosted Glass White Card with 3 Circular Vector-Icon Benefits (exact Photo 3!)
-  const cardX = 626;
-  const cardY = 696;
-  const cardW = 404;
-  const cardH = 382;
-  ctx.save();
-  ctx.shadowColor = 'rgba(15,23,42,0.18)';
-  ctx.shadowBlur = 32;
-  ctx.shadowOffsetY = 12;
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 32);
-  ctx.fillStyle = 'rgba(255,255,255,0.93)';
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.98)';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.restore();
-
-  const rowIcons: AgencyIconKind[] = ['cart', 'cube', 'check_shield'];
-  p.bullets.slice(0, 3).forEach((b, idx) => {
-    const ry = cardY + 68 + idx * 118;
-    // Soft icon circle
+  // 7. 3 Clean white glassmorphism icon pills on lower-left (exact Claude FLY01/FLY05/FLY08!)
+  const rowIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['chart_up', 'cube', 'check_shield'];
+  const pillX = 54;
+  const pillW = 455;
+  const pillH = 92;
+  const pillStartY = 694;
+  p.bullets.slice(0, 3).forEach((rawB, idx) => {
+    const b = normalizeDisplayBrandCopy(rawB);
+    const py = pillStartY + idx * (pillH + 16);
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(cardX + 66, ry, 38, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(primary, 0.10);
+    ctx.shadowColor = 'rgba(7, 22, 64, 0.10)';
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 10;
+    drawRoundedRect(ctx, pillX, py, pillW, pillH, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
     ctx.fill();
-    ctx.restore();
-    drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], cardX + 66, ry, 42, primary);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = rgba(pal.primary, 0.14);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
 
-    const bFontSize = b.length > 26 ? 21 : 24;
-    ctx.font = `800 ${bFontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-    ctx.fillStyle = '#0F172A';
-    const bLines = wrapTextLines(ctx, b, cardW - 144, 3);
-    const lineStep = bFontSize + 5;
-    const baseTextY = ry - ((bLines.length - 1) * lineStep) / 2 + bFontSize * 0.32;
-    bLines.forEach((bl, li) => ctx.fillText(bl, cardX + 122, baseTextY + li * lineStep));
+    drawRoundedRect(ctx, pillX + 16, py + 18, 56, 56, 16);
+    ctx.fillStyle = pal.tintBg;
+    ctx.fill();
+    drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], pillX + 44, py + 46, 34, pal.primary);
+
+    const bSize = b.length > 28 ? 22 : 25;
+    ctx.font = `800 ${bSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = pal.darkInk;
+    const bLines = wrapTextLines(ctx, b, pillW - 108, 2);
+    const step = bSize + 5;
+    const ty = py + pillH / 2 - ((bLines.length - 1) * step) / 2 + bSize * 0.34;
+    bLines.forEach((bl, li) => ctx.fillText(bl, pillX + 88, ty + li * step));
+    ctx.restore();
   });
 
-  // 8. Full-width Dramatic Sweeping Curved Brand Wave across the bottom (exact Photo 3!)
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, height - 155);
-  ctx.bezierCurveTo(width * 0.34, height - 102, width * 0.68, height - 210, width, height - 255);
-  ctx.lineTo(width, height);
-  ctx.lineTo(0, height);
-  ctx.closePath();
-  const waveGrad = ctx.createLinearGradient(0, height - 255, width, height);
-  waveGrad.addColorStop(0, primary);
-  waveGrad.addColorStop(0.55, vivid);
-  waveGrad.addColorStop(1, secondary);
-  ctx.fillStyle = waveGrad;
-  ctx.fill();
+  // 8. Tilted 3D Software Tablet Mockup on lower-right
+  drawSoftwareTabletMockup(ctx, 540, 720, 520, 355, p.brandKit, -2.4, {
+    topic: `${headline} ${subheadline}`,
+    bullets: p.bullets,
+  });
 
-  // Secondary darker depth ribbon at bottom-right
-  ctx.beginPath();
-  ctx.moveTo(width * 0.18, height);
-  ctx.bezierCurveTo(width * 0.56, height - 86, width * 0.80, height - 142, width, height - 178);
-  ctx.lineTo(width, height);
-  ctx.closePath();
-  ctx.fillStyle = rgba(secondary, 0.55);
-  ctx.fill();
-  ctx.restore();
-
-  // 9. Centered Glossy Glowing Pill CTA Button with Circular Arrow (exact Photo 3!)
-  drawGlossyPillCta(ctx, 250, height - 138, 580, 92, p.cta, primary, secondary, true);
-
-  ctx.font = '600 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.textAlign = 'center';
-  ctx.fillText('Imagen ilustrativa · Calidad profesional', width / 2, height - 18);
-  ctx.textAlign = 'left';
+  // 9. Crisp white bottom CTA footer bar
+  drawCleanFooterBar(ctx, width, height, p.cta, pal);
 }
 
 /**
- * STYLE 3 — EXECUTIVE GLASS CARDS (Inspired by Reference Photo 4)
- * Vibrant smiling portrait on LEFT + glowing arched brand ribbon + 3 stacked frosted-glass vector-icon cards on TOP-RIGHT +
- * rich dark bottom vignette + giant 2-tone bold headline + vertical brand bar + wide glowing pill CTA.
+ * STYLE 2 (`glass_cards`) — CLAUDE FOTO REAL + 3 TARJETAS FLOTANTES (Exact Claude FLY02 / FLY03 / FLY09 splitPills!)
+ * Top 52% crisp bright REAL human photograph + floating white brand pill + 3 glassmorphism feature cards right +
+ * Bottom 48% pure luminous pearl-white typography block + crisp white CTA footer bar.
  */
 function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const primary = p.brandKit.primary_color || '#A71929';
-  const secondary = p.brandKit.secondary_color || '#24070B';
-  const vivid = boostBrandAccentOnDark(primary);
+  const pal = resolveBrandPalette(p.brandKit);
+  const headline = normalizeDisplayBrandCopy(p.headline);
+  const subheadline = normalizeDisplayBrandCopy(p.subheadline);
+  const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 34);
+  const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
 
-  ctx.fillStyle = secondary;
+  ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 1. Full-bleed vibrant portrait positioned cleanly on left (ZERO fog over face!)
+  // 1. Bright crisp REAL human photograph in top 52%
+  const photoH = 710;
   if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, height, 0.34, 0.18);
+    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, 0.38, 0.2);
+    const fade = ctx.createLinearGradient(0, 0, 0, photoH);
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.22)');
+    fade.addColorStop(0.45, 'rgba(7, 22, 64, 0.02)');
+    fade.addColorStop(0.80, rgba(pal.canvasBg, 0.65));
+    fade.addColorStop(1, pal.canvasBg);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, width, photoH);
   }
 
-  // 2. Sweeping 3D metallic arched brand ribbon framing TOP perimeter (never cuts across eyes!)
-  ctx.save();
-  ctx.lineCap = 'round';
-  const gRib = ctx.createLinearGradient(0, 0, width, 400);
-  gRib.addColorStop(0, primary);
-  gRib.addColorStop(0.55, vivid);
-  gRib.addColorStop(1, secondary);
-  ctx.shadowColor = rgba(primary, 0.58);
-  ctx.shadowBlur = 28;
-  ctx.beginPath();
-  ctx.moveTo(-48, 360);
-  ctx.bezierCurveTo(110, 18, 920, -24, 1110, 340);
-  ctx.strokeStyle = gRib;
-  ctx.lineWidth = 44;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.38)';
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.restore();
-  drawStarSparkle(ctx, 882, 148, 26);
+  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
 
-  // 3. Rich dark bottom vignette for razor-sharp headline contrast
-  const bot = ctx.createLinearGradient(0, height * 0.48, 0, height);
-  bot.addColorStop(0, 'rgba(12, 8, 12, 0)');
-  bot.addColorStop(0.34, 'rgba(12, 8, 12, 0.68)');
-  bot.addColorStop(0.68, 'rgba(10, 6, 10, 0.92)');
-  bot.addColorStop(1, 'rgba(8, 4, 8, 0.97)');
-  ctx.fillStyle = bot;
-  ctx.fillRect(0, height * 0.48, width, height * 0.52);
-
-  // 4. Sleek compact official brand pill (honors user logoPosition & logoScale!)
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 48, 44, 'dark_pill', {
+  // 2. White floating Logo pill top-left
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 48, 46, 'white_pill', {
     canvasW: width,
     canvasH: height,
     logoPosition: p.logoPosition,
@@ -1175,133 +1375,87 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
   });
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  // 5. 3 Stacked Frosted-Glass Floating Cards on TOP-RIGHT with Custom Vector Icons (exact Photo 4!)
-  const cardIcons: AgencyIconKind[] = ['building', 'document_dte', 'chart_up'];
-  const cX = 592;
-  const cW = 442;
-  const cH = 146;
-  const cStartY = 178;
-
-  p.bullets.slice(0, 3).forEach((b, idx) => {
-    const cy = cStartY + idx * (cH + 22);
+  // 3. 3 Frosted-white floating feature cards on right over photo (exact Claude FLY02/FLY03/FLY09!)
+  const cardIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['cart', 'chart_up', 'cube'];
+  const cX = 602;
+  const cW = 430;
+  const cH = 108;
+  const cStartY = 220;
+  p.bullets.slice(0, 3).forEach((rawB, idx) => {
+    const b = normalizeDisplayBrandCopy(rawB);
+    const cy = cStartY + idx * (cH + 18);
     ctx.save();
-    ctx.shadowColor = 'rgba(10, 14, 24, 0.28)';
-    ctx.shadowBlur = 28;
-    ctx.shadowOffsetY = 10;
-    drawRoundedRect(ctx, cX, cy, cW, cH, 30);
-    ctx.fillStyle = 'rgba(255,255,255,0.91)';
+    ctx.shadowColor = 'rgba(7, 22, 64, 0.22)';
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 12;
+    drawRoundedRect(ctx, cX, cy, cW, cH, 26);
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
     ctx.strokeStyle = 'rgba(255,255,255,0.98)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2;
     ctx.stroke();
+
+    drawRoundedRect(ctx, cX + 18, cy + 24, 60, 60, 16);
+    ctx.fillStyle = pal.tintBg;
+    ctx.fill();
+    drawAgencyIcon(ctx, cardIcons[idx % cardIcons.length], cX + 48, cy + 54, 36, pal.primary);
+
+    const bSize = b.length > 26 ? 23 : 27;
+    ctx.font = `800 ${bSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = pal.darkInk;
+    const bLines = wrapTextLines(ctx, b, cW - 114, 2);
+    const step = bSize + 5;
+    const ty = cy + cH / 2 - ((bLines.length - 1) * step) / 2 + bSize * 0.34;
+    bLines.forEach((bl, li) => ctx.fillText(bl, cX + 96, ty + li * step));
     ctx.restore();
-
-    // Crisp brand-colored vector icon on left of card
-    const docBadge = /dte|factura|hacienda/i.test(b) ? 'DTE' : 'PRO';
-    drawAgencyIcon(ctx, cardIcons[idx % cardIcons.length], cX + 66, cy + cH / 2, 62, primary, docBadge);
-
-    // 2-3 lines bold text with middle/last line highlighted in brand primary!
-    ctx.font = '800 27px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-    const bLines = wrapTextLines(ctx, b, cW - 144, 3);
-    const totalH = bLines.length * 33;
-    const textTop = cy + (cH - totalH) / 2 + 24;
-    bLines.forEach((bl, li) => {
-      ctx.fillStyle = li === 1 || (bLines.length === 1 && li === 0) ? primary : '#0F172A';
-      ctx.fillText(bl, cX + 124, textTop + li * 33);
-    });
   });
 
-  // 6. Lower-left Giant Bold White + Vivid Primary Headline (exact Photo 4!)
-  const headSize = 68;
-  ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const headLines = wrapTextLines(ctx, p.headline, width - 130, 3);
-  let hy = headLines.length <= 2 ? 894 : 832;
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.52)';
-  ctx.shadowBlur = 16;
-  headLines.forEach((line, idx) => {
-    ctx.fillStyle = idx === headLines.length - 1 && headLines.length > 1 ? vivid : '#FFFFFF';
-    ctx.fillText(line, 66, hy);
-    hy += headSize + 8;
-  });
-  ctx.restore();
-
-  // 7. Signature Vertical Brand Accent Bar + Crisp 2-line White Subheadline (exact Photo 4!)
-  const subY = Math.max(hy + 18, 1068);
-  ctx.font = '500 30px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const subLines = wrapTextLines(ctx, p.subheadline, width - 170, 2);
-  const barH = Math.max(46, subLines.length * 38);
-  drawRoundedRect(ctx, 68, subY - 26, 6, barH, 3);
-  ctx.fillStyle = primary;
+  // 4. Pure pearl-white lower typography block (huge crisp readability!)
+  ctx.font = '800 21px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const kW = Math.min(540, Math.max(190, ctx.measureText(kicker).width + 46));
+  drawRoundedRect(ctx, 54, 720, kW, 44, 22);
+  ctx.fillStyle = pal.tintBg;
   ctx.fill();
+  ctx.fillStyle = pal.primary;
+  ctx.fillText(kicker, 76, 750);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  const headSize = headline.length > 38 ? 60 : 70;
+  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  const headLines = wrapTextLines(ctx, headline, width - 112, 2);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 54, 844, headSize, 8, pal);
+
+  ctx.font = '600 31px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  const subLines = wrapTextLines(ctx, subheadline, width - 116, 2);
   subLines.forEach((ln, idx) => {
-    ctx.fillText(ln, 94, subY + idx * 38);
+    ctx.fillText(ln, 54, afterHeadY + 18 + idx * 42);
   });
 
-  // 8. Centered Wide Glossy Glowing CTA Pill Button
-  drawGlossyPillCta(ctx, 210, height - 150, 660, 92, p.cta.toUpperCase(), primary, secondary, false);
-
-  ctx.font = '500 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.62)';
-  ctx.textAlign = 'center';
-  ctx.fillText('Imagen ilustrativa · Calidad profesional', width / 2, height - 24);
-  ctx.textAlign = 'left';
+  // 5. Crisp white bottom CTA footer bar
+  drawCleanFooterBar(ctx, width, height, p.cta, pal);
 }
 
 /**
- * STYLE 4 — EDITORIAL SPLIT AGENCY (Modern High-Contrast Dark Editorial + Sharp Portrait + Live Focus KPI Badge + 3D Tablet)
- * Completely replaces the old washed-out white-fog template with a crisp dark-studio agency poster.
+ * STYLE 3 (`editorial_pro`) — CLAUDE TABLERO PRO + RETRATO CIRCULAR REAL (Exact Claude FLY04 / FLY07 / FLY10 tabletShowcase!)
+ * Pure bright luminous pearl-white canvas + crisp logo + headline + circular real-people photo badge +
+ * large razor-sharp 3D Software Tablet centered + 3 horizontal white benefit pills + clean white CTA footer bar.
  */
 function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const primary = p.brandKit.primary_color || '#A71929';
-  const secondary = p.brandKit.secondary_color || '#190A10';
-  const vivid = boostBrandAccentOnDark(primary);
-  const deepBg = '#0F1420';
+  const pal = resolveBrandPalette(p.brandKit);
+  const headline = normalizeDisplayBrandCopy(p.headline);
+  const subheadline = normalizeDisplayBrandCopy(p.subheadline);
+  const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 34);
+  const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
 
-  ctx.fillStyle = deepBg;
+  ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
+  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
 
-  // 1. Crisp vibrant full-height human portrait on RIGHT 62% — ZERO white fog!
-  if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 310, 0, width - 310, height, 0.48, 0.16);
-    // Smooth dark studio gradient blend on left side so editorial typography is razor-sharp while face stays 100% vivid
-    const leftBlend = ctx.createLinearGradient(0, 0, width * 0.72, 0);
-    leftBlend.addColorStop(0, deepBg);
-    leftBlend.addColorStop(0.42, 'rgba(15, 20, 32, 0.96)');
-    leftBlend.addColorStop(0.66, 'rgba(15, 20, 32, 0.62)');
-    leftBlend.addColorStop(0.86, 'rgba(15, 20, 32, 0.12)');
-    leftBlend.addColorStop(1, 'rgba(15, 20, 32, 0)');
-    ctx.fillStyle = leftBlend;
-    ctx.fillRect(0, 0, width * 0.74, height);
-
-    const botBlend = ctx.createLinearGradient(0, height * 0.66, 0, height);
-    botBlend.addColorStop(0, 'rgba(15, 20, 32, 0)');
-    botBlend.addColorStop(0.65, 'rgba(15, 20, 32, 0.80)');
-    botBlend.addColorStop(1, 'rgba(10, 12, 20, 0.96)');
-    ctx.fillStyle = botBlend;
-    ctx.fillRect(0, height * 0.66, width, height * 0.34);
-  }
-
-  // 2. Sweeping diagonal crimson brand accent ribbon in upper-right + bottom wave
-  drawCurvedBrandRibbon(ctx, width, height, primary, secondary);
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, height - 96);
-  ctx.bezierCurveTo(width * 0.35, height - 138, width * 0.72, height - 44, width, height - 122);
-  ctx.lineTo(width, height);
-  ctx.lineTo(0, height);
-  ctx.closePath();
-  ctx.fillStyle = rgba(primary, 0.85);
-  ctx.fill();
-  ctx.restore();
-
-  // 3. Pure-white official brand logo (honors user logoPosition & logoScale!)
-  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 60, 52, 'dark_transparent', {
+  // 1. Crisp official Logo top-left
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 54, 46, 'light_clean', {
     canvasW: width,
     canvasH: height,
     logoPosition: p.logoPosition,
@@ -1309,100 +1463,210 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
   });
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  // 4. Crisp pill kicker
-  const kickerTxt = p.kicker.toUpperCase().slice(0, 38);
-  ctx.font = '800 19px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const kW = Math.min(520, Math.max(180, ctx.measureText(kickerTxt).width + 40));
-  drawRoundedRect(ctx, 60, 152, kW, 40, 20);
-  ctx.fillStyle = rgba(primary, 0.92);
+  // 2. Top-left Kicker + Headline + Subtitle alongside Circular Real Human Photo Badge on top-right
+  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const kW = Math.min(480, Math.max(170, ctx.measureText(kicker).width + 40));
+  drawRoundedRect(ctx, 54, 148, kW, 40, 20);
+  ctx.fillStyle = pal.tintBg;
   ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(kickerTxt, 80, 179);
+  ctx.fillStyle = pal.primary;
+  ctx.fillText(kicker, 74, 175);
 
-  // 5. Giant bold white + vivid-accent headline on left
-  let cursorY = 264;
-  const headSize = p.headline.length > 42 ? 54 : p.headline.length > 32 ? 62 : 70;
-  ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const headLines = wrapTextLines(ctx, p.headline, 540, 4);
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.48)';
-  ctx.shadowBlur = 16;
-  headLines.forEach((line, idx) => {
-    ctx.fillStyle = idx === headLines.length - 1 && headLines.length > 1 ? vivid : '#FFFFFF';
-    ctx.fillText(line, 60, cursorY);
-    cursorY += headSize + 8;
+  const headSize = headline.length > 36 ? 52 : 60;
+  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  const headLines = wrapTextLines(ctx, headline, 690, 2);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 54, 248, headSize, 6, pal);
+
+  ctx.font = '600 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  const subLines = wrapTextLines(ctx, subheadline, 690, 2);
+  subLines.forEach((ln, idx) => {
+    ctx.fillText(ln, 54, afterHeadY + 12 + idx * 35);
   });
+
+  // Circular REAL Photo Portrait Badge on top-right (exact Claude FLY04 / FLY07 / FLY10!)
+  const cx = width - 166;
+  const cy = 278;
+  const rad = 112;
+  ctx.save();
+  ctx.shadowColor = 'rgba(7, 22, 64, 0.22)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 12;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rad + 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = rgba(pal.primary, 0.28);
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  if (p.photoImg) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.clip();
+    drawCoverPhoto(ctx, p.photoImg, cx - rad, cy - rad, rad * 2, rad * 2, 0.5, 0.22);
+  }
   ctx.restore();
 
-  // 6. Clean vertical brand bar + white subheadline
-  cursorY += 12;
-  ctx.font = '500 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const subLines = wrapTextLines(ctx, p.subheadline, 480, 3);
-  drawRoundedRect(ctx, 60, cursorY - 22, 6, Math.max(40, subLines.length * 36), 3);
-  ctx.fillStyle = vivid;
-  ctx.fill();
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.94)';
-  for (const line of subLines) {
-    ctx.fillText(line, 84, cursorY);
-    cursorY += 36;
-  }
+  // 3. Large Razor-Sharp 3D Dashboard Tablet centered
+  drawSoftwareTabletMockup(ctx, 64, 496, 952, 545, p.brandKit, 0, {
+    topic: `${headline} ${subheadline}`,
+    bullets: p.bullets,
+  });
 
-  // 7. 3 Sleek frosted-dark translucent benefit rows on lower-left
-  const pillTop = Math.min(770, Math.max(cursorY + 34, 650));
-  const icons: AgencyIconKind[] = ['cart', 'cube', 'check_shield'];
-  p.bullets.slice(0, 3).forEach((b, idx) => {
-    const py = pillTop + idx * 86;
+  // 4. 3 Horizontal Crisp White Benefit Pills under the tablet
+  const pillIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['check_shield', 'document_dte', 'chart_up'];
+  const gridX = 54;
+  const gap = 14;
+  const colW = (width - 108 - gap * 2) / 3;
+  const rowY = 1078;
+  const rowH = 74;
+  p.bullets.slice(0, 3).forEach((rawB, idx) => {
+    const b = normalizeDisplayBrandCopy(rawB);
+    const px = gridX + idx * (colW + gap);
     ctx.save();
-    drawRoundedRect(ctx, 60, py, 476, 70, 18);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.11)';
+    ctx.shadowColor = 'rgba(7, 22, 64, 0.08)';
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 8;
+    drawRoundedRect(ctx, px, rowY, colW, rowH, 18);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = 1.6;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = rgba(pal.primary, 0.14);
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(98, py + 35, 20, 0, Math.PI * 2);
-    ctx.fillStyle = primary;
-    ctx.fill();
-    drawAgencyIcon(ctx, icons[idx % icons.length], 98, py + 35, 24, '#FFFFFF');
-
-    const txt = b.trim().slice(0, 42);
-    ctx.font = `700 ${txt.length > 30 ? 19 : 22}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(txt, 132, py + 43, 386);
+    drawAgencyIcon(ctx, pillIcons[idx % pillIcons.length], px + 28, rowY + rowH / 2, 26, pal.primary);
+    ctx.font = '800 19px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = pal.darkInk;
+    const bLines = wrapTextLines(ctx, b, colW - 60, 2);
+    const ty = rowY + rowH / 2 - ((bLines.length - 1) * 23) / 2 + 7;
+    bLines.forEach((bl, li) => ctx.fillText(bl, px + 50, ty + li * 23));
     ctx.restore();
   });
 
-  // 8. Angled sleek 3D Dashboard Tablet bottom-right + glowing live proof badge
-  drawSoftwareTabletMockup(ctx, 574, pillTop + 14, 458, 316, p.brandKit, -2.0, { topic: p.headline, bullets: p.bullets });
+  // 5. Crisp white bottom CTA footer bar
+  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+}
 
-  // Floating glowing focus KPI pill pointing to the live chart
+/**
+ * STYLE 4 (`cinema_ribbon`) — CLAUDE PORTADA LUMINOSA + APP MÓVIL 3D (Exact Claude HOJA_PORTADAS_R01_R11 adapted to 4:5!)
+ * Bright top REAL candid photograph fading into pearl-white + tilted 3D iPhone App mockup on right +
+ * floating white logo pill + icon badge chip + huge uppercase navy & gradient headline + glowing CTA pill + domain!
+ */
+function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
+  const pal = resolveBrandPalette(p.brandKit);
+  const headline = normalizeDisplayBrandCopy(p.headline).toUpperCase();
+  const subheadline = normalizeDisplayBrandCopy(p.subheadline);
+  const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 28);
+  const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
+
+  ctx.fillStyle = pal.canvasBg;
+  ctx.fillRect(0, 0, width, height);
+
+  // 1. Top 56% crisp REAL candid human photo fading cleanly into pearl-white
+  const photoH = 770;
+  if (p.photoImg) {
+    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, 0.35, 0.2);
+    const fade = ctx.createLinearGradient(0, 0, 0, photoH);
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.24)');
+    fade.addColorStop(0.32, 'rgba(7, 22, 64, 0)');
+    fade.addColorStop(0.68, rgba(pal.canvasBg, 0.15));
+    fade.addColorStop(1, pal.canvasBg);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, width, photoH);
+  }
+
+  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+
+  // 2. White pill official logo top-left
+  drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 54, 52, 'white_pill', {
+    canvasW: width,
+    canvasH: height,
+    logoPosition: p.logoPosition,
+    logoScale: p.logoScale,
+  });
+  drawSlideBadge(ctx, width, p.slideBadge);
+
+  // 3. Angled 3D Mobile App Mockup on upper-right (exact Claude HOJA_PORTADAS_R01_R11!)
+  drawMobileAppPhoneMockup(ctx, 645, 96, 370, 680, p.brandKit, 3.8, {
+    topic: `${headline} ${subheadline}`,
+    bullets: p.bullets,
+  });
+
+  // 4. Floating white topic chip with gradient icon (exact Claude Thumb!)
+  const chipY = 738;
+  ctx.font = '800 24px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const chipW = Math.min(540, Math.max(220, ctx.measureText(kicker).width + 92));
   ctx.save();
-  ctx.shadowColor = rgba(primary, 0.55);
-  ctx.shadowBlur = 22;
-  drawRoundedRect(ctx, 668, pillTop - 38, 344, 56, 28);
-  ctx.fillStyle = 'rgba(255,255,255,0.97)';
+  ctx.shadowColor = rgba(pal.primary, 0.20);
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  drawRoundedRect(ctx, 56, chipY, chipW, 56, 28);
+  ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = primary;
-  ctx.lineWidth = 2.4;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = rgba(pal.primary, 0.14);
+  ctx.lineWidth = 1.6;
   ctx.stroke();
+
   ctx.beginPath();
-  ctx.arc(698, pillTop - 10, 8, 0, Math.PI * 2);
-  ctx.fillStyle = '#10B981';
+  ctx.arc(88, chipY + 28, 19, 0, Math.PI * 2);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 69, chipY + 9, 107, chipY + 47, pal.gradStops);
   ctx.fill();
-  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#0F172A';
-  ctx.fillText('Resultados en tiempo real', 718, pillTop - 3);
+  drawAgencyIcon(ctx, isChurch ? 'heart' : 'check_shield', 88, chipY + 28, 22, '#FFFFFF');
+
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 118, chipY, 118 + chipW - 80, chipY + 56, pal.gradStops);
+  ctx.fillText(kicker, 118, chipY + 37);
   ctx.restore();
 
-  // 9. Wide glowing glossy pill CTA bottom-left
-  drawGlossyPillCta(ctx, 60, height - 156, 510, 92, p.cta.toUpperCase(), primary, secondary, true);
+  // 5. Huge bold uppercase Navy + Brand-Gradient Headline
+  const headSize = headline.length > 36 ? 62 : 74;
+  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  const headLines = wrapTextLines(ctx, headline, width - 116, 2);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 56, 876, headSize, 6, pal);
 
-  ctx.font = '600 17px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  // 6. Clean slate subtitle
+  ctx.font = '600 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  const subLines = wrapTextLines(ctx, subheadline, width - 116, 2);
+  subLines.forEach((ln, idx) => {
+    ctx.fillText(ln, 56, afterHeadY + 18 + idx * 42);
+  });
+
+  // 7. Glowing Brand-Gradient CTA Pill + Domain beside it (exact Claude HOJA_PORTADAS lockup!)
+  const ctaY = height - 150;
+  const cleanCta = normalizeDisplayBrandCopy(p.cta || '30 DÍAS GRATIS').toUpperCase().slice(0, 26);
+  ctx.font = '800 30px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const btnW = Math.min(560, Math.max(320, ctx.measureText(cleanCta).width + 80));
+  const btnH = 74;
+  ctx.save();
+  ctx.shadowColor = rgba(pal.primary, 0.36);
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 10;
+  drawRoundedRect(ctx, 56, ctaY, btnW, btnH, 37);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 56, ctaY, 56 + btnW, ctaY + btnH, pal.gradStops);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.fillText(cleanCta, 56 + btnW / 2, ctaY + 48, btnW - 36);
+  ctx.textAlign = 'left';
+
+  ctx.font = '800 34px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = pal.darkInk;
+  ctx.fillText(pal.domainLabel, 56 + btnW + 26, ctaY + 49, width - (56 + btnW + 76));
+  ctx.restore();
+
+  ctx.font = '600 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#64748B';
   ctx.textAlign = 'right';
-  ctx.fillText('Imagen ilustrativa · Calidad profesional', width - 58, height - 24);
+  ctx.fillText(`Imagen ilustrativa · ${pal.cleanName}`, width - 56, height - 24);
   ctx.textAlign = 'left';
 }
 
@@ -1434,7 +1698,13 @@ async function renderStyledFlyer4x5(params: FlyerRenderParams): Promise<Blob> {
   });
 }
 
-async function renderReelCover9x16(params: {
+/**
+ * 1080×1920 Reel Cover (Local fallback & instant 0-credit Reel Cover repair in browser):
+ * Exact Claude Thumb.tsx Luminous Pearl-White Standard (HOJA_PORTADAS_R01_R11 & ARIAS_ERP_R01_PORTADA):
+ * REAL video frame or REAL photograph on upper 58% + angled 3D Mobile App screen + floating white logo pill +
+ * luminous pearl-white lower half + badge chip + uppercase navy & brand-gradient headline + glowing CTA pill!
+ */
+export async function renderReelCover9x16(params: {
   brandKit: CreativeBrandKit;
   kicker: string;
   headline: string;
@@ -1455,75 +1725,111 @@ async function renderReelCover9x16(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D unavailable');
 
-  const primary = brandKit.primary_color || '#A71929';
-  const secondary = brandKit.secondary_color || '#24070B';
+  const pal = resolveBrandPalette(brandKit);
+  const cleanHead = normalizeDisplayBrandCopy(headline).toUpperCase();
+  const cleanSub = normalizeDisplayBrandCopy(subheadline);
+  const cleanKicker = normalizeDisplayBrandCopy(kicker || pal.cleanName).toUpperCase().slice(0, 28);
+  const isChurch = isChurchContext(`${pal.cleanName} ${cleanHead} ${cleanSub}`);
 
-  ctx.fillStyle = secondary;
+  // 1. Pearl-white luminous base (#F7F8FC)
+  ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
+
+  // 2. Top 60% REAL photo/video frame fading smoothly into pearl-white
+  const photoH = 1150;
   if (photoImg) {
-    drawCoverPhoto(ctx, photoImg, 0, 0, width, height, 0.5, 0.22);
+    drawCoverPhoto(ctx, photoImg, 0, 0, width, photoH, 0.36, 0.18);
+    const fade = ctx.createLinearGradient(0, 0, 0, photoH);
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.26)');
+    fade.addColorStop(0.28, 'rgba(7, 22, 64, 0)');
+    fade.addColorStop(0.62, rgba(pal.canvasBg, 0.12));
+    fade.addColorStop(0.86, rgba(pal.canvasBg, 0.90));
+    fade.addColorStop(1, pal.canvasBg);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, width, photoH);
   }
-  const vig = ctx.createLinearGradient(0, 0, 0, height);
-  vig.addColorStop(0, 'rgba(12, 10, 14, 0.56)');
-  vig.addColorStop(0.20, 'rgba(12, 10, 14, 0.04)');
-  vig.addColorStop(0.56, 'rgba(12, 10, 14, 0.08)');
-  vig.addColorStop(0.76, 'rgba(12, 6, 10, 0.78)');
-  vig.addColorStop(1, 'rgba(10, 4, 8, 0.96)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, width, height);
 
-  // Clean Agency GlassCards 9:16 Cover — ZERO tablet covering the person's face!
-  drawBrandLockup(ctx, brandKit, logoImg, logoWhiteImg, 68, 92, 'dark_pill', {
+  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+
+  // 3. Crisp floating white Brand Pill
+  drawBrandLockup(ctx, brandKit, logoImg, logoWhiteImg, 60, 96, 'white_pill', {
     canvasW: width,
     canvasH: height,
     logoPosition,
     logoScale,
   });
 
-  // Lower-third kicker pill + bold 2-tone agency headline + subheadline + glowing pill CTA (FB/IG safe zone)
-  const kickerTxt = kicker.toUpperCase().slice(0, 36);
-  ctx.font = '800 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  const kickerPillW = Math.min(width - 136, Math.max(200, ctx.measureText(kickerTxt).width + 52));
-  drawRoundedRect(ctx, 68, 1045, kickerPillW, 46, 23);
-  ctx.fillStyle = primary;
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(kickerTxt, 94, 1075);
-
-  const headSize = headline.length > 42 ? 68 : 78;
-  ctx.font = `900 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const lines = wrapTextLines(ctx, headline, width - 136, 3);
-  let y = 1172;
-  const lineH = Math.round(headSize * 1.12);
-  lines.forEach((ln, idx) => {
-    const isAccent = idx === lines.length - 1 && lines.length > 1;
-    if (isAccent) {
-      const tw = ctx.measureText(ln).width;
-      drawRoundedRect(ctx, 56, y - Math.round(headSize * 0.88), Math.min(width - 112, tw + 34), Math.round(headSize * 1.12), 18);
-      ctx.fillStyle = rgba(primary, 0.92);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#FFFFFF';
-    ctx.shadowColor = 'rgba(0,0,0,0.58)';
-    ctx.shadowBlur = 18;
-    ctx.fillText(ln, isAccent ? 72 : 68, y);
-    ctx.shadowBlur = 0;
-    y += lineH;
+  // 4. Angled 3D Mobile App Mockup on upper-right (exact Claude HOJA_PORTADAS_R01_R11!)
+  drawMobileAppPhoneMockup(ctx, 560, 210, 455, 845, brandKit, 3.8, {
+    topic: `${cleanHead} ${cleanSub}`,
   });
 
-  ctx.font = '600 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.94)';
-  const subLines = wrapTextLines(ctx, subheadline, width - 140, 2);
-  const subStartY = Math.min(1485, Math.max(y + 18, 1410));
-  subLines.forEach((ln, i) => ctx.fillText(ln, 68, subStartY + i * 42));
+  // 5. Floating white chip with gradient shield/heart icon
+  const chipY = 1085;
+  ctx.font = '800 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const chipW = Math.min(620, Math.max(260, ctx.measureText(cleanKicker).width + 114));
+  ctx.save();
+  ctx.shadowColor = rgba(pal.primary, 0.22);
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 10;
+  drawRoundedRect(ctx, 66, chipY, chipW, 74, 37);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = rgba(pal.primary, 0.14);
+  ctx.lineWidth = 2;
+  ctx.stroke();
 
-  drawGlossyPillCta(ctx, 96, 1595, width - 192, 108, cta.toUpperCase(), primary, secondary, true);
+  ctx.beginPath();
+  ctx.arc(108, chipY + 37, 25, 0, Math.PI * 2);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 83, chipY + 12, 133, chipY + 62, pal.gradStops);
+  ctx.fill();
+  drawAgencyIcon(ctx, isChurch ? 'heart' : 'check_shield', 108, chipY + 37, 28, '#FFFFFF');
 
-  ctx.font = '600 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 148, chipY, 148 + chipW - 100, chipY + 74, pal.gradStops);
+  ctx.fillText(cleanKicker, 148, chipY + 48);
+  ctx.restore();
+
+  // 6. Bold uppercase Navy + Gradient Headline (IG/FB 4:5 Safe Zone!)
+  const headSize = cleanHead.length > 34 ? 76 : 94;
+  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  const lines = wrapTextLines(ctx, cleanHead, width - 130, 2);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, lines, 66, 1266, headSize, 10, pal);
+
+  // 7. Clean slate subtitle
+  ctx.font = '600 40px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  const subLines = wrapTextLines(ctx, cleanSub, width - 132, 2);
+  subLines.forEach((ln, i) => ctx.fillText(ln, 66, afterHeadY + 24 + i * 52));
+
+  // 8. Glowing Brand-Gradient CTA Pill + Domain right beside it (exact Claude Thumb!)
+  const ctaY = Math.min(1600, Math.max(afterHeadY + subLines.length * 52 + 46, 1525));
+  const cleanCta = normalizeDisplayBrandCopy(cta || '30 DÍAS GRATIS').toUpperCase().slice(0, 26);
+  ctx.font = '800 35px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const btnW = Math.min(600, Math.max(360, ctx.measureText(cleanCta).width + 92));
+  const btnH = 82;
+
+  ctx.save();
+  ctx.shadowColor = rgba(pal.primary, 0.38);
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 12;
+  drawRoundedRect(ctx, 66, ctaY, btnW, btnH, 41);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 66, ctaY, 66 + btnW, ctaY + btnH, pal.gradStops);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
-  ctx.fillText('Portada 9:16 HD · Imagen ilustrativa', width / 2, 1785);
+  ctx.fillText(cleanCta, 66 + btnW / 2, ctaY + 53, btnW - 40);
   ctx.textAlign = 'left';
+
+  ctx.font = '800 38px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = pal.darkInk;
+  ctx.fillText(pal.domainLabel, 66 + btnW + 28, ctaY + 54, width - (66 + btnW + 90));
+  ctx.restore();
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -1534,11 +1840,68 @@ async function renderReelCover9x16(params: {
   });
 }
 
+export function extractRealVideoFrameDataUrl(mp4Url: string, targetSecond = 2.4): Promise<string | null> {
+  if (!mp4Url || !/^https?:\/\//i.test(mp4Url)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+
+    let settled = false;
+    const finish = (val: string | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore cleanup
+      }
+      resolve(val);
+    };
+
+    const timer = window.setTimeout(() => finish(null), 9000);
+
+    video.onerror = () => finish(null);
+    video.onloadedmetadata = () => {
+      const dur = Number.isFinite(video.duration) && video.duration > 2 ? video.duration : 15;
+      const safeSec = Math.min(Math.max(0.6, dur - 3.6), Math.max(0.6, targetSecond));
+      try {
+        video.currentTime = safeSec;
+      } catch {
+        finish(null);
+      }
+    };
+    video.onseeked = () => {
+      try {
+        const vw = video.videoWidth || 720;
+        const vh = video.videoHeight || 1280;
+        const c = document.createElement('canvas');
+        c.width = vw;
+        c.height = vh;
+        const ctx = c.getContext('2d');
+        if (!ctx) return finish(null);
+        ctx.drawImage(video, 0, 0, vw, vh);
+        const dataUrl = c.toDataURL('image/jpeg', 0.92);
+        finish(dataUrl.length > 5000 ? dataUrl : null);
+      } catch {
+        finish(null);
+      }
+    };
+    video.src = mp4Url;
+  });
+}
+
 export interface RenderedCreativeAsset {
   fileName: string;
   blob: Blob;
   previewDataUrl: string;
   label: string;
+  resolvedPhotoUrl?: string;
 }
 
 export async function renderCreativeAssetsLocally(
@@ -1553,12 +1916,20 @@ export async function renderCreativeAssetsLocally(
     variationSeed?: number;
     logoPosition?: LogoPosition;
     logoScale?: number;
+    ignoreLegacyAiBackground?: boolean;
   },
 ): Promise<RenderedCreativeAsset[]> {
+  const explicitPhoto = options?.customPhotoUrl
+    ? options.customPhotoUrl
+    : options?.ignoreLegacyAiBackground
+      ? null
+      : brief.background_image_url;
+
   const stockUrl = pickCommercialStockPhoto(
-    options?.topic || brief.headline,
-    options?.objective || brief.subheadline,
-    options?.customPhotoUrl || brief.background_image_url,
+    `${brandKit.name || ''} ${options?.topic || brief.headline || ''}`,
+    `${brandKit.tagline || ''} ${options?.objective || brief.subheadline || ''}`,
+    explicitPhoto,
+    options?.variationSeed ?? 0,
   );
 
   const [logoImg, logoWhiteImg, photoImg] = await Promise.all([
@@ -1577,7 +1948,6 @@ export async function renderCreativeAssetsLocally(
   if (format === 'carousel_4_5' && Array.isArray(brief.slides) && brief.slides.length > 0) {
     const assets: RenderedCreativeAsset[] = [];
     const total = brief.slides.length;
-    // Give each carousel slide its own complementary agency style so the deck looks handcrafted!
     const carouselStyles: ConcreteVisualStyle[] = ['cinema_ribbon', 'glass_cards', 'bright_wave', 'editorial_pro'];
     for (let i = 0; i < brief.slides.length; i++) {
       const slide = brief.slides[i];
@@ -1586,6 +1956,16 @@ export async function renderCreativeAssetsLocally(
         options?.visualStyle && options.visualStyle !== 'auto'
           ? options.visualStyle
           : carouselStyles[i % carouselStyles.length];
+      // Rotate real photos per carousel slide unless user uploaded a custom photo
+      const slidePhotoUrl = explicitPhoto
+        ? stockUrl
+        : pickCommercialStockPhoto(
+            `${brandKit.name || ''} ${options?.topic || slide.headline || ''}`,
+            `${brandKit.tagline || ''} ${slide.body || ''}`,
+            null,
+            (options?.variationSeed ?? 0) + i,
+          );
+      const slideImg = slidePhotoUrl === stockUrl ? photoImg : (await loadImgSafe(slidePhotoUrl)) || photoImg;
       const blob = await renderStyledFlyer4x5({
         brandKit,
         kicker: slide.kicker || brandKit.name,
@@ -1593,7 +1973,7 @@ export async function renderCreativeAssetsLocally(
         subheadline: slide.body,
         bullets: [slide.highlight, ...brief.bullets.slice(0, 2)].filter(Boolean),
         cta: isLast ? brief.cta : 'Deslice para ver más',
-        photoImg,
+        photoImg: slideImg,
         logoImg,
         logoWhiteImg,
         slideBadge: `${slide.slide_number} / ${total}`,
@@ -1606,6 +1986,7 @@ export async function renderCreativeAssetsLocally(
         blob,
         previewDataUrl: await toPreview(blob),
         label: `Lámina ${slide.slide_number}/${total}`,
+        resolvedPhotoUrl: slidePhotoUrl,
       });
     }
     return assets;
@@ -1630,6 +2011,7 @@ export async function renderCreativeAssetsLocally(
         blob,
         previewDataUrl: await toPreview(blob),
         label: 'Portada 9:16 HD (1080×1920)',
+        resolvedPhotoUrl: stockUrl,
       },
     ];
   }
@@ -1656,6 +2038,7 @@ export async function renderCreativeAssetsLocally(
       blob,
       previewDataUrl: await toPreview(blob),
       label: 'Flyer 4:5 HD (1080×1350)',
+      resolvedPhotoUrl: stockUrl,
     },
   ];
 }

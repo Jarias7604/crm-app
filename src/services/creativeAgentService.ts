@@ -357,7 +357,7 @@ export const creativeAgentService = {
       objective: params.objective,
       extra_notes: params.extraNotes || '',
       custom_photo_url: params.customPhotoUrl || null,
-      generate_ai_background: params.generateAiBackground !== false,
+      generate_ai_background: params.generateAiBackground === true,
       visual_style: params.visualStyle || 'bright_wave',
       voice_engine: params.voiceEngine || 'edge_tts',
       voice_id: params.voiceId || '',
@@ -394,6 +394,26 @@ export const creativeAgentService = {
       ...(params.headline ? { headline: params.headline } : {}),
       ...(params.subheadline ? { subheadline: params.subheadline } : {}),
       ...(Array.isArray(params.bullets) ? { bullets: params.bullets } : {}),
+    });
+  },
+
+  async regenerateCoverReal(params: {
+    companyId: string;
+    jobId: string;
+    frameSecond?: number;
+    customPhotoUrl?: string | null;
+  }): Promise<{
+    job: CreativeJob;
+    frame_source?: string;
+    frame_second?: number;
+    synced_planning_posts?: number;
+  }> {
+    return invokeCreativeEngine({
+      action: 'regenerate_cover_real',
+      company_id: params.companyId,
+      job_id: params.jobId,
+      ...(typeof params.frameSecond === 'number' ? { frame_second: params.frameSecond } : {}),
+      ...(params.customPhotoUrl ? { custom_photo_url: params.customPhotoUrl } : {}),
     });
   },
 

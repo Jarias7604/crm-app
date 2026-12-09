@@ -498,13 +498,18 @@ export function stripSensitivePii(text: string): { clean: string; redactedCount:
 export function enforceExactBrandSpelling(text: string, brandName?: string | null): string {
   let out = String(text || '');
   if (!out) return out;
-  // Always fix deformed Iclesia casing (e.g. "iClesia" -> "Iclesia", "iClesia.ai" -> "iclesia.ai")
+  // Always fix deformed Iclesia casing (e.g. "iClesia" / "iClesia AI" -> "Iclesia", "iClesia.ai" -> "iclesia.ai")
   out = out.replace(/\biclesia\.ai\b/gi, 'iclesia.ai');
-  out = out.replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, prefix: string, _offset: number) => {
+  out = out.replace(/\biclesia\s+ai\b/gi, 'Iclesia');
+  out = out.replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, prefix: string) => {
     return `${prefix}Iclesia`;
   });
   const cleanBrand = String(brandName || '').replace(/™|®/g, '').trim();
-  if (cleanBrand.length >= 3 && cleanBrand.toLowerCase() !== 'general' && cleanBrand.toLowerCase() !== 'iclesia') {
+  if (
+    cleanBrand.length >= 3 &&
+    cleanBrand.toLowerCase() !== 'general' &&
+    !cleanBrand.toLowerCase().includes('iclesia')
+  ) {
     const escaped = cleanBrand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const rx = new RegExp(`\\b${escaped}\\b`, 'gi');
     out = out.replace(rx, (match) => (match === match.toUpperCase() ? match : cleanBrand));

@@ -18,6 +18,7 @@ import {
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
   detectCreativeOpportunities,
+  enforceExactBrandSpelling,
   evaluateCreativeAgentAccess,
   evaluatePlatformCloudBudget,
   evaluateQuotaStatus,
@@ -27,7 +28,9 @@ import {
   resolveEffectiveJobCredits,
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
+  stripSensitivePii,
   summarizeMetaWinningSignals,
+  truncateWholeWords,
   unwrapCreativeBriefJson,
   type CreativeFormat,
   type CreativePermissionKey,
@@ -999,6 +1002,8 @@ Deno.serve(async (req) => {
     delete_brand_kit: 'creative_agent.admin',
     save_rules: 'creative_agent.admin',
     generate_creative: 'creative_agent.generate',
+    rerender_reel_logo: 'creative_agent.generate',
+    regenerate_cover_real: 'creative_agent.generate',
     update_job_assets: 'creative_agent.generate',
     archive_job: 'creative_agent.admin',
     send_to_planning: 'creative_agent.publish',
@@ -1530,13 +1535,14 @@ Deno.serve(async (req) => {
       }
 
       const explicitCustomPhoto = body.custom_photo_url ? String(body.custom_photo_url).trim() : '';
-      // STRICT ANTI-AI-PLASTIC-FACE GUARDRAIL: Reels 9:16 NEVER generate synthetic AI close-up portraits!
-      // Reels extract a REAL photographic frame directly from the real human HD video clip (Claude src_ic_Thumb.tsx standard).
+      // STRICT ANTI-AI-PLASTIC-FACE STANDARD (v4.2):
+      // Real human photography (16-photo audited bank / user's own photo / real video frame) is ALWAYS the default across ALL formats!
+      // Synthetic AI portraits NEVER run by default (and NEVER on Reels 9:16).
       const shouldGenerateAiPhoto =
         format !== 'brief_copy' &&
         format !== 'reel_9_16' &&
         !explicitCustomPhoto &&
-        body.generate_ai_background !== false;
+        body.generate_ai_background === true;
 
       const requestedVisualStyle =
         typeof body.visual_style === 'string' &&
@@ -1782,9 +1788,6 @@ Deno.serve(async (req) => {
 
   // ── ACTION: rerender_reel_logo (0 extra credits! Adjust logo size/position on any finished Reel) ──
   if (action === 'rerender_reel_logo') {
-    if (!access.isSuperAdmin && !viewer.can_generate) {
-      return json({ ok: false, error: 'Sin permiso creative_agent.generate' }, 403);
-    }
     const jobId = String(body.job_id || '').trim();
     const workerUrl = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
     const workerSecret = Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '';
@@ -1810,7 +1813,7 @@ Deno.serve(async (req) => {
 
     const { data: kitRow } = jobRow.brand_kit_id
       ? await adminClient
-          .from('creative_brand_kits')
+          .from('creative_agent_brand_kits')
           .select('*')
           .eq('id', jobRow.brand_kit_id)
           .eq('company_id', targetCompanyId)
@@ -1827,7 +1830,7 @@ Deno.serve(async (req) => {
     const prevBrief = (jobRow.brief_payload || {}) as Record<string, any>;
     const sanitizeField = (val: unknown, maxLen: number): string | undefined => {
       if (typeof val !== 'string') return undefined;
-      const trimmed = val.replace(/\s+/g, ' ').trim();
+      const trimmed = enforceExactBrandSpelling(val.replace(/\s+/g, ' ').trim(), brandKit.name);
       if (!trimmed) return undefined;
       return truncateWholeWords(stripSensitivePii(trimmed).clean, maxLen);
     };
@@ -1858,10 +1861,14 @@ Deno.serve(async (req) => {
       nextReelScript = { ...nextReelScript, scenes: updatedScenes };
     }
 
+    const legacyBg = String(prevBrief.background_image_url || '');
+    const safePrevBg = legacyBg && !legacyBg.includes('/creative-agent/portraits/') ? legacyBg : null;
     const updatedBrief = {
       ...prevBrief,
       logo_position: logoPos,
       logo_scale: logoScale,
+      background_image_url: safePrevBg,
+      ai_photo_provider: null,
       ...(nextCta ? { cta: nextCta } : {}),
       ...(nextHeadline ? { headline: nextHeadline } : {}),
       ...(nextSubheadline ? { subheadline: nextSubheadline } : {}),
@@ -1873,6 +1880,7 @@ Deno.serve(async (req) => {
       .from('creative_agent_jobs')
       .update({
         status: 'rendering_video',
+        ...(nextHeadline ? { title: nextHeadline } : {}),
         brief_payload: updatedBrief,
         error_message: null,
         updated_at: new Date().toISOString(),
@@ -1926,7 +1934,7 @@ Deno.serve(async (req) => {
             company_id: targetCompanyId,
             topic: jobRow.title || '',
             extra_notes: String(updatedBrief.creative_direction || ''),
-            custom_photo_url: updatedBrief.background_image_url || null,
+            custom_photo_url: safePrevBg,
             video_tags: updatedBrief.video_tags || inferDefaultVideoTags(jobRow.title || '', brandKit.name, brandKit.tagline),
             music_mood: voiceSynth.musicMood,
             reel_style: updatedBrief.reel_style || 'executive_focus_reel',
@@ -1970,7 +1978,172 @@ Deno.serve(async (req) => {
     return json({ ok: true, job: updatedJob });
   }
 
-  // ── ACTION: update_job_assets (persist HD composited PNG/JPG URLs from Studio canvas) ──
+  // ── ACTION: regenerate_cover_real (0 extra credits! Instant ~3s REAL video-frame / REAL-photo cover repair for existing Reels + automatic Social Planning sync!) ──
+  if (action === 'regenerate_cover_real') {
+    const jobId = String(body.job_id || '').trim();
+    const workerUrl = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
+    const workerSecret = Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '';
+    if (!jobId) return json({ ok: false, error: 'Missing job_id' }, 400);
+    if (!workerUrl) return json({ ok: false, error: 'Worker de video no configurado.' }, 400);
+
+    const { data: jobRow, error: jobErr } = await adminClient
+      .from('creative_agent_jobs')
+      .select('*')
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .single();
+
+    if (jobErr || !jobRow) {
+      return json({ ok: false, error: 'Pieza creativa no encontrada en tu empresa.' }, 404);
+    }
+
+    const { data: kitRow } = jobRow.brand_kit_id
+      ? await adminClient
+          .from('creative_agent_brand_kits')
+          .select('*')
+          .eq('id', jobRow.brand_kit_id)
+          .eq('company_id', targetCompanyId)
+          .maybeSingle()
+      : { data: null };
+
+    let brandKit = kitRow;
+    if (!brandKit) {
+      const { data: defKit } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .order('is_default', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      brandKit = defKit || {
+        name: company.name || 'Mi Marca',
+        primary_color: '#2563EB',
+        secondary_color: '#071640',
+        privacy_guard_enabled: true,
+      };
+    }
+
+    const prevOutputs: string[] = Array.isArray(jobRow.output_urls) ? jobRow.output_urls : [];
+    const existingMp4Url = prevOutputs.find((u) => /\.(mp4|mov|webm)(\?|$)/i.test(String(u))) || null;
+    const prevBrief = (jobRow.brief_payload || {}) as Record<string, any>;
+    const cleanTitle = enforceExactBrandSpelling(String(jobRow.title || prevBrief.headline || ''), brandKit.name);
+    const cleanedBrief = {
+      ...prevBrief,
+      headline: enforceExactBrandSpelling(String(prevBrief.headline || cleanTitle), brandKit.name),
+      subheadline: enforceExactBrandSpelling(String(prevBrief.subheadline || ''), brandKit.name),
+      kicker: enforceExactBrandSpelling(String(prevBrief.kicker || brandKit.name), brandKit.name),
+      cta: enforceExactBrandSpelling(String(prevBrief.cta || brandKit.default_cta || 'Solicite una demo'), brandKit.name),
+      ai_photo_provider: null,
+      background_image_url:
+        body.custom_photo_url && !String(body.custom_photo_url).includes('/creative-agent/portraits/')
+          ? String(body.custom_photo_url).trim()
+          : null,
+    };
+
+    const ts = Date.now();
+    const coverPath = `${targetCompanyId}/creative-agent/${jobId}/${ts}_reel_9_16_cover_real.jpg`;
+    const coverSign = await adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath);
+    const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
+    if (!coverSign.data?.signedUrl || !coverPublicUrl) {
+      return json({ ok: false, error: 'No se pudo generar URL firmada para la nueva portada real.' }, 500);
+    }
+
+    const rawFrameSec = Number(body.frame_second);
+    const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-cover-only`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-creative-worker-secret': workerSecret,
+      },
+      body: JSON.stringify({
+        job_id: jobId,
+        company_id: targetCompanyId,
+        topic: cleanTitle,
+        existing_mp4_url: existingMp4Url,
+        frame_second: Number.isFinite(rawFrameSec) ? rawFrameSec : 2.4,
+        custom_photo_url: cleanedBrief.background_image_url || null,
+        logo_position: cleanedBrief.logo_position || null,
+        logo_scale: cleanedBrief.logo_scale || 1,
+        brand_kit: brandKit,
+        brief: cleanedBrief,
+        upload_targets: {
+          cover_signed_url: coverSign.data.signedUrl,
+          cover_public_url: coverPublicUrl,
+        },
+      }),
+    });
+
+    const wJson = await wRes.json().catch(() => ({}));
+    if (!wRes.ok || !wJson?.ok || !wJson?.cover_url) {
+      return json({ ok: false, error: wJson?.error || `Worker HTTP ${wRes.status} al regenerar portada real` }, 500);
+    }
+
+    const newCoverUrl = String(wJson.cover_url);
+    const nextOutputs = existingMp4Url ? [existingMp4Url, newCoverUrl] : [newCoverUrl];
+    const nextBrief = {
+      ...cleanedBrief,
+      real_cover_source: wJson.frame_source || 'reel_video_frame',
+      real_cover_second: typeof wJson.frame_second === 'number' ? wJson.frame_second : null,
+    };
+
+    const { data: updatedJob, error: updErr } = await adminClient
+      .from('creative_agent_jobs')
+      .update({
+        title: cleanTitle || jobRow.title,
+        output_urls: nextOutputs,
+        thumbnail_url: newCoverUrl,
+        brief_payload: nextBrief,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .select('*')
+      .single();
+
+    if (updErr || !updatedJob) {
+      return json({ ok: false, error: updErr?.message || 'No se pudo guardar la nueva portada real.' }, 500);
+    }
+
+    // Automatically sync any linked Social Planning post(s) so Planning ALSO shows the 100% real cover!
+    let syncedPlanning = 0;
+    try {
+      if (jobRow.planning_post_id) {
+        const { error: spErr } = await adminClient
+          .from('social_posts')
+          .update({ thumbnail_url: newCoverUrl })
+          .eq('id', jobRow.planning_post_id)
+          .eq('company_id', targetCompanyId);
+        if (!spErr) syncedPlanning += 1;
+      }
+      if (existingMp4Url) {
+        const { data: matchingPosts } = await adminClient
+          .from('social_posts')
+          .select('id')
+          .eq('company_id', targetCompanyId)
+          .eq('content_url', existingMp4Url);
+        if (Array.isArray(matchingPosts) && matchingPosts.length > 0) {
+          await adminClient
+            .from('social_posts')
+            .update({ thumbnail_url: newCoverUrl })
+            .eq('company_id', targetCompanyId)
+            .eq('content_url', existingMp4Url);
+          syncedPlanning = Math.max(syncedPlanning, matchingPosts.length);
+        }
+      }
+    } catch {
+      // Non-blocking Planning sync
+    }
+
+    return json({
+      ok: true,
+      job: updatedJob,
+      frame_source: wJson.frame_source,
+      frame_second: wJson.frame_second,
+      synced_planning_posts: syncedPlanning,
+    });
+  }
+
+  // ── ACTION: update_job_assets (persist HD composited PNG/JPG URLs from Studio canvas + sync Planning!) ──
   if (action === 'update_job_assets') {
     const jobId = String(body.job_id || '').trim();
     const outputUrls = Array.isArray(body.output_urls)
@@ -1984,30 +2157,43 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: 'Missing job_id or valid HTTPS output_urls' }, 400);
     }
 
+    const { data: existingRow } = await adminClient
+      .from('creative_agent_jobs')
+      .select('id, format, title, output_urls, planning_post_id, brief_payload')
+      .eq('id', jobId)
+      .eq('company_id', targetCompanyId)
+      .maybeSingle();
+
     const updatePatch: Record<string, any> = {
       output_urls: outputUrls,
       thumbnail_url: thumbnailUrl,
       updated_at: new Date().toISOString(),
     };
     if (body.brief_patch && typeof body.brief_patch === 'object') {
-      const { data: existingRow } = await adminClient
-        .from('creative_agent_jobs')
-        .select('brief_payload')
-        .eq('id', jobId)
-        .eq('company_id', targetCompanyId)
-        .maybeSingle();
       const baseBrief = (existingRow?.brief_payload || {}) as Record<string, any>;
       const bp = body.brief_patch as Record<string, any>;
       const cleanPatch: Record<string, any> = {};
-      if (typeof bp.cta === 'string' && bp.cta.trim()) cleanPatch.cta = truncateWholeWords(stripSensitivePii(bp.cta).clean, 40);
-      if (typeof bp.headline === 'string' && bp.headline.trim()) cleanPatch.headline = truncateWholeWords(stripSensitivePii(bp.headline).clean, 54);
-      if (typeof bp.subheadline === 'string' && bp.subheadline.trim()) cleanPatch.subheadline = truncateWholeWords(stripSensitivePii(bp.subheadline).clean, 120);
+      if (typeof bp.cta === 'string' && bp.cta.trim()) cleanPatch.cta = truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(bp.cta)).clean, 40);
+      if (typeof bp.headline === 'string' && bp.headline.trim()) {
+        cleanPatch.headline = truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(bp.headline)).clean, 54);
+        updatePatch.title = cleanPatch.headline;
+      }
+      if (typeof bp.subheadline === 'string' && bp.subheadline.trim()) cleanPatch.subheadline = truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(bp.subheadline)).clean, 120);
       if (Array.isArray(bp.bullets)) {
-        const cleanB = bp.bullets.map((x: any) => truncateWholeWords(stripSensitivePii(String(x || '')).clean, 48)).filter(Boolean).slice(0, 3);
+        const cleanB = bp.bullets.map((x: any) => truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(String(x || ''))).clean, 48)).filter(Boolean).slice(0, 3);
         if (cleanB.length > 0) cleanPatch.bullets = cleanB;
       }
       if (typeof bp.logo_position === 'string') cleanPatch.logo_position = bp.logo_position;
       if (typeof bp.logo_scale === 'number' && Number.isFinite(bp.logo_scale)) cleanPatch.logo_scale = Math.max(0.75, Math.min(1.8, bp.logo_scale));
+      if (typeof bp.visual_style === 'string' && ['cinema_ribbon', 'bright_wave', 'glass_cards', 'editorial_pro'].includes(bp.visual_style)) {
+        cleanPatch.visual_style = bp.visual_style;
+      }
+      if (bp.background_image_url === null || typeof bp.background_image_url === 'string') {
+        cleanPatch.background_image_url = bp.background_image_url;
+      }
+      if (bp.ai_photo_provider === null) {
+        cleanPatch.ai_photo_provider = null;
+      }
       updatePatch.brief_payload = { ...baseBrief, ...cleanPatch };
     }
 
@@ -2020,6 +2206,32 @@ Deno.serve(async (req) => {
       .single();
 
     if (error) return json({ ok: false, error: error.message }, 400);
+
+    // Sync linked Social Planning post if this Flyer/Carousel/Reel was already scheduled in Planning
+    try {
+      const prevPrimaryUrl = Array.isArray(existingRow?.output_urls) ? existingRow.output_urls[0] : null;
+      const isVideoJob = existingRow?.format === 'reel_9_16' || /\.(mp4|mov|webm)(\?|$)/i.test(outputUrls[0]);
+      const spPatch = isVideoJob
+        ? { thumbnail_url: thumbnailUrl }
+        : { content_url: outputUrls[0], thumbnail_url: thumbnailUrl || outputUrls[0] };
+
+      if (existingRow?.planning_post_id) {
+        await adminClient
+          .from('social_posts')
+          .update(spPatch)
+          .eq('id', existingRow.planning_post_id)
+          .eq('company_id', targetCompanyId);
+      } else if (prevPrimaryUrl) {
+        await adminClient
+          .from('social_posts')
+          .update(spPatch)
+          .eq('company_id', targetCompanyId)
+          .eq('content_url', prevPrimaryUrl);
+      }
+    } catch {
+      // Non-blocking Planning sync
+    }
+
     return json({ ok: true, job: data });
   }
 

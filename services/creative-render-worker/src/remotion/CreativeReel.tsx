@@ -2513,11 +2513,195 @@ const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: bo
 };
 
 /**
- * Claude Golden Luminous Cover (src_ic_Thumb.tsx standard — matching ICLESIA_R05_PORTADA & ARIAS_ERP_R01_PORTADA):
- * REAL photographic frame extracted from the Reel video (top 58%, ZERO synthetic AI faces!) fading smoothly into
- * a luminous pearl-white lower half (#F7F8FC) with brand bokeh halos, white pill logo, white chip + vector icon,
+ * Claude Golden Luminous Cover v4.2 (src_ic_Thumb.tsx standard — matching HOJA_PORTADAS_R01_R11 & ARIAS_ERP_R01_PORTADA):
+ * REAL photographic frame extracted directly from the Reel video (top 60%, ZERO synthetic AI faces!) +
+ * crisp angled 3D Mobile App / Product Screen mockup floating on upper-right +
+ * luminous pearl-white lower half (#F7F8FC) with brand bokeh halos, white pill logo, white chip + vector icon,
  * bold deep-navy headline with vibrant gradient focal line, clean slate subtitle, and glowing gradient CTA pill!
  */
+const CoverPhoneMockup: React.FC<{
+  brand: ReelBrandKitProps;
+  grad: string;
+  primary: string;
+  contextText: string;
+}> = ({ brand, grad, primary, contextText }) => {
+  const hay = `${brand.name || ''} ${brand.tagline || ''} ${contextText}`.toLowerCase();
+  const isChurch = /\b(iglesia|iclesia|church|pastor|ministerio|culto|diezmo|ofrenda|congregacion|parroquia|eclesiastica)\b/.test(hay);
+  const isHealth = /\b(clinic|medic|doctor|dental|dentist|farmacia|salud|paciente)\b/.test(hay);
+  const cleanName = String(brand.name || 'Arias CRM')
+    .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
+    .replace(/\biclesia\b/gi, 'Iclesia');
+  const displayBrand = cleanName.toLowerCase() === 'general' ? 'Arias CRM' : cleanName;
+
+  const tiles = isChurch
+    ? [
+        { title: 'Radar Pastoral', val: 'Al día' },
+        { title: 'Niños Seguro', val: 'QR / NFC' },
+        { title: 'Visitantes', val: '18 nuevos' },
+        { title: 'Ofrendas', val: 'Reportes' },
+      ]
+    : isHealth
+      ? [
+          { title: 'Citas hoy', val: '98.5%' },
+          { title: 'Pacientes', val: 'Al día' },
+          { title: 'Recordatorios', val: 'Auto' },
+          { title: 'Reportes', val: 'En vivo' },
+        ]
+      : [
+          { title: 'Ventas POS', val: '$12.4k' },
+          { title: 'Inventario', val: '99.4%' },
+          { title: 'Facturas DTE', val: 'Sellado ✓' },
+          { title: 'Reportes', val: 'En vivo' },
+        ];
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        right: 46,
+        top: 196,
+        width: 430,
+        height: 825,
+        borderRadius: 64,
+        background: '#0B1020',
+        padding: 13,
+        transform: 'rotate(3.6deg)',
+        boxShadow: '0 40px 90px rgba(7,22,64,0.40), 0 0 0 3px rgba(255,255,255,0.65)',
+      }}
+    >
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          borderRadius: 52,
+          overflow: 'hidden',
+          background: '#FFFFFF',
+          display: 'flex',
+          flexDirection: 'column',
+          fontFamily: FONT,
+        }}
+      >
+        {/* Top bar + Dynamic Island */}
+        <div
+          style={{
+            background: '#F8FAFC',
+            padding: '16px 24px 18px',
+            borderBottom: '1px solid #E2E8F0',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ width: 96, height: 20, borderRadius: 10, background: '#0B1020', margin: '0 auto' }} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: 22, fontWeight: 800, color: '#071640', lineHeight: 1.1 }}>{displayBrand}</div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#64748B', marginTop: 2 }}>
+                {isChurch ? 'Gestión ministerial en vivo' : isHealth ? 'Agenda clínica en vivo' : 'Control comercial en vivo'}
+              </div>
+            </div>
+            <div
+              style={{
+                background: '#DCFCE7',
+                color: '#15803D',
+                padding: '6px 14px',
+                borderRadius: 999,
+                fontSize: 13,
+                fontWeight: 800,
+              }}
+            >
+              ACTIVO
+            </div>
+          </div>
+        </div>
+
+        {/* Hero KPI Gradient Card */}
+        <div style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 18, flex: 1 }}>
+          <div
+            style={{
+              borderRadius: 24,
+              background: grad,
+              padding: '22px 24px',
+              color: '#FFFFFF',
+              boxShadow: `0 14px 30px ${primary}44`,
+            }}
+          >
+            <div style={{ fontSize: 15, fontWeight: 700, opacity: 0.9 }}>
+              {isChurch ? 'Asistencia & Cuidado' : 'Indicador en Vivo'}
+            </div>
+            <div style={{ fontSize: 46, fontWeight: 800, lineHeight: 1.08, marginTop: 6 }}>
+              {isChurch ? '96.4%' : '+34%'}
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 600, opacity: 0.94, marginTop: 4 }}>
+              {isChurch ? 'Familias conectadas cada domingo' : 'Crecimiento mensual verificado'}
+            </div>
+          </div>
+
+          {/* 2x2 Feature Cards Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            {tiles.map((tl, idx) => (
+              <div
+                key={idx}
+                style={{
+                  background: '#F8FAFC',
+                  borderRadius: 20,
+                  padding: '16px 16px',
+                  border: '1.5px solid #E2E8F0',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    background: `${primary}1F`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <div style={{ width: 12, height: 12, borderRadius: 6, background: primary }} />
+                </div>
+                <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A', lineHeight: 1.15 }}>{tl.title}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: primary }}>{tl.val}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Clean Growth Bars Card */}
+          <div
+            style={{
+              flex: 1,
+              background: '#F8FAFC',
+              borderRadius: 20,
+              border: '1.5px solid #E2E8F0',
+              padding: '16px 18px',
+              display: 'flex',
+              alignItems: 'flex-end',
+              gap: 14,
+            }}
+          >
+            {[0.4, 0.56, 0.48, 0.72, 0.85, 0.96].map((hRatio, idx) => (
+              <div
+                key={idx}
+                style={{
+                  flex: 1,
+                  height: `${Math.round(hRatio * 100)}%`,
+                  borderRadius: '8px 8px 3px 3px',
+                  background: idx >= 4 ? grad : `${primary}44`,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   brand,
   kicker,
@@ -2529,13 +2713,23 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   logoPosition,
   logoScale,
 }) => {
+  const fixBrand = (s: string) =>
+    String(s || '')
+      .replace(/\biclesia\.ai\b/gi, 'iclesia.ai')
+      .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
+      .replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, p: string) => `${p}Iclesia`);
+
   const primary = brand.primary_color || '#2563EB';
   const secondary = brand.secondary_color || '#071640';
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
-  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  const rawName = fixBrand(brand.name || 'Arias CRM');
+  const cleanName = rawName.toLowerCase() === 'general' ? 'Arias CRM' : rawName;
   const heroPhoto = photoDataUrls[0] || '';
-  const line1 = String(hookOverlay[0] || headline.slice(0, 26)).trim();
-  const line2 = String(hookOverlay[1] || '').trim();
+  const line1 = fixBrand(String(hookOverlay[0] || headline.slice(0, 26)).trim());
+  const line2 = fixBrand(String(hookOverlay[1] || '').trim());
+  const cleanKicker = fixBrand(kicker || cleanName).slice(0, 28);
+  const cleanSub = fixBrand(subheadline || '');
+  const cleanCta = fixBrand(cta || '30 DÍAS GRATIS').slice(0, 26);
   const maxLen = Math.max(line1.length, line2.length, 10);
   const titleSize = Math.min(104, Math.max(66, Math.floor(940 / (maxLen * 0.62))));
 
@@ -2550,7 +2744,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              objectPosition: '50% 18%',
+              objectPosition: '36% 18%',
               filter: 'brightness(1.06) contrast(1.04) saturate(1.08)',
             }}
           />
@@ -2591,7 +2785,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         }}
       />
 
-      {/* 3. Subtle brand corner swoosh + crisp floating white BrandPill */}
+      {/* 3. Subtle brand corner swoosh + crisp floating white BrandPill + Claude 3D Angled Product Screen */}
       <BrandRibbonSvg primary={primary} secondary={secondary} />
       <BrandPill
         brand={brand}
@@ -2601,6 +2795,12 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         defaultPosition="top-left"
         mode="pill"
       />
+      <CoverPhoneMockup
+        brand={brand}
+        grad={grad}
+        primary={primary}
+        contextText={`${cleanKicker} ${line1} ${line2} ${cleanSub}`}
+      />
 
       {/* 4. Clean Pearl-White Lower Editorial Lockup (IG/FB 4:5 Safe Zone!) */}
       <div
@@ -2608,7 +2808,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
           position: 'absolute',
           left: 66,
           right: 60,
-          top: 1055,
+          top: 1068,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'flex-start',
@@ -2653,7 +2853,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
               textTransform: 'uppercase',
             }}
           >
-            {kicker.slice(0, 28)}
+            {cleanKicker}
           </GradText>
         </div>
 
@@ -2689,9 +2889,9 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         </div>
 
         {/* Clean Slate Subheadline */}
-        {subheadline && (
+        {cleanSub && (
           <div style={{ fontSize: 38, fontWeight: 600, color: '#475569', lineHeight: 1.26, maxWidth: 920 }}>
-            {truncateWords(subheadline, 95)}
+            {truncateWords(cleanSub, 95)}
           </div>
         )}
 
@@ -2710,7 +2910,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
               boxShadow: `0 16px 38px ${primary}55`,
             }}
           >
-            {cta.slice(0, 26)}
+            {cleanCta}
           </div>
           <div style={{ fontSize: 36, fontWeight: 800, color: '#071640', letterSpacing: -0.5 }}>
             {cleanName.toLowerCase().includes('iclesia') ? 'iclesia.ai' : cleanName}

@@ -277,17 +277,26 @@ test('10. Generic "General" workspace name is sanitized out of briefs and hashta
   assert.equal(brief.hashtags.some((h) => h.toLowerCase() === '#general'), false);
 });
 
-test('11. Curated commercial stock bank maps industry topics to local zero-CORS HD photos', async () => {
+test('11. Curated commercial stock bank maps industry topics to local zero-CORS 100% REAL photos (business + church)', async () => {
   const { pickCommercialStockPhoto, CURATED_STOCK_BANK } = await loadTsModule(
     'src/components/creative-agent/creativeCompositor.ts',
   );
-  assert.equal(CURATED_STOCK_BANK.length, 8);
+  assert.equal(CURATED_STOCK_BANK.length, 16);
   assert.equal(pickCommercialStockPhoto('Facturación electrónica DTE ante Hacienda'), '/creative-stock/accounting.jpg');
   assert.equal(pickCommercialStockPhoto('Punto de venta ágil en tienda'), '/creative-stock/pos_retail.jpg');
   assert.equal(pickCommercialStockPhoto('Control de inventario en ferretería y bodega'), '/creative-stock/warehouse.jpg');
   assert.equal(pickCommercialStockPhoto('Restaurante y café sin caos en mesas'), '/creative-stock/restaurant.jpg');
   assert.equal(pickCommercialStockPhoto('Farmacia con control de lotes'), '/creative-stock/pharmacy.jpg');
   assert.equal(pickCommercialStockPhoto('Tema cualquiera', '', 'https://cdn.example.com/custom.jpg'), 'https://cdn.example.com/custom.jpg');
+
+  // Church / Iclesia topics map strictly to real church photography and rotate cleanly across seeds
+  const ch0 = pickCommercialStockPhoto('Transforme su iglesia con Iclesia', '', null, 0);
+  const ch1 = pickCommercialStockPhoto('Transforme su iglesia con Iclesia', '', null, 1);
+  const ch2 = pickCommercialStockPhoto('Transforme su iglesia con Iclesia', '', null, 2);
+  assert.equal(ch0.includes('/creative-stock/church_'), true);
+  assert.equal(ch1.includes('/creative-stock/church_'), true);
+  assert.notEqual(ch0, ch1);
+  assert.notEqual(ch1, ch2);
 
   // Verify every stock file actually exists in public/creative-stock/
   for (const item of CURATED_STOCK_BANK) {
@@ -319,7 +328,7 @@ test('12. Phase-2 Cloud Run Remotion Worker is isolated, authenticated with timi
   assert.equal(serverSrc.includes('webhook_render_complete'), true, 'Worker must notify creative-agent-engine callback');
 
   const stockFiles = fs.readdirSync(path.join(workerDir, 'assets/stock')).filter((f) => f.endsWith('.jpg'));
-  assert.equal(stockFiles.length, 8, 'Worker must bundle all 8 curated commercial photos');
+  assert.equal(stockFiles.length, 16, 'Worker must bundle all 16 curated 100% real commercial & church photos');
 });
 
 test('13. Dynamic Super-Admin Cloud Budget Guard enforces $5/$10/$20 hard stop, 80% warning, and instant cap raise unlock', async () => {
@@ -1006,8 +1015,49 @@ test('28. Studio Agency v4.1 Anti-AI-Plastic-Cover & Exact Brand Spelling Lock: 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(srvSrc.includes('8900-720.mp4'), false, 'Street coffee-cups clip 8900 must be purged from church catalog');
   assert.equal(srvSrc.includes('cover_real_frame.jpg'), true, 'Worker must extract a REAL video frame from scene_0.mp4 for CreativeReelCover916');
-  assert.equal(srvSrc.includes("version: '4.1.0'"), true, 'Worker /health must report v4.1.0');
+  assert.equal(/version:\s*'4\.[1-9]\.\d+'/.test(srvSrc), true, 'Worker /health must report v4.1+');
 
   const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
   assert.equal(uiSrc.includes('Cero caras IA'), true, 'Reel studio UI must clearly show Zero-AI-Faces real video cover mode');
+});
+
+test('29. Studio Agency v4.2 Zero-AI-Plastic-Faces Across ALL Formats (Flyers + Carousels + Reels), 16 Real Photos, Claude 3D Phone Covers, Fast 0-Credit Cover Repair & Planning Sync', async () => {
+  const { enforceExactBrandSpelling } = await helpersPromise;
+
+  // Brand spelling cleans "iClesia AI" -> "Iclesia" even when brandName itself was "iClesia AI"
+  assert.equal(
+    enforceExactBrandSpelling('Transforme su iglesia con iClesia AI hoy', 'iClesia AI'),
+    'Transforme su iglesia con Iclesia hoy',
+  );
+
+  // Engine defaults generate_ai_background to OFF (only explicit === true) and exposes regenerate_cover_real + rerender_reel_logo in RBAC map
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes('body.generate_ai_background === true'), true, 'Flyers/Carousels must NEVER generate synthetic AI portraits by default');
+  assert.equal(engineSrc.includes("regenerate_cover_real: 'creative_agent.generate'"), true, 'regenerate_cover_real must be registered in ACTION_PERMISSION_MAP');
+  assert.equal(engineSrc.includes("rerender_reel_logo: 'creative_agent.generate'"), true, 'rerender_reel_logo must be registered in ACTION_PERMISSION_MAP');
+  assert.equal(engineSrc.includes("action === 'regenerate_cover_real'"), true, 'Engine must implement 0-credit regenerate_cover_real');
+  assert.equal(engineSrc.includes("from('creative_brand_kits')"), false, 'Stale table typo creative_brand_kits must remain permanently fixed');
+  assert.equal(engineSrc.includes('/render-cover-only'), true, 'Engine must call Worker /render-cover-only for ~3s real cover repair');
+
+  // Worker exposes /render-cover-only, extracts frames from existing MP4, bundles CoverPhoneMockup, and prepends luminous cover xfade
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes("'/render-cover-only'"), true, 'Worker must expose fast /render-cover-only endpoint');
+  assert.equal(srvSrc.includes('extractRealFrameFromMp4Url'), true, 'Worker must extract real photographic frames from existing Reel MP4s');
+  assert.equal(srvSrc.includes('xfade=transition=fade:duration=0.3:offset=0.9'), true, 'New Reels must prepend luminous real cover intro (0.9s + 0.3s fade)');
+  assert.equal(srvSrc.includes("version: '4.2.0'"), true, 'Worker /health must report v4.2.0');
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('CoverPhoneMockup'), true, 'CreativeReelCover916 must include Claude angled 3D mobile app screen mockup');
+
+  // UI defaults to 100% real photography and offers 0-credit batch & per-item real cover repair
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('btn-batch-repair-real-covers'), true, 'Library must offer 1-click batch repair with real photos (0 cr.)');
+  assert.equal(uiSrc.includes('btn-repair-cover-studio'), true, 'Studio must offer 0-credit real cover / photo picker');
+  assert.equal(uiSrc.includes('inline-real-cover-picker'), true, 'Studio must expose video-frame second selector & real photo picker');
+  assert.equal(uiSrc.includes('generateAiBackground: false'), true, 'Studio must send generateAiBackground: false by default');
+
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+  assert.equal(compSrc.includes('drawMobileAppPhoneMockup'), true, 'Compositor must render Claude 3D mobile app mockup on luminous covers');
+  assert.equal(compSrc.includes('drawCleanFooterBar'), true, 'Compositor must render Claude clean white CTA footer bar');
+  assert.equal(compSrc.includes('#0F1420'), false, 'Old dark black editorial background must stay permanently replaced by luminous pearl canvas');
 });
