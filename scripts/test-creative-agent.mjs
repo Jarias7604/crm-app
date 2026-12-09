@@ -913,3 +913,29 @@ test('25. Studio Agency v3.2 UI wiring connects Creative Agent handoff, Meta Lib
   assert.equal(agentSrc.includes('btn-send-creative-to-meta'), true, 'Creative Agent must hand off selected asset to Meta Ads');
   assert.equal(agentSrc.includes('from_creative='), true, 'Creative Agent must pass from_creative query handoff');
 });
+
+test('26. Studio Agency v3.3 Face-Safe Split Stage, Zero-Excel Hispanic catalog, SaaS prompt ? guides & 0-credit CTA/text editor', () => {
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('videoWindowHeight'), true, 'ExecutiveTabletReel916 must use Face-Safe Split-Screen stage so graphics NEVER overlap faces');
+  assert.equal(reelSrc.includes("objectPosition: '50% 18%'"), true, 'MovingVideoShot must anchor crop on faces (50% 18%)');
+  assert.equal(reelSrc.includes('truncateWords('), true, 'Closing trust badges must truncate on whole words (no sliced trailing letters)');
+  assert.equal(reelSrc.includes('isMarketingCrm'), true, 'AnimatedTablet3D must include dedicated Meta Ads + WhatsApp IA + CAPI dashboard variant');
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('308-720.mp4'), false, 'Excel spreadsheet clip 308 must remain permanently purged');
+  assert.equal(srvSrc.includes('14669-720.mp4'), true, 'Audited sunlit Hispanic smartphone/WhatsApp clip 14669 must be in catalog');
+  assert.equal(srvSrc.includes('8813-720.mp4'), true, 'Audited sunlit Hispanic marketing agency clip 8813 must be in catalog');
+  assert.equal(srvSrc.includes('avoidPaperCalc'), true, 'Clip matcher must respect negative creativeDirection (e.g. Sin Excel ni hojas)');
+  assert.equal(srvSrc.includes('face_safe_split_engine: true'), true, 'Worker /health must advertise v3.3 face_safe_split_engine');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('¿Debo escribir un prompt o una frase?'), true, 'Topic field must include plain-Spanish ? prompt guide');
+  assert.equal(uiSrc.includes('Dirección creativa / Qué evitar'), true, 'Form must expose SaaS Creative Direction / negative rules field');
+  assert.equal(uiSrc.includes('Sin Excel ni hojas'), true, 'Form must provide 1-tap creative direction chips');
+  assert.equal(uiSrc.includes('inline-logo-text-editor'), true, 'Studio must provide 0-credit inline Logo + CTA/Text editor');
+  assert.equal(uiSrc.includes('Ajustar logo y textos'), true, 'Button must clearly expose Logo + Texts 0-credit editor');
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes('nextReelScript'), true, 'rerender_reel_logo must sync closing narration when user edits CTA (0 cr.)');
+  assert.equal(engineSrc.includes('brief_patch'), true, 'update_job_assets must persist 0-credit CTA/text patches for Flyers/Carousels');
+});

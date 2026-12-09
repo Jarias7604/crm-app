@@ -50,6 +50,7 @@ SPOKEN_MAP = [
     (re.compile(r"\bPOS\b"), "punto de venta"),
     (re.compile(r"\bSaaS\b", re.I), "sas"),
     (re.compile(r"\bIA\b"), "inteligencia artificial"),
+    (re.compile(r"\b24\s*/\s*7\b"), "veinticuatro siete"),
 ]
 
 

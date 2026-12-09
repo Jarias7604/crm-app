@@ -379,6 +379,10 @@ export const creativeAgentService = {
     jobId: string;
     logoPosition: LogoPosition;
     logoScale: number;
+    cta?: string;
+    headline?: string;
+    subheadline?: string;
+    bullets?: string[];
   }): Promise<{ job: CreativeJob }> {
     return invokeCreativeEngine({
       action: 'rerender_reel_logo',
@@ -386,6 +390,10 @@ export const creativeAgentService = {
       job_id: params.jobId,
       logo_position: params.logoPosition,
       logo_scale: params.logoScale,
+      ...(params.cta ? { cta: params.cta } : {}),
+      ...(params.headline ? { headline: params.headline } : {}),
+      ...(params.subheadline ? { subheadline: params.subheadline } : {}),
+      ...(Array.isArray(params.bullets) ? { bullets: params.bullets } : {}),
     });
   },
 
@@ -423,13 +431,20 @@ export const creativeAgentService = {
     throw new Error('No se pudo subir la imagen a Storage.');
   },
 
-  async updateJobAssets(companyId: string, jobId: string, outputUrls: string[], thumbnailUrl?: string): Promise<{ job: CreativeJob }> {
+  async updateJobAssets(
+    companyId: string,
+    jobId: string,
+    outputUrls: string[],
+    thumbnailUrl?: string,
+    briefPatch?: Partial<CreativeBriefPayload>,
+  ): Promise<{ job: CreativeJob }> {
     return invokeCreativeEngine({
       action: 'update_job_assets',
       company_id: companyId,
       job_id: jobId,
       output_urls: outputUrls,
       thumbnail_url: thumbnailUrl || outputUrls[0],
+      ...(briefPatch ? { brief_patch: briefPatch } : {}),
     });
   },
 

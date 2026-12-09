@@ -548,7 +548,7 @@ export function sanitizeAndScoreCreativeBrief(
     raw.kicker && raw.kicker.trim().toLowerCase() !== 'general' ? raw.kicker : cleanBrandName.toUpperCase(),
     44,
   );
-  const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite su demostración', 42);
+  const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite una demo', 42);
   const bullets = (Array.isArray(raw.bullets) ? raw.bullets : [])
     .map((b) => cleanStr(String(b), 52))
     .filter(Boolean)
@@ -700,7 +700,7 @@ export function buildFallbackCreativeBrief(
   const rawBrand = String(brandKit.name || '').trim();
   const brand = !rawBrand || rawBrand.toLowerCase() === 'general' ? 'Arias CRM' : rawBrand;
   const cleanTopic = String(topic || 'Tome el control de su negocio').trim();
-  const cta = brandKit.default_cta || 'Solicite su demostración';
+  const cta = brandKit.default_cta || 'Solicite una demo';
   const addr = brandKit.audience_address || 'usted';
   const pronoun = addr === 'tu' ? 'tu empresa' : addr === 'vos' ? 'tu negocio' : 'su empresa';
 

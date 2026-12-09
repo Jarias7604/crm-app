@@ -136,6 +136,10 @@ export default function CreativeAgent() {
   const [logoEditorOpen, setLogoEditorOpen] = useState(false);
   const [logoPosDraft, setLogoPosDraft] = useState<LogoPosition>('top-left');
   const [logoScaleDraft, setLogoScaleDraft] = useState<number>(1);
+  const [ctaDraft, setCtaDraft] = useState<string>('');
+  const [headlineDraft, setHeadlineDraft] = useState<string>('');
+  const [subheadlineDraft, setSubheadlineDraft] = useState<string>('');
+  const [bulletsDraft, setBulletsDraft] = useState<string[]>(['', '', '']);
   const [applyingLogo, setApplyingLogo] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
@@ -362,20 +366,38 @@ export default function CreativeAgent() {
 
     setApplyingLogo(true);
     try {
+      const cleanCta = ctaDraft.trim() || undefined;
+      const cleanHeadline = headlineDraft.trim() || undefined;
+      const cleanSubheadline = subheadlineDraft.trim() || undefined;
+      const cleanBullets = bulletsDraft.map((b) => b.trim()).filter(Boolean).slice(0, 3);
+
       if (selectedJob.format === 'reel_9_16') {
         const res = await creativeAgentService.rerenderReelLogo({
           companyId: overview.company.id,
           jobId: selectedJob.id,
           logoPosition: logoPosDraft,
           logoScale: logoScaleDraft,
+          ...(cleanCta ? { cta: cleanCta } : {}),
+          ...(cleanHeadline ? { headline: cleanHeadline } : {}),
+          ...(cleanSubheadline ? { subheadline: cleanSubheadline } : {}),
+          ...(cleanBullets.length > 0 ? { bullets: cleanBullets } : {}),
         });
         setSelectedJob(res.job);
         setLogoEditorOpen(false);
-        toast.success('Ajustando logo en tu Reel (0 cr. extra)… se actualizará en ~45–60 s.');
+        toast.success('Actualizando logo y textos en tu Reel (0 cr. extra)… listo en ~45–60 s.');
       } else {
+        const patchedBrief = {
+          ...selectedJob.brief_payload,
+          ...(cleanCta ? { cta: cleanCta } : {}),
+          ...(cleanHeadline ? { headline: cleanHeadline } : {}),
+          ...(cleanSubheadline ? { subheadline: cleanSubheadline } : {}),
+          ...(cleanBullets.length > 0 ? { bullets: cleanBullets } : {}),
+          logo_position: logoPosDraft,
+          logo_scale: logoScaleDraft,
+        };
         const rendered = await renderCreativeAssetsLocally(
           selectedJob.format,
-          selectedJob.brief_payload,
+          patchedBrief,
           kit,
           {
             topic: selectedJob.title,
@@ -403,14 +425,22 @@ export default function CreativeAgent() {
             selectedJob.id,
             uploadedUrls,
             uploadedUrls[0],
+            {
+              cta: patchedBrief.cta,
+              headline: patchedBrief.headline,
+              subheadline: patchedBrief.subheadline,
+              bullets: patchedBrief.bullets,
+              logo_position: logoPosDraft,
+              logo_scale: logoScaleDraft,
+            },
           );
           setSelectedJob(upd.job);
         }
         setLogoEditorOpen(false);
-        toast.success('Logo actualizado al instante (0 cr. extra)');
+        toast.success('Logo y textos actualizados al instante (0 cr. extra)');
       }
     } catch (e: any) {
-      toast.error(e?.message || 'No se pudo aplicar el ajuste del logo');
+      toast.error(e?.message || 'No se pudo aplicar los cambios');
     } finally {
       setApplyingLogo(false);
     }
@@ -1037,7 +1067,14 @@ export default function CreativeAgent() {
               {/* Topic & Product chips */}
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
+                  <div className="inline-flex items-center gap-1.5">
+                    <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
+                    <SecurityHelpTip
+                      align="left"
+                      title="¿Debo escribir un prompt o una frase?"
+                      text="No necesitas escribir un prompt técnico: explica en 1 a 3 líneas el dolor de tu cliente + tu oferta o beneficio (ej. 'Ahorre hasta 60% en Meta Ads conectando WhatsApp IA, Planning y CAPI'). La IA crea automáticamente el titular, el guión escena por escena, los clips hispanos y el copy listo para Meta Ads."
+                    />
+                  </div>
                   {products.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {products.slice(0, 5).map((prod) => (
@@ -1058,7 +1095,7 @@ export default function CreativeAgent() {
                   required
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
-                  placeholder="Ej. Punto de venta ágil conectado a inventario y facturación DTE ante Hacienda"
+                  placeholder="Escribe el dolor del cliente + tu oferta en 1–3 líneas (ej. Deje de perder ventas y ahorre en Meta Ads con WhatsApp IA y CAPI automático)"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
                 />
               </div>
@@ -1073,14 +1110,51 @@ export default function CreativeAgent() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">Notas extra (opcional)</label>
+                  <div className="flex items-center gap-1 mb-1">
+                    <label className="block text-[10.5px] font-semibold text-slate-600">
+                      Dirección creativa / Qué evitar
+                    </label>
+                    <SecurityHelpTip
+                      align="right"
+                      title="Instrucciones visuales para la IA"
+                      text="Indica qué sí quieres y qué evitar (ej. 'Sin Excel ni calculadoras, solo empresarios hispanos en tiendas o reuniones modernas, tono ejecutivo'). También puedes tocar los accesos rápidos de abajo."
+                    />
+                  </div>
                   <input
                     value={extraNotes}
                     onChange={(e) => setExtraNotes(e.target.value)}
-                    placeholder="Ej. Enfoque a ferreterías o cafés"
+                    placeholder="Ej. Sin Excel, solo personas hispanas, enfoque en ahorro"
                     className="w-full h-8 px-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
                   />
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 -mt-1">
+                {[
+                  'Solo personas hispanas',
+                  'Sin Excel ni hojas',
+                  'Enfoque WhatsApp y Meta Ads',
+                  'Tono ejecutivo directo',
+                ].map((chip) => {
+                  const alreadyIn = extraNotes.toLowerCase().includes(chip.toLowerCase());
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => {
+                        if (alreadyIn) return;
+                        setExtraNotes((prev) => (prev.trim() ? `${prev.trim()}. ${chip}` : chip));
+                      }}
+                      className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition ${
+                        alreadyIn
+                          ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
+                          : 'border-slate-200 bg-white hover:border-[#0176D3] text-slate-500'
+                      }`}
+                    >
+                      {alreadyIn ? '✓ ' : '+ '}
+                      {chip}
+                    </button>
+                  );
+                })}
               </div>
 
               {format !== 'brief_copy' && (
@@ -1505,6 +1579,13 @@ export default function CreativeAgent() {
                           onClick={() => {
                             setLogoPosDraft(selectedJob.brief_payload?.logo_position || 'top-left');
                             setLogoScaleDraft(selectedJob.brief_payload?.logo_scale || 1);
+                            setCtaDraft(selectedJob.brief_payload?.cta || activeBrandKit?.default_cta || 'Solicite una demo');
+                            setHeadlineDraft(selectedJob.brief_payload?.headline || selectedJob.title || '');
+                            setSubheadlineDraft(selectedJob.brief_payload?.subheadline || '');
+                            const bList = Array.isArray(selectedJob.brief_payload?.bullets)
+                              ? selectedJob.brief_payload.bullets
+                              : [];
+                            setBulletsDraft([bList[0] || '', bList[1] || '', bList[2] || '']);
                             setLogoEditorOpen((v) => !v);
                           }}
                           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
@@ -1513,7 +1594,7 @@ export default function CreativeAgent() {
                               : 'border-slate-200 bg-white hover:border-[#0176D3] text-slate-700'
                           }`}
                         >
-                          <Palette className="w-3.5 h-3.5" /> Ajustar logo
+                          <Palette className="w-3.5 h-3.5" /> Ajustar logo y textos
                         </button>
                       )}
                       {activePreviewUrl && (
@@ -1566,12 +1647,15 @@ export default function CreativeAgent() {
                     </div>
                   </div>
 
-                  {/* Safe Inline Logo Position & Size Editor (0 extra credits!) */}
+                  {/* Safe Inline Logo + Texts/CTA Editor (0 extra credits!) */}
                   {logoEditorOpen && selectedJob.format !== 'brief_copy' && (
-                    <div className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] p-3 space-y-2.5">
+                    <div
+                      data-testid="inline-logo-text-editor"
+                      className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] p-3.5 space-y-3"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-[11px] font-bold text-[#032D60]">
-                          Posición y tamaño del logo en esta pieza{' '}
+                          Editar botón CTA, textos del cierre y logo{' '}
                           <span className="font-semibold text-emerald-700">(0 créditos extra)</span>
                         </div>
                         <button
@@ -1582,14 +1666,83 @@ export default function CreativeAgent() {
                           Cerrar
                         </button>
                       </div>
-                      <div className="flex flex-wrap items-center gap-3">
+
+                      {/* Editable CTA + Headline + 3 Closing Bullets (0 extra credits) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Texto del botón (CTA)
+                          </label>
+                          <input
+                            value={ctaDraft}
+                            onChange={(e) => setCtaDraft(e.target.value)}
+                            maxLength={40}
+                            placeholder="Ej. Solicite una demo"
+                            className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {['Solicite una demo', 'Llámenos ahora', 'Escríbanos hoy', 'Cotice hoy'].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setCtaDraft(preset)}
+                                className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-[#0176D3] text-[9.5px] font-semibold text-slate-600 cursor-pointer"
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Titular principal / cierre
+                          </label>
+                          <input
+                            value={headlineDraft}
+                            onChange={(e) => setHeadlineDraft(e.target.value)}
+                            maxLength={54}
+                            className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                          />
+                          <input
+                            value={subheadlineDraft}
+                            onChange={(e) => setSubheadlineDraft(e.target.value)}
+                            maxLength={110}
+                            placeholder="Subtítulo breve"
+                            className="w-full h-7 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {[0, 1, 2].map((bIdx) => (
+                          <div key={bIdx}>
+                            <label className="block text-[9.5px] font-bold text-slate-500 mb-0.5">
+                              Beneficio #{bIdx + 1}
+                            </label>
+                            <input
+                              value={bulletsDraft[bIdx] || ''}
+                              onChange={(e) =>
+                                setBulletsDraft((prev) => {
+                                  const next = [...prev];
+                                  next[bIdx] = e.target.value;
+                                  return next;
+                                })
+                              }
+                              maxLength={44}
+                              className="w-full h-7 px-2 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-[#C6DEF7]/70">
                         <div className="flex flex-wrap items-center gap-1">
-                          <span className="text-[10px] font-bold text-slate-500 mr-1">Posición:</span>
+                          <span className="text-[10px] font-bold text-slate-500 mr-1">Logo:</span>
                           {(
                             [
-                              { id: 'top-left', label: '↖ Arriba Izq.' },
+                              { id: 'top-left', label: '↖ Izq.' },
                               { id: 'top-center', label: '↑ Centro' },
-                              { id: 'top-right', label: '↗ Arriba Der.' },
+                              { id: 'top-right', label: '↗ Der.' },
                               { id: 'bottom-left', label: '↙ Abajo Izq.' },
                               { id: 'bottom-right', label: '↘ Abajo Der.' },
                             ] as Array<{ id: LogoPosition; label: string }>
@@ -1637,7 +1790,7 @@ export default function CreativeAgent() {
                           className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer disabled:opacity-55"
                         >
                           {applyingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                          {selectedJob.format === 'reel_9_16' ? 'Aplicar al Reel (0 cr.)' : 'Aplicar al Flyer'}
+                          {selectedJob.format === 'reel_9_16' ? 'Aplicar al Reel (0 cr.)' : 'Aplicar cambios (0 cr.)'}
                         </button>
                       </div>
                     </div>

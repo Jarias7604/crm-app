@@ -26,6 +26,14 @@ const norm = (s: string) =>
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+function truncateWords(text: string, maxLen: number): string {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
 function liftAccentForDarkVideo(hex: string): string {
   const m = String(hex || '').trim().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
   if (!m) return '#F43F5E';
@@ -308,41 +316,58 @@ const AnimatedTablet3D: React.FC<{
   durationFrames: number;
   top?: number;
   contextText?: string;
-}> = ({ brand, localFrame, fps, durationFrames, top = 500, contextText = '' }) => {
+}> = ({ brand, localFrame, fps, durationFrames, top = 870, contextText = '' }) => {
   const enter = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 110 } });
   const exit = interpolate(localFrame, [Math.max(10, durationFrames - 12), durationFrames], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
   const op = Math.min(enter, exit);
-  const floatY = Math.sin(localFrame / 18) * 6;
+  const floatY = Math.sin(localFrame / 18) * 5;
   const cleanName = (brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias').slice(0, 14);
-  const hay = `${brand.name || ''} ${brand.tagline || ''} ${contextText}`.toLowerCase();
-  const isChurch = /iglesia|iclesia|church|ministerio|pastor|comunidad|culto|diezmo|congregac/.test(hay);
-  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
-  const isErp = /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
+  const hay = `${brand.name || ''} ${brand.tagline || ''} ${contextText}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const isChurch = /\b(iglesia|iclesia|church|ministerio|pastor|comunidad|culto|diezmo|congregacion)\b/.test(hay);
+  const isHealth = /\b(clinica|medico|doctor|dental|dentista|farmacia|salud|paciente)\b/.test(hay);
+  const isMarketingCrm =
+    /\b(meta ads|social planning|capi|whatsapp|creative agent|reels?|flyers?|agencia|pauta|leads?|crm)\b/.test(hay);
+  const isErp = /\b(erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contabilidad|cobros)\b/.test(hay);
   const sidebarItems = isChurch
     ? ['Comunidad', 'Miembros', 'Eventos', 'Grupos', 'Ofrendas']
     : isHealth
       ? ['Citas hoy', 'Pacientes', 'Expedientes', 'Recetas', 'Seguimiento']
-      : isErp
-        ? ['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes']
-        : ['Inicio', 'Clientes', 'Servicios', 'Agenda', 'Resultados'];
-  const headerTitle = isChurch ? 'Panel Ministerial' : isHealth ? 'Agenda Clínica' : 'Resumen Ejecutivo';
+      : isMarketingCrm
+        ? ['Meta Ads · CAPI', 'Social Planning', 'WhatsApp IA 24/7', 'Creative Agent', 'Ventas CRM']
+        : isErp
+          ? ['Ventas / POS', 'Inventario', 'Compras', 'Cuentas x Cobrar', 'Reportes']
+          : ['Inicio', 'Clientes', 'Servicios', 'Agenda', 'Resultados'];
+  const headerTitle = isChurch
+    ? 'Panel Ministerial'
+    : isHealth
+      ? 'Agenda Clínica'
+      : isMarketingCrm
+        ? 'Ecosistema Comercial IA'
+        : 'Resumen Ejecutivo';
   const kpi1 = isChurch
     ? { label: 'Miembros activos', val: '1,240', delta: '+14%' }
     : isHealth
       ? { label: 'Citas confirmadas', val: '98.5%', delta: '+22%' }
-      : isErp
-        ? { label: 'Ventas del día', val: '$12,480', delta: '+18%' }
-        : { label: 'Crecimiento', val: '+34%', delta: 'Mensual' };
+      : isMarketingCrm
+        ? { label: 'Ahorro en pauta', val: '-60%', delta: 'CAPI Auto' }
+        : isErp
+          ? { label: 'Ventas del día', val: '$12,480', delta: '+18%' }
+          : { label: 'Crecimiento', val: '+34%', delta: 'Mensual' };
   const kpi2 = isChurch
     ? { label: 'Asistencia', val: '96.2%', delta: 'En alza' }
     : isHealth
       ? { label: 'Satisfacción', val: '4.9 ★', delta: 'Óptimo' }
-      : isErp
-        ? { label: 'Stock exacto', val: '99.4%', delta: 'Al día' }
-        : { label: 'Cumplimiento', val: '99.2%', delta: 'Al día' };
+      : isMarketingCrm
+        ? { label: 'WhatsApp IA 24/7', val: '99.4%', delta: 'En vivo' }
+        : isErp
+          ? { label: 'Stock exacto', val: '99.4%', delta: 'Al día' }
+          : { label: 'Cumplimiento', val: '99.2%', delta: 'Al día' };
   const bars = [0.42, 0.56, 0.50, 0.72, 0.64, 0.85, 0.96];
 
   // Dynamic 3-phase Focus Spotlight + Zoom + Animated Pointer Arrow pointing straight at the spoken area!
@@ -353,16 +378,18 @@ const AnimatedTablet3D: React.FC<{
   const pulseGlow = 0.75 + Math.sin(localFrame / 4.5) * 0.25;
 
   // Dynamic camera pan & zoom slightly toward the active focused area on the dashboard
-  const zoomTarget = focusPhase === 0 ? { x: 18, y: 14 } : focusPhase === 1 ? { x: -24, y: 14 } : { x: 0, y: -18 };
-  const zoomScale = 1.0 + 0.055 * focusPop;
+  const zoomTarget = focusPhase === 0 ? { x: 14, y: 10 } : focusPhase === 1 ? { x: -18, y: 10 } : { x: 0, y: -12 };
+  const zoomScale = 1.0 + 0.04 * focusPop;
 
   const focusBadges = isChurch
     ? ['● EN VIVO · +14% Miembros', '✓ 96.2% Asistencia activa', '↗ Crecimiento ministerial']
     : isHealth
       ? ['● EN VIVO · 98.5% Citas', '✓ Atención 4.9 ★ verificada', '↗ Agenda optimizada']
-      : isErp
-        ? ['● EN VIVO · Ventas +18%', '✓ Stock exacto 99.4% · DTE', '↗ Crecimiento real hoy']
-        : ['● EN VIVO · +34% Resultados', '✓ 99.2% Cumplimiento', '↗ Crecimiento continuo'];
+      : isMarketingCrm
+        ? ['● CAPI AUTO · -60% Pauta', '✓ WhatsApp IA 24/7 activo', '↗ Más leads calificados']
+        : isErp
+          ? ['● EN VIVO · Ventas +18%', '✓ Stock exacto 99.4% · DTE', '↗ Crecimiento real hoy']
+          : ['● EN VIVO · +34% Resultados', '✓ 99.2% Cumplimiento', '↗ Crecimiento continuo'];
 
   const activeCalloutText = focusBadges[focusPhase] || focusBadges[0];
   const calloutPos =
@@ -690,7 +717,8 @@ const AnimatedBenefitPills: React.FC<{
   localFrame: number;
   fps: number;
   durationFrames: number;
-}> = ({ bullets, primary, localFrame, fps, durationFrames }) => {
+  top?: number;
+}> = ({ bullets, primary, localFrame, fps, durationFrames, top = 885 }) => {
   const exit = interpolate(localFrame, [Math.max(10, durationFrames - 10), durationFrames], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
@@ -700,13 +728,14 @@ const AnimatedBenefitPills: React.FC<{
     <div
       style={{
         position: 'absolute',
-        left: 68,
-        right: 68,
-        top: 540,
+        left: 64,
+        right: 64,
+        top,
         display: 'flex',
         flexDirection: 'column',
-        gap: 22,
+        gap: 16,
         opacity: exit,
+        zIndex: 20,
       }}
     >
       {bullets.slice(0, 3).map((b, idx) => {
@@ -719,14 +748,14 @@ const AnimatedBenefitPills: React.FC<{
           <div
             key={idx}
             style={{
-              background: 'linear-gradient(135deg, rgba(255,255,255,0.96) 0%, rgba(248,250,252,0.92) 100%)',
-              borderRadius: 26,
-              padding: '24px 32px',
+              background: 'linear-gradient(135deg, rgba(255,255,255,0.98) 0%, rgba(248,250,252,0.95) 100%)',
+              borderRadius: 24,
+              padding: '20px 28px',
               display: 'flex',
               alignItems: 'center',
-              gap: 24,
-              boxShadow: '0 22px 48px rgba(10, 14, 24, 0.28), inset 0 1.5px 0 rgba(255,255,255,1)',
-              border: '2px solid rgba(255,255,255,0.88)',
+              gap: 22,
+              boxShadow: '0 20px 44px rgba(10, 14, 24, 0.24), inset 0 1.5px 0 rgba(255,255,255,1)',
+              border: '2px solid rgba(255,255,255,0.92)',
               borderLeft: `9px solid ${primary}`,
               opacity: s,
               transform: `translateX(${(1 - s) * -76}px) scale(${0.95 + 0.05 * s})`,
@@ -734,9 +763,9 @@ const AnimatedBenefitPills: React.FC<{
           >
             <div
               style={{
-                width: 60,
-                height: 60,
-                borderRadius: 18,
+                width: 56,
+                height: 56,
+                borderRadius: 16,
                 background: `linear-gradient(145deg, ${brightPrimary} 0%, ${primary} 100%)`,
                 display: 'flex',
                 alignItems: 'center',
@@ -748,16 +777,16 @@ const AnimatedBenefitPills: React.FC<{
               <BenefitSvgIcon idx={idx} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: FONT, fontSize: 18, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1.1 }}>
+              <div style={{ fontFamily: FONT, fontSize: 17, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1.1 }}>
                 VENTAJA #{idx + 1}
               </div>
               <div
                 style={{
                   fontFamily: FONT,
-                  fontSize: 35,
+                  fontSize: 32,
                   fontWeight: 800,
                   color: '#0F172A',
-                  lineHeight: 1.16,
+                  lineHeight: 1.15,
                   marginTop: 2,
                 }}
               >
@@ -776,7 +805,8 @@ const KaraokeCaption: React.FC<{
   currentTimeS: number;
   primary: string;
   secondary: string;
-}> = ({ words, currentTimeS, primary }) => {
+  bottom?: number;
+}> = ({ words, currentTimeS, primary, bottom = 195 }) => {
   if (!words.length) return null;
 
   // Find active word index and show a crisp 4-word broadcast caption window
@@ -797,9 +827,10 @@ const KaraokeCaption: React.FC<{
         position: 'absolute',
         left: 52,
         right: 52,
-        bottom: 245,
+        bottom,
         display: 'flex',
         justifyContent: 'center',
+        zIndex: 28,
       }}
     >
       <div
@@ -1030,28 +1061,29 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
-      {/* 4. Middle Scenes — Tall Sleek Translucent Agency Frosted Card over live moving B-roll */}
+      {/* 4. Middle Scenes — Face-Safe Lower-Half Frosted Agency Card (keeps upper 54% 100% clear over human faces!) */}
       {isMiddleCard && (
         <div
           style={{
             position: 'absolute',
-            inset: 0,
+            left: 56,
+            right: 56,
+            bottom: 220,
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-end',
             justifyContent: 'center',
-            padding: '0 88px',
-            paddingBottom: 60,
           }}
         >
           <div
             style={{
               width: '100%',
-              minHeight: 840,
-              borderRadius: 56,
-              background: 'linear-gradient(160deg, rgba(255, 255, 255, 0.78) 0%, rgba(244, 246, 250, 0.70) 100%)',
-              border: '2.5px solid rgba(255, 255, 255, 0.85)',
-              boxShadow: '0 28px 72px rgba(10, 14, 24, 0.24), inset 0 2px 0 rgba(255, 255, 255, 0.92)',
-              padding: '80px 58px',
+              minHeight: 420,
+              borderRadius: 44,
+              background: 'linear-gradient(160deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 246, 250, 0.86) 100%)',
+              border: '2.5px solid rgba(255, 255, 255, 0.94)',
+              borderTop: `8px solid ${primary}`,
+              boxShadow: '0 28px 72px rgba(10, 14, 24, 0.30), inset 0 2px 0 rgba(255, 255, 255, 0.96)',
+              padding: '48px 50px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1062,10 +1094,10 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
           >
             <div
               style={{
-                fontSize: activeSeg.text.length > 56 ? 60 : activeSeg.text.length > 40 ? 68 : 78,
+                fontSize: activeSeg.text.length > 56 ? 52 : activeSeg.text.length > 40 ? 60 : 68,
                 fontWeight: 800,
                 lineHeight: 1.08,
-                letterSpacing: -2.1,
+                letterSpacing: -1.8,
                 color: '#1A1D24',
               }}
             >
@@ -1250,27 +1282,27 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         mode="white_floating"
       />
 
-      {/* Animated Floating Focus Spotlight Badge with Pointing Arrow in Middle Scenes */}
+      {/* Face-Safe Lower-Deck Focus Spotlight Badge in Middle Scenes (NEVER covers upper-half faces!) */}
       {isMid && (
         <div
           style={{
             position: 'absolute',
-            right: 60,
-            top: 310 + (activeSegIdx % 2) * 140,
+            left: 64,
+            right: 64,
+            bottom: 650,
             opacity: clamp01(enter),
-            transform: `translateX(${(1 - enter) * 80}px) scale(${0.9 + 0.1 * enter})`,
-            background: 'rgba(255,255,255,0.95)',
-            borderRadius: 28,
-            padding: '24px 32px',
+            transform: `translateY(${(1 - enter) * 32}px) scale(${0.94 + 0.06 * enter})`,
+            background: 'rgba(255,255,255,0.96)',
+            borderRadius: 24,
+            padding: '20px 28px',
             borderLeft: `10px solid ${primary}`,
-            boxShadow: `0 24px 56px rgba(10,14,24,0.42), 0 0 28px ${primary}66`,
-            maxWidth: 660,
+            boxShadow: `0 22px 52px rgba(10,14,24,0.38), 0 0 24px ${primary}55`,
           }}
         >
-          <div style={{ fontSize: 20, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1 }}>
+          <div style={{ fontSize: 19, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1 }}>
             ● ENFOQUE CLAVE #{activeSegIdx}
           </div>
-          <div style={{ fontSize: 38, fontWeight: 800, color: '#0F172A', lineHeight: 1.15, marginTop: 6 }}>
+          <div style={{ fontSize: 34, fontWeight: 800, color: '#0F172A', lineHeight: 1.15, marginTop: 4 }}>
             {activeBullet}
           </div>
         </div>
@@ -1471,36 +1503,97 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   });
   const ctaPulse = 1 + Math.sin(outroLocal / 8) * 0.022;
 
+  const isTabletActive = tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4;
+  const isPillsActive = pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4;
+  // Face-Safe Split-Screen Broadcast Stage: smoothly docks human video into the upper 44% window whenever 3D Tablet or Advantage Cards appear so ZERO graphics EVER cover a person's face!
+  const splitEnter = interpolate(frame, [tabletStart - 8, tabletStart + 6], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const splitExit = interpolate(frame, [pillsEnd - 6, pillsEnd + 8], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const splitProgress =
+    tabletEnd > tabletStart + 15 || pillsEnd > pillsStart + 15 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
+  const videoWindowHeight = Math.round(1920 - splitProgress * 1070); // 1920px full-screen -> 850px clean upper face hero!
+
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
-      {/* 1. Background REAL HD Moving-People Video Clips with Smooth Crossfades & Keyword PunchZoom */}
-      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.065})` }}>
-        {sceneSegments.map((seg, i) => {
-          const len = Math.max(15, seg.to - seg.from);
-          return (
-            <Sequence key={i} from={seg.from} durationInFrames={len}>
-              {seg.video ? (
-                <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
-              ) : (
-                <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
-              )}
-            </Sequence>
-          );
-        })}
-        {/* Broadcast Bright Clear-Center Veil: ZERO muddy opacity over faces — crisp sunlit look! */}
-        <AbsoluteFill
+      {/* 1. Background REAL HD Moving-People Video Clips — Face-Safe Upper Window during Graphic Acts! */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: videoWindowHeight,
+          overflow: 'hidden',
+        }}
+      >
+        <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
+          {sceneSegments.map((seg, i) => {
+            const len = Math.max(15, seg.to - seg.from);
+            return (
+              <Sequence key={i} from={seg.from} durationInFrames={len}>
+                {seg.video ? (
+                  <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                ) : (
+                  <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                )}
+              </Sequence>
+            );
+          })}
+          {/* Broadcast Bright Clear-Center Veil: ZERO muddy opacity over faces — crisp sunlit look! */}
+          <AbsoluteFill
+            style={{
+              background:
+                splitProgress > 0.25
+                  ? `linear-gradient(180deg, rgba(12,16,28,0.22) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 82%, rgba(12,16,28,0.34) 100%)`
+                  : `linear-gradient(180deg, rgba(12,16,28,0.28) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 68%, rgba(12,16,28,0.58) 100%)`,
+            }}
+          />
+        </AbsoluteFill>
+      </div>
+
+      {/* Face-Safe Luminous Lower Broadcast Studio Deck (slides up cleanly under the video window when 3D Tablet / Advantage Cards show!) */}
+      {splitProgress > 0.01 && (
+        <div
           style={{
-            background: `linear-gradient(180deg, rgba(12,16,28,0.28) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 66%, rgba(12,16,28,0.56) 100%)`,
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: videoWindowHeight - 10,
+            bottom: 0,
+            opacity: splitProgress,
+            background: `linear-gradient(165deg, ${secondary} 0%, ${primary}E8 52%, ${secondary} 100%)`,
+            borderTop: `5px solid rgba(255,255,255,0.88)`,
+            boxShadow: `0 -18px 48px rgba(10,14,24,0.38)`,
+            zIndex: 8,
+            pointerEvents: 'none',
           }}
-        />
-      </AbsoluteFill>
+        >
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: 60,
+              width: 780,
+              height: 780,
+              marginLeft: -390,
+              borderRadius: 999,
+              background: 'radial-gradient(circle, rgba(255,255,255,0.22) 0%, transparent 68%)',
+            }}
+          />
+        </div>
+      )}
 
       {/* Broadcast Opening Stinger Wipe + Animated Top Progress Bar */}
       <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
       <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
 
       {/* 2. Top-Right Brand Ribbon + Configurable Official Brand Pill */}
-      <div style={{ position: 'absolute', inset: 0, opacity: clamp01(pillOp) }}>
+      <div style={{ position: 'absolute', inset: 0, opacity: clamp01(pillOp), zIndex: 30, pointerEvents: 'none' }}>
         <BrandRibbonSvg primary={primary} secondary={secondary} drift={Math.sin(frame / 42)} />
         <BrandPill
           brand={brand}
@@ -1520,13 +1613,14 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
             position: 'absolute',
             left: 54,
             right: 54,
-            bottom: 245,
+            bottom: 190,
             opacity: clamp01(hookSpring * hookFadeOut),
             transform: `translateY(${(1 - hookSpring) * 44}px) scale(${0.92 + 0.08 * hookSpring})`,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'flex-start',
             gap: 16,
+            zIndex: 24,
           }}
         >
           <div
@@ -1593,35 +1687,40 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
-      {/* 4. Centerpiece Animated 3D Brand Tablet Mockup */}
-      {tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4 && (
-        <AnimatedTablet3D
-          brand={brand}
-          localFrame={frame - tabletStart}
-          fps={fps}
-          durationFrames={tabletEnd - tabletStart}
-          contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
-        />
+      {/* 4. Centerpiece Animated 3D Brand Tablet Mockup — cleanly inside Face-Safe Lower Studio Deck! */}
+      {isTabletActive && (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 20, pointerEvents: 'none' }}>
+          <AnimatedTablet3D
+            brand={brand}
+            localFrame={frame - tabletStart}
+            fps={fps}
+            durationFrames={tabletEnd - tabletStart}
+            top={895}
+            contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
+          />
+        </div>
       )}
 
-      {/* 5. Animated Glassmorphic Benefit Pills */}
-      {pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4 && (
+      {/* 5. Animated Glassmorphic Benefit Pills — cleanly inside Face-Safe Lower Studio Deck! */}
+      {isPillsActive && (
         <AnimatedBenefitPills
           bullets={bullets}
           primary={primary}
           localFrame={frame - pillsStart}
           fps={fps}
           durationFrames={pillsEnd - pillsStart}
+          top={885}
         />
       )}
 
-      {/* 6. Karaoke Synchronized Subtitles */}
+      {/* 6. Karaoke Synchronized Subtitles (sits below lower deck during split scenes — ZERO overlap!) */}
       {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
         <KaraokeCaption
           words={activeSentWords}
           currentTimeS={narrTimeS}
           primary={primary}
           secondary={secondary}
+          bottom={splitProgress > 0.25 ? 104 : 188}
         />
       )}
 
@@ -1755,7 +1854,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
                         transform: `translateY(${(1 - chipSpring) * 16}px)`,
                       }}
                     >
-                      ✓ {b.slice(0, 30)}
+                      ✓ {truncateWords(b, 38)}
                     </div>
                   );
                 })}
@@ -1848,6 +1947,7 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
           width: '100%',
           height: '100%',
           objectFit: 'cover',
+          objectPosition: '50% 18%',
           filter: 'brightness(1.07) contrast(1.04) saturate(1.09)',
           transform: `translateX(${tx}px) scale(${scale})`,
         }}

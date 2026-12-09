@@ -1533,6 +1533,8 @@ Deno.serve(async (req) => {
           ? body.visual_style
           : 'bright_wave';
 
+      const extraNotes = body.extra_notes ? String(body.extra_notes).trim() : '';
+
       const { brief: rawBrief, llmTokens, estUsd, aiPowered } = await generateAiBriefAndOptionalPhoto({
         adminClient,
         companyId: targetCompanyId,
@@ -1540,7 +1542,7 @@ Deno.serve(async (req) => {
         objective,
         format,
         brandKit,
-        extraNotes: body.extra_notes ? String(body.extra_notes) : '',
+        extraNotes,
         generateAiBackground: shouldGenerateAiPhoto,
         visualStyle: requestedVisualStyle,
         metaSignals,
@@ -1548,7 +1550,7 @@ Deno.serve(async (req) => {
         talentRegion: requestedTalentRegion,
       });
 
-      const { brief, qa } = sanitizeAndScoreCreativeBrief(
+      const { brief: cleanBrief, qa } = sanitizeAndScoreCreativeBrief(
         {
           ...rawBrief,
           duration_seconds: requestedDuration,
@@ -1563,6 +1565,7 @@ Deno.serve(async (req) => {
         brandKit,
         format,
       );
+      const brief = extraNotes ? { ...cleanBrief, creative_direction: extraNotes.slice(0, 280) } : cleanBrief;
 
       // Optional dispatch to Phase-2 Remotion Cloud Worker for Reels 9:16
       let jobStatus: string = 'ready';
@@ -1652,6 +1655,7 @@ Deno.serve(async (req) => {
                 job_id: insertedJob.id,
                 company_id: targetCompanyId,
                 topic,
+                extra_notes: extraNotes || '',
                 custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : brief.background_image_url || null,
                 video_tags: brief.video_tags || inferDefaultVideoTags(topic, brandKit.name, brandKit.tagline),
                 meta_signals: metaSignals || '',
@@ -1809,10 +1813,49 @@ Deno.serve(async (req) => {
       privacy_guard_enabled: true,
     };
 
+    const prevBrief = (jobRow.brief_payload || {}) as Record<string, any>;
+    const sanitizeField = (val: unknown, maxLen: number): string | undefined => {
+      if (typeof val !== 'string') return undefined;
+      const trimmed = val.replace(/\s+/g, ' ').trim();
+      if (!trimmed) return undefined;
+      return truncateWholeWords(stripSensitivePii(trimmed).clean, maxLen);
+    };
+    const nextCta = sanitizeField(body.cta, 40);
+    const nextHeadline = sanitizeField(body.headline, 54);
+    const nextSubheadline = sanitizeField(body.subheadline, 120);
+    const nextBullets = Array.isArray(body.bullets)
+      ? body.bullets
+          .map((b: unknown) => sanitizeField(b, 48))
+          .filter((b: string | undefined): b is string => Boolean(b))
+          .slice(0, 3)
+      : undefined;
+
+    // If user edited the CTA, also sync the closing scene narration so spoken voice & button match 100%!
+    let nextReelScript = prevBrief.reel_script;
+    if (nextCta && nextReelScript && Array.isArray(nextReelScript.scenes) && nextReelScript.scenes.length > 0) {
+      const oldCta = String(prevBrief.cta || brandKit.default_cta || 'Solicite su demostración').trim();
+      const brandLabel = String(brandKit.name || 'Arias CRM').trim();
+      const updatedScenes = nextReelScript.scenes.map((sc: any, idx: number) => {
+        if (idx !== nextReelScript.scenes.length - 1) return sc;
+        const rawNarr = String(sc?.narration || '');
+        if (oldCta && rawNarr.toLowerCase().includes(oldCta.toLowerCase())) {
+          const escaped = oldCta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return { ...sc, narration: rawNarr.replace(new RegExp(escaped, 'i'), nextCta) };
+        }
+        return { ...sc, narration: `${nextCta} hoy mismo con ${brandLabel}.` };
+      });
+      nextReelScript = { ...nextReelScript, scenes: updatedScenes };
+    }
+
     const updatedBrief = {
-      ...(jobRow.brief_payload || {}),
+      ...prevBrief,
       logo_position: logoPos,
       logo_scale: logoScale,
+      ...(nextCta ? { cta: nextCta } : {}),
+      ...(nextHeadline ? { headline: nextHeadline } : {}),
+      ...(nextSubheadline ? { subheadline: nextSubheadline } : {}),
+      ...(nextBullets && nextBullets.length > 0 ? { bullets: nextBullets } : {}),
+      ...(nextReelScript ? { reel_script: nextReelScript } : {}),
     };
 
     const { data: updatedJob, error: updErr } = await adminClient
@@ -1871,6 +1914,7 @@ Deno.serve(async (req) => {
             job_id: jobId,
             company_id: targetCompanyId,
             topic: jobRow.title || '',
+            extra_notes: String(updatedBrief.creative_direction || ''),
             custom_photo_url: updatedBrief.background_image_url || null,
             video_tags: updatedBrief.video_tags || inferDefaultVideoTags(jobRow.title || '', brandKit.name, brandKit.tagline),
             music_mood: voiceSynth.musicMood,
@@ -1929,13 +1973,36 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: 'Missing job_id or valid HTTPS output_urls' }, 400);
     }
 
+    const updatePatch: Record<string, any> = {
+      output_urls: outputUrls,
+      thumbnail_url: thumbnailUrl,
+      updated_at: new Date().toISOString(),
+    };
+    if (body.brief_patch && typeof body.brief_patch === 'object') {
+      const { data: existingRow } = await adminClient
+        .from('creative_agent_jobs')
+        .select('brief_payload')
+        .eq('id', jobId)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      const baseBrief = (existingRow?.brief_payload || {}) as Record<string, any>;
+      const bp = body.brief_patch as Record<string, any>;
+      const cleanPatch: Record<string, any> = {};
+      if (typeof bp.cta === 'string' && bp.cta.trim()) cleanPatch.cta = truncateWholeWords(stripSensitivePii(bp.cta).clean, 40);
+      if (typeof bp.headline === 'string' && bp.headline.trim()) cleanPatch.headline = truncateWholeWords(stripSensitivePii(bp.headline).clean, 54);
+      if (typeof bp.subheadline === 'string' && bp.subheadline.trim()) cleanPatch.subheadline = truncateWholeWords(stripSensitivePii(bp.subheadline).clean, 120);
+      if (Array.isArray(bp.bullets)) {
+        const cleanB = bp.bullets.map((x: any) => truncateWholeWords(stripSensitivePii(String(x || '')).clean, 48)).filter(Boolean).slice(0, 3);
+        if (cleanB.length > 0) cleanPatch.bullets = cleanB;
+      }
+      if (typeof bp.logo_position === 'string') cleanPatch.logo_position = bp.logo_position;
+      if (typeof bp.logo_scale === 'number' && Number.isFinite(bp.logo_scale)) cleanPatch.logo_scale = Math.max(0.75, Math.min(1.8, bp.logo_scale));
+      updatePatch.brief_payload = { ...baseBrief, ...cleanPatch };
+    }
+
     const { data, error } = await adminClient
       .from('creative_agent_jobs')
-      .update({
-        output_urls: outputUrls,
-        thumbnail_url: thumbnailUrl,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updatePatch)
       .eq('id', jobId)
       .eq('company_id', targetCompanyId)
       .select('*')
