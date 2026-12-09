@@ -1522,7 +1522,12 @@ export function MetaCampaignLauncherModal({
                                     </span>
                                 </div>
 
-                                {launchMode === 'existing_budget' && existingCampaigns.length > 0 ? (
+                                {launchMode === 'existing_budget' && loadingRes && existingCampaigns.length === 0 ? (
+                                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-5 flex items-center justify-center gap-2 text-xs text-slate-500">
+                                        <Loader2 className="w-4 h-4 animate-spin text-[#0176D3]" />
+                                        <span>Cargando campaña activa y conjunto ($0 extra)…</span>
+                                    </div>
+                                ) : launchMode === 'existing_budget' && existingCampaigns.length > 0 ? (
                                     <div className="space-y-2.5">
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             <div>

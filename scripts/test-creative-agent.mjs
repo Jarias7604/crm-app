@@ -901,6 +901,9 @@ test('25. Studio Agency v3.2 UI wiring connects Creative Agent handoff, Meta Lib
 
   const sheetSrc = fs.readFileSync(path.resolve('src/components/social/CampaignDetailSheet.tsx'), 'utf8');
   assert.equal(sheetSrc.includes('btn-apply-rec-ai'), true, 'CampaignDetailSheet must render 1-click AI Apply button on creative recommendations');
+  assert.equal(sheetSrc.includes('renderFrequencyValue'), true, 'CampaignDetailSheet must render frequency traffic-light indicator (<2.5x / 2.5x-3.0x / >=3.0x)');
+  assert.equal(sheetSrc.includes('2.5x–3.0x'), true, 'CampaignDetailSheet must include contextual ? guide explaining 2.5x-3.0x frequency fatigue threshold');
+  assert.equal(launcherSrc.includes('Cargando campaña activa y conjunto ($0 extra)'), true, 'Launcher must avoid flashing $5 new-campaign inputs while loading existing campaign');
 
   const panelSrc = fs.readFileSync(path.resolve('src/components/social/MetaRecommendationsPanel.tsx'), 'utf8');
   assert.equal(panelSrc.includes('compact-apply-rec-ai'), true, 'Compact recommendations strip must render 1-click AI Apply');

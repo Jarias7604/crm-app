@@ -43,6 +43,7 @@ import {
     getStatusMeta,
 } from './campaignDisplayUtils';
 import { MetaTargetingPicker, type MetaTargetingSelection } from './MetaTargetingPicker';
+import { InfoHint } from '../InfoHint';
 import { ModernSelect } from '../ui/ModernSelect';
 import {
     classifyCreativeRecommendation,
@@ -74,6 +75,31 @@ interface CampaignDetailSheetProps {
 }
 
 const QUICK_BUDGET_PRESETS = [5, 8, 10, 15, 20];
+
+function renderFrequencyValue(freq: number) {
+    if (!freq || freq <= 0) return null;
+    if (freq >= 3.0) {
+        return (
+            <span
+                className="text-rose-700 font-bold"
+                title="Fatiga creativa (≥ 3.0x): la misma persona ya vio este anuncio 3+ veces. Conviene rotar creativo ($0 extra)."
+            >
+                {freq}x · Fatiga
+            </span>
+        );
+    }
+    if (freq >= 2.5) {
+        return (
+            <span
+                className="text-amber-700 font-bold"
+                title="Alerta temprana (2.5x–3.0x): vigila el costo por lead y prepara un creativo nuevo."
+            >
+                {freq}x · Vigilar
+            </span>
+        );
+    }
+    return <span>{freq}x</span>;
+}
 
 function InlineDailyBudgetEditor({
     currentUsd,
@@ -663,7 +689,13 @@ export function CampaignDetailSheet({
                             </div>
                             <div>
                                 <div className="flex items-center justify-between gap-1">
-                                    <span className="text-[11px] font-medium text-slate-500 truncate">Presupuesto</span>
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                        <span className="truncate">Presupuesto</span>
+                                        <InfoHint
+                                            align="left"
+                                            text="Escala máximo +20% cada 3–4 días (ej. $10 → $12 → $15/día) para no reiniciar el aprendizaje de Meta. Evita crear 2 campañas del mismo producto en el mismo país."
+                                        />
+                                    </span>
                                     {effectiveCanManage && detailData?.can_edit_campaign_budget && (detailData.campaign_daily_budget || 0) > 0 && (
                                         <button
                                             type="button"
@@ -702,7 +734,13 @@ export function CampaignDetailSheet({
                                 )}
                             </div>
                             <div>
-                                <div className="text-[11px] font-medium text-slate-500 truncate">{costPerResultLabel}</div>
+                                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                    <span className="truncate">{costPerResultLabel}</span>
+                                    <InfoHint
+                                        align="center"
+                                        text="Cuánto pagas por cada formulario en Meta. En software B2B (ERP/CRM), $3.50–$5.50 es saludable; para bajarlo, pausa anuncios caros y rota Reels/Flyers nuevos cada 10–14 días."
+                                    />
+                                </div>
                                 <div className="text-lg font-black text-[#0176D3] mt-0.5 tabular-nums">
                                     {resultsCount > 0 ? fmtUsd(costPerResult) : '—'}
                                 </div>
@@ -852,12 +890,18 @@ export function CampaignDetailSheet({
                     {(detailedAdSets.length > 0 || fallbackAdSets.length > 0) && (
                         <div
                             data-testid="campaign-adsets-section"
-                            className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
+                            className="rounded-2xl border border-slate-200/80 bg-white overflow-visible"
                         >
-                            <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+                            <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60 rounded-t-2xl">
                                 <div>
-                                    <h4 className="text-xs font-bold text-slate-900">
-                                        Conjuntos de anuncios y presupuestos ({detailedAdSets.length || fallbackAdSets.length})
+                                    <h4 className="text-xs font-bold text-slate-900 inline-flex items-center gap-1">
+                                        <span>
+                                            Conjuntos de anuncios y presupuestos ({detailedAdSets.length || fallbackAdSets.length})
+                                        </span>
+                                        <InfoHint
+                                            align="left"
+                                            text="Cada conjunto es un público con su presupuesto diario. Usa '+ Anuncio' para meter fotos o Reels nuevos compartiendo el mismo presupuesto ($0 extra). Usa '+ Nuevo conjunto' solo para otro público o producto."
+                                        />
                                     </h4>
                                     <p className="text-[10.5px] text-slate-400">
                                         {detailData?.budget_level === 'campaign'
@@ -1175,9 +1219,21 @@ export function CampaignDetailSheet({
                                                         </span>
                                                     </div>
                                                     <div>
-                                                        <span className="text-slate-400 block text-[9.5px]">CTR · Frec.</span>
-                                                        <span className="font-semibold text-slate-700">
-                                                            {as.ctr}%{as.frequency > 0 ? ` · ${as.frequency}x` : ''}
+                                                        <span className="inline-flex items-center gap-1 text-slate-400 text-[9.5px]">
+                                                            <span>CTR · Frec.</span>
+                                                            <InfoHint
+                                                                align="right"
+                                                                text="Frecuencia = veces que la misma persona vio tu anuncio. Menos de 2.5x: sano · 2.5x–3.0x: vigilar · 3.0x o más: fatiga creativa (toca rotar anuncio con $0 extra). El CRM te alerta automáticamente al pasar de 2.5x–3.0x. CTR ≥ 1.5% es muy bueno en B2B."
+                                                            />
+                                                        </span>
+                                                        <span className="font-semibold text-slate-700 block">
+                                                            {as.ctr}%
+                                                            {as.frequency > 0 && (
+                                                                <>
+                                                                    {' · '}
+                                                                    {renderFrequencyValue(as.frequency)}
+                                                                </>
+                                                            )}
                                                         </span>
                                                     </div>
                                                 </div>
@@ -1223,13 +1279,17 @@ export function CampaignDetailSheet({
                     {(loadingDaily || detailedAds.length > 0) && (
                         <div
                             data-testid="campaign-ads-section"
-                            className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
+                            className="rounded-2xl border border-slate-200/80 bg-white overflow-visible"
                         >
-                            <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/60 space-y-2">
+                            <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/60 rounded-t-2xl space-y-2">
                                 <div className="flex items-center justify-between gap-2">
                                     <div>
-                                        <h4 className="text-xs font-bold text-slate-900">
-                                            Rendimiento por Anuncio ({detailedAds.length})
+                                        <h4 className="text-xs font-bold text-slate-900 inline-flex items-center gap-1">
+                                            <span>Rendimiento por Anuncio ({detailedAds.length})</span>
+                                            <InfoHint
+                                                align="left"
+                                                text="Rota creativos cada 10–14 días sin subir presupuesto: cuando un anuncio pase de 2.5x–3.0x de frecuencia o suba su costo por lead, crea 1–2 piezas nuevas en Creative Agent con otro dolor, súbelas con '+ Agregar anuncio' ($0 extra) y pausa aquí los perdedores."
+                                            />
                                         </h4>
                                         <p className="text-[10.5px] text-slate-400">
                                             Identifica qué creativo trae leads baratos y ventas CRM, y pausa perdedores en 1 clic
@@ -1402,11 +1462,22 @@ export function CampaignDetailSheet({
                                                         </span>
                                                     </div>
                                                     <div>
-                                                        <span className="text-slate-400 block text-[9.5px]">CTR · Conv · Frec</span>
-                                                        <span className="font-semibold text-slate-700">
+                                                        <span className="inline-flex items-center gap-1 text-slate-400 text-[9.5px]">
+                                                            <span>CTR · Conv · Frec</span>
+                                                            <InfoHint
+                                                                align="right"
+                                                                text="CTR = % que hace clic · Conv = % que llena formulario · Frec = veces que la misma persona vio este anuncio (< 2.5x sano · 2.5x–3.0x vigilar · ≥ 3.0x fatiga, toca refrescar creativo). El CRM avisa automáticamente en Recomendaciones y Radar."
+                                                            />
+                                                        </span>
+                                                        <span className="font-semibold text-slate-700 block">
                                                             {ad.ctr}%
                                                             {ad.click_to_lead_pct > 0 ? ` · ${ad.click_to_lead_pct}%` : ''}
-                                                            {ad.frequency > 0 ? ` · ${ad.frequency}x` : ''}
+                                                            {ad.frequency > 0 && (
+                                                                <>
+                                                                    {' · '}
+                                                                    {renderFrequencyValue(ad.frequency)}
+                                                                </>
+                                                            )}
                                                         </span>
                                                     </div>
                                                     <div>
