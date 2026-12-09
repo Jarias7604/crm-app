@@ -20,6 +20,7 @@ import {
 import toast from 'react-hot-toast';
 import { SecurityHelpTip } from '../ui/SecurityHelpTip';
 import Switch from '../ui/Switch';
+import { ModernSelect } from './ModernSelect';
 import {
   creativeAgentService,
   type CreativeOverviewResponse,
@@ -728,11 +729,13 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
                             }
                           />
                         </td>
-                        <td className="px-3 py-2.5">
-                          <select
+                        <td className="px-3 py-2.5 min-w-[175px]">
+                          <ModernSelect
+                            size="sm"
+                            dropUp
                             value={draft.planTier}
-                            onChange={(e) => {
-                              const nextTier = e.target.value as CreativePlanTier;
+                            onChange={(val) => {
+                              const nextTier = val as CreativePlanTier;
                               setTenantDrafts((prev) => ({
                                 ...prev,
                                 [t.company_id]: {
@@ -742,14 +745,12 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
                                 },
                               }));
                             }}
-                            className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
-                          >
-                            {Object.entries(PLAN_PRESETS).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
+                            options={Object.entries(PLAN_PRESETS).map(([k, v]) => ({
+                              value: k,
+                              label: v.label,
+                              ...(k === 'pro' ? { badge: 'Popular', badgeTone: 'sky' as const } : {}),
+                            }))}
+                          />
                         </td>
                         <td className="px-3 py-2.5">
                           <input

@@ -92,12 +92,13 @@ export interface CreativeBriefPayload {
   reel_style?: 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
   voice_engine?: 'edge_tts' | 'elevenlabs';
   voice_id?: string;
+  voice_speed?: number;
   music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
 }
 
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type TalentRegion = 'latam' | 'international';
-export type ReelDurationSeconds = 15 | 30;
+export type ReelDurationSeconds = 15 | 30 | 60 | 120;
 
 export interface CreativeQaReport {
   score: number;
@@ -379,6 +380,7 @@ export const creativeAgentService = {
     visualStyle?: string;
     voiceEngine?: 'edge_tts' | 'elevenlabs';
     voiceId?: string;
+    voiceSpeed?: number;
     reelStyle?: 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
     musicMood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
     durationSeconds?: ReelDurationSeconds;
@@ -390,6 +392,14 @@ export const creativeAgentService = {
     sourceCampaignId?: string | null;
     sourceCampaignName?: string | null;
   }): Promise<{ job: CreativeJob; qa: CreativeQaReport; quota: any }> {
+    const dur =
+      params.durationSeconds === 120
+        ? 120
+        : params.durationSeconds === 60
+          ? 60
+          : params.durationSeconds === 30
+            ? 30
+            : 15;
     return invokeCreativeEngine({
       action: 'generate_creative',
       company_id: params.companyId,
@@ -403,9 +413,10 @@ export const creativeAgentService = {
       visual_style: params.visualStyle || 'bright_wave',
       voice_engine: params.voiceEngine || 'edge_tts',
       voice_id: params.voiceId || '',
+      ...(typeof params.voiceSpeed === 'number' ? { voice_speed: params.voiceSpeed } : {}),
       reel_style: params.reelStyle || 'executive_focus_reel',
       music_mood: params.musicMood || 'auto',
-      duration_seconds: params.durationSeconds === 30 ? 30 : 15,
+      duration_seconds: dur,
       talent_region: params.talentRegion || 'latam',
       ...(params.logoPosition ? { logo_position: params.logoPosition } : {}),
       ...(typeof params.logoScale === 'number' ? { logo_scale: params.logoScale } : {}),
@@ -563,6 +574,21 @@ export const creativeAgentService = {
       photo_id: photoId,
     });
     return res.url;
+  },
+
+  async previewVoice(params: {
+    companyId: string;
+    voiceEngine: 'edge_tts' | 'elevenlabs';
+    voiceId: string;
+    voiceSpeed: number;
+  }): Promise<{ audio_url: string; cached: boolean; label: string; speed: number }> {
+    return invokeCreativeEngine({
+      action: 'preview_voice',
+      company_id: params.companyId,
+      voice_engine: params.voiceEngine,
+      voice_id: params.voiceId,
+      voice_speed: params.voiceSpeed,
+    });
   },
 
   async updateJobAssets(

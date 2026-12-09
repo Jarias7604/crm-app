@@ -2727,9 +2727,10 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   const heroPhoto = photoDataUrls[0] || '';
   const line1 = fixBrand(String(hookOverlay[0] || headline.slice(0, 26)).trim());
   const line2 = fixBrand(String(hookOverlay[1] || '').trim());
-  const cleanKicker = fixBrand(kicker || cleanName).slice(0, 28);
+  const cleanKicker = truncateWords(fixBrand(kicker || cleanName), 30);
   const cleanSub = fixBrand(subheadline || '');
-  const cleanCta = fixBrand(cta || '30 DÍAS GRATIS').slice(0, 26);
+  const cleanCta = truncateWords(fixBrand(cta || '30 DÍAS GRATIS'), 36);
+  const ctaFontSize = cleanCta.length > 28 ? 25 : cleanCta.length > 22 ? 29 : 34;
   const maxLen = Math.max(line1.length, line2.length, 10);
   const titleSize = Math.min(104, Math.max(66, Math.floor(940 / (maxLen * 0.62))));
 
@@ -2901,13 +2902,14 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
             style={{
               background: grad,
               color: '#FFFFFF',
-              padding: '22px 48px',
+              padding: cleanCta.length > 24 ? '20px 36px' : '22px 48px',
               borderRadius: 999,
-              fontSize: 34,
+              fontSize: ctaFontSize,
               fontWeight: 800,
-              letterSpacing: 0.6,
+              letterSpacing: 0.5,
               textTransform: 'uppercase',
               boxShadow: `0 16px 38px ${primary}55`,
+              maxWidth: '100%',
             }}
           >
             {cleanCta}

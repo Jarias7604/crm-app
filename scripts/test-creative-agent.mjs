@@ -659,8 +659,8 @@ test('21. Studio Agency v3.0 dual voice token engine (Edge-TTS 10 cr. vs Native 
   assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'elevenlabs' }), 14);
   assert.equal(resolveEffectiveJobCredits('flyer_4_5', { workerConfigured: true, voiceEngine: 'elevenlabs' }), 2);
 
-  // All 5 Native Latin American Spanish ElevenLabs Voice IDs exist
-  assert.equal(Object.keys(NATIVE_LATAM_ELEVENLABS_VOICES).length, 5);
+  // All 9 Native Latin American Spanish ElevenLabs Voice IDs exist
+  assert.equal(Object.keys(NATIVE_LATAM_ELEVENLABS_VOICES).length >= 9, true);
   const enrique = resolveCommercialVoiceProfile({ explicitVoiceId: 'enrique_mx', explicitMusicMood: 'upbeat_acoustic' });
   assert.equal(enrique.elevenLabsVoice, 'iDEmt5MnqUotdwCIVplo');
   assert.equal(enrique.musicMood, 'upbeat_acoustic');
@@ -1009,8 +1009,13 @@ test('28. Studio Agency v4.1 Anti-AI-Plastic-Cover & Exact Brand Spelling Lock: 
   assert.equal(subtitleWords.includes('Iglesia.'), false, 'Whisper ASR MUST NEVER corrupt "Iclesia." into "Iglesia."');
 
   const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  const helpersSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/helpers.ts'), 'utf8');
   assert.equal(engineSrc.includes("format !== 'reel_9_16'"), true, 'Reels 9:16 must NEVER invoke synthetic AI close-up portrait generator');
-  assert.equal(engineSrc.includes('Íklesia'), true, 'ElevenLabs TTS must receive phonetic "Íklesia" guide so voice never says "iglesia"');
+  assert.equal(
+    engineSrc.includes('formatScriptForSpanishTts') && helpersSrc.includes('Íklesia'),
+    true,
+    'ElevenLabs TTS must receive phonetic "Íklesia" guide via formatScriptForSpanishTts so voice never says "iglesia"',
+  );
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(srvSrc.includes('8900-720.mp4'), false, 'Street coffee-cups clip 8900 must be purged from church catalog');
@@ -1177,7 +1182,7 @@ test('30. Studio Agency v4.3 Universal Live Real Photography & Video (Pixabay AP
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(srvSrc.includes('searchPixabayVideosLive'), true, 'Cloud Run worker must support live Pixabay HD video search per scene');
-  assert.equal(srvSrc.includes("version: '4.3.0'"), true, 'Worker /health must report v4.3.0');
+  assert.equal(/version:\s*'4\.[3-9]\.\d+'/.test(srvSrc), true, 'Worker /health must report v4.3+');
   assert.equal(srvSrc.includes('pixabay_live_video_engine:'), true, 'Worker /health must advertise pixabay_live_video_engine');
 
   const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
@@ -1185,4 +1190,75 @@ test('30. Studio Agency v4.3 Universal Live Real Photography & Video (Pixabay AP
   assert.equal(uiSrc.includes('live-photo-search-input'), true, 'UI must provide live real-photo search input for any industry');
   assert.equal(uiSrc.includes('handleDeleteCustomPhoto'), true, 'UI must persist and manage company custom photos');
   assert.equal(uiSrc.includes('handleSelectProductChip'), false, 'Old dead catalog product chip handler must be removed');
+});
+
+test('31. Studio Agency v4.4 Pro Voice Studio (9 LATAM voices + 0-cr preview + speed + Spanish phonetic normalizer), 15s/30s/60s/120s Reels, Cover CTA auto-fit & ZERO native ugly <select> dropdowns', async () => {
+  const {
+    NATIVE_LATAM_ELEVENLABS_VOICES,
+    formatScriptForSpanishTts,
+    resolveCommercialVoiceProfile,
+    resolveEffectiveJobCredits,
+  } = await helpersPromise;
+
+  // 1. 9 Verified commercial LATAM voices (Alberto, Miguel, Mateo, Valentina recommended)
+  assert.equal(Object.keys(NATIVE_LATAM_ELEVENLABS_VOICES).length, 9);
+  assert.equal(NATIVE_LATAM_ELEVENLABS_VOICES.alberto_latam.recommended, true);
+  assert.equal(NATIVE_LATAM_ELEVENLABS_VOICES.miguel_latam.id, 'k8cFOyAg7B9qwBlDDNTC');
+  assert.equal(NATIVE_LATAM_ELEVENLABS_VOICES.mateo_latam.id, 'y1ORRnLsPhYkUEggxyAY');
+  assert.equal(NATIVE_LATAM_ELEVENLABS_VOICES.valentina_latam.id, 'CUpuXTxjB4hhpAJNei6V');
+
+  // 2. Comprehensive Spanish phonetic normalizer
+  const spoken = formatScriptForSpanishTts('Con ARIAS ERP, POS, DTE, IA y +100 clientes logre 30% más ventas con Iclesia 24/7');
+  assert.equal(spoken.includes('Arias e erre pe'), true);
+  assert.equal(spoken.includes('punto de venta'), true);
+  assert.equal(spoken.includes('de te e'), true);
+  assert.equal(spoken.includes('inteligencia artificial'), true);
+  assert.equal(spoken.includes('30 por ciento'), true);
+  assert.equal(spoken.includes('Íklesia'), true);
+  assert.equal(spoken.includes('veinticuatro siete'), true);
+
+  // 3. Speed & Edge rate calibration
+  const slowProf = resolveCommercialVoiceProfile({ explicitVoiceId: 'alberto_latam', explicitVoiceSpeed: 0.9 });
+  assert.equal(slowProf.speed, 0.9);
+  assert.equal(slowProf.edgeRate, '-10%');
+
+  // 4. Duration credit scaling (15s/30s = 10/14, 60s = 16/22, 120s = 24/32)
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'edge_tts', durationSeconds: 15 }), 10);
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'elevenlabs', durationSeconds: 15 }), 14);
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'edge_tts', durationSeconds: 60 }), 16);
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'elevenlabs', durationSeconds: 60 }), 22);
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'edge_tts', durationSeconds: 120 }), 24);
+  assert.equal(resolveEffectiveJobCredits('reel_9_16', { workerConfigured: true, voiceEngine: 'elevenlabs', durationSeconds: 120 }), 32);
+
+  // 5. ZERO native <select> elements remain anywhere in Creative Agent UI!
+  for (const rel of [
+    'src/pages/marketing/CreativeAgent.tsx',
+    'src/components/creative-agent/BrandKitModal.tsx',
+    'src/components/creative-agent/QuotaAndAccessTab.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.equal(src.includes('<select'), false, `${rel} must use ModernSelect instead of legacy native <select>`);
+    assert.equal(src.includes('ModernSelect'), true, `${rel} must render ModernSelect`);
+  }
+
+  // 6. Voice preview, diction settings, 60/120s durations, and Cover CTA auto-fit wired end-to-end
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("preview_voice: 'creative_agent.view'"), true);
+  assert.equal(engineSrc.includes("apply_text_normalization: 'on'"), true);
+  assert.equal(engineSrc.includes('stability: 0.65'), true);
+  assert.equal(engineSrc.includes('targetDur === 120'), true);
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes("'/preview-edge-voice'"), true);
+  assert.equal(srvSrc.includes("version: '4.4.0'"), true);
+  assert.equal(srvSrc.includes('long_reels_60_120s: true'), true);
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('ctaFontSize'), true, 'Cover CTA pill must auto-scale font size so long CTAs never clip');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('btn-preview-voice'), true, 'UI must include 0-credit voice preview button');
+  assert.equal(uiSrc.includes('select-voice-speed'), true, 'UI must include voice speed ModernSelect');
+  assert.equal(uiSrc.includes('120 s (2 min)'), true, 'UI must offer 60s and 120s Reel durations');
+  assert.equal(uiSrc.includes('15 s Rec.'), true, 'UI must highlight 15s as sky-blue Recommended pill');
 });

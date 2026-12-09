@@ -12,6 +12,7 @@ import {
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
   EST_REAL_COST_PER_CLOUD_REEL_USD,
+  NATIVE_LATAM_ELEVENLABS_VOICES,
   REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
   buildDynamicPortraitPrompt,
@@ -24,6 +25,7 @@ import {
   evaluateCreativeAgentAccess,
   evaluatePlatformCloudBudget,
   evaluateQuotaStatus,
+  formatScriptForSpanishTts,
   inferDefaultVideoTags,
   isCleanRealStockPhotoHit,
   isValidWorkerSecret,
@@ -481,7 +483,14 @@ async function generateAiBriefAndOptionalPhoto(params: {
       ? String(params.brandKit.name).trim()
       : 'Arias CRM';
   const safeKit = { ...params.brandKit, name: safeBrandName };
-  const targetDur: ReelDurationSeconds = params.durationSeconds === 30 ? 30 : 15;
+  const targetDur: ReelDurationSeconds =
+    params.durationSeconds === 120
+      ? 120
+      : params.durationSeconds === 60
+        ? 60
+        : params.durationSeconds === 30
+          ? 30
+          : 15;
   const targetRegion: TalentRegion = params.talentRegion === 'international' ? 'international' : 'latam';
 
   let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, safeKit, targetDur);
@@ -491,9 +500,13 @@ async function generateAiBriefAndOptionalPhoto(params: {
 
   const addr = safeKit.audience_address || 'usted';
   const reelDurationInstruction =
-    targetDur === 30
-      ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fuerte, 2. Dolor diario, 3. Presentación de marca, 4. Beneficio clave #1 con métrica, 5. Beneficio clave #2, 6. Prueba de resultado real, 7. Cierre comercial memorable + CTA.`
-      : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos).`;
+    targetDur === 120
+      ? `Para Video/Reel 9:16 de 120 SEGUNDOS (2 minutos · Historia / Demo profunda) escribe EXACTAMENTE 14 escenas narradas con claridad (18 a 22 palabras por escena, ~270 a 295 palabras totales = 112 a 124 segundos): 1. Gancho de apertura, 2-3. Problema cotidiano real con ejemplos, 4-5. Costo oculto de no resolverlo, 6. Presentación de la marca y propuesta, 7-10. Explicación paso a paso de 4 pilares o funciones clave, 11-12. Casos de impacto y resultados medibles, 13. Seguridad/implementación fácil, 14. Cierre comercial memorable + CTA claro.`
+      : targetDur === 60
+        ? `Para Video/Reel 9:16 de 60 SEGUNDOS (1 minuto · Explicativo Pro) escribe EXACTAMENTE 10 escenas comerciales fluidas (14 a 17 palabras por escena, ~150 a 168 palabras totales = 56 a 63 segundos): 1. Gancho de apertura, 2. Dolor diario, 3. Consecuencia real, 4. Presentación de marca, 5-7. Tres beneficios clave bien explicados, 8. Prueba social / resultado real, 9. Facilidad de arranque, 10. Cierre comercial + CTA.`
+        : targetDur === 30
+          ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fuerte, 2. Dolor diario, 3. Presentación de marca, 4. Beneficio clave #1 con métrica, 5. Beneficio clave #2, 6. Prueba de resultado real, 7. Cierre comercial memorable + CTA.`
+          : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos).`;
 
   const sysPrompt =
     `Eres director creativo senior multi-industria para Centroamérica (El Salvador). ` +
@@ -549,7 +562,21 @@ async function generateAiBriefAndOptionalPhoto(params: {
               estimated_duration_s: targetDur,
               hook_overlay: ['LINEA 1 MAX 22 CHARS', 'LINEA 2 MAX 18 CHARS'],
               scenes:
-                targetDur === 30
+                targetDur === 120
+                  ? Array.from({ length: 14 }, (_, idx) => ({
+                      index: idx + 1,
+                      narration: `Escena ${idx + 1} de 14 (18 a 22 palabras claras en español comercial, total ~120 s)`,
+                      visual_cue: `Escena visual real ${idx + 1} coherente con la narración`,
+                      video_search_query: `3-4 English words for real HD video clip scene ${idx + 1}`,
+                    }))
+                  : targetDur === 60
+                    ? Array.from({ length: 10 }, (_, idx) => ({
+                        index: idx + 1,
+                        narration: `Escena ${idx + 1} de 10 (14 a 17 palabras claras en español comercial, total ~60 s)`,
+                        visual_cue: `Escena visual real ${idx + 1} coherente con la narración`,
+                        video_search_query: `3-4 English words for real HD video clip scene ${idx + 1}`,
+                      }))
+                    : targetDur === 30
                   ? [
                       { index: 1, narration: 'Apertura gancho comercial fuerte (9 a 13 palabras)', visual_cue: 'Apertura luminosa persona hispana', video_search_query: '3-4 English words for real HD video clip scene 1' },
                       { index: 2, narration: 'Dolor cotidiano que frena al negocio hoy (12 a 15 palabras)', visual_cue: 'Escena de trabajo en movimiento', video_search_query: '3-4 English words for real HD video clip scene 2' },
@@ -839,6 +866,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   voiceLocale?: string;
   explicitVoiceId?: string;
   explicitMusicMood?: string;
+  explicitVoiceSpeed?: number;
   topic: string;
   brandName: string;
   tagline?: string;
@@ -860,11 +888,13 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   musicMood: string;
   voiceProvider: string;
   nativeEdgeVoice: string;
+  edgeRate: string;
 }> {
   const profile = resolveCommercialVoiceProfile({
     voiceLocale: params.voiceLocale,
     explicitVoiceId: params.explicitVoiceId,
     explicitMusicMood: params.explicitMusicMood,
+    explicitVoiceSpeed: params.explicitVoiceSpeed,
     topic: params.topic,
     brandName: params.brandName,
     tagline: params.tagline,
@@ -876,7 +906,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     .map((sc, i) => ({ index: sc.index || i + 1, narration: String(sc.narration || '').replace(/\s+/g, ' ').trim() }))
     .filter((sc) => sc.narration.length > 0);
 
-  // User explicitly selected FREE Edge-TTS (Rodrigo / Jorge / Gonzalo / Andrés / Dalia) -> $0 external TTS cost!
+  // User explicitly selected FREE Edge-TTS (Andrés / Rodrigo / Jorge / Gonzalo / Dalia) -> $0 external TTS cost!
   if (params.voiceEngine !== 'elevenlabs' || !cleanScenes.length) {
     return {
       continuousVoice: null,
@@ -884,6 +914,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
       musicMood: profile.musicMood,
       voiceProvider: `edge_tts:${profile.nativeEdgeVoice}`,
       nativeEdgeVoice: profile.nativeEdgeVoice,
+      edgeRate: profile.edgeRate,
     };
   }
 
@@ -896,45 +927,23 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     return btoa(bin);
   };
 
-  // User explicitly selected PREMIUM ElevenLabs (+4 tokens): Native Latin American Spanish voice in ONE continuous commercial take!
+  // User explicitly selected PREMIUM ElevenLabs: Native Latin American Spanish voice with CRISP COMMERCIAL DICTION!
   if (falKey) {
     try {
       const fullScript = cleanScenes.map((s) => s.narration).join(' ');
-      // Phonetic guide for ElevenLabs Spanish TTS so brand names NEVER auto-correct ("Iclesia" must say /ik-le-sia/, NEVER "iglesia"!)
-      const spokenForElevenLabs = fullScript
-        .replace(/\biclesia\.ai\b/gi, 'Íklesia punto a i')
-        .replace(/\biclesia\b/gi, 'Íklesia')
-        .replace(/\bERP\b/g, 'e erre pe')
-        .replace(/\bCRM\b/g, 'ce erre eme')
-        .replace(/\bDTE\b/g, 'de te e')
-        .replace(/\b24\s*\/\s*7\b/g, 'veinticuatro siete');
+      // Natural breathing pauses between scenes + complete Spanish phonetic dictionary (zero swallowed syllables!)
+      const spokenForElevenLabs = cleanScenes
+        .map((s) => {
+          const t = formatScriptForSpanishTts(s.narration);
+          return /[.!?]$/.test(t) ? t : `${t}.`;
+        })
+        .join('  ');
       let audioUrl: string | null = null;
       let usedVoice = profile.elevenLabsVoice;
 
-      // Primary: Verified Native Latin American Spanish ElevenLabs Voice ID (Fernando Martínez / Enrique / Alberto / Cristina / Lina)
-      const falRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/multilingual-v2', {
-        method: 'POST',
-        headers: {
-          Authorization: `Key ${falKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: spokenForElevenLabs,
-          voice: profile.elevenLabsVoice,
-          stability: 0.40,
-          similarity_boost: 0.80,
-          style: 0.35,
-          speed: profile.speed,
-        }),
-      });
-
-      if (falRes.ok) {
-        const falData = await falRes.json();
-        audioUrl = falData?.audio?.url || falData?.data?.audio?.url || null;
-      } else {
-        console.warn('[creative-agent-engine] fal ElevenLabs LATAM voice status:', falRes.status, (await falRes.text().catch(() => '')).slice(0, 140));
-        // Secondary fallback on fal.ai: turbo-v2.5 with explicit language_code="es" + preset voice
-        const retryRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/turbo-v2.5', {
+      // Primary: Verified Native LATAM Spanish ElevenLabs Voice ID with broadcast-clean diction settings
+      const callElevenLabsMultilingual = async (voiceId: string) =>
+        fetch('https://fal.run/fal-ai/elevenlabs/tts/multilingual-v2', {
           method: 'POST',
           headers: {
             Authorization: `Key ${falKey}`,
@@ -942,19 +951,55 @@ async function synthesizeCommercialReelVoiceScenes(params: {
           },
           body: JSON.stringify({
             text: spokenForElevenLabs,
-            voice: profile.elevenLabsFallbackPreset,
-            language_code: 'es',
-            stability: 0.42,
-            similarity_boost: 0.78,
+            voice: voiceId,
+            stability: 0.65,
+            similarity_boost: 0.80,
+            style: 0.16,
+            apply_text_normalization: 'on',
             speed: profile.speed,
           }),
         });
-        if (retryRes.ok) {
-          const retryData = await retryRes.json();
-          audioUrl = retryData?.audio?.url || retryData?.data?.audio?.url || null;
-          usedVoice = profile.elevenLabsFallbackPreset;
-        } else {
-          console.warn('[creative-agent-engine] fal ElevenLabs turbo retry status:', retryRes.status);
+
+      const falRes = await callElevenLabsMultilingual(profile.elevenLabsVoice);
+
+      if (falRes.ok) {
+        const falData = await falRes.json();
+        audioUrl = falData?.audio?.url || falData?.data?.audio?.url || null;
+      } else {
+        console.warn('[creative-agent-engine] fal ElevenLabs LATAM voice status:', falRes.status, (await falRes.text().catch(() => '')).slice(0, 140));
+        // Secondary LATAM fallback: Alberto Rodríguez (neutral gold-standard LATAM) before ever falling back to turbo preset
+        const fallbackLatamId = NATIVE_LATAM_ELEVENLABS_VOICES.alberto_latam.id;
+        if (profile.elevenLabsVoice !== fallbackLatamId) {
+          const latamRetry = await callElevenLabsMultilingual(fallbackLatamId);
+          if (latamRetry.ok) {
+            const rData = await latamRetry.json();
+            audioUrl = rData?.audio?.url || rData?.data?.audio?.url || null;
+            usedVoice = fallbackLatamId;
+          }
+        }
+        if (!audioUrl) {
+          const retryRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/turbo-v2.5', {
+            method: 'POST',
+            headers: {
+              Authorization: `Key ${falKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              text: spokenForElevenLabs,
+              voice: profile.elevenLabsFallbackPreset,
+              language_code: 'es',
+              stability: 0.64,
+              similarity_boost: 0.78,
+              speed: profile.speed,
+            }),
+          });
+          if (retryRes.ok) {
+            const retryData = await retryRes.json();
+            audioUrl = retryData?.audio?.url || retryData?.data?.audio?.url || null;
+            usedVoice = profile.elevenLabsFallbackPreset;
+          } else {
+            console.warn('[creative-agent-engine] fal ElevenLabs turbo retry status:', retryRes.status);
+          }
         }
       }
 
@@ -1010,6 +1055,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
               musicMood: profile.musicMood,
               voiceProvider: `elevenlabs_fal:${usedVoice}`,
               nativeEdgeVoice: profile.nativeEdgeVoice,
+              edgeRate: profile.edgeRate,
             };
           }
         }
@@ -1026,6 +1072,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     musicMood: profile.musicMood,
     voiceProvider: `edge_tts_fallback:${profile.nativeEdgeVoice}`,
     nativeEdgeVoice: profile.nativeEdgeVoice,
+    edgeRate: profile.edgeRate,
   };
 }
 
@@ -1164,6 +1211,7 @@ Deno.serve(async (req) => {
     get_overview: 'creative_agent.view',
     list_jobs: 'creative_agent.view',
     search_real_photos: 'creative_agent.view',
+    preview_voice: 'creative_agent.view',
     mirror_stock_photo: 'creative_agent.generate',
     list_custom_photos: 'creative_agent.view',
     delete_custom_photo: 'creative_agent.generate',
@@ -1501,6 +1549,100 @@ Deno.serve(async (req) => {
     });
   }
 
+  // ── ACTION: preview_voice (0-credit cached 3-second commercial voice preview!) ──────────
+  if (action === 'preview_voice') {
+    const engine: ReelVoiceEngine = body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
+    const voiceId = String(body.voice_id || '').trim() || (engine === 'elevenlabs' ? 'alberto_latam' : 'es-GT-AndresNeural');
+    const rawSpd = Number(body.voice_speed);
+    const speed = Number.isFinite(rawSpd) && rawSpd >= 0.85 && rawSpd <= 1.15 ? Number(rawSpd.toFixed(2)) : 0.98;
+    const prof = resolveCommercialVoiceProfile({
+      voiceLocale: engine === 'edge_tts' ? voiceId : undefined,
+      explicitVoiceId: voiceId,
+      explicitVoiceSpeed: speed,
+    });
+    const cacheKey = `v44_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${Math.round(speed * 100)}.mp3`;
+    const storagePath = `shared/creative-voice-previews/${cacheKey}`;
+
+    try {
+      const { data: existingList } = await adminClient.storage
+        .from('marketing_assets')
+        .list('shared/creative-voice-previews', { search: cacheKey, limit: 5 });
+      if (Array.isArray(existingList) && existingList.some((f: any) => f.name === cacheKey)) {
+        const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
+        if (pub?.publicUrl) {
+          return json({ ok: true, audio_url: pub.publicUrl, cached: true, label: prof.elevenLabsLabel, speed });
+        }
+      }
+    } catch {
+      // Proceed to generate preview
+    }
+
+    const sampleText = formatScriptForSpanishTts(
+      'Hola, con Arias ERP e Iclesia controle sus ventas, su inventario y su operación en tiempo real. Solicite su demostración hoy mismo.',
+    );
+
+    if (engine === 'elevenlabs') {
+      const falKey = (Deno.env.get('FAL_API_KEY') || '').trim();
+      if (!falKey) return json({ ok: false, error: 'Motor ElevenLabs no configurado' }, 503);
+      try {
+        const falRes = await fetch('https://fal.run/fal-ai/elevenlabs/tts/multilingual-v2', {
+          method: 'POST',
+          headers: { Authorization: `Key ${falKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: sampleText,
+            voice: prof.elevenLabsVoice,
+            stability: 0.65,
+            similarity_boost: 0.80,
+            style: 0.16,
+            apply_text_normalization: 'on',
+            speed: prof.speed,
+          }),
+        });
+        if (!falRes.ok) {
+          return json({ ok: false, error: `No se pudo generar la muestra de voz (${falRes.status})` }, 502);
+        }
+        const falData = await falRes.json();
+        const remoteUrl = falData?.audio?.url || falData?.data?.audio?.url || '';
+        if (!remoteUrl) return json({ ok: false, error: 'Sin audio devuelto por ElevenLabs' }, 502);
+        const mp3Res = await fetch(remoteUrl);
+        const mp3Bytes = new Uint8Array(await mp3Res.arrayBuffer());
+        await adminClient.storage
+          .from('marketing_assets')
+          .upload(storagePath, mp3Bytes, { contentType: 'audio/mpeg', upsert: true });
+        const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
+        return json({ ok: true, audio_url: pub?.publicUrl || remoteUrl, cached: false, label: prof.elevenLabsLabel, speed });
+      } catch (e: any) {
+        return json({ ok: false, error: e?.message || 'Error al generar muestra de voz' }, 500);
+      }
+    } else {
+      const workerUrl = (Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '').trim().replace(/\/$/, '');
+      const workerSecret = (Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '').trim();
+      if (!workerUrl) return json({ ok: false, error: 'Worker de voz no configurado' }, 503);
+      try {
+        const wRes = await fetch(`${workerUrl}/preview-edge-voice`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-creative-worker-secret': workerSecret },
+          body: JSON.stringify({
+            text: sampleText,
+            voice: prof.nativeEdgeVoice,
+            rate: prof.edgeRate,
+          }),
+        });
+        if (!wRes.ok) {
+          return json({ ok: false, error: `Muestra Edge-TTS no disponible (${wRes.status})` }, 502);
+        }
+        const mp3Bytes = new Uint8Array(await wRes.arrayBuffer());
+        await adminClient.storage
+          .from('marketing_assets')
+          .upload(storagePath, mp3Bytes, { contentType: 'audio/mpeg', upsert: true });
+        const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
+        return json({ ok: true, audio_url: pub?.publicUrl || '', cached: false, label: prof.nativeEdgeVoice, speed });
+      } catch (e: any) {
+        return json({ ok: false, error: e?.message || 'Error generando muestra Edge-TTS' }, 500);
+      }
+    }
+  }
+
   // ── ACTION: search_real_photos (Fase 4.3 Live Pixabay Real Photography Search for ANY industry) ──
   if (action === 'search_real_photos') {
     const rawQ = String(body.query || '').trim();
@@ -1699,7 +1841,14 @@ Deno.serve(async (req) => {
       ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
         ? body.reel_style
         : 'executive_focus_reel';
-    const requestedDuration: ReelDurationSeconds = Number(body.duration_seconds) === 30 ? 30 : 15;
+    const rawDurNum = Number(body.duration_seconds);
+    const requestedDuration: ReelDurationSeconds =
+      rawDurNum === 120 ? 120 : rawDurNum === 60 ? 60 : rawDurNum === 30 ? 30 : 15;
+    const rawVoiceSpd = Number(body.voice_speed);
+    const requestedVoiceSpeed =
+      Number.isFinite(rawVoiceSpd) && rawVoiceSpd >= 0.85 && rawVoiceSpd <= 1.15
+        ? Number(rawVoiceSpd.toFixed(2))
+        : 0.98;
     const requestedTalentRegion: TalentRegion = body.talent_region === 'international' ? 'international' : 'latam';
     const validLogoPositions: LogoPosition[] = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'];
     const requestedLogoPosition: LogoPosition | undefined =
@@ -1711,10 +1860,11 @@ Deno.serve(async (req) => {
       ? Math.max(0.75, Math.min(1.8, rawLogoScale))
       : 1;
 
-    // Exact credit charge: 10 cr. for FREE Edge-TTS Reel (Rodrigo/Jorge/Gonzalo/Andrés/Dalia), 14 cr. (+4 tokens) for Premium ElevenLabs Reel!
+    // Exact credit charge scaled by duration & voice engine (15s/30s = 10/14 cr., 60s = 16/22 cr., 120s = 24/32 cr.)
     const effectiveCredits = resolveEffectiveJobCredits(format, {
       workerConfigured: Boolean(workerUrlPrecheck),
       voiceEngine: requestedVoiceEngine,
+      durationSeconds: requestedDuration,
     });
     const actionType = format === 'brief_copy' ? 'radar_brief' : format;
 
@@ -1823,6 +1973,7 @@ Deno.serve(async (req) => {
           reel_style: requestedReelStyle as any,
           voice_engine: requestedVoiceEngine,
           ...(requestedVoiceId ? { voice_id: requestedVoiceId } : {}),
+          voice_speed: requestedVoiceSpeed,
           music_mood: requestedMusicMood as any,
         },
         brandKit,
@@ -1973,6 +2124,7 @@ Deno.serve(async (req) => {
                 voiceLocale: brandKit.voice_locale || brief?.reel_script?.voice_locale,
                 explicitVoiceId: requestedVoiceId || undefined,
                 explicitMusicMood: requestedMusicMood,
+                explicitVoiceSpeed: requestedVoiceSpeed,
                 topic,
                 brandName: brandKit.name || 'Arias CRM',
                 tagline: brandKit.tagline || '',
@@ -2007,6 +2159,7 @@ Deno.serve(async (req) => {
                 continuous_voice: voiceSynth.continuousVoice,
                 pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
                 native_edge_voice: voiceSynth.nativeEdgeVoice,
+                native_edge_rate: voiceSynth.edgeRate,
                 brand_kit: brandKit,
                 brief,
                 callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,

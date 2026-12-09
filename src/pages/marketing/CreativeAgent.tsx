@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Bot,
@@ -23,9 +23,11 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
   Trophy,
   Upload,
+  Volume2,
   Wand2,
   X,
   Zap,
@@ -40,6 +42,7 @@ import {
   FormatVectorBadge,
 } from '../../components/creative-agent/CreativeIllustrations';
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
+import { ModernSelect } from '../../components/creative-agent/ModernSelect';
 import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAccessTab';
 import {
   CREATIVE_VISUAL_STYLES,
@@ -135,11 +138,15 @@ export default function CreativeAgent() {
   const [selectedStockPhoto, setSelectedStockPhoto] = useState<string>('');
   const [visualStyle, setVisualStyle] = useState<CreativeVisualStyle>('auto');
   const [reelVoiceEngine, setReelVoiceEngine] = useState<'edge_tts' | 'elevenlabs'>('edge_tts');
-  const [reelEdgeVoice, setReelEdgeVoice] = useState<string>('es-SV-RodrigoNeural');
-  const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('fernando_latam');
+  const [reelEdgeVoice, setReelEdgeVoice] = useState<string>('es-GT-AndresNeural');
+  const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('alberto_latam');
+  const [reelVoiceSpeed, setReelVoiceSpeed] = useState<number>(0.98);
+  const [previewingVoice, setPreviewingVoice] = useState(false);
+  const [playingPreview, setPlayingPreview] = useState(false);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [reelStyle, setReelStyle] = useState<'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
   const [reelMusicMood, setReelMusicMood] = useState<'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano'>('auto');
-  const [reelDuration, setReelDuration] = useState<ReelDurationSeconds>(30);
+  const [reelDuration, setReelDuration] = useState<ReelDurationSeconds>(15);
   const [talentRegion, setTalentRegion] = useState<TalentRegion>('latam');
   const [logoEditorOpen, setLogoEditorOpen] = useState(false);
   const [logoPosDraft, setLogoPosDraft] = useState<LogoPosition>('top-left');
@@ -300,6 +307,7 @@ export default function CreativeAgent() {
         visualStyle: resolvedStyleForRun,
         voiceEngine: format === 'reel_9_16' ? reelVoiceEngine : 'edge_tts',
         voiceId: format === 'reel_9_16' ? (reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice) : undefined,
+        voiceSpeed: format === 'reel_9_16' ? reelVoiceSpeed : undefined,
         reelStyle: format === 'reel_9_16' ? reelStyle : undefined,
         musicMood: format === 'reel_9_16' ? reelMusicMood : undefined,
         durationSeconds: format === 'reel_9_16' ? reelDuration : 15,
@@ -362,9 +370,17 @@ export default function CreativeAgent() {
         }
       }
 
+      const etaLabel =
+        reelDuration === 120
+          ? '~8–11 min'
+          : reelDuration === 60
+            ? '~5–7 min'
+            : reelDuration === 30
+              ? '~3–4 min'
+              : '~1–2 min';
       toast.success(
         finalJob.status === 'rendering_video'
-          ? `Renderizando Reel 9:16 HD con voz y música en la nube (~45 s) (-${finalJob.credits_charged} cr.)`
+          ? `Renderizando Reel 9:16 HD (${reelDuration} s · ${etaLabel}) (-${finalJob.credits_charged} cr.)`
           : `Pieza generada con QA ${res.qa.score}/100 (-${finalJob.credits_charged} créditos)`,
       );
       setSourceRec(null);
@@ -648,6 +664,41 @@ export default function CreativeAgent() {
   const handleSelectWinningAngle = (chip: CreativeWinningAngleChip) => {
     setTopic(chip.topicPrompt);
     toast.success(`Ángulo ganador cargado (${chip.badge})`);
+  };
+
+  const handlePreviewVoice = async () => {
+    if (!overview) return;
+    if (playingPreview && voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current.currentTime = 0;
+      setPlayingPreview(false);
+      return;
+    }
+    const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
+    setPreviewingVoice(true);
+    try {
+      const res = await creativeAgentService.previewVoice({
+        companyId: overview.company.id,
+        voiceEngine: reelVoiceEngine,
+        voiceId,
+        voiceSpeed: reelVoiceSpeed,
+      });
+      if (!res.audio_url) throw new Error('Sin audio de muestra');
+      if (voiceAudioRef.current) {
+        voiceAudioRef.current.pause();
+      }
+      const audio = new Audio(res.audio_url);
+      voiceAudioRef.current = audio;
+      audio.onended = () => setPlayingPreview(false);
+      audio.onerror = () => setPlayingPreview(false);
+      setPlayingPreview(true);
+      await audio.play();
+    } catch (err: any) {
+      setPlayingPreview(false);
+      toast.error(err?.message || 'No se pudo reproducir la muestra de voz');
+    } finally {
+      setPreviewingVoice(false);
+    }
   };
 
   const handleArchiveJob = async (jobId: string) => {
@@ -955,7 +1006,9 @@ export default function CreativeAgent() {
   const effectiveCreditCost = (fmt: CreativeFormat) => {
     if (fmt !== 'reel_9_16') return overview.credit_costs[fmt].credits;
     if (!overview.worker_configured) return 2;
-    return overview.credit_costs[fmt].credits + (reelVoiceEngine === 'elevenlabs' ? 4 : 0);
+    const durBase = reelDuration === 120 ? 24 : reelDuration === 60 ? 16 : overview.credit_costs[fmt].credits;
+    const elExtra = reelVoiceEngine === 'elevenlabs' ? (reelDuration === 120 ? 8 : reelDuration === 60 ? 6 : 4) : 0;
+    return durBase + elExtra;
   };
 
   return (
@@ -1386,17 +1439,20 @@ export default function CreativeAgent() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <select
+                  <ModernSelect
+                    className="flex-1"
+                    size="sm"
+                    testId="select-brand-kit"
                     value={selectedBrandKitId}
-                    onChange={(e) => setSelectedBrandKitId(e.target.value)}
-                    className="flex-1 h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
-                  >
-                    {brand_kits.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.name} ({k.primary_color})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setSelectedBrandKitId(val)}
+                    options={brand_kits.map((k) => ({
+                      value: k.id,
+                      label: k.name,
+                      subtitle: k.tagline ? k.tagline.slice(0, 62) : k.primary_color,
+                      swatchColor: k.primary_color,
+                      ...(k.is_default ? { badge: 'Predeterminado', badgeTone: 'sky' as const } : {}),
+                    }))}
+                  />
                   {viewer.can_admin && activeBrandKit && (
                     <button
                       type="button"
@@ -1404,7 +1460,7 @@ export default function CreativeAgent() {
                         setEditingKit(activeBrandKit);
                         setBrandModalOpen(true);
                       }}
-                      className="h-8 px-3 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      className="h-8 px-3 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
                     >
                       Editar
                     </button>
@@ -1920,11 +1976,11 @@ export default function CreativeAgent() {
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[11px] font-bold text-[#032D60]">Edge-TTS Neural</span>
                               <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold shrink-0">
-                                Gratis · 10 cr.
+                                Gratis · {reelDuration === 120 ? 24 : reelDuration === 60 ? 16 : 10} cr.
                               </span>
                             </div>
                             <p className="text-[10px] text-slate-500 mt-0.5 truncate">
-                              Rodrigo, Jorge, Gonzalo, Andrés, Dalia
+                              Andrés, Rodrigo, Jorge, Gonzalo, Dalia
                             </p>
                           </button>
                           <button
@@ -1939,100 +1995,179 @@ export default function CreativeAgent() {
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[11px] font-bold text-[#032D60]">ElevenLabs Pro</span>
                               <span className="px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9.5px] font-extrabold shrink-0">
-                                +4 cr. · 14 cr.
+                                +{reelDuration === 120 ? 8 : reelDuration === 60 ? 6 : 4} cr. ·{' '}
+                                {reelDuration === 120 ? 32 : reelDuration === 60 ? 22 : 14} cr.
                               </span>
                             </div>
                             <p className="text-[10px] text-slate-500 mt-0.5 truncate">
-                              Voces comerciales nativas LATAM
+                              9 locutores comerciales LATAM (Dicción Pro)
                             </p>
                           </button>
                         </div>
 
-                        {reelVoiceEngine === 'edge_tts' ? (
-                          <select
-                            value={reelEdgeVoice}
-                            onChange={(e) => setReelEdgeVoice(e.target.value)}
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                        {/* Modern Voice Selector + 0-credit Live Voice Preview Button */}
+                        <div className="flex items-center gap-1.5">
+                          {reelVoiceEngine === 'edge_tts' ? (
+                            <ModernSelect
+                              className="flex-1"
+                              size="sm"
+                              testId="select-edge-voice"
+                              value={reelEdgeVoice}
+                              onChange={(val) => setReelEdgeVoice(val)}
+                              options={[
+                                { value: 'es-GT-AndresNeural', label: 'Andrés — Guatemala', subtitle: 'Locutor comercial centroamericano · Estándar Claude', recommended: true },
+                                { value: 'es-SV-RodrigoNeural', label: 'Rodrigo — El Salvador', subtitle: 'Comercial natural neutro', recommended: true },
+                                { value: 'es-CO-GonzaloNeural', label: 'Gonzalo — Colombia', subtitle: 'Ejecutivo claro y profesional' },
+                                { value: 'es-MX-JorgeNeural', label: 'Jorge — México', subtitle: 'Locutor dinámico comercial' },
+                                { value: 'es-MX-DaliaNeural', label: 'Dalia — México', subtitle: 'Femenina comercial cálida' },
+                              ]}
+                            />
+                          ) : (
+                            <ModernSelect
+                              className="flex-1"
+                              size="sm"
+                              accent="purple"
+                              testId="select-elevenlabs-voice"
+                              value={reelElevenLabsVoice}
+                              onChange={(val) => setReelElevenLabsVoice(val)}
+                              options={[
+                                { value: 'alberto_latam', label: 'Alberto Rodríguez — LATAM Neutro', subtitle: 'Ejecutivo grave · Dicción comercial impecable', recommended: true },
+                                { value: 'miguel_latam', label: 'Miguel — LATAM Cinematográfico', subtitle: 'Voz profunda tipo comercial TV / marca grande', recommended: true },
+                                { value: 'mateo_latam', label: 'Mateo — LATAM Corporativo Limpio', subtitle: 'Claridad total para negocios y explicativos', recommended: true },
+                                { value: 'valentina_latam', label: 'Valentina — LATAM Femenina Pro', subtitle: 'Femenina radiante, clara y cercana', recommended: true },
+                                { value: 'santiago_latam', label: 'Santiago — LATAM Comercial Seguro', subtitle: 'Dinámico, moderno y confiable' },
+                                { value: 'fernando_latam', label: 'Fernando Martínez — LATAM Ágil', subtitle: 'Persuasivo rápido para anuncios cortos' },
+                                { value: 'enrique_mx', label: 'Enrique Mondragón — México', subtitle: 'Comercial mexicano energético' },
+                                { value: 'cristina_latam', label: 'Cristina Campos — LATAM Cálida', subtitle: 'Femenina cálida para iglesias y comunidad' },
+                                { value: 'lina_co', label: 'Lina — Colombia Comercial', subtitle: 'Femenina fresca y amigable' },
+                              ]}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            disabled={previewingVoice}
+                            onClick={handlePreviewVoice}
+                            data-testid="btn-preview-voice"
+                            title="Escuchar 3 segundos de esta voz y velocidad antes de generar (0 créditos)"
+                            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition shrink-0 ${
+                              playingPreview
+                                ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'border-[#0176D3]/30 bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFB]'
+                            }`}
                           >
-                            <option value="es-SV-RodrigoNeural">Rodrigo — El Salvador (Comercial Natural · Gratis)</option>
-                            <option value="es-MX-JorgeNeural">Jorge — México (Locutor Dinámico · Gratis)</option>
-                            <option value="es-CO-GonzaloNeural">Gonzalo — Colombia (Claro Ejecutivo · Gratis)</option>
-                            <option value="es-GT-AndresNeural">Andrés — Guatemala (Cálido Cercano · Gratis)</option>
-                            <option value="es-MX-DaliaNeural">Dalia — México (Femenina Comercial · Gratis)</option>
-                          </select>
-                        ) : (
-                          <select
-                            value={reelElevenLabsVoice}
-                            onChange={(e) => setReelElevenLabsVoice(e.target.value)}
-                            className="w-full h-8 px-2.5 rounded-xl border border-violet-300 bg-violet-50/40 text-xs font-semibold text-slate-900"
-                          >
-                            <option value="fernando_latam">Fernando Martínez — LATAM Persuasivo Pro (ElevenLabs · +4 cr.)</option>
-                            <option value="enrique_mx">Enrique Mondragón — México Comercial Dinámico (ElevenLabs · +4 cr.)</option>
-                            <option value="alberto_latam">Alberto Rodríguez — LATAM Ejecutivo Grave (ElevenLabs · +4 cr.)</option>
-                            <option value="cristina_latam">Cristina Campos — LATAM Femenina Cálida (ElevenLabs · +4 cr.)</option>
-                            <option value="lina_co">Lina — Colombia Femenina Fresca Comercial (ElevenLabs · +4 cr.)</option>
-                          </select>
-                        )}
+                            {previewingVoice ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : playingPreview ? (
+                              <Square className="w-3 h-3 fill-current" />
+                            ) : (
+                              <Volume2 className="w-3.5 h-3.5" />
+                            )}
+                            {playingPreview ? 'Parar' : 'Escuchar'}
+                          </button>
+                        </div>
+
+                        {/* Voice Diction Speed Selector with sky-blue "Recomendada" pill */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <label className="text-[10.5px] font-bold text-[#032D60]">
+                              Velocidad de locución y dicción
+                            </label>
+                            <span className="px-2 py-0.5 rounded-full bg-[#0176D3] text-white text-[9px] font-bold leading-none">
+                              0.98x Recomendada
+                            </span>
+                          </div>
+                          <ModernSelect
+                            size="sm"
+                            testId="select-voice-speed"
+                            value={String(reelVoiceSpeed)}
+                            onChange={(val) => setReelVoiceSpeed(Number(val) || 0.98)}
+                            options={[
+                              { value: '0.98', label: '0.98x — Comercial Nítida', subtitle: 'Pronunciación clara sin comerse sílabas (ideal 15s–60s)', recommended: true },
+                              { value: '0.9', label: '0.90x — Pausada / Explicativa', subtitle: 'Ritmo calmado y solemne (ideal 60s–120s o iglesias)' },
+                              { value: '1.04', label: '1.04x — Ágil / Dinámica', subtitle: 'Ritmo publicitario rápido para Reels de 15 s' },
+                              { value: '1.1', label: '1.10x — Rápida / Promo', subtitle: 'Alta energía para ofertas urgentes' },
+                            ]}
+                          />
+                        </div>
                       </div>
 
-                      {/* 6. Reel Style + Duration (15s / 30s) + Commercial Music side-by-side (clean, zero scroll bloat) */}
+                      {/* 6. Reel Style + Duration (15s Recomendada / 30s / 60s / 120s) + Commercial Music */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
                             6. Estilo de Reel
                           </label>
-                          <select
+                          <ModernSelect
+                            size="sm"
+                            dropUp
+                            hideTriggerBadge
+                            menuMinWidthClass="min-w-[225px]"
+                            testId="select-reel-style"
                             value={reelStyle}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               setReelStyle(
-                                e.target.value as 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel',
+                                val as 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel',
                               )
                             }
-                            className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
-                          >
-                            <option value="editorial_clean_reel">Editorial Limpio (Estilo Iclesia · Brillo)</option>
-                            <option value="executive_focus_reel">Comercial Pro (Zoom + Tablero 3D)</option>
-                            <option value="glass_cards_reel">Tarjetas Cristal</option>
-                            <option value="cinema_kpi_reel">Impacto Cine + KPIs</option>
-                          </select>
+                            options={[
+                              { value: 'editorial_clean_reel', label: 'Editorial Limpio', subtitle: 'Estilo Iclesia luminoso', recommended: true },
+                              { value: 'executive_focus_reel', label: 'Comercial Pro', subtitle: 'Zoom + Tablero 3D', recommended: true },
+                              { value: 'glass_cards_reel', label: 'Tarjetas Cristal', subtitle: 'Tarjetas flotantes limpias' },
+                              { value: 'cinema_kpi_reel', label: 'Impacto KPIs', subtitle: 'Cifras y resultados' },
+                            ]}
+                          />
                         </div>
                         <div>
-                          <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
-                            Duración
-                          </label>
-                          <select
-                            value={reelDuration}
-                            onChange={(e) => setReelDuration(Number(e.target.value) === 30 ? 30 : 15)}
-                            className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
-                          >
-                            <option value={30}>30 s (Comercial)</option>
-                            <option value={15}>15 s (Rápido)</option>
-                          </select>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <label className="text-[10.5px] font-bold text-[#032D60]">Duración</label>
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#0176D3] text-white text-[8.5px] font-bold leading-none">
+                              15 s Rec.
+                            </span>
+                          </div>
+                          <ModernSelect
+                            size="sm"
+                            dropUp
+                            hideTriggerBadge
+                            menuMinWidthClass="min-w-[235px]"
+                            testId="select-reel-duration"
+                            value={String(reelDuration)}
+                            onChange={(val) => {
+                              const n = Number(val);
+                              setReelDuration(n === 120 ? 120 : n === 60 ? 60 : n === 30 ? 30 : 15);
+                            }}
+                            options={[
+                              { value: '15', label: '15 s (Anuncio)', subtitle: 'Alto alcance Meta/IG · 10 cr.', recommended: true },
+                              { value: '30', label: '30 s (Comercial)', subtitle: '7 escenas completas · 10 cr.' },
+                              { value: '60', label: '60 s (1 min)', subtitle: '10 escenas explicativas · 16 cr.' },
+                              { value: '120', label: '120 s (2 min)', subtitle: '14 escenas demo/historia · 24 cr.' },
+                            ]}
+                          />
                         </div>
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
                             Música
                           </label>
-                          <select
+                          <ModernSelect
+                            size="sm"
+                            dropUp
+                            hideTriggerBadge
+                            menuAlignRight
+                            menuMinWidthClass="min-w-[225px]"
+                            testId="select-reel-music"
                             value={reelMusicMood}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               setReelMusicMood(
-                                e.target.value as
-                                  | 'auto'
-                                  | 'corporate_pop'
-                                  | 'upbeat_acoustic'
-                                  | 'warm_inspiring'
-                                  | 'clean_piano',
+                                val as 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano',
                               )
                             }
-                            className="w-full h-8 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800"
-                          >
-                            <option value="auto">Auto (rubro)</option>
-                            <option value="corporate_pop">Pop Corporativo</option>
-                            <option value="upbeat_acoustic">Acústico</option>
-                            <option value="warm_inspiring">Inspirador</option>
-                            <option value="clean_piano">Piano Pro</option>
-                          </select>
+                            options={[
+                              { value: 'auto', label: 'Auto (rubro)', subtitle: 'Elige según tu marca', recommended: true },
+                              { value: 'corporate_pop', label: 'Pop Corporativo', subtitle: '118 BPM moderno' },
+                              { value: 'upbeat_acoustic', label: 'Acústico', subtitle: 'Cercano comercial' },
+                              { value: 'warm_inspiring', label: 'Inspirador', subtitle: 'Piano + cuerdas cálidas' },
+                              { value: 'clean_piano', label: 'Piano Pro', subtitle: 'Limpio institucional' },
+                            ]}
+                          />
                         </div>
                       </div>
                     </div>
@@ -2058,7 +2193,9 @@ export default function CreativeAgent() {
                     <Sparkles className="w-4 h-4" /> Generar{' '}
                     {format === 'reel_9_16' && !overview.worker_configured
                       ? 'Portada + Guión Reel 9:16'
-                      : overview.credit_costs[format].label}{' '}
+                      : format === 'reel_9_16'
+                        ? `Reel 9:16 HD (${reelDuration} s)`
+                        : overview.credit_costs[format].label}{' '}
                     ({effectiveCreditCost(format)} cr.)
                   </>
                 )}
@@ -2748,7 +2885,15 @@ export default function CreativeAgent() {
                           <div>
                             <p className="font-bold">
                               {selectedJob.status === 'rendering_video'
-                                ? 'Renderizando video 9:16 HD en Google Cloud Run… (~45–60 s)'
+                                ? `Renderizando video 9:16 HD en Google Cloud Run… (${
+                                    selectedJob.brief_payload?.duration_seconds === 120
+                                      ? '~8–11 min'
+                                      : selectedJob.brief_payload?.duration_seconds === 60
+                                        ? '~5–7 min'
+                                        : selectedJob.brief_payload?.duration_seconds === 30
+                                          ? '~3–4 min'
+                                          : '~1–2 min'
+                                  })`
                                 : selectedJob.status === 'failed'
                                   ? 'Error en render de video (créditos reembolsados)'
                                   : isVideoAsset
@@ -2984,19 +3129,22 @@ export default function CreativeAgent() {
                     <p className="font-bold text-[#032D60]">Estado inicial al subir anuncio Meta ($0 extra)</p>
                     <p className="text-[10.5px] text-slate-500">Pausado te permite revisar; Activo entra a revisión Meta.</p>
                   </div>
-                  <select
+                  <ModernSelect
+                    className="w-52 shrink-0"
+                    size="sm"
+                    dropUp
                     disabled={!viewer.can_admin || !capabilities.hasMetaAds}
                     value={rulesDraft.default_meta_ad_status}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setRulesDraft((r) =>
-                        r ? { ...r, default_meta_ad_status: e.target.value as 'PAUSED' | 'ACTIVE' } : r,
+                        r ? { ...r, default_meta_ad_status: val as 'PAUSED' | 'ACTIVE' } : r,
                       )
                     }
-                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800 disabled:opacity-50"
-                  >
-                    <option value="PAUSED">Pausado (Revisar)</option>
-                    <option value="ACTIVE">Activo ($0 extra)</option>
-                  </select>
+                    options={[
+                      { value: 'PAUSED', label: 'Pausado', subtitle: 'Validación manual previa', recommended: true },
+                      { value: 'ACTIVE', label: 'Activo ($0 extra)', subtitle: 'Entra directo a revisión Meta' },
+                    ]}
+                  />
                 </div>
               </div>
 

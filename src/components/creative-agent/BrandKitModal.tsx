@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Loader2, Palette, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { SecurityHelpTip } from '../ui/SecurityHelpTip';
+import { ModernSelect } from './ModernSelect';
 import { creativeAgentService, type CreativeBrandKit } from '../../services/creativeAgentService';
 import {
   deriveHarmonyFromPrimary,
@@ -355,42 +356,52 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Voz comercial (Reels)</label>
-              <select
+              <ModernSelect
+                dropUp
+                hideTriggerBadge
+                menuMinWidthClass="min-w-[240px]"
                 value={form.voice_locale || 'es-GT-AndresNeural'}
-                onChange={(e) => setForm((p) => ({ ...p, voice_locale: e.target.value }))}
-                className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-slate-800"
-              >
-                <option value="es-GT-AndresNeural">Comercial Masculina Cálida (Estudio IA)</option>
-                <option value="es-SV-RodrigoNeural">Comercial Masculina Dinámica (Estudio IA)</option>
-                <option value="es-MX-JorgeNeural">Comercial Ejecutiva Grave (Estudio IA)</option>
-                <option value="es-GT-MartaNeural">Comercial Femenina Cercana (Estudio IA)</option>
-                <option value="es-US-PalomaNeural">Comercial Femenina Moderna (Estudio IA)</option>
-              </select>
+                onChange={(val) => setForm((p) => ({ ...p, voice_locale: val }))}
+                options={[
+                  { value: 'es-GT-AndresNeural', label: 'Andrés (Guatemala)', subtitle: 'Locutor centroamericano cálido', recommended: true },
+                  { value: 'es-SV-RodrigoNeural', label: 'Rodrigo (El Salvador)', subtitle: 'Dinámico comercial neutro', recommended: true },
+                  { value: 'es-MX-JorgeNeural', label: 'Jorge (México)', subtitle: 'Ejecutivo grave institucional' },
+                  { value: 'es-GT-MartaNeural', label: 'Cristina (LATAM Fem.)', subtitle: 'Femenina cálida cercana' },
+                  { value: 'es-US-PalomaNeural', label: 'Valentina (LATAM Fem.)', subtitle: 'Femenina moderna profesional' },
+                ]}
+              />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Trato al cliente</label>
-              <select
+              <ModernSelect
+                dropUp
+                hideTriggerBadge
+                menuMinWidthClass="min-w-[220px]"
                 value={form.audience_address || 'usted'}
-                onChange={(e) => setForm((p) => ({ ...p, audience_address: e.target.value as any }))}
-                className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-slate-800"
-              >
-                <option value="usted">Usted (Ejecutivo B2B)</option>
-                <option value="vos">Vos (Cercano SV)</option>
-                <option value="tu">Tú (Moderno)</option>
-              </select>
+                onChange={(val) => setForm((p) => ({ ...p, audience_address: val as any }))}
+                options={[
+                  { value: 'usted', label: 'Usted', subtitle: 'Ejecutivo B2B formal', recommended: true },
+                  { value: 'vos', label: 'Vos', subtitle: 'Cercano El Salvador' },
+                  { value: 'tu', label: 'Tú', subtitle: 'Moderno conversacional' },
+                ]}
+              />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Tono visual</label>
-              <select
+              <ModernSelect
+                dropUp
+                hideTriggerBadge
+                menuAlignRight
+                menuMinWidthClass="min-w-[230px]"
                 value={form.tone || 'corporativo'}
-                onChange={(e) => setForm((p) => ({ ...p, tone: e.target.value }))}
-                className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-slate-800"
-              >
-                <option value="corporativo">Corporativo limpio</option>
-                <option value="moderno">Moderno SaaS</option>
-                <option value="amigable">Cercano / Comercio</option>
-                <option value="urgente">Oferta / Acción rápida</option>
-              </select>
+                onChange={(val) => setForm((p) => ({ ...p, tone: val }))}
+                options={[
+                  { value: 'corporativo', label: 'Corporativo limpio', subtitle: 'Editorial luminoso', recommended: true },
+                  { value: 'moderno', label: 'Moderno SaaS', subtitle: 'Dinámico tecnológico' },
+                  { value: 'amigable', label: 'Cercano / Comercio', subtitle: 'Cálido y familiar' },
+                  { value: 'urgente', label: 'Oferta / Acción rápida', subtitle: 'Conversión directa' },
+                ]}
+              />
             </div>
           </div>
 

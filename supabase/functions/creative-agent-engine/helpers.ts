@@ -5,19 +5,29 @@ export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel
 export type ReelVoiceEngine = 'edge_tts' | 'elevenlabs';
 export type ReelVisualStyle = 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
 export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
-export type ReelDurationSeconds = 15 | 30;
+export type ReelDurationSeconds = 15 | 30 | 60 | 120;
 export type TalentRegion = 'latam' | 'international';
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
 export const REEL_ELEVENLABS_EXTRA_CREDITS = 4;
 
 export function resolveEffectiveJobCredits(
   format: CreativeFormat,
-  opts?: { workerConfigured?: boolean; voiceEngine?: ReelVoiceEngine },
+  opts?: { workerConfigured?: boolean; voiceEngine?: ReelVoiceEngine; durationSeconds?: ReelDurationSeconds },
 ): number {
   const base = CREATIVE_CREDIT_COSTS[format]?.credits ?? 2;
   if (format !== 'reel_9_16') return base;
   if (opts?.workerConfigured === false) return 2;
-  return base + (opts?.voiceEngine === 'elevenlabs' ? REEL_ELEVENLABS_EXTRA_CREDITS : 0);
+  const dur = opts?.durationSeconds ?? 15;
+  const durationBase = dur === 120 ? 24 : dur === 60 ? 16 : base;
+  const elevenExtra =
+    opts?.voiceEngine === 'elevenlabs'
+      ? dur === 120
+        ? 8
+        : dur === 60
+          ? 6
+          : REEL_ELEVENLABS_EXTRA_CREDITS
+      : 0;
+  return durationBase + elevenExtra;
 }
 export type CreativePermissionKey =
   | 'creative_agent.view'
@@ -475,6 +485,7 @@ export interface CreativeBriefPayload {
   reel_style?: ReelVisualStyle;
   voice_engine?: ReelVoiceEngine;
   voice_id?: string;
+  voice_speed?: number;
   music_mood?: ReelMusicMood;
   background_image_url?: string | null;
 }
@@ -607,20 +618,29 @@ export function sanitizeAndScoreCreativeBrief(
       }))
     : undefined;
 
-  const isLongReel = raw.duration_seconds === 30 || (Array.isArray(raw.reel_script?.scenes) && raw.reel_script.scenes.length >= 6);
-  const maxReelScenes = isLongReel ? 7 : 5;
-  const maxDurationS = isLongReel ? 34 : 26;
+  const targetDurS = raw.duration_seconds === 120 ? 120 : raw.duration_seconds === 60 ? 60 : raw.duration_seconds === 30 ? 30 : 15;
+  const sceneCountIn = Array.isArray(raw.reel_script?.scenes) ? raw.reel_script.scenes.length : 0;
+  const maxReelScenes =
+    targetDurS === 120 || sceneCountIn >= 11
+      ? 14
+      : targetDurS === 60 || sceneCountIn >= 8
+        ? 10
+        : targetDurS === 30 || sceneCountIn >= 6
+          ? 7
+          : 5;
+  const maxDurationS = targetDurS === 120 ? 132 : targetDurS === 60 ? 68 : targetDurS === 30 ? 34 : 26;
+  const maxSceneChars = targetDurS >= 60 ? 185 : 118;
   const reel_script = raw.reel_script
     ? {
         voice_locale: raw.reel_script.voice_locale || 'es-GT-AndresNeural',
-        estimated_duration_s: Math.min(maxDurationS, Math.max(15, Number(raw.reel_script.estimated_duration_s) || (isLongReel ? 30 : 20))),
+        estimated_duration_s: Math.min(maxDurationS, Math.max(15, Number(raw.reel_script.estimated_duration_s) || targetDurS)),
         hook_overlay: [
           cleanStr(raw.reel_script.hook_overlay?.[0] || truncateWholeWords(headline, 24), 28),
           cleanStr(raw.reel_script.hook_overlay?.[1] || truncateWholeWords(cta, 24), 28),
         ] as [string, string],
         scenes: (raw.reel_script.scenes || []).slice(0, maxReelScenes).map((sc, idx) => ({
           index: idx + 1,
-          narration: cleanStr(sc.narration, 118),
+          narration: cleanStr(sc.narration, maxSceneChars),
           visual_cue: cleanStr(sc.visual_cue, 120),
           ...(sc.video_search_query ? { video_search_query: cleanStr(sc.video_search_query, 80) } : {}),
         })),
@@ -649,6 +669,7 @@ export function sanitizeAndScoreCreativeBrief(
     ...(raw.reel_style ? { reel_style: raw.reel_style } : {}),
     ...(raw.voice_engine ? { voice_engine: raw.voice_engine } : {}),
     ...(raw.voice_id ? { voice_id: raw.voice_id } : {}),
+    ...(typeof raw.voice_speed === 'number' ? { voice_speed: Math.max(0.85, Math.min(1.15, Number(raw.voice_speed))) } : {}),
     ...(raw.music_mood ? { music_mood: raw.music_mood } : {}),
     ...(raw.photo_art_direction ? { photo_art_direction: cleanStr(raw.photo_art_direction, 240) } : {}),
     ...(raw.photo_search_query ? { photo_search_query: cleanStr(raw.photo_search_query, 90) } : {}),
@@ -1135,21 +1156,56 @@ export interface CommercialVoiceProfile {
   instructions: string;
   musicMood: 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
   speed: number;
+  edgeRate: string;
 }
 
-// Verified Native Latin American Spanish ElevenLabs Voice IDs (zero English accent!)
-export const NATIVE_LATAM_ELEVENLABS_VOICES: Record<string, { id: string; label: string; preset: 'Roger' | 'Brian' | 'Chris' | 'Aria' | 'Laura'; isFemale: boolean }> = {
-  fernando_latam: { id: 'dlGxemPxFMTY7iXagmOj', label: 'Fernando Martínez (LATAM Persuasivo Pro)', preset: 'Roger', isFemale: false },
-  enrique_mx:     { id: 'iDEmt5MnqUotdwCIVplo', label: 'Enrique Mondragón (México Comercial Dinámico)', preset: 'Chris', isFemale: false },
-  alberto_latam:  { id: 'l1zE9xgNpUTaQCZzpNJa', label: 'Alberto Rodríguez (LATAM Ejecutivo Grave)', preset: 'Brian', isFemale: false },
-  cristina_latam: { id: 'ODO4sbmD3pTjhgRVVRP6', label: 'Cristina Campos (LATAM Cálida Cercana)', preset: 'Aria', isFemale: true },
-  lina_co:        { id: 'VmejBeYhbrcTPwDniox7', label: 'Lina (Colombia Fresca Comercial)', preset: 'Laura', isFemale: true },
+// Verified Native Latin American Spanish ElevenLabs Commercial Voice IDs (9 voices — crisp neutral LATAM diction!)
+export const NATIVE_LATAM_ELEVENLABS_VOICES: Record<
+  string,
+  { id: string; label: string; subtitle: string; preset: 'Roger' | 'Brian' | 'Chris' | 'Aria' | 'Laura'; isFemale: boolean; recommended?: boolean }
+> = {
+  alberto_latam:  { id: 'l1zE9xgNpUTaQCZzpNJa', label: 'Alberto Rodríguez', subtitle: 'LATAM Ejecutivo Neutro · Dicción impecable', preset: 'Brian', isFemale: false, recommended: true },
+  miguel_latam:   { id: 'k8cFOyAg7B9qwBlDDNTC', label: 'Miguel', subtitle: 'LATAM Grave Cinematográfico · Comercial TV', preset: 'Brian', isFemale: false, recommended: true },
+  mateo_latam:    { id: 'y1ORRnLsPhYkUEggxyAY', label: 'Mateo', subtitle: 'LATAM Corporativo Limpio · Explicativo claro', preset: 'Roger', isFemale: false, recommended: true },
+  valentina_latam:{ id: 'CUpuXTxjB4hhpAJNei6V', label: 'Valentina', subtitle: 'LATAM Femenina Profesional · Cálida y nítida', preset: 'Aria', isFemale: true, recommended: true },
+  santiago_latam: { id: 'w7IU2bIH6xHcyfkUUWi3', label: 'Santiago', subtitle: 'LATAM Comercial Seguro · Dinámico moderno', preset: 'Chris', isFemale: false },
+  fernando_latam: { id: 'dlGxemPxFMTY7iXagmOj', label: 'Fernando Martínez', subtitle: 'LATAM Persuasivo Ágil · Anuncios rápidos', preset: 'Roger', isFemale: false },
+  enrique_mx:     { id: 'iDEmt5MnqUotdwCIVplo', label: 'Enrique Mondragón', subtitle: 'México Comercial Dinámico', preset: 'Chris', isFemale: false },
+  cristina_latam: { id: 'ODO4sbmD3pTjhgRVVRP6', label: 'Cristina Campos', subtitle: 'LATAM Femenina Cálida Cercana', preset: 'Aria', isFemale: true },
+  lina_co:        { id: 'VmejBeYhbrcTPwDniox7', label: 'Lina', subtitle: 'Colombia Femenina Fresca Comercial', preset: 'Laura', isFemale: true },
 };
+
+// Spanish Commercial TTS Phonetic Normalizer (prevents mispronunciation of brands, acronyms & symbols in ElevenLabs & Edge-TTS!)
+export function formatScriptForSpanishTts(text: string): string {
+  return String(text || '')
+    .replace(/\biclesia\.ai\b/gi, 'Íklesia punto a i')
+    .replace(/\biclesia\b/gi, 'Íklesia')
+    .replace(/\bARIAS\s+ERP\b/gi, 'Arias e erre pe')
+    .replace(/\bARIAS\s+CRM\b/gi, 'Arias ce erre eme')
+    .replace(/\bERP\b/g, 'e erre pe')
+    .replace(/\bCRM\b/g, 'ce erre eme')
+    .replace(/\bDTE\b/g, 'de te e')
+    .replace(/\bPOS\b/g, 'punto de venta')
+    .replace(/\bKPIs\b/gi, 'indicadores clave')
+    .replace(/\bKPI\b/gi, 'indicador clave')
+    .replace(/\bROI\b/gi, 'retorno de inversión')
+    .replace(/\bCAPI\b/g, 'capi')
+    .replace(/\bSaaS\b/gi, 'sas')
+    .replace(/\bQR\b/g, 'cu erre')
+    .replace(/\bIA\b/g, 'inteligencia artificial')
+    .replace(/\bWhatsApp\b/gi, 'Guatsap')
+    .replace(/\b24\s*\/\s*7\b/g, 'veinticuatro siete')
+    .replace(/(\d+)\s*%/g, '$1 por ciento')
+    .replace(/\+\s*(\d+)/g, 'más de $1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export function resolveCommercialVoiceProfile(params: {
   voiceLocale?: string | null;
   explicitVoiceId?: string | null;
   explicitMusicMood?: string | null;
+  explicitVoiceSpeed?: number | null;
   topic?: string;
   brandName?: string;
   tagline?: string;
@@ -1223,6 +1279,13 @@ export function resolveCommercialVoiceProfile(params: {
     `Microfonía cercana con calidez de radio, ritmo ágil y fluido sin pausas robóticas, entonación ascendente natural en preguntas retóricas y energía amigable y convincente en el llamado a la acción final. ` +
     `Cero tono monótono, cero tono de noticiero ni de GPS.`;
 
+  const resolvedSpeed =
+    typeof params.explicitVoiceSpeed === 'number' && Number.isFinite(params.explicitVoiceSpeed)
+      ? Math.max(0.85, Math.min(1.15, Number(params.explicitVoiceSpeed)))
+      : 0.98;
+  const edgePct = Math.round((resolvedSpeed - 1.0) * 100);
+  const edgeRate = `${edgePct >= 0 ? '+' : ''}${edgePct}%`;
+
   return {
     openaiVoice,
     elevenLabsVoice: elSpec.id,
@@ -1232,7 +1295,8 @@ export function resolveCommercialVoiceProfile(params: {
     nativeEdgeVoice,
     instructions,
     musicMood,
-    speed: isChurchOrCommunity ? 1.02 : 1.05,
+    speed: resolvedSpeed,
+    edgeRate,
   };
 }
 
@@ -1626,8 +1690,8 @@ export function buildWinningAngleChips(params: {
       source: crmMatch ? 'meta_and_crm' : 'meta_winner',
       badge: badgeParts.join(' · '),
       topicPrompt: crmMatch?.topProduct
-        ? `Escalar oferta ganadora de ${crmMatch.topProduct} (campaña "${mc.name}" con ${mc.leads} leads${mc.cpl > 0 ? ` a $${mc.cpl.toFixed(2)} CPL` : ''}${closed > 0 ? ` y ${closed} ventas cerradas` : ''}): beneficios claros y llamado a demostración.`
-        : `Variación ganadora inspirada en campaña Meta "${mc.name}" (${mc.leads} leads${mc.cpl > 0 ? ` a $${mc.cpl.toFixed(2)} CPL` : ''}): resuelve el dolor principal del prospecto y lleva a demostración.`,
+        ? `Centralice y controle su operación con ${crmMatch.topProduct}: resuelva los retrasos diarios, mejore sus ventas en tiempo real y solicite su demostración.`
+        : `Resuelva el principal cuello de botella de su empresa con ${cleaned}: resultados medibles en tiempo real y demostración guiada.`,
       matchKeywords: Array.from(
         new Set(
           `${mc.name} ${cleaned} ${crmMatch?.topProduct || ''}`
@@ -1667,7 +1731,7 @@ export function buildWinningAngleChips(params: {
       label: prod.name,
       source: prod.metaTagged > 0 ? 'meta_and_crm' : 'crm_closed',
       badge,
-      topicPrompt: `Promocionar ${prod.name} (producto con ${prod.closed > 0 ? `${prod.closed} clientes cerrados y ` : ''}${prod.qualified} leads calificados en el CRM): mostrar resultados reales, ahorro de tiempo y llamado claro a demostración.`,
+      topicPrompt: `Impulse su empresa con ${prod.name}: ahorre tiempo operativo, tenga control claro en tiempo real y solicite su demostración hoy mismo.`,
       matchKeywords: Array.from(
         new Set(
           pk.split(/\s+/).filter((w) => w.length >= 2),

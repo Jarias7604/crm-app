@@ -44,14 +44,23 @@ ALLOWED_VOICES = {
 }
 
 SPOKEN_MAP = [
+    (re.compile(r"\bARIAS\s+ERP\b", re.I), "Arias e erre pe"),
+    (re.compile(r"\bARIAS\s+CRM\b", re.I), "Arias ce erre eme"),
     (re.compile(r"\bERP\b"), "e erre pe"),
     (re.compile(r"\bCRM\b"), "ce erre eme"),
     (re.compile(r"\bDTE\b"), "de te e"),
     (re.compile(r"\bPOS\b"), "punto de venta"),
+    (re.compile(r"\bKPIs\b"), "indicadores clave"),
+    (re.compile(r"\bKPI\b"), "indicador clave"),
+    (re.compile(r"\bROI\b"), "retorno de inversión"),
+    (re.compile(r"\bQR\b"), "cu erre"),
     (re.compile(r"\bSaaS\b", re.I), "sas"),
     (re.compile(r"\bIA\b"), "inteligencia artificial"),
+    (re.compile(r"\bWhatsApp\b", re.I), "Guatsap"),
     (re.compile(r"\b24\s*/\s*7\b"), "veinticuatro siete"),
-    (re.compile(r"\biclesia\.ai\b", re.I), "iclesia punto a i"),
+    (re.compile(r"(\d+)\s*%"), r"\1 por ciento"),
+    (re.compile(r"\biclesia\.ai\b", re.I), "Íklesia punto a i"),
+    (re.compile(r"\biclesia\b", re.I), "Íklesia"),
     (re.compile(r"\bariascrm\.com\b", re.I), "arias ce erre eme punto com"),
     (re.compile(r"\bCAPI\b"), "capi"),
 ]
@@ -647,18 +656,23 @@ async def main():
                     step = seg_dur / max(1, len(tokens))
                     bw = [{"text": tok, "offset": wi * step, "duration": step * 0.9} for wi, tok in enumerate(tokens)]
             else:
-                # Claude expressive broadcast prosody curve (warm hook -> reflective pain -> uplifting solution -> memorable CTA)
+                # Claude expressive broadcast prosody curve + optional user-chosen Edge-TTS base speed offset
+                base_rate_str = str(cfg.get("native_edge_rate") or "+0%").strip()
+                m_rate = re.match(r"^([+-]?\d+)%$", base_rate_str)
+                base_rate_num = max(-15, min(15, int(m_rate.group(1)))) if m_rate else 0
                 total_sc = len(source_items)
                 if idx == 0:
-                    rate, pitch = "+0%", "+3Hz"
+                    delta_r, pitch = 0, "+3Hz"
                 elif idx == 1:
-                    rate, pitch = "-3%", "-1Hz"
+                    delta_r, pitch = -3, "-1Hz"
                 elif idx == total_sc - 1:
-                    rate, pitch = "-1%", "+4Hz"
+                    delta_r, pitch = -1, "+4Hz"
                 elif idx == total_sc - 2:
-                    rate, pitch = "-2%", "+1Hz"
+                    delta_r, pitch = -2, "+1Hz"
                 else:
-                    rate, pitch = ("+2%", "+3Hz") if idx % 2 == 0 else ("+0%", "+2Hz")
+                    delta_r, pitch = (2, "+3Hz") if idx % 2 == 0 else (0, "+2Hz")
+                final_r = max(-18, min(18, base_rate_num + delta_r))
+                rate = f"{'+' if final_r >= 0 else ''}{final_r}%"
                 bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
                 subprocess.run(
                     [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],

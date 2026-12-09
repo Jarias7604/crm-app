@@ -884,6 +884,7 @@ export async function renderReelJob(body: any): Promise<{
     JSON.stringify({
       voice_locale: voiceLocale,
       native_edge_voice: String(body.native_edge_voice || ''),
+      native_edge_rate: String(body.native_edge_rate || '+0%'),
       scenes: rawScenes,
       continuous_voice: body.continuous_voice || null,
       pre_synthesized_scenes: Array.isArray(body.pre_synthesized_scenes) ? body.pre_synthesized_scenes : [],
@@ -935,7 +936,7 @@ export async function renderReelJob(body: any): Promise<{
       topicText: topicComposite,
       scenes: rawScenes,
       videoTags,
-      targetCount: Math.max(4, Math.min(7, rawScenes.length)),
+      targetCount: Math.max(4, Math.min(10, rawScenes.length)),
       talentRegion,
       creativeDirection: String(body.extra_notes || brief.creative_direction || ''),
     }),
@@ -1257,8 +1258,11 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.3.0',
+    version: '4.4.0',
     pixabay_live_video_engine: Boolean(PIXABAY_API_KEY),
+    long_reels_60_120s: true,
+    voice_preview_studio: true,
+    pro_diction_calibration: true,
     claude_luminous_standard: true,
     luminous_endcard_all_styles: true,
     claude_sfx_chime_engine: true,
@@ -1283,6 +1287,34 @@ app.get('/health', (_req, res) => {
     logo_customization: true,
     bundle_ready: fs.existsSync(BUNDLE_DIR),
   });
+});
+
+app.post('/preview-edge-voice', async (req, res) => {
+  const providedSecret = String(req.headers['x-creative-worker-secret'] || '');
+  if (!WORKER_SECRET || !timingSafeSecretEqual(providedSecret, WORKER_SECRET)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized worker secret' });
+    return;
+  }
+  const text = String(req.body?.text || '').trim().slice(0, 260);
+  const voice = String(req.body?.voice || 'es-GT-AndresNeural').replace(/[^a-zA-Z0-9-]/g, '');
+  const rawRate = String(req.body?.rate || '+0%').trim();
+  const rate = /^[+-]?\d{1,2}%$/.test(rawRate) ? rawRate : '+0%';
+  if (!text) {
+    res.status(400).json({ ok: false, error: 'Missing text' });
+    return;
+  }
+  const tmpOut = path.join(os.tmpdir(), `arias-vprev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
+  try {
+    const pyScript = `import asyncio, sys, edge_tts\nasync def go():\n  c = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate=sys.argv[3])\n  await c.save(sys.argv[4])\nasyncio.run(go())\n`;
+    await execFileAsync(PYTHON_BIN, ['-c', pyScript, text, voice, rate, tmpOut], { timeout: 20_000 });
+    const bytes = fs.readFileSync(tmpOut);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(bytes);
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: String(err?.message || err).slice(0, 200) });
+  } finally {
+    try { fs.unlinkSync(tmpOut); } catch {}
+  }
 });
 
 app.post('/render-cover-only', async (req, res) => {
