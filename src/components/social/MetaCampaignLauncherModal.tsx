@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
     AlertTriangle,
     Check,
@@ -22,6 +23,7 @@ import {
     X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { supabase } from '../../services/supabase';
 import {
     metaAdsService,
     type AiCampaignProposal,
@@ -38,12 +40,32 @@ import { MetaLeadFormBuilderModal } from './MetaLeadFormBuilderModal';
 import { MetaTargetingPicker, type MetaTargetingSelection } from './MetaTargetingPicker';
 import { initiateMetaAdsOAuth } from './SocialBrandKit';
 import { buildStandardizedCampaignName } from './campaignDisplayUtils';
+import {
+    mapCreativeJobsToMetaLibrary,
+    mergeMetaCreativeLibrary,
+    pickRecommendedCreativeAsset,
+    type CreativeJobLibraryInput,
+    type CreativeRecommendationKind,
+} from './metaCreativeBridge';
 
 export interface MetaLauncherInitialTarget {
     mode: 'existing_budget' | 'new_adset_in_campaign';
     campaignId: string;
     campaignName: string;
     adSetId?: string;
+    fromCreativeAgent?: boolean;
+    creativeJobId?: string;
+    headline?: string;
+    primaryText?: string;
+    cta?: string;
+    mediaUrl?: string;
+    mediaType?: 'image' | 'video';
+    mediaLabel?: string;
+    carouselUrls?: string[];
+    recommendationType?: CreativeRecommendationKind;
+    recommendationTitle?: string;
+    autoSuggestWithAi?: boolean;
+    startAtStep?: 1 | 2 | 3;
 }
 
 interface MetaCampaignLauncherModalProps {
@@ -146,11 +168,14 @@ export function MetaCampaignLauncherModal({
     const [mediaLabel, setMediaLabel] = useState('');
     const [carouselItems, setCarouselItems] = useState<Array<{ url: string; label: string }>>([]);
     const [carouselPreviewIdx, setCarouselPreviewIdx] = useState(0);
-    const [galleryFilter, setGalleryFilter] = useState<'all' | 'chatgpt' | 'video'>('all');
+    const [galleryFilter, setGalleryFilter] = useState<'all' | 'creative_agent' | 'chatgpt' | 'video'>('all');
     const [zoomMedia, setZoomMedia] = useState<{ url: string; mediaType: 'image' | 'video'; label: string } | null>(null);
     const [showUrlInput, setShowUrlInput] = useState(false);
     const [urlInput, setUrlInput] = useState('');
     const [uploadingMedia, setUploadingMedia] = useState(false);
+    const [autoAppliedNote, setAutoAppliedNote] = useState<string | null>(null);
+    const creativeAgentFlyersRef = useRef<MetaFlyerOption[]>([]);
+    const userEditedCopyRef = useRef(false);
 
     // Step 3: Safe Publish
     const [publishStatus, setPublishStatus] = useState<'PAUSED' | 'ACTIVE'>('PAUSED');
@@ -198,7 +223,10 @@ export function MetaCampaignLauncherModal({
 
     useEffect(() => {
         if (!open || !companyId) return;
+        let cancelled = false;
         setNeedsWriteUpgrade(false);
+        setAutoAppliedNote(null);
+        userEditedCopyRef.current = false;
 
         let restoredPageId = '';
         let restoredFormId = '';
@@ -209,11 +237,37 @@ export function MetaCampaignLauncherModal({
         if (initialTarget) {
             setStep(1);
             setLaunchMode(initialTarget.mode);
-            setExistingCampaignId(initialTarget.campaignId);
+            setExistingCampaignId(initialTarget.campaignId || '');
             setExistingAdSetId(initialTarget.adSetId || '');
-            setCampaignName(initialTarget.campaignName);
+            if (initialTarget.campaignName) setCampaignName(initialTarget.campaignName);
             setAdSetName('');
             setAdName('');
+
+            if (initialTarget.headline) setHeadline(initialTarget.headline);
+            if (initialTarget.primaryText) setPrimaryText(initialTarget.primaryText);
+            if (initialTarget.cta) setCta(initialTarget.cta);
+
+            if (Array.isArray(initialTarget.carouselUrls) && initialTarget.carouselUrls.length >= 2) {
+                setCreativeMode('carousel');
+                setCarouselItems(
+                    initialTarget.carouselUrls.slice(0, 5).map((url, idx) => ({
+                        url,
+                        label: `${initialTarget.mediaLabel || 'Lámina'} #${idx + 1}`,
+                    })),
+                );
+                setMediaUrl('');
+                setMediaLabel('');
+            } else if (initialTarget.mediaUrl) {
+                setCreativeMode('single');
+                setMediaUrl(initialTarget.mediaUrl);
+                setMediaType(initialTarget.mediaType === 'video' ? 'video' : 'image');
+                setMediaLabel(initialTarget.mediaLabel || (initialTarget.mediaType === 'video' ? 'Reel Creative Agent' : 'Flyer Creative Agent'));
+                setCarouselItems([]);
+            } else if (initialTarget.recommendationType) {
+                setMediaUrl('');
+                setMediaLabel('');
+                setCarouselItems([]);
+            }
         } else if (relaySourceCampaign) {
             setStep(1);
             setLaunchMode('new_campaign');
@@ -343,10 +397,32 @@ export function MetaCampaignLauncherModal({
             setLoadingRes(true);
             try {
                 const targetInitialPageId = preferredPageId || restoredPageId;
-                const res = await metaAdsService.getLaunchResources(companyId, {
-                    ad_account_id: selectedAdAccountId,
-                    ...(targetInitialPageId ? { page_id: targetInitialPageId } : {}),
-                });
+                const [res, caResult] = await Promise.all([
+                    metaAdsService.getLaunchResources(companyId, {
+                        ad_account_id: selectedAdAccountId,
+                        ...(targetInitialPageId ? { page_id: targetInitialPageId } : {}),
+                    }),
+                    Promise.resolve(
+                        supabase
+                            .from('creative_agent_jobs')
+                            .select(
+                                'id, format, status, title, brief_payload, output_urls, thumbnail_url, source_campaign_id, source_campaign_name, created_at',
+                            )
+                            .eq('company_id', companyId)
+                            .in('status', ['ready', 'published', 'completed'])
+                            .order('created_at', { ascending: false })
+                            .limit(24),
+                    ).catch(() => ({ data: [] as CreativeJobLibraryInput[], error: null })),
+                ]);
+                if (cancelled) return;
+
+                const caJobs = Array.isArray((caResult as any)?.data)
+                    ? ((caResult as any).data as CreativeJobLibraryInput[])
+                    : [];
+                const caLibraryItems = mapCreativeJobsToMetaLibrary(caJobs);
+                creativeAgentFlyersRef.current = caLibraryItems;
+                const mergedLibrary = mergeMetaCreativeLibrary(res.flyers || [], caLibraryItems);
+
                 setHasWritePermission(Boolean(res.has_write_permission));
                 setHasLeadsPermission(res.has_leads_permission !== false);
                 setNeedsWriteUpgrade(!res.has_write_permission);
@@ -354,26 +430,57 @@ export function MetaCampaignLauncherModal({
                 setAccountName(res.ad_account?.account_name || '');
                 setPages(res.pages || []);
                 setLeadForms(res.lead_forms || []);
-                setFlyers(res.flyers || []);
+                setFlyers(mergedLibrary);
                 setGalleryFilter('all');
 
                 const extCamps = res.existing_campaigns || [];
                 setExistingCampaigns(extCamps);
+
+                let resolvedCampaign: MetaExistingCampaignOption | null = null;
+                let resolvedAdSetId = '';
+                let resolvedObjective: 'OUTCOME_LEADS' | 'OUTCOME_ENGAGEMENT' = 'OUTCOME_LEADS';
+
                 if (initialTarget) {
-                    const matchedTarget = extCamps.find((c) => c.id === initialTarget.campaignId);
-                    setLaunchMode(initialTarget.mode);
-                    setExistingCampaignId(initialTarget.campaignId);
+                    const safeActiveCamps = extCamps.filter(
+                        (c) => !c.is_risky_shared && c.effective_status === 'ACTIVE',
+                    );
+                    const matchedTarget =
+                        (initialTarget.campaignId
+                            ? extCamps.find((c) => c.id === initialTarget.campaignId)
+                            : null) ||
+                        safeActiveCamps.find((c) => c.objective === 'OUTCOME_LEADS') ||
+                        safeActiveCamps[0] ||
+                        extCamps.find((c) => !c.is_risky_shared) ||
+                        null;
+
+                    resolvedCampaign = matchedTarget;
                     if (matchedTarget) {
-                        if (matchedTarget.objective === 'OUTCOME_ENGAGEMENT' || matchedTarget.objective === 'OUTCOME_LEADS') {
+                        setLaunchMode(initialTarget.mode);
+                        setExistingCampaignId(matchedTarget.id);
+                        setCampaignName(matchedTarget.name);
+                        if (
+                            matchedTarget.objective === 'OUTCOME_ENGAGEMENT' ||
+                            matchedTarget.objective === 'OUTCOME_LEADS'
+                        ) {
+                            resolvedObjective = matchedTarget.objective;
                             setObjective(matchedTarget.objective);
                         }
                         if (initialTarget.mode === 'existing_budget') {
                             const asHit =
-                                (initialTarget.adSetId && matchedTarget.adsets.find((a) => a.id === initialTarget.adSetId)) ||
+                                (initialTarget.adSetId &&
+                                    matchedTarget.adsets.find((a) => a.id === initialTarget.adSetId)) ||
                                 matchedTarget.adsets.find((a) => a.status === 'ACTIVE') ||
                                 matchedTarget.adsets[0];
-                            setExistingAdSetId(asHit?.id || initialTarget.adSetId || '');
+                            resolvedAdSetId = asHit?.id || initialTarget.adSetId || '';
+                            setExistingAdSetId(resolvedAdSetId);
                         }
+                    } else if (initialTarget.fromCreativeAgent) {
+                        setLaunchMode('new_campaign');
+                        setExistingCampaignId('');
+                        setExistingAdSetId('');
+                    } else {
+                        setLaunchMode(initialTarget.mode);
+                        setExistingCampaignId(initialTarget.campaignId);
                     }
                 } else if (!relaySourceCampaign) {
                     const safeExtCamps = extCamps.filter((c) => !c.is_risky_shared && c.effective_status === 'ACTIVE');
@@ -402,44 +509,180 @@ export function MetaCampaignLauncherModal({
                             ) ||
                             safeExtCamps[0];
                         if (matchedCamp) {
+                            resolvedCampaign = matchedCamp;
                             setExistingCampaignId(matchedCamp.id);
                             if (matchedCamp.objective === 'OUTCOME_ENGAGEMENT' || matchedCamp.objective === 'OUTCOME_LEADS') {
+                                resolvedObjective = matchedCamp.objective;
                                 setObjective(matchedCamp.objective);
                             }
                             const matchedAdSet =
                                 matchedCamp.adsets.find((a) => a.id === restoredExtAdSetId) ||
                                 matchedCamp.adsets.find((a) => a.status === 'ACTIVE') ||
                                 matchedCamp.adsets[0];
-                            setExistingAdSetId(matchedAdSet?.id || '');
+                            resolvedAdSetId = matchedAdSet?.id || '';
+                            setExistingAdSetId(resolvedAdSetId);
                         }
                     }
                 }
 
+                let resolvedPageId = '';
+                let resolvedPageName: string | null = null;
+                let resolvedFormId = '';
+                let resolvedFormName: string | null = null;
+
                 const matchedPreferred = preferredPageId && res.pages?.find((p) => p.id === preferredPageId);
                 const hasRestoredPage = restoredPageId && res.pages?.some((p) => p.id === restoredPageId);
                 if (matchedPreferred) {
+                    resolvedPageId = matchedPreferred.id;
+                    resolvedPageName = matchedPreferred.name;
                     setPageId(matchedPreferred.id);
-                    if (restoredPageId && restoredPageId !== matchedPreferred.id) {
+                    if (restoredPageId && restoredPageId !== matchedPreferred.id && !initialTarget) {
                         setMediaUrl('');
                         setMediaLabel('');
                         setCarouselItems([]);
                         setLeadFormId(res.lead_forms?.[0]?.id || '');
                         return;
                     }
-                } else if (!hasRestoredPage && res.pages?.[0]?.id) {
+                } else if (hasRestoredPage) {
+                    resolvedPageId = restoredPageId;
+                    resolvedPageName = res.pages?.find((p) => p.id === restoredPageId)?.name || null;
+                } else if (res.pages?.[0]?.id) {
+                    resolvedPageId = res.pages[0].id;
+                    resolvedPageName = res.pages[0].name;
                     setPageId(res.pages[0].id);
                 }
+
                 const hasRestoredForm = restoredFormId && res.lead_forms?.some((f) => f.id === restoredFormId);
-                if (!hasRestoredForm && res.lead_forms?.[0]?.id) {
+                if (hasRestoredForm) {
+                    resolvedFormId = restoredFormId;
+                    resolvedFormName = res.lead_forms?.find((f) => f.id === restoredFormId)?.name || null;
+                } else if (res.lead_forms?.[0]?.id) {
+                    resolvedFormId = res.lead_forms[0].id;
+                    resolvedFormName = res.lead_forms[0].name;
                     setLeadFormId(res.lead_forms[0].id);
                 }
+
+                // Studio Agency v3.2: Auto-select matching Reel / Carousel / Flyer for Meta Recommendations
+                if (initialTarget?.recommendationType && !initialTarget.mediaUrl && !initialTarget.carouselUrls?.length) {
+                    const picked = pickRecommendedCreativeAsset(
+                        initialTarget.recommendationType,
+                        mergedLibrary,
+                        resolvedCampaign?.name || initialTarget.campaignName,
+                    );
+                    if (picked) {
+                        if (picked.mode === 'carousel') {
+                            setCreativeMode('carousel');
+                            setCarouselItems(picked.carouselItems);
+                            setMediaUrl('');
+                            setMediaLabel('');
+                            setGalleryFilter(picked.matchedFromCreativeAgent ? 'creative_agent' : 'all');
+                            setAutoAppliedNote(
+                                `Carrusel preseleccionado (${picked.carouselItems.length} láminas${picked.matchedFromCreativeAgent ? ' desde Creative Agent' : ''}). Puedes cambiar cualquier lámina abajo.`,
+                            );
+                        } else if (picked.item) {
+                            setCreativeMode('single');
+                            setMediaUrl(picked.item.url);
+                            setMediaType(picked.item.media_type === 'video' ? 'video' : 'image');
+                            setMediaLabel(picked.item.label);
+                            setCarouselItems([]);
+                            setGalleryFilter(
+                                initialTarget.recommendationType === 'reel_9_16'
+                                    ? 'video'
+                                    : picked.matchedFromCreativeAgent
+                                      ? 'creative_agent'
+                                      : 'all',
+                            );
+                            if (picked.item.headline && !userEditedCopyRef.current) {
+                                setHeadline(picked.item.headline);
+                            }
+                            if (picked.item.primary_text && !userEditedCopyRef.current) {
+                                setPrimaryText(picked.item.primary_text);
+                            }
+                            if (picked.item.cta && !userEditedCopyRef.current) {
+                                setCta(picked.item.cta);
+                            }
+                            setAutoAppliedNote(
+                                `${picked.item.media_type === 'video' ? 'Reel 9:16' : 'Creativo'} preseleccionado${picked.matchedFromCreativeAgent ? ' desde Creative Agent' : ''}: "${picked.item.label}". Puedes elegir otro abajo en 1 clic.`,
+                            );
+                        }
+                    } else if (initialTarget.recommendationType === 'reel_9_16') {
+                        setGalleryFilter('video');
+                        setAutoAppliedNote(
+                            'No encontramos un video .mp4 listo todavía: sube tu Reel o créalo en 1 clic en Creative Agent.',
+                        );
+                    }
+                } else if (initialTarget?.fromCreativeAgent) {
+                    setGalleryFilter(initialTarget.mediaType === 'video' ? 'video' : 'creative_agent');
+                    setAutoAppliedNote(
+                        'Pieza y textos cargados desde Creative Agent — puedes editar título, texto o cambiar creativo libremente.',
+                    );
+                }
+
+                // Smart landing step: jump directly to Step 2 when destination is unambiguous and valid
+                const step1Ready = Boolean(
+                    resolvedCampaign &&
+                        !resolvedCampaign.is_risky_shared &&
+                        (initialTarget?.mode !== 'existing_budget' || resolvedAdSetId) &&
+                        resolvedPageId &&
+                        (resolvedObjective !== 'OUTCOME_LEADS' || resolvedFormId),
+                );
+                const safeActiveCount = extCamps.filter(
+                    (c) => !c.is_risky_shared && c.effective_status === 'ACTIVE',
+                ).length;
+
+                if (initialTarget?.startAtStep === 2 && step1Ready) {
+                    setStep(2);
+                } else if (
+                    initialTarget?.fromCreativeAgent &&
+                    step1Ready &&
+                    (Boolean(initialTarget.campaignId) || safeActiveCount <= 1)
+                ) {
+                    setStep(2);
+                }
+
+                // Auto-run AI winning copy when triggered from a Meta Recommendation ("Aplicar con IA")
+                if (initialTarget?.autoSuggestWithAi && !cancelled) {
+                    setAiLoading(true);
+                    metaAdsService
+                        .generateAiCampaignProposal(companyId, {
+                            objective: resolvedObjective,
+                            source_campaign_name: resolvedCampaign?.name || initialTarget.campaignName || null,
+                            ad_account_id: selectedAdAccountId || null,
+                            page_id: resolvedPageId || null,
+                            page_name: resolvedPageName,
+                            country_code: countryCode,
+                            lead_form_name: resolvedFormName,
+                        })
+                        .then((aiRes) => {
+                            if (cancelled) return;
+                            const p = aiRes.proposal;
+                            setProposal(p);
+                            if (p.ad_variations?.[0] && !userEditedCopyRef.current) {
+                                setSelectedVariationIdx(0);
+                                setHeadline(p.ad_variations[0].headline);
+                                setPrimaryText(p.ad_variations[0].primary_text);
+                                setDescription(p.ad_variations[0].description || '');
+                                setCta(p.ad_variations[0].cta || 'LEARN_MORE');
+                            }
+                            setShowHeygenScript(false);
+                        })
+                        .catch(() => {
+                            // Keep prefilled/default copy silently if AI endpoint is busy
+                        })
+                        .finally(() => {
+                            if (!cancelled) setAiLoading(false);
+                        });
+                }
             } catch (err: any) {
-                toast.error(err?.message || 'No se pudieron cargar los recursos de Meta');
+                if (!cancelled) toast.error(err?.message || 'No se pudieron cargar los recursos de Meta');
             } finally {
-                setLoadingRes(false);
+                if (!cancelled) setLoadingRes(false);
             }
         };
         load();
+        return () => {
+            cancelled = true;
+        };
     }, [open, companyId, selectedAdAccountId, relaySourceCampaign, initialTarget, preferredPageId]);
 
     // Auto-save draft (debounced 500ms) so typing never blocks the main thread
@@ -525,14 +768,14 @@ export function MetaCampaignLauncherModal({
                 ad_account_id: selectedAdAccountId,
                 page_id: nextPageId,
             });
-            const nextFlyers = res.flyers || [];
+            const nextFlyers = mergeMetaCreativeLibrary(res.flyers || [], creativeAgentFlyersRef.current);
             const nextUrls = new Set(nextFlyers.map((f) => f.url));
             setFlyers(nextFlyers);
             setGalleryFilter('all');
             setNeedsLeadgenTos(res.leadgen_tos_accepted === false);
             setLeadForms(res.lead_forms || []);
             setLeadFormId(res.lead_forms?.[0]?.id || '');
-            if (mediaUrl && !nextUrls.has(mediaUrl)) {
+            if (mediaUrl && !nextUrls.has(mediaUrl) && !initialTarget?.mediaUrl) {
                 setMediaUrl('');
                 setMediaLabel('');
             }
@@ -540,7 +783,7 @@ export function MetaCampaignLauncherModal({
         } catch {
             setLeadForms([]);
             setLeadFormId('');
-            setFlyers([]);
+            setFlyers(creativeAgentFlyersRef.current);
         }
     };
 
@@ -641,6 +884,19 @@ export function MetaCampaignLauncherModal({
 
     const toggleLibraryItem = (f: MetaFlyerOption) => {
         const isVid = f.media_type === 'video';
+        // If user clicks a Creative Agent 4-slide Carousel card, load all its slides smoothly
+        if (Array.isArray(f.carousel_urls) && f.carousel_urls.length >= 2) {
+            setCreativeMode('carousel');
+            setCarouselItems(
+                f.carousel_urls.slice(0, 5).map((url, idx) => ({
+                    url,
+                    label: `${f.label} #${idx + 1}`,
+                })),
+            );
+            setMediaUrl('');
+            setMediaLabel('');
+            return;
+        }
         if (creativeMode === 'carousel') {
             if (isVid) {
                 toast.error('El carrusel es de 2 a 5 fotos; para video cambia a "1 foto o video"');
@@ -926,7 +1182,11 @@ export function MetaCampaignLauncherModal({
     };
 
     const safeCarouselIdx = carouselItems.length > 0 ? carouselPreviewIdx % carouselItems.length : 0;
+    const creativeAgentCount = flyers.filter((f) => f.source === 'creative_agent').length;
+    const videoLibraryCount = flyers.filter((f) => f.media_type === 'video').length;
+    const selectedLibraryItem = flyers.find((f) => f.url === mediaUrl) || null;
     const filteredLibrary = flyers.filter((f) => {
+        if (galleryFilter === 'creative_agent') return f.source === 'creative_agent';
         if (galleryFilter === 'chatgpt') return f.source === 'chatgpt';
         if (galleryFilter === 'video') return f.media_type === 'video';
         return true;
@@ -939,7 +1199,11 @@ export function MetaCampaignLauncherModal({
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
                     <div>
                         <h3 className="text-base font-black text-slate-900">
-                            {relaySourceCampaign ? 'Crear relevo de campaña' : 'Nueva campaña en Meta Ads'}
+                            {relaySourceCampaign
+                                ? 'Crear relevo de campaña'
+                                : launchMode === 'existing_budget'
+                                  ? 'Agregar anuncio en Meta Ads ($0 extra)'
+                                  : 'Nueva campaña en Meta Ads'}
                         </h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                             {accountName.trim() && accountName.trim().toLowerCase() !== selectedPageName.trim().toLowerCase()
@@ -1148,6 +1412,20 @@ export function MetaCampaignLauncherModal({
                     {/* STEP 1 — Calm Swiss-minimalist cards matching Estadísticas & Ads */}
                     {step === 1 && (
                         <div className="space-y-4">
+                            {initialTarget?.fromCreativeAgent && (
+                                <div
+                                    data-testid="creative-agent-handoff-step1-banner"
+                                    className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-950"
+                                >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                                        <span>
+                                            <strong>Pieza y texto de Creative Agent listos en el Paso 2:</strong> solo
+                                            confirma abajo en cuál de tus campañas y conjunto agregarlo (<strong>$0 extra</strong>) y presiona <strong>Siguiente</strong>.
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
                             {/* Card 1 · Presupuesto y campaña */}
                             <div className="rounded-2xl bg-white border border-slate-200/90 p-4 space-y-3.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1847,6 +2125,51 @@ export function MetaCampaignLauncherModal({
                     {/* STEP 2 */}
                     {step === 2 && (
                         <div className="space-y-4">
+                            {(initialTarget?.recommendationType || initialTarget?.fromCreativeAgent || autoAppliedNote) && (
+                                <div
+                                    data-testid="meta-launcher-autoapply-banner"
+                                    className="rounded-2xl border border-[#C6DEF7] bg-[#EEF5FC]/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-[11px]"
+                                >
+                                    <div className="space-y-0.5 min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#032D60]">
+                                            <Sparkles className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
+                                            <span>
+                                                {initialTarget?.recommendationTitle
+                                                    ? `Recomendación Meta lista ($0 extra): ${initialTarget.recommendationTitle}`
+                                                    : 'Pieza precargada desde Creative Agent ($0 extra)'}
+                                            </span>
+                                            {aiLoading && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-[#0176D3] text-[10px] font-semibold border border-[#C6DEF7]">
+                                                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                                    IA afinando título y texto…
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-[10.5px] text-slate-600">
+                                            {launchMode === 'existing_budget' && selectedExistingCampaign ? (
+                                                <>
+                                                    Destino:{' '}
+                                                    <strong className="text-slate-800">{selectedExistingCampaign.name}</strong>
+                                                    {' → '}
+                                                    <strong className="text-slate-800">
+                                                        {selectedExistingAdSet?.name || 'Conjunto activo'}
+                                                    </strong>
+                                                    {' · '}
+                                                </>
+                                            ) : null}
+                                            {autoAppliedNote || 'Todo llega preseleccionado; puedes editar textos o cambiar de video/flyer abajo.'}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setStep(1)}
+                                        className="px-2.5 py-1 rounded-lg border border-[#C6DEF7] bg-white hover:bg-[#F5F9FE] text-[#0176D3] text-[10.5px] font-bold cursor-pointer shrink-0"
+                                    >
+                                        Cambiar destino
+                                    </button>
+                                </div>
+                            )}
+
                             <div className="rounded-2xl bg-white border border-slate-200/90 p-4 space-y-4">
                                 {proposal?.ad_variations && proposal.ad_variations.length > 0 && (
                                     <div className="space-y-1.5">
@@ -1895,7 +2218,10 @@ export function MetaCampaignLauncherModal({
                                         <input
                                             type="text"
                                             value={headline}
-                                            onChange={(e) => setHeadline(e.target.value)}
+                                            onChange={(e) => {
+                                                userEditedCopyRef.current = true;
+                                                setHeadline(e.target.value);
+                                            }}
                                             className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800"
                                         />
                                     </div>
@@ -1930,7 +2256,10 @@ export function MetaCampaignLauncherModal({
                                     <textarea
                                         rows={4}
                                         value={primaryText}
-                                        onChange={(e) => setPrimaryText(e.target.value)}
+                                        onChange={(e) => {
+                                            userEditedCopyRef.current = true;
+                                            setPrimaryText(e.target.value);
+                                        }}
                                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 leading-relaxed"
                                     />
                                 </div>
@@ -2117,6 +2446,30 @@ export function MetaCampaignLauncherModal({
                                                     {mediaType === 'video' ? 'Video listo para publicar en Meta' : 'Imagen lista para publicar en Meta'}
                                                 </p>
                                             </div>
+                                            {selectedLibraryItem?.source === 'creative_agent' &&
+                                                (selectedLibraryItem.headline || selectedLibraryItem.primary_text) &&
+                                                (selectedLibraryItem.headline !== headline ||
+                                                    selectedLibraryItem.primary_text !== primaryText) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            userEditedCopyRef.current = true;
+                                                            if (selectedLibraryItem.headline) {
+                                                                setHeadline(selectedLibraryItem.headline);
+                                                            }
+                                                            if (selectedLibraryItem.primary_text) {
+                                                                setPrimaryText(selectedLibraryItem.primary_text);
+                                                            }
+                                                            if (selectedLibraryItem.cta) {
+                                                                setCta(selectedLibraryItem.cta);
+                                                            }
+                                                            toast.success('Texto de la pieza de Creative Agent aplicado');
+                                                        }}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#C6DEF7] bg-[#EEF5FC] hover:bg-[#DCEBFA] text-[11px] font-bold text-[#0176D3] cursor-pointer shrink-0"
+                                                    >
+                                                        <Sparkles className="w-3 h-3" /> Usar su copy
+                                                    </button>
+                                                )}
                                             <button
                                                 type="button"
                                                 onClick={() => setZoomMedia({ url: mediaUrl, mediaType, label: mediaLabel || 'Creativo seleccionado' })}
@@ -2148,12 +2501,20 @@ export function MetaCampaignLauncherModal({
                                                     Solo {selectedPageName}
                                                 </span>
                                             </span>
-                                            <div className="flex items-center gap-1">
+                                            <div className="flex flex-wrap items-center gap-1">
                                                 {(
                                                     [
                                                         { id: 'all' as const, label: `Todos (${flyers.length})` },
+                                                        ...(creativeAgentCount > 0
+                                                            ? [
+                                                                  {
+                                                                      id: 'creative_agent' as const,
+                                                                      label: `Creative Agent (${creativeAgentCount})`,
+                                                                  },
+                                                              ]
+                                                            : []),
+                                                        { id: 'video' as const, label: `Videos (${videoLibraryCount})` },
                                                         { id: 'chatgpt' as const, label: 'ChatGPT' },
-                                                        { id: 'video' as const, label: 'Videos' },
                                                     ] as const
                                                 ).map((gf) => (
                                                     <button
@@ -2200,6 +2561,7 @@ export function MetaCampaignLauncherModal({
                                                             {isVid ? (
                                                                 <video
                                                                     src={f.url}
+                                                                    poster={f.thumbnail_url || undefined}
                                                                     muted
                                                                     preload="metadata"
                                                                     className="w-full h-full object-contain bg-black"
@@ -2210,6 +2572,11 @@ export function MetaCampaignLauncherModal({
                                                             {isVid && (
                                                                 <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white text-[9.5px] font-bold">
                                                                     <Play className="w-2.5 h-2.5 fill-white" /> Video
+                                                                </span>
+                                                            )}
+                                                            {f.source === 'creative_agent' && (
+                                                                <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#0176D3]/95 text-white text-[9px] font-bold shadow-xs">
+                                                                    <Sparkles className="w-2.5 h-2.5" /> Creative Agent
                                                                 </span>
                                                             )}
                                                             {f.source === 'chatgpt' && (
@@ -2246,9 +2613,18 @@ export function MetaCampaignLauncherModal({
                                             })}
                                         </div>
                                         {filteredLibrary.length === 0 && (
-                                            <p className="text-[11px] text-slate-400 py-2">
-                                                No hay archivos en este filtro todavía. Cambia a "Todos" o sube uno arriba.
-                                            </p>
+                                            <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px] text-slate-400">
+                                                <span>
+                                                    No hay archivos en este filtro todavía. Cambia a "Todos" o sube uno arriba.
+                                                </span>
+                                                <Link
+                                                    to="/creative-agent"
+                                                    onClick={onClose}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EEF5FC] text-[#0176D3] font-bold hover:bg-[#DCEBFA]"
+                                                >
+                                                    <Sparkles className="w-3 h-3" /> Crear en Creative Agent →
+                                                </Link>
+                                            </div>
                                         )}
                                     </div>
                                 ) : (

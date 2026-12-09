@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/queryClient';
 import {
@@ -44,11 +44,15 @@ import {
 import type { SocialAccount } from '../../services/social/socialPublishService';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import { ModernSelect } from '../ui/ModernSelect';
-import { MetaCampaignLauncherModal } from './MetaCampaignLauncherModal';
+import { MetaCampaignLauncherModal, type MetaLauncherInitialTarget } from './MetaCampaignLauncherModal';
 import { MetaCampaignsView } from './MetaCampaignsView';
 import { MetaCapiModal } from './MetaCapiModal';
 import { MetaGuardrailModal } from './MetaGuardrailModal';
 import { MetaRecommendationsPanel } from './MetaRecommendationsPanel';
+import {
+    classifyCreativeRecommendation,
+    consumeCreativeMetaHandoff,
+} from './metaCreativeBridge';
 import {
     buildInvestmentBreakdown,
     buildToggleResultMessage,
@@ -191,6 +195,7 @@ export function PlanningAnalyticsTab({
     onOpenConnect,
 }: PlanningAnalyticsTabProps) {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { profile } = useAuth();
     const queryClient = useQueryClient();
     const initialRange = useMemo(() => getMetaAdsPresetRange('mtd'), []);
@@ -230,6 +235,57 @@ export function PlanningAnalyticsTab({
     const [overviewTogglingId, setOverviewTogglingId] = useState<string | null>(null);
     const [relayModalOpen, setRelayModalOpen] = useState(false);
     const [relaySourceCampaign, setRelaySourceCampaign] = useState<MetaAdsCampaignPoint | null>(null);
+    const [launcherTarget, setLauncherTarget] = useState<MetaLauncherInitialTarget | null>(null);
+
+    const handleOpenCreativeRecommendationLauncher = useCallback(
+        (camp: MetaAdsCampaignPoint, rec: { title: string; rule_code?: string; meta_recommendation_type?: string | null; summary?: string; action_type?: string }, adSetId?: string) => {
+            const recKind = classifyCreativeRecommendation(rec) || 'reel_9_16';
+            setOverviewSelectedCampaignId(null);
+            setRelaySourceCampaign(null);
+            setLauncherTarget({
+                mode: 'existing_budget',
+                campaignId: camp.campaign_id,
+                campaignName: camp.campaign_name,
+                adSetId,
+                recommendationType: recKind,
+                recommendationTitle: rec.title,
+                autoSuggestWithAi: true,
+                startAtStep: 2,
+            });
+            setRelayModalOpen(true);
+        },
+        [],
+    );
+
+    // Consume 1-click Creative Agent → Meta Ads ($0 extra) handoff when arriving from /creative-agent
+    useEffect(() => {
+        if (!companyId) return;
+        const fromCreativeId = searchParams.get('from_creative');
+        if (!fromCreativeId) return;
+        const handoff = consumeCreativeMetaHandoff(companyId, fromCreativeId);
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('from_creative');
+        setSearchParams(nextParams, { replace: true });
+        if (!handoff) return;
+
+        setSubTab('campaigns');
+        setRelaySourceCampaign(null);
+        setLauncherTarget({
+            mode: 'existing_budget',
+            campaignId: handoff.sourceCampaignId || '',
+            campaignName: handoff.sourceCampaignName || '',
+            fromCreativeAgent: true,
+            creativeJobId: handoff.creativeJobId,
+            headline: handoff.headline || undefined,
+            primaryText: handoff.primaryText || undefined,
+            cta: handoff.cta,
+            mediaUrl: handoff.carouselUrls && handoff.carouselUrls.length >= 2 ? undefined : handoff.mediaUrl,
+            mediaType: handoff.mediaType,
+            mediaLabel: handoff.mediaLabel,
+            carouselUrls: handoff.carouselUrls,
+        });
+        setRelayModalOpen(true);
+    }, [companyId, searchParams, setSearchParams]);
 
     useEffect(() => {
         if (!dateMenuOpen) return;
@@ -1692,9 +1748,13 @@ export function PlanningAnalyticsTab({
                         onOpenCapi={() => setCapiModalOpen(true)}
                         onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
                         onLaunchRelay={(src) => {
+                            setLauncherTarget(null);
                             setRelaySourceCampaign(src);
                             setRelayModalOpen(true);
                         }}
+                        onApplyCreativeRecommendation={(camp, rec) =>
+                            handleOpenCreativeRecommendationLauncher(camp, rec)
+                        }
                         onOpenErroneousLeads={() =>
                             openLeadBucketInCrm(
                                 metaQuality.bucket_lead_ids?.erroneous,
@@ -2515,9 +2575,13 @@ export function PlanningAnalyticsTab({
                     onOpenCapi={effectiveAgencyScoped ? undefined : () => setCapiModalOpen(true)}
                     onOpenCampaignDetail={(c) => setOverviewSelectedCampaign(c)}
                     onLaunchRelay={(src) => {
+                        setLauncherTarget(null);
                         setRelaySourceCampaign(src);
                         setRelayModalOpen(true);
                     }}
+                    onApplyCreativeRecommendation={(camp, rec) =>
+                        handleOpenCreativeRecommendationLauncher(camp, rec)
+                    }
                     onOpenErroneousLeads={
                         effectiveAgencyScoped
                             ? undefined
@@ -2793,6 +2857,30 @@ export function PlanningAnalyticsTab({
                 onOpenLead={effectiveAgencyScoped ? undefined : openLeadInCrm}
                 onCampaignMutated={refreshAll}
                 onOpenConnect={onOpenConnect}
+                onAddAdToCampaign={(camp, adSetId) => {
+                    setOverviewSelectedCampaign(null);
+                    setRelaySourceCampaign(null);
+                    setLauncherTarget({
+                        mode: 'existing_budget',
+                        campaignId: camp.campaign_id,
+                        campaignName: camp.campaign_name,
+                        adSetId,
+                    });
+                    setRelayModalOpen(true);
+                }}
+                onAddAdSetWithAd={(camp) => {
+                    setOverviewSelectedCampaign(null);
+                    setRelaySourceCampaign(null);
+                    setLauncherTarget({
+                        mode: 'new_adset_in_campaign',
+                        campaignId: camp.campaign_id,
+                        campaignName: camp.campaign_name,
+                    });
+                    setRelayModalOpen(true);
+                }}
+                onApplyRecommendationWithAi={(camp, rec, adSetId) =>
+                    handleOpenCreativeRecommendationLauncher(camp, rec, adSetId)
+                }
             />
 
             <MetaCampaignLauncherModal
@@ -2801,16 +2889,19 @@ export function PlanningAnalyticsTab({
                 selectedAdAccountId={selectedAdAccountId}
                 preferredPageId={preferredPageId}
                 relaySourceCampaign={relaySourceCampaign}
+                initialTarget={launcherTarget}
                 agencyScoped={effectiveAgencyScoped}
                 maxDailyBudgetUsd={effectiveMaxDailyBudgetUsd}
                 historicalCpl={leadCpl > 0 ? leadCpl : null}
                 onClose={() => {
                     setRelayModalOpen(false);
                     setRelaySourceCampaign(null);
+                    setLauncherTarget(null);
                 }}
                 onCreated={() => {
                     setRelayModalOpen(false);
                     setRelaySourceCampaign(null);
+                    setLauncherTarget(null);
                     refreshAll();
                 }}
                 onOpenConnect={onOpenConnect}

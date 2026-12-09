@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bot,
   Calendar,
@@ -56,6 +56,10 @@ import {
   type ReelDurationSeconds,
   type TalentRegion,
 } from '../../services/creativeAgentService';
+import {
+  buildCreativeMetaHandoffFromJob,
+  saveCreativeMetaHandoff,
+} from '../../components/social/metaCreativeBridge';
 
 type AgentTab = 'radar' | 'studio' | 'autopilot' | 'access';
 
@@ -108,6 +112,7 @@ const QUICK_STANDALONE_TEMPLATES = [
 
 export default function CreativeAgent() {
   const { profile } = useAuth();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<AgentTab>('radar');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -1535,12 +1540,28 @@ export default function CreativeAgent() {
                         </button>
                       )}
                       {capabilities.hasMetaAds && viewer.can_publish && (
-                        <Link
-                          to="/marketing/planning?tab=analytics"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] hover:bg-[#DCEBFA] text-[11px] font-bold"
+                        <button
+                          type="button"
+                          data-testid="btn-send-creative-to-meta"
+                          onClick={() => {
+                            if (selectedJob.status === 'rendering_video') {
+                              toast('Espera unos segundos a que termine el render del video MP4 antes de enviarlo a Meta Ads.');
+                              return;
+                            }
+                            const handoff = buildCreativeMetaHandoffFromJob(selectedJob);
+                            if (handoff && overview?.company.id) {
+                              saveCreativeMetaHandoff(overview.company.id, handoff);
+                              navigate(
+                                `/marketing/planning?tab=analytics&from_creative=${encodeURIComponent(selectedJob.id)}`,
+                              );
+                            } else {
+                              navigate('/marketing/planning?tab=analytics');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EEF5FC] border border-[#C6DEF7] text-[#0176D3] hover:bg-[#DCEBFA] text-[11px] font-bold cursor-pointer"
                         >
                           <Zap className="w-3.5 h-3.5" /> Meta Ads ($0 extra)
-                        </Link>
+                        </button>
                       )}
                     </div>
                   </div>

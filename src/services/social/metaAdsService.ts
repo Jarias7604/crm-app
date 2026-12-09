@@ -899,8 +899,14 @@ export interface MetaFlyerOption {
     label: string;
     url: string;
     media_type?: 'image' | 'video';
-    source: 'chatgpt' | 'planning' | 'ai' | 'studio';
+    thumbnail_url?: string | null;
+    source: 'chatgpt' | 'planning' | 'ai' | 'studio' | 'creative_agent';
     created_at: string;
+    creative_job_id?: string | null;
+    headline?: string | null;
+    primary_text?: string | null;
+    cta?: string | null;
+    carousel_urls?: string[] | null;
 }
 
 export interface MetaExistingAdSetOption {

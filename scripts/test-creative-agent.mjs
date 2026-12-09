@@ -730,3 +730,183 @@ test('23. Semantic scene-by-scene clip matcher: "efectivo"/"eficiente" NEVER tri
   assert.equal(srvSrc.includes('AUDITED_BRIGHT_CLIP_CATALOG'), true);
   assert.equal(srvSrc.includes('diezmo|fe/'), false, 'Bare |fe substring regex must remain permanently removed');
 });
+
+test('24. Studio Agency v3.2 Meta Creative Bridge classifies creative recommendations, merges Creative Agent library & auto-picks best Reel/Carousel', async () => {
+  const {
+    classifyCreativeRecommendation,
+    getCreativeRecommendationActionLabel,
+    mapCreativeJobsToMetaLibrary,
+    mergeMetaCreativeLibrary,
+    pickRecommendedCreativeAsset,
+    buildCreativeMetaHandoffFromJob,
+    mapCreativeCtaToMetaCta,
+  } = await loadTsModule('src/components/social/metaCreativeBridge.ts');
+
+  // 1. Recommendation classification (creative vs non-creative)
+  assert.equal(
+    classifyCreativeRecommendation({
+      title: 'Agregar video vertical 9:16 con audio para Reels',
+      summary: 'Incluir un video vertical en pantalla completa (9:16) con audio en tus anuncios de Reels.',
+      action_type: 'open_detail',
+    }),
+    'reel_9_16',
+  );
+  assert.equal(
+    classifyCreativeRecommendation({
+      title: 'Probar carrusel de 4 láminas sobre DTE',
+      summary: 'Carrusel educativo de beneficios.',
+      action_type: 'open_detail',
+    }),
+    'carousel',
+  );
+  assert.equal(
+    classifyCreativeRecommendation({
+      title: 'Fatiga creativa detectada en conjunto',
+      summary: 'Refrescar creativo antes de que suba el CPL.',
+      action_type: 'open_detail',
+    }),
+    'creative_refresh',
+  );
+  // Non-creative recommendations MUST return null (never hijack CAPI / budget / pause)
+  assert.equal(
+    classifyCreativeRecommendation({
+      title: 'Optimiza con clientes potenciales de conversión (CAPI CRM)',
+      summary: 'Conectar CAPI para CRM',
+      action_type: 'configure_capi',
+    }),
+    null,
+  );
+  assert.equal(
+    classifyCreativeRecommendation({
+      title: 'Pausar anuncio con video caro',
+      summary: 'CPL alto en video',
+      action_type: 'pause_entity',
+    }),
+    null,
+  );
+  assert.equal(getCreativeRecommendationActionLabel('reel_9_16').includes('$0 extra'), true);
+  assert.equal(mapCreativeCtaToMetaCta('Solicite su demostración'), 'GET_QUOTE');
+  assert.equal(mapCreativeCtaToMetaCta('Más información'), 'LEARN_MORE');
+
+  // 2. Map Creative Agent jobs -> Meta Launcher library (Reels MP4 + Flyers + Carousels; skip rendering/failed/brief_copy)
+  const caItems = mapCreativeJobsToMetaLibrary([
+    {
+      id: 'job-reel-erp',
+      format: 'reel_9_16',
+      status: 'ready',
+      title: '¿Sin control de cobros? Flujo ERP',
+      output_urls: [
+        'https://cdn.arias.test/reel_cobros.mp4',
+        'https://cdn.arias.test/reel_cobros_cover.jpg',
+      ],
+      brief_payload: {
+        meta_ad_headline: 'Controle sus cobros con ARIAS ERP',
+        meta_ad_primary_text: 'Recupere su flujo de efectivo hoy mismo.',
+        cta: 'Solicite su demostración',
+      },
+      created_at: '2026-12-08T19:00:00Z',
+    },
+    {
+      id: 'job-rendering',
+      format: 'reel_9_16',
+      status: 'rendering_video',
+      title: 'Rendering should be excluded',
+      output_urls: ['https://cdn.arias.test/unfinished.jpg'],
+    },
+    {
+      id: 'job-carousel-dte',
+      format: 'carousel_4_5',
+      status: 'ready',
+      title: 'Carrusel DTE Hacienda',
+      output_urls: [
+        'https://cdn.arias.test/c1.jpg',
+        'https://cdn.arias.test/c2.jpg',
+        'https://cdn.arias.test/c3.jpg',
+      ],
+      created_at: '2026-12-08T18:00:00Z',
+    },
+  ]);
+  assert.equal(caItems.length, 2);
+  assert.equal(caItems[0].source, 'creative_agent');
+  assert.equal(caItems[0].media_type, 'video');
+  assert.equal(caItems[0].url, 'https://cdn.arias.test/reel_cobros.mp4');
+  assert.equal(caItems[0].thumbnail_url, 'https://cdn.arias.test/reel_cobros_cover.jpg');
+  assert.equal(caItems[1].carousel_urls.length, 3);
+
+  // 3. Merge keeps Creative Agent items first & deduplicates URLs
+  const merged = mergeMetaCreativeLibrary(
+    [
+      {
+        id: 'old-vid',
+        label: 'Video legacy Meta',
+        url: 'https://cdn.arias.test/legacy.mp4',
+        media_type: 'video',
+        source: 'planning',
+        created_at: '2026-11-01T00:00:00Z',
+      },
+      {
+        id: 'dup-reel',
+        label: 'Duplicate URL',
+        url: 'https://cdn.arias.test/reel_cobros.mp4',
+        media_type: 'video',
+        source: 'planning',
+        created_at: '2026-12-08T19:00:00Z',
+      },
+    ],
+    caItems,
+  );
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0].source, 'creative_agent');
+
+  // 4. Auto-pick prefers Creative Agent Reel 9:16 for Reels recommendations & Carousel for Carousel recommendations
+  const pickedReel = pickRecommendedCreativeAsset('reel_9_16', merged, 'CLIENTES_POTENCIAL_ERP_SV');
+  assert.ok(pickedReel);
+  assert.equal(pickedReel.mode, 'single');
+  assert.equal(pickedReel.matchedFromCreativeAgent, true);
+  assert.equal(pickedReel.item.url, 'https://cdn.arias.test/reel_cobros.mp4');
+
+  const pickedCarousel = pickRecommendedCreativeAsset('carousel', merged, 'CLIENTES_POTENCIAL_ERP_SV');
+  assert.ok(pickedCarousel);
+  assert.equal(pickedCarousel.mode, 'carousel');
+  assert.equal(pickedCarousel.carouselItems.length, 3);
+
+  // 5. Handoff payload from Creative Agent -> Meta Ads preserves video URL, copy & campaign ID
+  const handoff = buildCreativeMetaHandoffFromJob({
+    id: 'job-reel-erp',
+    format: 'reel_9_16',
+    status: 'ready',
+    title: '¿Sin control de cobros?',
+    output_urls: ['https://cdn.arias.test/reel_cobros.mp4', 'https://cdn.arias.test/cover.jpg'],
+    brief_payload: {
+      meta_ad_headline: 'Controle sus cobros con ARIAS ERP',
+      meta_ad_primary_text: 'Texto ganador listo para Meta.',
+      cta: 'Cotizar',
+    },
+    source_campaign_id: '120233001',
+    source_campaign_name: 'CLIENTES_POTENCIAL_LEADS_ALWAYS_ON_SV',
+  });
+  assert.ok(handoff);
+  assert.equal(handoff.mediaType, 'video');
+  assert.equal(handoff.mediaUrl, 'https://cdn.arias.test/reel_cobros.mp4');
+  assert.equal(handoff.cta, 'GET_QUOTE');
+  assert.equal(handoff.sourceCampaignId, '120233001');
+});
+
+test('25. Studio Agency v3.2 UI wiring connects Creative Agent handoff, Meta Library filter & 1-click AI Apply on recommendations', () => {
+  const launcherSrc = fs.readFileSync(path.resolve('src/components/social/MetaCampaignLauncherModal.tsx'), 'utf8');
+  assert.equal(launcherSrc.includes("from('creative_agent_jobs')"), true, 'Launcher must load Creative Agent assets');
+  assert.equal(launcherSrc.includes('meta-launcher-autoapply-banner'), true, 'Launcher must display editable auto-apply banner');
+  assert.equal(launcherSrc.includes('creative-agent-handoff-step1-banner'), true, 'Launcher must display Step 1 handoff guide');
+  assert.equal(launcherSrc.includes('Usar su copy'), true, 'Launcher must allow optional 1-click copy adoption');
+
+  const sheetSrc = fs.readFileSync(path.resolve('src/components/social/CampaignDetailSheet.tsx'), 'utf8');
+  assert.equal(sheetSrc.includes('btn-apply-rec-ai'), true, 'CampaignDetailSheet must render 1-click AI Apply button on creative recommendations');
+
+  const panelSrc = fs.readFileSync(path.resolve('src/components/social/MetaRecommendationsPanel.tsx'), 'utf8');
+  assert.equal(panelSrc.includes('compact-apply-rec-ai'), true, 'Compact recommendations strip must render 1-click AI Apply');
+  assert.equal(panelSrc.includes('full-apply-rec-ai'), true, 'Full recommendations panel must render 1-click AI Apply');
+
+  const agentSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(agentSrc.includes('btn-send-creative-to-meta'), true, 'Creative Agent must hand off selected asset to Meta Ads');
+  assert.equal(agentSrc.includes('from_creative='), true, 'Creative Agent must pass from_creative query handoff');
+});

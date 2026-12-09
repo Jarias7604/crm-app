@@ -32,6 +32,7 @@ import { InfoHint } from '../InfoHint';
 import { ModernSelect } from '../ui/ModernSelect';
 import { CampaignDetailSheet, CampaignThumbnail } from './CampaignDetailSheet';
 import { MetaCampaignLauncherModal, type MetaLauncherInitialTarget } from './MetaCampaignLauncherModal';
+import { classifyCreativeRecommendation } from './metaCreativeBridge';
 import {
     buildToggleResultMessage,
     computeCampaignHealthAlerts,
@@ -1177,6 +1178,22 @@ export function MetaCampaignsView({
                         mode: 'new_adset_in_campaign',
                         campaignId: camp.campaign_id,
                         campaignName: camp.campaign_name,
+                    });
+                    setLauncherOpen(true);
+                }}
+                onApplyRecommendationWithAi={(camp, rec, adSetId) => {
+                    const recKind = classifyCreativeRecommendation(rec) || 'reel_9_16';
+                    setSelectedCampaign(null);
+                    setRelaySource(null);
+                    setLauncherTarget({
+                        mode: 'existing_budget',
+                        campaignId: camp.campaign_id,
+                        campaignName: camp.campaign_name,
+                        adSetId,
+                        recommendationType: recKind,
+                        recommendationTitle: rec.title,
+                        autoSuggestWithAi: true,
+                        startAtStep: 2,
                     });
                     setLauncherOpen(true);
                 }}

@@ -44,6 +44,10 @@ import {
 } from './campaignDisplayUtils';
 import { MetaTargetingPicker, type MetaTargetingSelection } from './MetaTargetingPicker';
 import { ModernSelect } from '../ui/ModernSelect';
+import {
+    classifyCreativeRecommendation,
+    getCreativeRecommendationActionLabel,
+} from './metaCreativeBridge';
 
 interface CampaignDetailSheetProps {
     campaign: MetaAdsCampaignPoint | null;
@@ -62,6 +66,11 @@ interface CampaignDetailSheetProps {
     onOpenConnect?: () => void;
     onAddAdToCampaign?: (campaign: MetaAdsCampaignPoint, adSetId?: string) => void;
     onAddAdSetWithAd?: (campaign: MetaAdsCampaignPoint) => void;
+    onApplyRecommendationWithAi?: (
+        campaign: MetaAdsCampaignPoint,
+        recommendation: MetaRecommendationItem,
+        adSetId?: string,
+    ) => void;
 }
 
 const QUICK_BUDGET_PRESETS = [5, 8, 10, 15, 20];
@@ -216,6 +225,7 @@ export function CampaignDetailSheet({
     onOpenConnect,
     onAddAdToCampaign,
     onAddAdSetWithAd,
+    onApplyRecommendationWithAi,
 }: CampaignDetailSheetProps) {
     const [daily, setDaily] = useState<MetaCampaignDailyPoint[]>([]);
     const [detailData, setDetailData] = useState<MetaCampaignDetailResponse | null>(null);
@@ -786,29 +796,54 @@ export function CampaignDetailSheet({
                                 <span className="text-[10px] font-semibold text-slate-500">Motor Meta + CRM</span>
                             </div>
                             <div className="divide-y divide-blue-100/80 text-[11px] bg-white">
-                                {recommendations.slice(0, 4).map((rec) => (
-                                    <div key={rec.key} className="px-4 py-2.5 space-y-1">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span
-                                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
-                                                    rec.category === 'critical'
-                                                        ? 'bg-rose-100 text-rose-800'
-                                                        : rec.category === 'opportunity'
-                                                          ? 'bg-emerald-100 text-emerald-800'
-                                                          : 'bg-amber-100 text-amber-900'
-                                                }`}
-                                            >
-                                                {rec.category === 'critical'
-                                                    ? 'Urgente'
-                                                    : rec.category === 'opportunity'
-                                                      ? 'Ganador'
-                                                      : 'Atención'}
-                                            </span>
-                                            <span className="font-bold text-slate-900">{rec.title}</span>
+                                {recommendations.slice(0, 4).map((rec) => {
+                                    const creativeKind = classifyCreativeRecommendation(rec);
+                                    const activeAdSetId =
+                                        detailedAdSets.find((a) => a.status === 'ACTIVE')?.id || detailedAdSets[0]?.id;
+                                    return (
+                                        <div key={rec.key} className="px-4 py-2.5 space-y-1.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="space-y-1 min-w-0 flex-1">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span
+                                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                                                                rec.category === 'critical'
+                                                                    ? 'bg-rose-100 text-rose-800'
+                                                                    : rec.category === 'opportunity'
+                                                                      ? 'bg-emerald-100 text-emerald-800'
+                                                                      : 'bg-amber-100 text-amber-900'
+                                                            }`}
+                                                        >
+                                                            {rec.category === 'critical'
+                                                                ? 'Urgente'
+                                                                : rec.category === 'opportunity'
+                                                                  ? 'Ganador'
+                                                                  : 'Atención'}
+                                                        </span>
+                                                        <span className="font-bold text-slate-900">{rec.title}</span>
+                                                    </div>
+                                                    <p className="text-[10.5px] text-slate-600">{rec.summary}</p>
+                                                </div>
+                                                {creativeKind &&
+                                                    effectiveCanManage &&
+                                                    onApplyRecommendationWithAi &&
+                                                    campaign.normalized_status !== 'completed' && (
+                                                        <button
+                                                            type="button"
+                                                            data-testid="btn-apply-rec-ai"
+                                                            onClick={() =>
+                                                                onApplyRecommendationWithAi(campaign, rec, activeAdSetId)
+                                                            }
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0176D3] hover:bg-[#0160AC] text-white text-[10.5px] font-bold shrink-0 cursor-pointer shadow-xs transition"
+                                                        >
+                                                            <Sparkles className="w-3 h-3" />
+                                                            {getCreativeRecommendationActionLabel(creativeKind)}
+                                                        </button>
+                                                    )}
+                                            </div>
                                         </div>
-                                        <p className="text-[10.5px] text-slate-600">{rec.summary}</p>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         </div>
                     )}

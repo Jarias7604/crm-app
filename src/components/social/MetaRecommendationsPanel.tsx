@@ -33,6 +33,10 @@ import {
 } from '../../services/social/metaAdsService';
 import { CampaignThumbnail } from './CampaignDetailSheet';
 import { fmtUsd, getStatusMeta } from './campaignDisplayUtils';
+import {
+    classifyCreativeRecommendation,
+    getCreativeRecommendationActionLabel,
+} from './metaCreativeBridge';
 
 type RecFilter = 'all' | 'meta_native' | MetaRecommendationCategory;
 
@@ -50,6 +54,7 @@ interface MetaRecommendationsPanelProps {
     onMutated: () => void;
     onOpenCampaignDetail: (campaign: MetaAdsCampaignPoint) => void;
     onLaunchRelay: (sourceCampaign: MetaAdsCampaignPoint | null) => void;
+    onApplyCreativeRecommendation?: (campaign: MetaAdsCampaignPoint, rec: MetaRecommendationItem) => void;
     onOpenErroneousLeads?: () => void;
     onOpenUncontactedLeads?: () => void;
     onOpenCapi?: () => void;
@@ -144,6 +149,7 @@ export function MetaRecommendationsPanel({
     onMutated,
     onOpenCampaignDetail,
     onLaunchRelay,
+    onApplyCreativeRecommendation,
     onOpenErroneousLeads,
     onOpenUncontactedLeads,
     onOpenCapi,
@@ -573,23 +579,46 @@ export function MetaRecommendationsPanel({
                                             </div>
                                         </div>
 
-                                        {rec.action_type !== 'none' && (
-                                            <button
-                                                type="button"
-                                                disabled={busyKey === rec.key}
-                                                onClick={() => handleTriggerCta(rec)}
-                                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer shrink-0 transition disabled:opacity-60 ${
-                                                    rec.action_type === 'pause_entity'
-                                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                                        : rec.action_type === 'scale_budget' || rec.action_type === 'launch_relay'
-                                                          ? 'bg-[#032D60] hover:bg-[#022249] text-white'
-                                                          : 'bg-white border border-slate-200/90 hover:border-[#0176D3] hover:bg-[#EEF5FC]/50 text-[#032D60]'
-                                                }`}
-                                            >
-                                                {rec.action_label}
-                                                <ArrowUpRight className="w-3 h-3" />
-                                            </button>
-                                        )}
+                                        {(() => {
+                                            const creativeKind = classifyCreativeRecommendation(rec);
+                                            const targetCamp = findCampaign(rec.campaign_id);
+                                            if (
+                                                creativeKind &&
+                                                targetCamp &&
+                                                effectiveCanManage &&
+                                                onApplyCreativeRecommendation &&
+                                                targetCamp.normalized_status !== 'completed'
+                                            ) {
+                                                return (
+                                                    <button
+                                                        type="button"
+                                                        data-testid="compact-apply-rec-ai"
+                                                        onClick={() => onApplyCreativeRecommendation(targetCamp, rec)}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer shrink-0 transition"
+                                                    >
+                                                        <Sparkles className="w-3 h-3" />
+                                                        {getCreativeRecommendationActionLabel(creativeKind)}
+                                                    </button>
+                                                );
+                                            }
+                                            return rec.action_type !== 'none' ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={busyKey === rec.key}
+                                                    onClick={() => handleTriggerCta(rec)}
+                                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer shrink-0 transition disabled:opacity-60 ${
+                                                        rec.action_type === 'pause_entity'
+                                                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                                            : rec.action_type === 'scale_budget' || rec.action_type === 'launch_relay'
+                                                              ? 'bg-[#032D60] hover:bg-[#022249] text-white'
+                                                              : 'bg-white border border-slate-200/90 hover:border-[#0176D3] hover:bg-[#EEF5FC]/50 text-[#032D60]'
+                                                    }`}
+                                                >
+                                                    {rec.action_label}
+                                                    <ArrowUpRight className="w-3 h-3" />
+                                                </button>
+                                            ) : null;
+                                        })()}
                                     </div>
                                 );
                             })}
@@ -958,44 +987,68 @@ export function MetaRecommendationsPanel({
 
                                     {/* Right Action Column — Clear Primary vs Quiet Secondary Hierarchy */}
                                     <div className="flex flex-row md:flex-col items-center md:items-end justify-end gap-1.5 shrink-0">
-                                        {rec.action_type !== 'none' && !rec.dismissed && (
-                                            <button
-                                                type="button"
-                                                disabled={isBusy || (rec.is_live_meta_action && !effectiveCanManage)}
-                                                title={
-                                                    rec.is_live_meta_action && !effectiveCanManage
-                                                        ? 'Requiere rol administrador'
-                                                        : rec.action_label
-                                                }
-                                                onClick={() => handleTriggerCta(rec)}
-                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition whitespace-nowrap disabled:opacity-50 ${
-                                                    rec.action_type === 'pause_entity'
-                                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                                        : rec.action_type === 'scale_budget' || rec.action_type === 'launch_relay'
-                                                          ? 'bg-[#032D60] hover:bg-[#022249] text-white'
-                                                          : rec.action_type === 'lower_budget'
-                                                            ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                                                            : isDirectAction
-                                                              ? 'bg-[#0176D3] hover:bg-[#0160AC] text-white'
-                                                              : 'bg-white border border-slate-200/90 hover:border-[#0176D3] hover:bg-[#EEF5FC]/50 text-[#032D60]'
-                                                }`}
-                                            >
-                                                {isBusy ? (
-                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                ) : rec.action_type === 'pause_entity' ? (
-                                                    <Pause className="w-3.5 h-3.5" />
-                                                ) : rec.action_type === 'scale_budget' ? (
-                                                    <TrendingUp className="w-3.5 h-3.5" />
-                                                ) : rec.action_type === 'lower_budget' ? (
-                                                    <TrendingDown className="w-3.5 h-3.5" />
-                                                ) : rec.action_type === 'configure_capi' ? (
-                                                    <Radio className="w-3.5 h-3.5" />
-                                                ) : (
-                                                    <ArrowUpRight className="w-3.5 h-3.5" />
-                                                )}
-                                                {rec.action_label}
-                                            </button>
-                                        )}
+                                        {(() => {
+                                            const creativeKind = classifyCreativeRecommendation(rec);
+                                            const targetCamp = findCampaign(rec.campaign_id);
+                                            if (
+                                                creativeKind &&
+                                                targetCamp &&
+                                                !rec.dismissed &&
+                                                effectiveCanManage &&
+                                                onApplyCreativeRecommendation &&
+                                                targetCamp.normalized_status !== 'completed'
+                                            ) {
+                                                return (
+                                                    <button
+                                                        type="button"
+                                                        data-testid="full-apply-rec-ai"
+                                                        onClick={() => onApplyCreativeRecommendation(targetCamp, rec)}
+                                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold cursor-pointer transition whitespace-nowrap shadow-xs"
+                                                    >
+                                                        <Sparkles className="w-3.5 h-3.5" />
+                                                        {getCreativeRecommendationActionLabel(creativeKind)}
+                                                    </button>
+                                                );
+                                            }
+                                            return rec.action_type !== 'none' && !rec.dismissed ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={isBusy || (rec.is_live_meta_action && !effectiveCanManage)}
+                                                    title={
+                                                        rec.is_live_meta_action && !effectiveCanManage
+                                                            ? 'Requiere rol administrador'
+                                                            : rec.action_label
+                                                    }
+                                                    onClick={() => handleTriggerCta(rec)}
+                                                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition whitespace-nowrap disabled:opacity-50 ${
+                                                        rec.action_type === 'pause_entity'
+                                                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                                            : rec.action_type === 'scale_budget' || rec.action_type === 'launch_relay'
+                                                              ? 'bg-[#032D60] hover:bg-[#022249] text-white'
+                                                              : rec.action_type === 'lower_budget'
+                                                                ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                                                : isDirectAction
+                                                                  ? 'bg-[#0176D3] hover:bg-[#0160AC] text-white'
+                                                                  : 'bg-white border border-slate-200/90 hover:border-[#0176D3] hover:bg-[#EEF5FC]/50 text-[#032D60]'
+                                                    }`}
+                                                >
+                                                    {isBusy ? (
+                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                    ) : rec.action_type === 'pause_entity' ? (
+                                                        <Pause className="w-3.5 h-3.5" />
+                                                    ) : rec.action_type === 'scale_budget' ? (
+                                                        <TrendingUp className="w-3.5 h-3.5" />
+                                                    ) : rec.action_type === 'lower_budget' ? (
+                                                        <TrendingDown className="w-3.5 h-3.5" />
+                                                    ) : rec.action_type === 'configure_capi' ? (
+                                                        <Radio className="w-3.5 h-3.5" />
+                                                    ) : (
+                                                        <ArrowUpRight className="w-3.5 h-3.5" />
+                                                    )}
+                                                    {rec.action_label}
+                                                </button>
+                                            ) : null;
+                                        })()}
 
                                         <div className="flex items-center gap-2">
                                             {rec.meta_external_url && !rec.dismissed && (
