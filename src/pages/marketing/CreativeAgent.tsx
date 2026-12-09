@@ -20,11 +20,14 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Trophy,
   Upload,
   Wand2,
+  X,
   Zap,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -49,11 +52,14 @@ import {
 import {
   creativeAgentService,
   type CreativeBrandKit,
+  type CreativeCustomPhotoItem,
   type CreativeFormat,
   type CreativeJob,
+  type CreativeLiveStockPhotoItem,
   type CreativeOverviewResponse,
   type CreativeRadarItem,
   type CreativeRules,
+  type CreativeWinningAngleChip,
   type LogoPosition,
   type ReelDurationSeconds,
   type TalentRegion,
@@ -145,7 +151,12 @@ export default function CreativeAgent() {
   const [applyingLogo, setApplyingLogo] = useState(false);
   const [variationSeed, setVariationSeed] = useState(0);
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
-  // Studio Agency v4.2: 100% REAL human photography / REAL video frames by default across ALL formats (ZERO plastic AI faces!)
+  const [customPhotos, setCustomPhotos] = useState<CreativeCustomPhotoItem[]>([]);
+  const [liveSearchQuery, setLiveSearchQuery] = useState('');
+  const [liveSearchLoading, setLiveSearchLoading] = useState(false);
+  const [liveSearchResults, setLiveSearchResults] = useState<CreativeLiveStockPhotoItem[]>([]);
+  const [mirroringPhotoId, setMirroringPhotoId] = useState<string | null>(null);
+  // Studio Agency v4.3: 100% REAL human photography / REAL HD videos via live Pixabay API + persistent custom photos (ZERO plastic AI faces!)
   const [showQuickBank, setShowQuickBank] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [repairingJobId, setRepairingJobId] = useState<string | null>(null);
@@ -185,6 +196,7 @@ export default function CreativeAgent() {
       try {
         const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
         setOverview(res);
+        setCustomPhotos(Array.isArray(res.custom_photos) ? res.custom_photos : []);
         setRulesDraft(res.rules);
         setSelectedBrandKitId((prev) =>
           prev && res.brand_kits.some((k) => k.id === prev)
@@ -524,19 +536,42 @@ export default function CreativeAgent() {
     a.remove();
   };
 
-  const handleUploadCustomPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleUploadCustomPhoto = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'studio' | 'cover' = 'studio',
+  ) => {
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file || !overview) return;
-    if (file.size > 8 * 1024 * 1024) {
-      toast.error('La fotografía no debe superar 8 MB');
+    if (files.length === 0 || !overview) return;
+    const valid = files.filter((f) => f.size <= 8 * 1024 * 1024);
+    if (valid.length === 0) {
+      toast.error('Cada fotografía debe pesar máximo 8 MB');
       return;
     }
     setUploadingCustomPhoto(true);
     try {
-      const url = await creativeAgentService.uploadBrandLogo(overview.company.id, file, 'photo');
-      setSelectedStockPhoto(url);
-      toast.success('Fotografía comercial cargada para tu pieza');
+      const uploaded: CreativeCustomPhotoItem[] = [];
+      for (const file of valid.slice(0, 6)) {
+        const item = await creativeAgentService.uploadCustomPhoto(overview.company.id, file);
+        uploaded.push(item);
+      }
+      if (uploaded.length > 0) {
+        setCustomPhotos((prev) => {
+          const seen = new Set(uploaded.map((u) => u.url));
+          return [...uploaded, ...prev.filter((p) => !seen.has(p.url))];
+        });
+        if (target === 'cover') {
+          setCoverPhotoDraft(uploaded[0].url);
+        } else {
+          setSelectedStockPhoto(uploaded[0].url);
+          setShowQuickBank(true);
+        }
+        toast.success(
+          uploaded.length === 1
+            ? 'Foto propia guardada en tu galería y seleccionada'
+            : `${uploaded.length} fotos propias guardadas en tu galería`,
+        );
+      }
     } catch (err: any) {
       toast.error(err?.message || 'No se pudo subir la fotografía');
     } finally {
@@ -544,29 +579,75 @@ export default function CreativeAgent() {
     }
   };
 
-  const handleSelectProductChip = (prodName: string) => {
-    const upper = prodName.toUpperCase();
-    // Auto-switch to matching Brand Kit (e.g. + ERP -> ARIAS ERP crimson kit; + CRM -> Arias CRM)
-    if (overview?.brand_kits?.length) {
-      const match =
-        (upper.includes('ERP') &&
-          overview.brand_kits.find((k) => `${k.name} ${k.slug}`.toLowerCase().includes('erp'))) ||
-        (upper.includes('CRM') &&
-          overview.brand_kits.find((k) => `${k.name} ${k.slug}`.toLowerCase().includes('crm')));
-      if (match && match.id !== selectedBrandKitId) {
-        setSelectedBrandKitId(match.id);
-        toast.success(`Brand Kit cambiado a ${match.name} (${match.primary_color})`);
+  const handleDeleteCustomPhoto = async (photo: CreativeCustomPhotoItem) => {
+    if (!overview) return;
+    try {
+      const remaining = await creativeAgentService.deleteCustomPhoto(overview.company.id, photo.path);
+      setCustomPhotos(remaining);
+      if (selectedStockPhoto === photo.url) setSelectedStockPhoto('');
+      if (coverPhotoDraft === photo.url) setCoverPhotoDraft('');
+      toast.success('Foto eliminada de tu galería');
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo eliminar la foto');
+    }
+  };
+
+  const handleLivePhotoSearch = async (overrideQuery?: string) => {
+    if (!overview) return;
+    const q = String(overrideQuery ?? liveSearchQuery).trim() || topic.trim() || activeBrandKit?.name || '';
+    if (!q) {
+      toast.error('Escribe una palabra clave (ej. dentista, iglesia, ferretería, restaurante)');
+      return;
+    }
+    setLiveSearchLoading(true);
+    setShowQuickBank(true);
+    try {
+      const res = await creativeAgentService.searchRealPhotos({
+        companyId: overview.company.id,
+        query: q,
+        brandName: activeBrandKit?.name || '',
+        tagline: activeBrandKit?.tagline || '',
+        limit: 12,
+      });
+      setLiveSearchResults(res.photos || []);
+      if (!res.photos || res.photos.length === 0) {
+        toast('Sin coincidencias exactas en Pixabay; prueba con 2–3 palabras más simples', { icon: '🔎' });
       }
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo consultar el banco en vivo');
+    } finally {
+      setLiveSearchLoading(false);
     }
-    if (upper.includes('CONTA')) {
-      setTopic('Facturación electrónica DTE y contabilidad automática sin errores');
-    } else if (upper.includes('ERP')) {
-      setTopic('Control total de ventas, POS, inventario y DTE en una sola plataforma');
-    } else if (upper.includes('CRM')) {
-      setTopic('Atiende leads 24/7 por WhatsApp IA y cierra más ventas con Arias CRM');
-    } else {
-      setTopic(`Impulsa tu negocio con ${prodName}`);
+  };
+
+  const handleSelectLivePhoto = async (
+    item: CreativeLiveStockPhotoItem,
+    target: 'studio' | 'cover' = 'studio',
+  ) => {
+    if (!overview) return;
+    setMirroringPhotoId(item.id);
+    try {
+      const mirroredUrl = await creativeAgentService.mirrorStockPhoto(
+        overview.company.id,
+        item.large_url,
+        item.id,
+      );
+      if (target === 'cover') {
+        setCoverPhotoDraft(mirroredUrl);
+      } else {
+        setSelectedStockPhoto(mirroredUrl);
+      }
+      toast.success(`Foto real seleccionada (${item.photographer})`);
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo preparar la fotografía seleccionada');
+    } finally {
+      setMirroringPhotoId(null);
     }
+  };
+
+  const handleSelectWinningAngle = (chip: CreativeWinningAngleChip) => {
+    setTopic(chip.topicPrompt);
+    toast.success(`Ángulo ganador cargado (${chip.badge})`);
   };
 
   const handleArchiveJob = async (jobId: string) => {
@@ -820,7 +901,45 @@ export default function CreativeAgent() {
     );
   }
 
-  const { capabilities, quota, viewer, radar, jobs, brand_kits, products } = overview;
+  const { capabilities, quota, viewer, radar, jobs, brand_kits } = overview;
+  const allWinningAngles = overview.winning_angles || [];
+  const liveStockConfigured = overview.live_stock_configured !== false;
+
+  // Contextualize Meta + CRM winning angle chips strictly to the active Brand Kit (never show unrelated brands like +GAS/+SIPLE on Iclesia!)
+  const contextualWinningChips = (() => {
+    const kitText = `${activeBrandKit?.name || ''} ${activeBrandKit?.slug || ''} ${activeBrandKit?.tagline || ''}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const isChurchKit = /\b(iglesia|iclesia|church|pastor|ministerio)\b/.test(kitText);
+    const kitTokens = new Set(kitText.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== 'arias' && w !== 'group'));
+
+    const matched = allWinningAngles.filter((chip) => {
+      const chipHay = `${chip.label} ${chip.matchKeywords.join(' ')}`.toLowerCase();
+      const chipIsChurch = /\b(iglesia|iclesia|church|pastor|ministerio)\b/.test(chipHay);
+      if (isChurchKit !== chipIsChurch) return false;
+      if (kitTokens.size === 0) return true;
+      return chip.matchKeywords.some((kw) => kitTokens.has(kw) || kitText.includes(kw));
+    });
+
+    // If single-brand company (non-church) has real Meta/CRM winners without exact token match, show top 3 real winners
+    if (matched.length === 0 && !isChurchKit && brand_kits.length <= 1 && allWinningAngles.length > 0) {
+      return allWinningAngles.slice(0, 3);
+    }
+    return matched.slice(0, 4);
+  })();
+
+  const brandKitFallbackAngles = (() => {
+    if (contextualWinningChips.length > 0 || !activeBrandKit) return [];
+    const props = Array.isArray(activeBrandKit.value_props)
+      ? activeBrandKit.value_props.map((v) => String(v || '').trim()).filter(Boolean)
+      : [];
+    return props.slice(0, 3).map((vp, idx) => ({
+      id: `bk-vp-${idx}`,
+      label: vp.slice(0, 30),
+      topicPrompt: `${activeBrandKit.name}: ${vp}${activeBrandKit.tagline ? ` — ${activeBrandKit.tagline}` : ''}`,
+    }));
+  })();
   const qEval = quota.evaluation;
   const suiteMeta = SUITE_MODE_BADGE[capabilities.mode] || SUITE_MODE_BADGE.standalone;
 
@@ -1348,20 +1467,37 @@ export default function CreativeAgent() {
                       text="No necesitas escribir un prompt técnico: explica en 1 a 3 líneas el dolor de tu cliente + tu oferta o beneficio (ej. 'Ahorre hasta 60% en Meta Ads conectando WhatsApp IA, Planning y CAPI'). La IA crea automáticamente el titular, el guión escena por escena, los clips hispanos y el copy listo para Meta Ads."
                     />
                   </div>
-                  {products.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {products.slice(0, 5).map((prod) => (
+                  {contextualWinningChips.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1" data-testid="winning-angle-chips">
+                      {contextualWinningChips.map((chip) => (
                         <button
-                          key={prod.id}
+                          key={chip.id}
                           type="button"
-                          onClick={() => handleSelectProductChip(prod.name)}
-                          className="px-2 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 hover:border-[#0176D3] text-[10px] font-semibold text-slate-600 cursor-pointer"
+                          title={`Ángulo ganador real (${chip.badge}) — clic para cargar en el tema`}
+                          onClick={() => handleSelectWinningAngle(chip)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300/90 hover:border-amber-500 text-[10px] font-bold text-amber-950 cursor-pointer transition"
                         >
-                          + {prod.name}
+                          <Trophy className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                          <span>{chip.label}</span>
+                          <span className="text-[9px] font-semibold text-amber-700">· {chip.badge}</span>
                         </button>
                       ))}
                     </div>
-                  )}
+                  ) : brandKitFallbackAngles.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1" data-testid="brand-angle-chips">
+                      {brandKitFallbackAngles.map((ang) => (
+                        <button
+                          key={ang.id}
+                          type="button"
+                          onClick={() => setTopic(ang.topicPrompt)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10px] font-semibold text-[#032D60] cursor-pointer transition"
+                        >
+                          <Sparkles className="w-2.5 h-2.5 text-[#0176D3]" />
+                          {ang.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <textarea
                   rows={2}
@@ -1451,29 +1587,32 @@ export default function CreativeAgent() {
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
+                        multiple
                         className="hidden"
                         disabled={uploadingCustomPhoto}
-                        onChange={handleUploadCustomPhoto}
+                        onChange={(ev) => handleUploadCustomPhoto(ev, 'studio')}
                       />
                     </label>
                   </div>
 
-                  {/* Primary SaaS default card: 100% REAL human photography / REAL video frames across ALL formats (ZERO fake plastic AI faces!) */}
+                  {/* Primary SaaS default card: Automatic Live Pixabay Real Photos & HD Videos for ANY industry + persistent custom photos (ZERO plastic AI faces!) */}
                   {format === 'reel_9_16' ? (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-2 flex items-center justify-between gap-2.5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span className="text-[11px] font-bold text-emerald-900 truncate">
-                            Video HD real + Portada real del video (Cero caras IA)
+                            Videos HD reales en vivo por tema + Portada del video
                           </span>
                         </div>
                         <p className="text-[10px] text-emerald-800/85 leading-snug truncate">
-                          Personas reales grabadas en cámara. Portada luminosa estilo Claude extraída del video real.
+                          {liveStockConfigured
+                            ? 'Pixabay API busca automáticamente clips reales coherentes para cualquier rubro.'
+                            : 'Personas reales grabadas en cámara. Portada luminosa extraída del video real.'}
                         </p>
                       </div>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-extrabold shrink-0">
-                        100% Real
+                        {liveStockConfigured ? 'API Real' : '100% Real'}
                       </span>
                     </div>
                   ) : (
@@ -1482,30 +1621,34 @@ export default function CreativeAgent() {
                         <div className="flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span className="text-[11px] font-bold text-emerald-900 truncate">
-                            Fotografía real de personas (Estándar Claude · Cero caras IA)
+                            Motor automático de fotos 100% reales (Cero caras IA)
                           </span>
                         </div>
                         <p className="text-[10px] text-emerald-800/85 leading-snug truncate">
-                          Banco de 16 fotos reales licenciadas que rotan según tu rubro o sube tu foto propia.
+                          {liveStockConfigured
+                            ? 'En Auto Real busca fotos reales en Pixabay coherentes con tu tema (cualquier industria) o usa tus fotos propias.'
+                            : 'Banco de fotos reales licenciadas que rotan según tu rubro o sube tus fotos propias.'}
                         </p>
                       </div>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-extrabold shrink-0">
-                        100% Real
+                        {liveStockConfigured ? 'API Real' : '100% Real'}
                       </span>
                     </div>
                   )}
 
-                  {/* Show uploaded photo preview badge if user uploaded their own image */}
+                  {/* Show selected uploaded or live-searched photo preview badge */}
                   {selectedStockPhoto && !selectedStockPhoto.startsWith('/creative-stock/') && (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5">
                       <div className="flex items-center gap-2 min-w-0">
                         <img
                           src={selectedStockPhoto}
-                          alt="Foto propia"
+                          alt="Foto seleccionada"
                           className="w-8 h-8 rounded-lg object-cover border border-emerald-200 shrink-0"
                         />
                         <span className="text-[10.5px] font-bold text-emerald-800 truncate">
-                          Foto propia activa para esta pieza
+                          {selectedStockPhoto.includes('/stock-cache/')
+                            ? 'Foto real de Pixabay fija para esta pieza'
+                            : 'Foto propia activa para esta pieza'}
                         </span>
                       </div>
                       <button
@@ -1515,12 +1658,12 @@ export default function CreativeAgent() {
                         }}
                         className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
                       >
-                        Usar banco real
+                        Volver a Auto Real
                       </button>
                     </div>
                   )}
 
-                  {/* Compact Talent Region Selector (Hispanic / LATAM vs Mixed International) + Real Photo Bank toggle */}
+                  {/* Compact Talent Region Selector + Live Real Photo Search bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div className="inline-flex items-center gap-1.5">
                       <span className="text-[10.5px] font-bold text-[#032D60]">Personas:</span>
@@ -1554,57 +1697,168 @@ export default function CreativeAgent() {
                       onClick={() => setShowQuickBank((v) => !v)}
                       className="text-[10px] font-semibold text-slate-600 hover:text-[#0176D3] cursor-pointer"
                     >
-                      {showQuickBank ? '▾ Ocultar fotos reales (16)' : '▸ Elegir foto real (16)'}
+                      {showQuickBank
+                        ? `▾ Ocultar galería (${customPhotos.length} propias · ${liveSearchResults.length > 0 ? `${liveSearchResults.length} en vivo` : '16 base'})`
+                        : `▸ Ver galería / Buscar reales (${customPhotos.length} propias)`}
                     </button>
                   </div>
+
                   {showQuickBank && (
-                    <div className="flex items-center gap-2 overflow-x-auto pt-1 pb-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedStockPhoto('');
-                        }}
-                        className={`shrink-0 w-16 h-14 rounded-xl border text-[9.5px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
-                          !selectedStockPhoto
-                            ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/30'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Auto Real
-                      </button>
-                      {[...CURATED_STOCK_BANK]
-                        .sort((a, b) => {
-                          const isChurchBrand = /iglesia|iclesia|church|ministerio/i.test(
-                            `${activeBrandKit?.name || ''} ${topic}`,
-                          );
-                          const aMatch = isChurchBrand ? a.category === 'church' : a.category !== 'church';
-                          const bMatch = isChurchBrand ? b.category === 'church' : b.category !== 'church';
-                          return Number(bMatch) - Number(aMatch);
-                        })
-                        .map((st) => {
-                          const active = selectedStockPhoto === st.src;
-                          return (
-                            <button
-                              key={st.id}
-                              type="button"
-                              title={st.label}
-                              onClick={() => {
-                                setSelectedStockPhoto(st.src);
+                    <div className="space-y-1.5 pt-0.5">
+                      {liveStockConfigured && (
+                        <div className="flex items-center gap-1.5">
+                          <div className="relative flex-1">
+                            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              data-testid="live-photo-search-input"
+                              value={liveSearchQuery}
+                              onChange={(e) => setLiveSearchQuery(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleLivePhotoSearch();
+                                }
                               }}
-                              className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                              placeholder="Buscar fotos reales de cualquier rubro (ej. dentista, inmobiliaria, iglesia, café...)"
+                              className="w-full h-7 pl-7 pr-2.5 rounded-lg border border-slate-200 bg-white text-[10.5px] text-slate-800 focus:outline-none focus:border-[#0176D3]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={liveSearchLoading}
+                            onClick={() => handleLivePhotoSearch()}
+                            data-testid="live-photo-search-btn"
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#032D60] hover:bg-[#0176D3] text-white text-[10px] font-bold cursor-pointer disabled:opacity-55 shrink-0"
+                          >
+                            {liveSearchLoading ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Search className="w-3 h-3" />
+                            )}
+                            Buscar
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2 overflow-x-auto pt-0.5 pb-1" data-testid="real-photo-strip">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedStockPhoto('');
+                          }}
+                          className={`shrink-0 w-16 h-14 rounded-xl border text-[9px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition px-1 text-center ${
+                            !selectedStockPhoto
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/30'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Auto Real
+                        </button>
+
+                        {/* Persistent Company Custom Photos ("Mis fotos propias") ALWAYS shown first! */}
+                        {customPhotos.map((cp) => {
+                          const active = selectedStockPhoto === cp.url;
+                          return (
+                            <div
+                              key={cp.path}
+                              className={`relative group shrink-0 w-16 h-14 rounded-xl overflow-hidden border transition ${
                                 active
-                                  ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
-                                  : 'border-slate-200 opacity-90 hover:opacity-100'
+                                  ? 'border-[#0176D3] ring-2 ring-[#0176D3]/45'
+                                  : 'border-sky-300 opacity-95 hover:opacity-100'
                               }`}
                             >
-                              <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                              <button
+                                type="button"
+                                title={`Foto propia: ${cp.name}`}
+                                onClick={() => setSelectedStockPhoto(cp.url)}
+                                className="w-full h-full cursor-pointer block"
+                              >
+                                <img src={cp.url} alt={cp.name} className="w-full h-full object-cover" />
+                                <span className="absolute top-0.5 left-0.5 bg-[#0176D3] text-white text-[7.5px] font-extrabold px-1 rounded">
+                                  Propia
+                                </span>
+                                <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                  {cp.name}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                title="Eliminar foto propia"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  handleDeleteCustomPhoto(cp);
+                                }}
+                                className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+
+                        {/* Live Pixabay Search Results (ANY industry on demand!) */}
+                        {liveSearchResults.map((item) => {
+                          const busy = mirroringPhotoId === item.id;
+                          return (
+                            <button
+                              key={`live-${item.id}`}
+                              type="button"
+                              disabled={busy}
+                              title={`Pixabay · ${item.tags} (${item.photographer})`}
+                              onClick={() => handleSelectLivePhoto(item, 'studio')}
+                              className="relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border border-emerald-300 hover:border-emerald-600 cursor-pointer transition"
+                            >
+                              <img src={item.preview_url} alt={item.tags} className="w-full h-full object-cover" />
+                              {busy && (
+                                <span className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
+                                  <Loader2 className="w-4 h-4 text-white animate-spin" />
+                                </span>
+                              )}
+                              <span className="absolute top-0.5 left-0.5 bg-emerald-600/90 text-white text-[7.5px] font-extrabold px-1 rounded">
+                                En vivo
+                              </span>
                               <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                                {st.label.replace(/^Iglesia · /, '').split(' / ')[0]}
+                                {item.tags.split(',')[0]?.trim() || 'Real'}
                               </span>
                             </button>
                           );
                         })}
+
+                        {[...CURATED_STOCK_BANK]
+                          .sort((a, b) => {
+                            const isChurchBrand = /iglesia|iclesia|church|ministerio/i.test(
+                              `${activeBrandKit?.name || ''} ${topic}`,
+                            );
+                            const aMatch = isChurchBrand ? a.category === 'church' : a.category !== 'church';
+                            const bMatch = isChurchBrand ? b.category === 'church' : b.category !== 'church';
+                            return Number(bMatch) - Number(aMatch);
+                          })
+                          .map((st) => {
+                            const active = selectedStockPhoto === st.src;
+                            return (
+                              <button
+                                key={st.id}
+                                type="button"
+                                title={st.label}
+                                onClick={() => {
+                                  setSelectedStockPhoto(st.src);
+                                }}
+                                className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                                  active
+                                    ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
+                                    : 'border-slate-200 opacity-90 hover:opacity-100'
+                                }`}
+                              >
+                                <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
+                                <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                  {st.label.replace(/^Iglesia · /, '').split(' / ')[0]}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
                     </div>
                   )}
 
@@ -2029,11 +2283,55 @@ export default function CreativeAgent() {
                       )}
 
                       <div className="space-y-1.5">
-                        <span className="block text-[10px] font-bold text-emerald-900">
-                          {selectedJob.format === 'reel_9_16'
-                            ? 'Opción B — O elegir una fotografía 100% real de personas:'
-                            : 'Fotografía 100% real de personas (sin caras IA):'}
-                        </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="block text-[10px] font-bold text-emerald-900">
+                            {selectedJob.format === 'reel_9_16'
+                              ? 'Opción B — O elegir foto propia / foto real en vivo:'
+                              : 'Fotografía propia o 100% real de personas (sin caras IA):'}
+                          </span>
+                          <label className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0176D3] hover:underline cursor-pointer">
+                            {uploadingCustomPhoto ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Upload className="w-3 h-3" />
+                            )}
+                            Subir foto propia
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              multiple
+                              className="hidden"
+                              disabled={uploadingCustomPhoto}
+                              onChange={(ev) => handleUploadCustomPhoto(ev, 'cover')}
+                            />
+                          </label>
+                        </div>
+                        {liveStockConfigured && (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={liveSearchQuery}
+                              onChange={(e) => setLiveSearchQuery(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleLivePhotoSearch();
+                                }
+                              }}
+                              placeholder="Buscar otra foto real en Pixabay (ej. pastor, clínica, tienda...)"
+                              className="flex-1 h-7 px-2.5 rounded-lg border border-emerald-200 bg-white text-[10.5px] text-slate-800 focus:outline-none focus:border-emerald-600"
+                            />
+                            <button
+                              type="button"
+                              disabled={liveSearchLoading}
+                              onClick={() => handleLivePhotoSearch(liveSearchQuery || selectedJob.title)}
+                              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold cursor-pointer disabled:opacity-55 shrink-0"
+                            >
+                              {liveSearchLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                              Buscar
+                            </button>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2 overflow-x-auto pb-1">
                           <button
                             type="button"
@@ -2047,6 +2345,45 @@ export default function CreativeAgent() {
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             {selectedJob.format === 'reel_9_16' ? 'Del Video' : 'Auto Real'}
                           </button>
+                          {customPhotos.map((cp) => (
+                            <button
+                              key={`cov-own-${cp.path}`}
+                              type="button"
+                              title={`Foto propia: ${cp.name}`}
+                              onClick={() => setCoverPhotoDraft(cp.url)}
+                              className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
+                                coverPhotoDraft === cp.url
+                                  ? 'border-emerald-600 ring-2 ring-emerald-500/40'
+                                  : 'border-sky-300 opacity-95 hover:opacity-100'
+                              }`}
+                            >
+                              <img src={cp.url} alt={cp.name} className="w-full h-full object-cover" />
+                              <span className="absolute top-0.5 left-0.5 bg-[#0176D3] text-white text-[7.5px] font-extrabold px-1 rounded">
+                                Propia
+                              </span>
+                              <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                {cp.name}
+                              </span>
+                            </button>
+                          ))}
+                          {liveSearchResults.map((item) => (
+                            <button
+                              key={`cov-live-${item.id}`}
+                              type="button"
+                              disabled={mirroringPhotoId === item.id}
+                              title={`Pixabay · ${item.tags}`}
+                              onClick={() => handleSelectLivePhoto(item, 'cover')}
+                              className="relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border border-emerald-300 hover:border-emerald-600 cursor-pointer transition"
+                            >
+                              <img src={item.preview_url} alt={item.tags} className="w-full h-full object-cover" />
+                              <span className="absolute top-0.5 left-0.5 bg-emerald-600/90 text-white text-[7.5px] font-extrabold px-1 rounded">
+                                En vivo
+                              </span>
+                              <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                {item.tags.split(',')[0]?.trim() || 'Real'}
+                              </span>
+                            </button>
+                          ))}
                           {[...CURATED_STOCK_BANK]
                             .sort((a, b) => {
                               const isChurch = /iglesia|iclesia|church|ministerio|eclesi/i.test(

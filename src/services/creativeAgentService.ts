@@ -57,6 +57,10 @@ export interface CreativeBriefPayload {
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
   visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
   photo_art_direction?: string;
+  photo_search_query?: string;
+  stock_photo_source?: 'pixabay_live' | 'pexels_live' | 'custom_upload' | 'curated_bank' | null;
+  stock_photo_query?: string | null;
+  stock_photo_author?: string | null;
   video_tags?: string[];
   ai_photo_provider?: 'openai_gpt_image' | 'fal_flux' | 'openai_dalle3' | 'fallback_stock' | null;
   ai_powered?: boolean;
@@ -67,6 +71,8 @@ export interface CreativeBriefPayload {
     headline: string;
     body: string;
     highlight: string;
+    photo_search_query?: string;
+    photo_url?: string | null;
   }>;
   reel_script?: {
     voice_locale: string;
@@ -76,6 +82,7 @@ export interface CreativeBriefPayload {
       index: number;
       narration: string;
       visual_cue: string;
+      video_search_query?: string;
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -263,6 +270,9 @@ export interface CreativeOverviewResponse {
   }>;
   team_members: CreativeTeamMember[];
   products: Array<{ id: string; name: string; description?: string | null }>;
+  winning_angles?: CreativeWinningAngleChip[];
+  custom_photos?: CreativeCustomPhotoItem[];
+  live_stock_configured?: boolean;
   worker_configured: boolean;
   super_admin_overview: {
     pricing_guide: CreativeSaasPlanGuide[];
@@ -270,6 +280,38 @@ export interface CreativeOverviewResponse {
     cloud_budget?: SuperAdminCloudBudget | null;
     tenants: SuperAdminTenantQuotaRow[];
   } | null;
+}
+
+export interface CreativeWinningAngleChip {
+  id: string;
+  label: string;
+  source: 'meta_and_crm' | 'meta_winner' | 'crm_closed';
+  badge: string;
+  topicPrompt: string;
+  matchKeywords: string[];
+  qualifiedCount: number;
+  closedCount: number;
+  metaLeads: number;
+  cplUsd: number | null;
+  score: number;
+}
+
+export interface CreativeCustomPhotoItem {
+  name: string;
+  path: string;
+  url: string;
+  created_at: string | null;
+}
+
+export interface CreativeLiveStockPhotoItem {
+  id: string;
+  provider: 'pixabay' | 'pexels';
+  preview_url: string;
+  large_url: string;
+  tags: string;
+  photographer: string;
+  width: number;
+  height: number;
 }
 
 async function invokeCreativeEngine<T = any>(payload: Record<string, any>): Promise<T> {
@@ -449,6 +491,78 @@ export const creativeAgentService = {
       }
     }
     throw new Error('No se pudo subir la imagen a Storage.');
+  },
+
+  async uploadCustomPhoto(companyId: string, file: File): Promise<CreativeCustomPhotoItem> {
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    const baseName = file.name
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 28) || 'foto';
+    const objPath = `${companyId}/creative-agent/custom-photos/${Date.now()}_${baseName}.${ext}`;
+    const buckets = ['marketing_assets', 'avatars'];
+    for (const bucket of buckets) {
+      const { error } = await supabase.storage.from(bucket).upload(objPath, file, {
+        contentType: file.type || 'image/jpeg',
+        upsert: true,
+      });
+      if (!error) {
+        const { data } = supabase.storage.from(bucket).getPublicUrl(objPath);
+        if (data?.publicUrl) {
+          return {
+            name: baseName.replace(/_/g, ' '),
+            path: `${bucket}:${objPath}`,
+            url: data.publicUrl,
+            created_at: new Date().toISOString(),
+          };
+        }
+      }
+    }
+    throw new Error('No se pudo subir tu fotografía propia a Storage.');
+  },
+
+  async listCustomPhotos(companyId: string): Promise<CreativeCustomPhotoItem[]> {
+    const res = await invokeCreativeEngine<{ ok: boolean; custom_photos: CreativeCustomPhotoItem[] }>({
+      action: 'list_custom_photos',
+      company_id: companyId,
+    });
+    return res.custom_photos || [];
+  },
+
+  async deleteCustomPhoto(companyId: string, path: string): Promise<CreativeCustomPhotoItem[]> {
+    const res = await invokeCreativeEngine<{ ok: boolean; custom_photos: CreativeCustomPhotoItem[] }>({
+      action: 'delete_custom_photo',
+      company_id: companyId,
+      path,
+    });
+    return res.custom_photos || [];
+  },
+
+  async searchRealPhotos(params: {
+    companyId: string;
+    query: string;
+    brandName?: string;
+    tagline?: string;
+    limit?: number;
+  }): Promise<{ query: string; live_stock_configured: boolean; photos: CreativeLiveStockPhotoItem[] }> {
+    return invokeCreativeEngine({
+      action: 'search_real_photos',
+      company_id: params.companyId,
+      query: params.query,
+      brand_name: params.brandName || '',
+      tagline: params.tagline || '',
+      limit: params.limit || 12,
+    });
+  },
+
+  async mirrorStockPhoto(companyId: string, remoteUrl: string, photoId: string): Promise<string> {
+    const res = await invokeCreativeEngine<{ ok: boolean; url: string }>({
+      action: 'mirror_stock_photo',
+      company_id: companyId,
+      remote_url: remoteUrl,
+      photo_id: photoId,
+    });
+    return res.url;
   },
 
   async updateJobAssets(

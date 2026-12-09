@@ -1044,7 +1044,7 @@ test('29. Studio Agency v4.2 Zero-AI-Plastic-Faces Across ALL Formats (Flyers + 
   assert.equal(srvSrc.includes("'/render-cover-only'"), true, 'Worker must expose fast /render-cover-only endpoint');
   assert.equal(srvSrc.includes('extractRealFrameFromMp4Url'), true, 'Worker must extract real photographic frames from existing Reel MP4s');
   assert.equal(srvSrc.includes('xfade=transition=fade:duration=0.3:offset=0.9'), true, 'New Reels must prepend luminous real cover intro (0.9s + 0.3s fade)');
-  assert.equal(srvSrc.includes("version: '4.2.0'"), true, 'Worker /health must report v4.2.0');
+  assert.equal(/version:\s*'4\.[2-9]\.\d+'/.test(srvSrc), true, 'Worker /health must report v4.2+');
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
   assert.equal(reelSrc.includes('CoverPhoneMockup'), true, 'CreativeReelCover916 must include Claude angled 3D mobile app screen mockup');
@@ -1060,4 +1060,129 @@ test('29. Studio Agency v4.2 Zero-AI-Plastic-Faces Across ALL Formats (Flyers + 
   assert.equal(compSrc.includes('drawMobileAppPhoneMockup'), true, 'Compositor must render Claude 3D mobile app mockup on luminous covers');
   assert.equal(compSrc.includes('drawCleanFooterBar'), true, 'Compositor must render Claude clean white CTA footer bar');
   assert.equal(compSrc.includes('#0F1420'), false, 'Old dark black editorial background must stay permanently replaced by luminous pearl canvas');
+});
+
+test('30. Studio Agency v4.3 Universal Live Real Photography & Video (Pixabay API), Persistent Custom Photos Gallery & Meta+CRM Qualified/Closed Winning Angle Chips', async () => {
+  const {
+    isCleanRealStockPhotoHit,
+    isCleanRealStockVideoHit,
+    buildStockPhotoSearchQuery,
+    buildWinningAngleChips,
+  } = await helpersPromise;
+
+  // 1. Strict real-camera media filter rejects AI / illustrations / vectors / 3D renders
+  assert.equal(
+    isCleanRealStockPhotoHit({
+      type: 'photo',
+      tags: 'dentist, patient, smiling, clinic',
+      imageWidth: 1920,
+      imageHeight: 1280,
+      largeImageURL: 'https://pixabay.com/get/real_dentist.jpg',
+    }),
+    true,
+  );
+  assert.equal(
+    isCleanRealStockPhotoHit({
+      type: 'photo',
+      tags: 'woman, ai generated, portrait, glowing',
+      imageWidth: 1920,
+      imageHeight: 1280,
+      largeImageURL: 'https://pixabay.com/get/fake_ai.jpg',
+    }),
+    false,
+    'AI-generated Pixabay hits MUST be rejected strictly',
+  );
+  assert.equal(
+    isCleanRealStockPhotoHit({
+      type: 'illustration',
+      tags: 'church, vector, cartoon',
+      imageWidth: 1920,
+      imageHeight: 1280,
+      largeImageURL: 'https://pixabay.com/get/cartoon.png',
+    }),
+    false,
+  );
+  assert.equal(
+    isCleanRealStockVideoHit({
+      type: 'film',
+      duration: 12,
+      tags: 'church, community, families, smiling',
+      videos: { medium: { url: 'https://cdn.pixabay.com/video/12345_medium.mp4' } },
+    }),
+    true,
+  );
+  assert.equal(
+    isCleanRealStockVideoHit({
+      type: 'film',
+      duration: 10,
+      tags: '3d render, neon, ai generated, background',
+      videos: { medium: { url: 'https://cdn.pixabay.com/video/99999_medium.mp4' } },
+    }),
+    false,
+  );
+
+  // 2. Multi-industry coherent query builder handles ANY SaaS client vertical (dentist, real estate, church, gym, ERP)
+  assert.equal(
+    buildStockPhotoSearchQuery('Limpieza dental sin dolor para toda la familia', 'Clínica Sonrisa').includes('dentist'),
+    true,
+  );
+  assert.equal(
+    buildStockPhotoSearchQuery('Casas nuevas en Santa Tecla con financiamiento', 'Inmobiliaria Sur').includes('real estate'),
+    true,
+  );
+  assert.equal(
+    buildStockPhotoSearchQuery('Check-in seguro infantil cada domingo', 'Iclesia').includes('church'),
+    true,
+  );
+  assert.equal(
+    buildStockPhotoSearchQuery('Anything', 'Brand', '', 'happy real estate couple house'),
+    'happy real estate couple house',
+  );
+
+  // 3. Winning Angle Chips ONLY emit products/campaigns with REAL Meta leads or CRM qualified/closed leads (NEVER dead catalog items like GAS/SIPLE!)
+  const chips = buildWinningAngleChips({
+    products: [
+      { id: 'p-erp', name: 'ERP' },
+      { id: 'p-gas', name: 'GAS' },
+      { id: 'p-siple', name: 'SIPLE' },
+      { id: 'p-crm', name: 'CRM' },
+    ],
+    leads: [
+      { status: 'Cerrado', interested_product_id: 'p-erp', meta_campaign_name: 'ERP_ALWAYS_ON_SV', closing_amount: 2500, source: 'meta' },
+      { status: 'Cliente', interested_product_id: 'p-erp', meta_campaign_name: 'ERP_ALWAYS_ON_SV', closing_amount: 1800, source: 'meta' },
+      { status: 'Lead calificado', interested_product_id: 'p-crm', meta_campaign_name: null, closing_amount: 0, source: 'whatsapp' },
+      { status: 'Lead calificado', interested_product_id: 'p-crm', meta_campaign_name: null, closing_amount: 0, source: 'whatsapp' },
+      { status: 'Perdido', interested_product_id: 'p-gas', meta_campaign_name: null, closing_amount: 0, source: 'manual' },
+      { status: 'Prospecto', interested_product_id: 'p-siple', meta_campaign_name: null, closing_amount: 0, source: 'manual' },
+    ],
+    metaCacheRows: [
+      { payload: { campaigns: [{ campaign_name: 'ERP_ALWAYS_ON_SV', leads: 18, cost_per_lead: 3.75 }] } },
+    ],
+  });
+  assert.equal(chips.length >= 2, true);
+  assert.equal(chips.some((c) => c.label.includes('ERP') && c.closedCount === 2), true, 'ERP winner with 2 closed leads must rank at top');
+  assert.equal(chips.some((c) => c.label === 'GAS'), false, 'Dead product GAS (0 qualified/closed) must NEVER appear as chip');
+  assert.equal(chips.some((c) => c.label === 'SIPLE'), false, 'Unqualified product SIPLE must NEVER appear as chip');
+
+  // 4. Static wiring verification across Edge Function, Worker, Service & UI
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("search_real_photos: 'creative_agent.view'"), true);
+  assert.equal(engineSrc.includes("mirror_stock_photo: 'creative_agent.generate'"), true);
+  assert.equal(engineSrc.includes("list_custom_photos: 'creative_agent.view'"), true);
+  assert.equal(engineSrc.includes("delete_custom_photo: 'creative_agent.generate'"), true);
+  assert.equal(engineSrc.includes('searchPixabayPhotosLive'), true);
+  assert.equal(engineSrc.includes('mirrorStockPhotoToStorage'), true);
+  assert.equal(engineSrc.includes('listCompanyCustomPhotos'), true);
+  assert.equal(engineSrc.includes('winning_angles: winningAngles'), true);
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('searchPixabayVideosLive'), true, 'Cloud Run worker must support live Pixabay HD video search per scene');
+  assert.equal(srvSrc.includes("version: '4.3.0'"), true, 'Worker /health must report v4.3.0');
+  assert.equal(srvSrc.includes('pixabay_live_video_engine:'), true, 'Worker /health must advertise pixabay_live_video_engine');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('winning-angle-chips'), true, 'UI must render Meta/CRM winning angle chips instead of dead catalog items');
+  assert.equal(uiSrc.includes('live-photo-search-input'), true, 'UI must provide live real-photo search input for any industry');
+  assert.equal(uiSrc.includes('handleDeleteCustomPhoto'), true, 'UI must persist and manage company custom photos');
+  assert.equal(uiSrc.includes('handleSelectProductChip'), false, 'Old dead catalog product chip handler must be removed');
 });

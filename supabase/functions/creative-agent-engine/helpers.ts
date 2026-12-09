@@ -442,6 +442,10 @@ export interface CreativeBriefPayload {
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
   visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
   photo_art_direction?: string;
+  photo_search_query?: string;
+  stock_photo_source?: 'pixabay_live' | 'pexels_live' | 'custom_upload' | 'curated_bank' | null;
+  stock_photo_query?: string | null;
+  stock_photo_author?: string | null;
   video_tags?: string[];
   ai_photo_provider?: 'openai_gpt_image' | 'fal_flux' | 'openai_dalle3' | 'fallback_stock' | null;
   slides?: Array<{
@@ -450,6 +454,8 @@ export interface CreativeBriefPayload {
     headline: string;
     body: string;
     highlight: string;
+    photo_search_query?: string;
+    photo_url?: string | null;
   }>;
   reel_script?: {
     voice_locale: string;
@@ -459,6 +465,7 @@ export interface CreativeBriefPayload {
       index: number;
       narration: string;
       visual_cue: string;
+      video_search_query?: string;
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -595,6 +602,8 @@ export function sanitizeAndScoreCreativeBrief(
         headline: cleanStr(sl.headline || headline, 54),
         body: cleanStr(sl.body || subheadline, 120),
         highlight: cleanStr(sl.highlight || cta, 40),
+        ...(sl.photo_search_query ? { photo_search_query: cleanStr(sl.photo_search_query, 90) } : {}),
+        ...(sl.photo_url ? { photo_url: String(sl.photo_url).trim() } : {}),
       }))
     : undefined;
 
@@ -613,6 +622,7 @@ export function sanitizeAndScoreCreativeBrief(
           index: idx + 1,
           narration: cleanStr(sc.narration, 118),
           visual_cue: cleanStr(sc.visual_cue, 120),
+          ...(sc.video_search_query ? { video_search_query: cleanStr(sc.video_search_query, 80) } : {}),
         })),
       }
     : undefined;
@@ -641,6 +651,10 @@ export function sanitizeAndScoreCreativeBrief(
     ...(raw.voice_id ? { voice_id: raw.voice_id } : {}),
     ...(raw.music_mood ? { music_mood: raw.music_mood } : {}),
     ...(raw.photo_art_direction ? { photo_art_direction: cleanStr(raw.photo_art_direction, 240) } : {}),
+    ...(raw.photo_search_query ? { photo_search_query: cleanStr(raw.photo_search_query, 90) } : {}),
+    ...(raw.stock_photo_source ? { stock_photo_source: raw.stock_photo_source } : {}),
+    ...(raw.stock_photo_query ? { stock_photo_query: cleanStr(raw.stock_photo_query, 90) } : {}),
+    ...(raw.stock_photo_author ? { stock_photo_author: cleanStr(raw.stock_photo_author, 60) } : {}),
     ...(Array.isArray(raw.video_tags) && raw.video_tags.length > 0
       ? {
           video_tags: raw.video_tags
@@ -1372,4 +1386,300 @@ export function alignScenesToContinuousWords(
   }
 
   return { sentences, words };
+}
+
+// ── Fase 4.3: Universal Live Real-Media Filter (Pixabay/Pexels) & Meta+CRM Winning Angle Chips ──
+
+const BANNED_SYNTHETIC_MEDIA_TAGS_RX =
+  /\b(ai[\s-]?generated|artificial intelligence|midjourney|dall-?e|illustration|vector|clipart|cartoon|anime|3d[\s-]?render|drawing|sketch|comic|painting|watercolor|digital[\s-]?art|silhouette|wallpaper|abstract|icon|logo|mockup|template|graphic|cgi|render|fantasy|sci-?fi|robot|cyberpunk|neon|fractal|background[\s-]?pattern)\b/i;
+
+export function isCleanRealStockPhotoHit(hit: {
+  tags?: string;
+  type?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  largeImageURL?: string;
+  webformatURL?: string;
+}): boolean {
+  if (!hit) return false;
+  const imgUrl = String(hit.largeImageURL || hit.webformatURL || '').trim();
+  if (!imgUrl.startsWith('https://')) return false;
+  const typeLower = String(hit.type || 'photo').toLowerCase();
+  if (typeLower !== 'photo') return false;
+  const w = Number(hit.imageWidth || 0);
+  const h = Number(hit.imageHeight || 0);
+  if (w > 0 && w < 800) return false;
+  if (h > 0 && h < 500) return false;
+  const tags = String(hit.tags || '');
+  if (BANNED_SYNTHETIC_MEDIA_TAGS_RX.test(tags)) return false;
+  return true;
+}
+
+export function isCleanRealStockVideoHit(hit: {
+  tags?: string;
+  type?: string;
+  duration?: number;
+  videos?: Record<string, { url?: string; width?: number; height?: number }>;
+}): boolean {
+  if (!hit) return false;
+  const typeLower = String(hit.type || 'film').toLowerCase();
+  if (typeLower !== 'film') return false;
+  const dur = Number(hit.duration || 0);
+  if (dur > 0 && dur < 4) return false;
+  const tags = String(hit.tags || '');
+  if (BANNED_SYNTHETIC_MEDIA_TAGS_RX.test(tags)) return false;
+  const bestUrl = String(hit.videos?.large?.url || hit.videos?.medium?.url || '').trim();
+  return bestUrl.startsWith('https://');
+}
+
+export function buildStockPhotoSearchQuery(
+  topic: string,
+  brandName = '',
+  tagline = '',
+  explicitQuery?: string | null,
+): string {
+  const cleanExplicit = String(explicitQuery || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\b(ai|generated|illustration|vector|3d|render|logo|text|ad|poster|flyer|banner|general)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleanExplicit.length >= 4 && cleanExplicit.split(' ').length >= 2) {
+    return cleanExplicit.split(' ').slice(0, 5).join(' ');
+  }
+
+  const hay = `${topic} ${brandName} ${tagline}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (/\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|congregacion|cristian[ao]?)\b/.test(hay)) {
+    if (/\b(nino|ninos|infantil|escuela|hijos|padres)\b/.test(hay)) return 'children family smiling church community';
+    if (/\b(alabanza|musica|adoracion|culto|domingo)\b/.test(hay)) return 'church worship community smiling people';
+    return 'church community welcoming families smiling';
+  }
+  if (/\b(dental|dentista|odont\w*|ortodoncia|implante)\b/.test(hay)) return 'dentist smiling patient bright clinic';
+  if (/\b(clinica|medico|medica|doctor|doctora|salud|hospital|paciente|laboratorio|farmacia)\b/.test(hay)) return 'doctor smiling patient modern clinic';
+  if (/\b(inmobiliaria|bienes raices|casa|apartamento|propiedad|vivienda|hipoteca|lote)\b/.test(hay)) return 'happy couple real estate modern home';
+  if (/\b(restaurante|cafe|cafeteria|cocina|chef|comida|menu|barista|panaderia|pasteleria)\b/.test(hay)) return 'smiling chef barista cafe customer';
+  if (/\b(gimnasio|fitness|entrenamiento|nutricion|deporte|yoga|crossfit)\b/.test(hay)) return 'fitness coach smiling gym workout';
+  if (/\b(belleza|salon|estetica|spa|peluqueria|barberia|piel|skincare)\b/.test(hay)) return 'beauty salon smiling woman bright';
+  if (/\b(abogado|legal|notario|juridico|bufete)\b/.test(hay)) return 'lawyer consultation office smiling client';
+  if (/\b(veterinaria|mascota|perro|gato)\b/.test(hay)) return 'veterinarian smiling happy dog clinic';
+  if (/\b(taller|mecanico|auto|vehiculo|carro|llanta|repuesto)\b/.test(hay)) return 'auto mechanic smiling modern garage';
+  if (/\b(academia|escuela|colegio|curso|educacion|universidad|capacitacion|diplomado)\b/.test(hay)) return 'students teacher smiling modern classroom';
+  if (/\b(bodega|ferreteria|inventario|almacen|logistica|despacho|distribuidora)\b/.test(hay)) return 'warehouse manager tablet inventory smiling';
+  if (/\b(tienda|pos|punto de venta|caja|comercio|boutique|retail|supermercado)\b/.test(hay)) return 'retail store owner smiling customer payment';
+  if (/\b(contabilidad|contador|dte|hacienda|factura|impuesto|finanzas|cobranza|erp)\b/.test(hay)) return 'business executive smiling office laptop';
+  if (/\b(marketing|agencia|redes|publicidad|crm|ventas|whatsapp|leads)\b/.test(hay)) return 'marketing team smiling modern office';
+  return 'business owner smiling modern office team';
+}
+
+export interface WinningAngleChip {
+  id: string;
+  label: string;
+  source: 'meta_and_crm' | 'meta_winner' | 'crm_closed';
+  badge: string;
+  topicPrompt: string;
+  matchKeywords: string[];
+  qualifiedCount: number;
+  closedCount: number;
+  metaLeads: number;
+  cplUsd: number | null;
+  score: number;
+}
+
+const QUALIFIED_STATUSES = new Set(['lead calificado', 'negociación', 'negociacion', 'en seguimiento']);
+const CLOSED_STATUSES = new Set(['cerrado', 'cliente']);
+
+function normalizeChipKey(s: string): string {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanCampaignLabel(rawName: string): string {
+  return String(rawName || '')
+    .replace(/_/g, ' ')
+    .replace(/\b(clientes|potencial|leads|always|on|sv|campana|campaign|meta|ads|fb|ig|v\d+)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildWinningAngleChips(params: {
+  leads?: Array<{
+    status?: string | null;
+    interested_product_id?: string | null;
+    meta_campaign_name?: string | null;
+    closing_amount?: number | null;
+    source?: string | null;
+  }>;
+  metaCacheRows?: any[];
+  products?: Array<{ id: string; name: string }>;
+}): WinningAngleChip[] {
+  const productMap = new Map<string, string>();
+  for (const p of params.products || []) {
+    if (p?.id && p?.name) productMap.set(String(p.id), String(p.name).trim());
+  }
+
+  // 1) Aggregate REAL qualified & closed leads by product and by Meta campaign
+  const byProduct = new Map<
+    string,
+    { name: string; qualified: number; closed: number; revenue: number; metaTagged: number }
+  >();
+  const byCampaign = new Map<
+    string,
+    { rawName: string; qualified: number; closed: number; revenue: number; topProduct: string | null; prodCounts: Map<string, number> }
+  >();
+
+  for (const lead of params.leads || []) {
+    const st = String(lead?.status || '').trim().toLowerCase();
+    const isClosed = CLOSED_STATUSES.has(st);
+    const isQualified = isClosed || QUALIFIED_STATUSES.has(st);
+    if (!isQualified) continue;
+
+    const rev = Math.max(0, Number(lead?.closing_amount || 0));
+    const prodName = lead?.interested_product_id ? productMap.get(String(lead.interested_product_id)) || null : null;
+    const campName = String(lead?.meta_campaign_name || '').trim();
+    const isMetaSource = Boolean(campName) || /meta|facebook|instagram|fb|ig/i.test(String(lead?.source || ''));
+
+    if (prodName) {
+      const k = normalizeChipKey(prodName);
+      const cur = byProduct.get(k) || { name: prodName, qualified: 0, closed: 0, revenue: 0, metaTagged: 0 };
+      cur.qualified += 1;
+      if (isClosed) cur.closed += 1;
+      cur.revenue += rev;
+      if (isMetaSource) cur.metaTagged += 1;
+      byProduct.set(k, cur);
+    }
+
+    if (campName) {
+      const ck = normalizeChipKey(campName);
+      const cur = byCampaign.get(ck) || {
+        rawName: campName,
+        qualified: 0,
+        closed: 0,
+        revenue: 0,
+        topProduct: null,
+        prodCounts: new Map(),
+      };
+      cur.qualified += 1;
+      if (isClosed) cur.closed += 1;
+      cur.revenue += rev;
+      if (prodName) {
+        const nextC = (cur.prodCounts.get(prodName) || 0) + 1;
+        cur.prodCounts.set(prodName, nextC);
+        let bestP: string | null = cur.topProduct;
+        let bestN = bestP ? cur.prodCounts.get(bestP) || 0 : 0;
+        if (nextC > bestN) cur.topProduct = prodName;
+      }
+      byCampaign.set(ck, cur);
+    }
+  }
+
+  // 2) Extract active winning Meta Ads campaigns (leads > 0 sorted by best CPL)
+  const metaCampaignStats = new Map<string, { name: string; leads: number; cpl: number }>();
+  for (const row of params.metaCacheRows || []) {
+    const campaigns = Array.isArray(row?.payload?.campaigns) ? row.payload.campaigns : [];
+    for (const c of campaigns) {
+      const name = String(c?.campaign_name || c?.name || '').trim();
+      const leadsCount = Number(c?.leads || c?.results || 0);
+      const cpl = Number(c?.cost_per_lead || 0);
+      if (!name || leadsCount <= 0) continue;
+      const ck = normalizeChipKey(name);
+      const prev = metaCampaignStats.get(ck);
+      if (!prev || leadsCount > prev.leads) {
+        metaCampaignStats.set(ck, { name, leads: leadsCount, cpl: cpl > 0 ? cpl : 0 });
+      }
+    }
+  }
+
+  const chips: WinningAngleChip[] = [];
+  const emittedKeys = new Set<string>();
+
+  // 3) Emit Meta Campaigns backed by real Meta leads and/or CRM qualified/closed leads
+  for (const [ck, mc] of metaCampaignStats.entries()) {
+    const crmMatch = byCampaign.get(ck);
+    const closed = crmMatch?.closed || 0;
+    const qualified = crmMatch?.qualified || 0;
+    const cleaned = cleanCampaignLabel(mc.name) || mc.name.slice(0, 34);
+    const label = crmMatch?.topProduct
+      ? `${crmMatch.topProduct} · ${cleaned.slice(0, 22)}`.trim()
+      : cleaned.slice(0, 32);
+    const dedupeKey = normalizeChipKey(crmMatch?.topProduct || cleaned);
+    if (emittedKeys.has(dedupeKey)) continue;
+    emittedKeys.add(dedupeKey);
+
+    const badgeParts: string[] = [];
+    if (closed > 0) badgeParts.push(`${closed} cerr.`);
+    else if (qualified > 0) badgeParts.push(`${qualified} calif.`);
+    else badgeParts.push(`${mc.leads} leads`);
+    if (mc.cpl > 0) badgeParts.push(`$${mc.cpl.toFixed(2)} CPL`);
+
+    const score = closed * 30 + qualified * 10 + mc.leads * 2 + (mc.cpl > 0 ? Math.max(0, 15 - mc.cpl) : 0);
+    chips.push({
+      id: `meta:${ck.slice(0, 32)}`,
+      label,
+      source: crmMatch ? 'meta_and_crm' : 'meta_winner',
+      badge: badgeParts.join(' · '),
+      topicPrompt: crmMatch?.topProduct
+        ? `Escalar oferta ganadora de ${crmMatch.topProduct} (campaña "${mc.name}" con ${mc.leads} leads${mc.cpl > 0 ? ` a $${mc.cpl.toFixed(2)} CPL` : ''}${closed > 0 ? ` y ${closed} ventas cerradas` : ''}): beneficios claros y llamado a demostración.`
+        : `Variación ganadora inspirada en campaña Meta "${mc.name}" (${mc.leads} leads${mc.cpl > 0 ? ` a $${mc.cpl.toFixed(2)} CPL` : ''}): resuelve el dolor principal del prospecto y lleva a demostración.`,
+      matchKeywords: Array.from(
+        new Set(
+          `${mc.name} ${cleaned} ${crmMatch?.topProduct || ''}`
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .split(/[^a-z0-9]+/)
+            .filter((w) => w.length >= 3),
+        ),
+      ),
+      qualifiedCount: qualified,
+      closedCount: closed,
+      metaLeads: mc.leads,
+      cplUsd: mc.cpl > 0 ? Number(mc.cpl.toFixed(2)) : null,
+      score,
+    });
+  }
+
+  // 4) Emit CRM Products that ACTUALLY have qualified or closed leads (ZERO dead catalog items!)
+  const sortedProducts = Array.from(byProduct.values())
+    .filter((p) => p.closed > 0 || p.qualified >= 2)
+    .sort((a, b) => b.closed * 25 + b.qualified * 6 - (a.closed * 25 + a.qualified * 6));
+
+  for (const prod of sortedProducts) {
+    const pk = normalizeChipKey(prod.name);
+    if (emittedKeys.has(pk)) continue;
+    emittedKeys.add(pk);
+
+    const badge =
+      prod.closed > 0
+        ? `${prod.closed} cerr.${prod.qualified > prod.closed ? ` · ${prod.qualified} calif.` : ''}`
+        : `${prod.qualified} calif.`;
+
+    const score = prod.closed * 25 + prod.qualified * 6 + prod.metaTagged * 4;
+    chips.push({
+      id: `crm:${pk.slice(0, 32)}`,
+      label: prod.name,
+      source: prod.metaTagged > 0 ? 'meta_and_crm' : 'crm_closed',
+      badge,
+      topicPrompt: `Promocionar ${prod.name} (producto con ${prod.closed > 0 ? `${prod.closed} clientes cerrados y ` : ''}${prod.qualified} leads calificados en el CRM): mostrar resultados reales, ahorro de tiempo y llamado claro a demostración.`,
+      matchKeywords: Array.from(
+        new Set(
+          pk.split(/\s+/).filter((w) => w.length >= 2),
+        ),
+      ),
+      qualifiedCount: prod.qualified,
+      closedCount: prod.closed,
+      metaLeads: prod.metaTagged,
+      cplUsd: null,
+      score,
+    });
+  }
+
+  return chips.sort((a, b) => b.score - a.score).slice(0, 5);
 }

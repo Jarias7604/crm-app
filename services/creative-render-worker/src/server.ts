@@ -19,6 +19,7 @@ const AUDIO_SCRIPT = path.join(ROOT_DIR, 'tools', 'build_audio.py');
 
 const PORT = Number(process.env.PORT || 8080);
 const WORKER_SECRET = String(process.env.CREATIVE_RENDER_WORKER_SECRET || '').trim();
+const PIXABAY_API_KEY = String(process.env.PIXABAY_API_KEY || '').trim();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
@@ -446,11 +447,74 @@ export function selectSemanticClipsForScenes(params: {
   return picked;
 }
 
+const BANNED_VIDEO_TAGS_RX =
+  /\b(ai[\s-]?generated|animation|animated|cartoon|anime|3d[\s-]?render|illustration|vector|cgi|green[\s-]?screen|abstract|fractal|particle|neon|cyberpunk|sci-?fi|robot|logo|intro|template|motion[\s-]?graphics)\b/i;
+
+const PIXABAY_VIDEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const pixabayVideoCache = new Map<string, { ts: number; hits: Array<{ id: string; url: string; tags: string }> }>();
+
+async function searchPixabayVideosLive(rawQuery: string): Promise<Array<{ id: string; url: string; tags: string }>> {
+  if (!PIXABAY_API_KEY) return [];
+  const cleanQ = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\b(ai|generated|3d|render|logo|text|ad|poster|general|excel|spreadsheet)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .slice(0, 4)
+    .join(' ');
+  if (cleanQ.length < 3) return [];
+
+  const cacheKey = cleanQ.toLowerCase();
+  const cached = pixabayVideoCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PIXABAY_VIDEO_CACHE_TTL_MS) {
+    return cached.hits;
+  }
+
+  try {
+    const url =
+      `https://pixabay.com/api/videos/?key=${encodeURIComponent(PIXABAY_API_KEY)}` +
+      `&q=${encodeURIComponent(cleanQ)}&video_type=film&safesearch=true&per_page=12`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data: any = await res.json();
+    const rawHits: any[] = Array.isArray(data?.hits) ? data.hits : [];
+    const hits = rawHits
+      .filter((h) => {
+        if (!h || Number(h.duration || 0) < 4) return false;
+        if (String(h.type || 'film').toLowerCase() !== 'film') return false;
+        if (BANNED_VIDEO_TAGS_RX.test(String(h.tags || ''))) return false;
+        const vidUrl = String(h.videos?.medium?.url || h.videos?.large?.url || '').trim();
+        return vidUrl.startsWith('https://');
+      })
+      .map((h) => ({
+        id: String(h.id),
+        // Prefer 1280x720 medium (fast download ~3-6MB, sharp 9:16 crop) or large if medium absent
+        url: String(h.videos?.medium?.url || h.videos?.large?.url || '').trim(),
+        tags: String(h.tags || ''),
+      }));
+
+    if (hits.length > 0) {
+      pixabayVideoCache.set(cacheKey, { ts: Date.now(), hits });
+      if (pixabayVideoCache.size > 120) {
+        const firstKey = pixabayVideoCache.keys().next().value;
+        if (firstKey) pixabayVideoCache.delete(firstKey);
+      }
+    }
+    return hits;
+  } catch {
+    return [];
+  }
+}
+
 async function resolveMovingVideoClips(params: {
   workDir: string;
   jobId: string;
   topicText: string;
-  scenes?: Array<{ narration?: string; visual_cue?: string }>;
+  scenes?: Array<{ narration?: string; visual_cue?: string; video_search_query?: string }>;
   videoTags: string[];
   targetCount: number;
   talentRegion?: 'latam' | 'international';
@@ -465,7 +529,33 @@ async function resolveMovingVideoClips(params: {
   ).slice(0, 4);
 
   const region = params.talentRegion === 'international' ? 'international' : 'latam';
-  // 1. Scene-by-scene semantic matching against what each scene ACTUALLY says (zero unrelated church/Excel clips!)
+  // 0. Fase 4.3 Live Pixabay HD Video Engine (scene-by-scene real moving clips for ANY industry in the world!)
+  const livePixabayUrls: string[] = [];
+  if (PIXABAY_API_KEY) {
+    const usedPixIds = new Set<string>();
+    const sceneList = Array.isArray(params.scenes) ? params.scenes : [];
+    const maxLiveQueries = Math.min(params.targetCount, Math.max(sceneList.length, cleanTags.length, 3));
+    for (let i = 0; i < maxLiveQueries && livePixabayUrls.length < params.targetCount; i++) {
+      const sc = sceneList[i];
+      const q =
+        (sc?.video_search_query && sc.video_search_query.trim().length >= 4
+          ? sc.video_search_query.trim()
+          : '') ||
+        (cleanTags[i] ? `${cleanTags[i]} people smiling` : cleanTags[0] ? `${cleanTags[0]} modern` : '');
+      if (!q) continue;
+      const hits = await searchPixabayVideosLive(q);
+      const picked = hits.find((h) => !usedPixIds.has(h.id));
+      if (picked) {
+        usedPixIds.add(picked.id);
+        livePixabayUrls.push(picked.url);
+      }
+    }
+    if (livePixabayUrls.length > 0) {
+      console.log(`[render-worker] Pixabay Live matched ${livePixabayUrls.length}/${params.targetCount} coherent HD video clips for job=${params.jobId}`);
+    }
+  }
+
+  // 1. Scene-by-scene semantic matching against audited Mixkit catalog (fallback & fill!)
   const semanticCandidates = selectSemanticClipsForScenes({
     topicText: params.topicText,
     scenes: params.scenes || [],
@@ -474,7 +564,7 @@ async function resolveMovingVideoClips(params: {
     creativeDirection: params.creativeDirection,
   });
   const globalBackup = region === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL.business : VERIFIED_HISPANIC_VIDEO_POOL.business;
-  const candidates = Array.from(new Set([...semanticCandidates, ...globalBackup])).slice(0, 12);
+  const candidates = Array.from(new Set([...livePixabayUrls, ...semanticCandidates, ...globalBackup])).slice(0, 14);
   const localUrls: string[] = [];
   let firstClipLocalPath: string | null = null;
 
@@ -1167,7 +1257,8 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.2.0',
+    version: '4.3.0',
+    pixabay_live_video_engine: Boolean(PIXABAY_API_KEY),
     claude_luminous_standard: true,
     luminous_endcard_all_styles: true,
     claude_sfx_chime_engine: true,

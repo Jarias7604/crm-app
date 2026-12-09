@@ -17,12 +17,15 @@ import {
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
+  buildStockPhotoSearchQuery,
+  buildWinningAngleChips,
   detectCreativeOpportunities,
   enforceExactBrandSpelling,
   evaluateCreativeAgentAccess,
   evaluatePlatformCloudBudget,
   evaluateQuotaStatus,
   inferDefaultVideoTags,
+  isCleanRealStockPhotoHit,
   isValidWorkerSecret,
   resolveCommercialVoiceProfile,
   resolveEffectiveJobCredits,
@@ -53,6 +56,167 @@ function json(body: Record<string, unknown>, status = 200) {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
+}
+
+// ── Fase 4.3: Universal Live Real Photography Engine (Pixabay API + 24h Cache + Zero-CORS Storage Mirror) ──
+
+interface LiveStockPhotoItem {
+  id: string;
+  provider: 'pixabay' | 'pexels';
+  preview_url: string;
+  large_url: string;
+  tags: string;
+  photographer: string;
+  width: number;
+  height: number;
+}
+
+const PIXABAY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const pixabayPhotoCache = new Map<string, { ts: number; items: LiveStockPhotoItem[] }>();
+
+async function searchPixabayPhotosLive(rawQuery: string, limit = 12): Promise<LiveStockPhotoItem[]> {
+  const apiKey = (Deno.env.get('PIXABAY_API_KEY') || '').trim();
+  if (!apiKey) return [];
+
+  const cleanQ = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\sáéíóúñÁÉÍÓÚÑ-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 95);
+  if (!cleanQ) return [];
+
+  const cacheKey = cleanQ.toLowerCase();
+  const cached = pixabayPhotoCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
+    return cached.items.slice(0, limit);
+  }
+
+  const runQuery = async (q: string): Promise<LiveStockPhotoItem[]> => {
+    try {
+      const url =
+        `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}` +
+        `&q=${encodeURIComponent(q)}` +
+        `&image_type=photo&orientation=horizontal&safesearch=true&min_width=1000&per_page=24`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const hits = Array.isArray(data?.hits) ? data.hits : [];
+      return hits
+        .filter((h: any) => isCleanRealStockPhotoHit(h))
+        .map((h: any) => ({
+          id: String(h.id),
+          provider: 'pixabay' as const,
+          preview_url: String(h.webformatURL || h.previewURL || h.largeImageURL),
+          large_url: String(h.largeImageURL || h.webformatURL),
+          tags: String(h.tags || ''),
+          photographer: String(h.user || 'Pixabay'),
+          width: Number(h.imageWidth || 1280),
+          height: Number(h.imageHeight || 853),
+        }));
+    } catch {
+      return [];
+    }
+  };
+
+  let items = await runQuery(cleanQ);
+  if (items.length < 3) {
+    const tokens = cleanQ.split(' ').filter((w) => w.length >= 3);
+    if (tokens.length > 2) {
+      const broader = await runQuery(tokens.slice(0, 2).join(' '));
+      const seen = new Set(items.map((x) => x.id));
+      for (const b of broader) {
+        if (!seen.has(b.id)) {
+          seen.add(b.id);
+          items.push(b);
+        }
+      }
+    }
+  }
+
+  if (items.length > 0) {
+    pixabayPhotoCache.set(cacheKey, { ts: Date.now(), items });
+    if (pixabayPhotoCache.size > 160) {
+      const firstKey = pixabayPhotoCache.keys().next().value;
+      if (firstKey) pixabayPhotoCache.delete(firstKey);
+    }
+  }
+  return items.slice(0, limit);
+}
+
+async function mirrorStockPhotoToStorage(
+  adminClient: ReturnType<typeof createClient>,
+  companyId: string,
+  remoteUrl: string,
+  photoId: string,
+): Promise<string | null> {
+  if (!remoteUrl || !remoteUrl.startsWith('https://')) return null;
+  const safeId = String(photoId || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  const storagePath = `${companyId}/creative-agent/stock-cache/px_${safeId}.jpg`;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const res = await fetch(remoteUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength < 3000) return null;
+    const contentType = res.headers.get('content-type') || 'image/jpeg';
+    const { error } = await adminClient.storage
+      .from('marketing_assets')
+      .upload(storagePath, bytes, { contentType, upsert: true });
+    if (error) return null;
+    const { data } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
+    return data?.publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+async function listCompanyCustomPhotos(
+  adminClient: ReturnType<typeof createClient>,
+  companyId: string,
+): Promise<Array<{ name: string; path: string; url: string; created_at: string | null }>> {
+  const results: Array<{ name: string; path: string; url: string; created_at: string | null }> = [];
+  const seenUrls = new Set<string>();
+  const folders = [
+    { prefix: `${companyId}/creative-agent/custom-photos`, filterPhotoOnly: false },
+    // Also surface any legacy photos uploaded via older v4.1/v4.2 "Subir foto propia" under brand-kits/*_photo.*
+    { prefix: `${companyId}/creative-agent/brand-kits`, filterPhotoOnly: true },
+  ];
+
+  for (const bucket of ['marketing_assets', 'avatars']) {
+    for (const f of folders) {
+      try {
+        const { data, error } = await adminClient.storage
+          .from(bucket)
+          .list(f.prefix, { limit: 40, sortBy: { column: 'created_at', order: 'desc' } });
+        if (error || !Array.isArray(data)) continue;
+        for (const item of data) {
+          const nm = String(item?.name || '');
+          if (!nm || nm.startsWith('.') || nm.endsWith('/')) continue;
+          if (!/\.(jpg|jpeg|png|webp)$/i.test(nm)) continue;
+          if (f.filterPhotoOnly && !/_photo\./i.test(nm)) continue;
+          const fullPath = `${f.prefix}/${nm}`;
+          const { data: pub } = adminClient.storage.from(bucket).getPublicUrl(fullPath);
+          const url = pub?.publicUrl || '';
+          if (!url || seenUrls.has(url)) continue;
+          seenUrls.add(url);
+          results.push({
+            name: nm.replace(/^\d+_/, '').replace(/\.(jpg|jpeg|png|webp)$/i, '').slice(0, 28) || 'Mi foto',
+            path: `${bucket}:${fullPath}`,
+            url,
+            created_at: (item as any).created_at || (item as any).updated_at || null,
+          });
+        }
+      } catch {
+        // Non-blocking storage listing
+      }
+    }
+  }
+  return results.slice(0, 30);
 }
 
 function slugify(input: string): string {
@@ -366,14 +530,15 @@ async function generateAiBriefAndOptionalPhoto(params: {
       meta_ad_primary_text: 'copy de conversión para Meta Ads',
       layout_variant: 'hero_split',
       photo_art_direction: 'ONE short English sentence describing ONLY the real-world sunlit interior setting (e.g. bright modern retail store with warm daylight bokeh). ZERO words like ad, poster, text, logo, or brand names.',
-      video_tags: ['4 simple 1-word English tags for Mixkit moving video clips, e.g. office, warehouse, store, teamwork'],
+      photo_search_query: '3 to 5 concrete English words to find a REAL candid camera photograph of people matching THIS exact topic on Pixabay (e.g. "dentist smiling patient bright clinic", "church pastor welcoming families", "business owner tablet modern store"). NEVER use words like ai, vector, illustration, logo, text, dark, excel.',
+      video_tags: ['4 simple 1-word English tags for real moving video clips, e.g. office, warehouse, store, teamwork'],
       ...(params.format === 'carousel_4_5'
         ? {
             slides: [
-              { slide_number: 1, kicker: '...', headline: '...', body: '...', highlight: '...' },
-              { slide_number: 2, kicker: '...', headline: '...', body: '...', highlight: '...' },
-              { slide_number: 3, kicker: '...', headline: '...', body: '...', highlight: '...' },
-              { slide_number: 4, kicker: '...', headline: '...', body: '...', highlight: '...' },
+              { slide_number: 1, kicker: '...', headline: '...', body: '...', highlight: '...', photo_search_query: '3-5 English words for slide 1 real photo' },
+              { slide_number: 2, kicker: '...', headline: '...', body: '...', highlight: '...', photo_search_query: '3-5 English words for slide 2 distinct real photo' },
+              { slide_number: 3, kicker: '...', headline: '...', body: '...', highlight: '...', photo_search_query: '3-5 English words for slide 3 distinct real photo' },
+              { slide_number: 4, kicker: '...', headline: '...', body: '...', highlight: '...', photo_search_query: '3-5 English words for slide 4 distinct happy outcome photo' },
             ],
           }
         : {}),
@@ -386,20 +551,20 @@ async function generateAiBriefAndOptionalPhoto(params: {
               scenes:
                 targetDur === 30
                   ? [
-                      { index: 1, narration: 'Apertura gancho comercial fuerte (9 a 13 palabras)', visual_cue: 'Apertura luminosa persona hispana' },
-                      { index: 2, narration: 'Dolor cotidiano que frena al negocio hoy (12 a 15 palabras)', visual_cue: 'Escena de trabajo en movimiento' },
-                      { index: 3, narration: 'Presentación clara de la marca y solución (12 a 15 palabras)', visual_cue: 'Transición a tablero ejecutivo 3D' },
-                      { index: 4, narration: 'Beneficio concreto #1 con resultado real (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #1' },
-                      { index: 5, narration: 'Beneficio concreto #2 y ahorro de tiempo (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #2' },
-                      { index: 6, narration: 'Prueba social o crecimiento medible (12 a 15 palabras)', visual_cue: 'Equipo sonriendo y gráfica subiendo' },
-                      { index: 7, narration: 'Cierre memorable con marca y llamado a la acción (10 a 14 palabras)', visual_cue: 'Cierre luminoso con logo y botón CTA' },
+                      { index: 1, narration: 'Apertura gancho comercial fuerte (9 a 13 palabras)', visual_cue: 'Apertura luminosa persona hispana', video_search_query: '3-4 English words for real HD video clip scene 1' },
+                      { index: 2, narration: 'Dolor cotidiano que frena al negocio hoy (12 a 15 palabras)', visual_cue: 'Escena de trabajo en movimiento', video_search_query: '3-4 English words for real HD video clip scene 2' },
+                      { index: 3, narration: 'Presentación clara de la marca y solución (12 a 15 palabras)', visual_cue: 'Transición a tablero ejecutivo 3D', video_search_query: '3-4 English words for real HD video clip scene 3' },
+                      { index: 4, narration: 'Beneficio concreto #1 con resultado real (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #1', video_search_query: '3-4 English words for real HD video clip scene 4' },
+                      { index: 5, narration: 'Beneficio concreto #2 y ahorro de tiempo (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #2', video_search_query: '3-4 English words for real HD video clip scene 5' },
+                      { index: 6, narration: 'Prueba social o crecimiento medible (12 a 15 palabras)', visual_cue: 'Equipo sonriendo y gráfica subiendo', video_search_query: '3-4 English words for real HD video clip scene 6' },
+                      { index: 7, narration: 'Cierre memorable con marca y llamado a la acción (10 a 14 palabras)', visual_cue: 'Cierre luminoso con logo y botón CTA', video_search_query: '3-4 English words for real HD video clip scene 7' },
                     ]
                   : [
-                      { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento' },
-                      { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video' },
-                      { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro' },
-                      { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo' },
-                      { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante' },
+                      { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento', video_search_query: '3-4 English words for real HD video clip scene 1' },
+                      { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video', video_search_query: '3-4 English words for real HD video clip scene 2' },
+                      { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro', video_search_query: '3-4 English words for real HD video clip scene 3' },
+                      { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo', video_search_query: '3-4 English words for real HD video clip scene 4' },
+                      { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante', video_search_query: '3-4 English words for real HD video clip scene 5' },
                     ],
             },
           }
@@ -998,6 +1163,10 @@ Deno.serve(async (req) => {
   const ACTION_PERMISSION_MAP: Record<string, CreativePermissionKey> = {
     get_overview: 'creative_agent.view',
     list_jobs: 'creative_agent.view',
+    search_real_photos: 'creative_agent.view',
+    mirror_stock_photo: 'creative_agent.generate',
+    list_custom_photos: 'creative_agent.view',
+    delete_custom_photo: 'creative_agent.generate',
     save_brand_kit: 'creative_agent.admin',
     delete_brand_kit: 'creative_agent.admin',
     save_rules: 'creative_agent.admin',
@@ -1073,6 +1242,8 @@ Deno.serve(async (req) => {
       planningCountRes,
       membersRes,
       productsRes,
+      qualifiedLeadsRes,
+      customPhotosList,
     ] = await Promise.all([
       adminClient
         .from('creative_agent_brand_kits')
@@ -1132,7 +1303,16 @@ Deno.serve(async (req) => {
         .select('id, name')
         .eq('company_id', targetCompanyId)
         .eq('is_active', true)
-        .limit(20),
+        .limit(30),
+      // ZERO PII: only aggregate qualification/closing metrics for real winning angle chips
+      adminClient
+        .from('leads')
+        .select('status, interested_product_id, meta_campaign_name, closing_amount, source')
+        .eq('company_id', targetCompanyId)
+        .in('status', ['Lead calificado', 'Negociación', 'En seguimiento', 'Cerrado', 'Cliente'])
+        .order('created_at', { ascending: false })
+        .limit(400),
+      listCompanyCustomPhotos(adminClient, targetCompanyId),
     ]);
 
     let brandKits = brandKitsRes.data || [];
@@ -1275,6 +1455,12 @@ Deno.serve(async (req) => {
     const canGenerate = isSuperAdmin || profile.permissions?.['creative_agent.generate'] === true || canAdmin;
     const canPublish = isSuperAdmin || profile.permissions?.['creative_agent.publish'] === true || canAdmin;
 
+    const winningAngles = buildWinningAngleChips({
+      leads: qualifiedLeadsRes.data || [],
+      metaCacheRows: metaRecCacheRes.data || [],
+      products: productsRes.data || [],
+    });
+
     return json({
       ok: true,
       company: {
@@ -1307,9 +1493,69 @@ Deno.serve(async (req) => {
       })),
       team_members: canAdmin ? (membersRes.data || []) : [],
       products: productsRes.data || [],
+      winning_angles: winningAngles,
+      custom_photos: customPhotosList || [],
+      live_stock_configured: Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim()),
       worker_configured: Boolean(Deno.env.get('CREATIVE_RENDER_WORKER_URL')),
       super_admin_overview: superAdminOverview,
     });
+  }
+
+  // ── ACTION: search_real_photos (Fase 4.3 Live Pixabay Real Photography Search for ANY industry) ──
+  if (action === 'search_real_photos') {
+    const rawQ = String(body.query || '').trim();
+    const brandName = String(body.brand_name || '').trim();
+    const tagline = String(body.tagline || '').trim();
+    const searchQuery = buildStockPhotoSearchQuery(rawQ, brandName, tagline, body.english_query || null);
+    const items = await searchPixabayPhotosLive(searchQuery, Math.min(18, Math.max(4, Number(body.limit) || 12)));
+    return json({
+      ok: true,
+      query: searchQuery,
+      live_stock_configured: Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim()),
+      photos: items,
+    });
+  }
+
+  // ── ACTION: mirror_stock_photo (persist selected Pixabay photo into Zero-CORS Supabase Storage) ──
+  if (action === 'mirror_stock_photo') {
+    const remoteUrl = String(body.remote_url || '').trim();
+    const photoId = String(body.photo_id || Date.now()).trim();
+    if (!remoteUrl.startsWith('https://')) {
+      return json({ ok: false, error: 'URL de fotografía inválida' }, 400);
+    }
+    const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, remoteUrl, photoId);
+    if (!mirrored) {
+      return json({ ok: false, error: 'No se pudo guardar la fotografía en Storage' }, 502);
+    }
+    return json({ ok: true, url: mirrored });
+  }
+
+  // ── ACTION: list_custom_photos ────────────────────────────────────────────────────────
+  if (action === 'list_custom_photos') {
+    const photos = await listCompanyCustomPhotos(adminClient, targetCompanyId);
+    return json({ ok: true, custom_photos: photos });
+  }
+
+  // ── ACTION: delete_custom_photo ───────────────────────────────────────────────────────
+  if (action === 'delete_custom_photo') {
+    const rawPath = String(body.path || '').trim();
+    const sepIdx = rawPath.indexOf(':');
+    if (sepIdx < 1) return json({ ok: false, error: 'Ruta inválida' }, 400);
+    const bucket = rawPath.slice(0, sepIdx);
+    const objPath = rawPath.slice(sepIdx + 1);
+    if (!['marketing_assets', 'avatars'].includes(bucket)) {
+      return json({ ok: false, error: 'Bucket no permitido' }, 403);
+    }
+    // Strict tenant isolation: only delete inside this company's creative-agent folder
+    if (
+      !objPath.startsWith(`${targetCompanyId}/creative-agent/custom-photos/`) &&
+      !objPath.startsWith(`${targetCompanyId}/creative-agent/brand-kits/`)
+    ) {
+      return json({ ok: false, error: 'Acceso denegado a ruta de otra empresa' }, 403);
+    }
+    await adminClient.storage.from(bucket).remove([objPath]);
+    const remaining = await listCompanyCustomPhotos(adminClient, targetCompanyId);
+    return json({ ok: true, custom_photos: remaining });
   }
 
   // ── ACTION: save_brand_kit ─────────────────────────────────────────────────────────────
@@ -1583,6 +1829,82 @@ Deno.serve(async (req) => {
         format,
       );
       const brief = extraNotes ? { ...cleanBrief, creative_direction: extraNotes.slice(0, 280) } : cleanBrief;
+
+      // ── Fase 4.3: Automatic Universal Live Real Photography via Pixabay API (ANY industry, coherent with text!) ──
+      if (
+        (format === 'flyer_4_5' || format === 'carousel_4_5') &&
+        !explicitCustomPhoto &&
+        (Deno.env.get('PIXABAY_API_KEY') || '').trim()
+      ) {
+        try {
+          // Avoid repeating Pixabay photo IDs used in recent jobs of this tenant
+          const { data: recentJobs } = await adminClient
+            .from('creative_agent_jobs')
+            .select('brief_payload')
+            .eq('company_id', targetCompanyId)
+            .order('created_at', { ascending: false })
+            .limit(12);
+          const recentIds = new Set<string>();
+          for (const rj of recentJobs || []) {
+            const bg = String((rj as any)?.brief_payload?.background_image_url || '');
+            const m = bg.match(/px_(\d+)\.jpg/);
+            if (m?.[1]) recentIds.add(m[1]);
+          }
+
+          if (format === 'carousel_4_5' && Array.isArray(brief.slides) && brief.slides.length > 0) {
+            const usedSlideIds = new Set<string>(recentIds);
+            for (const sl of brief.slides) {
+              const sq = buildStockPhotoSearchQuery(
+                `${sl.headline} ${sl.body} ${topic}`,
+                brandKit.name || '',
+                brandKit.tagline || '',
+                sl.photo_search_query || brief.photo_search_query || null,
+              );
+              const hits = await searchPixabayPhotosLive(sq, 10);
+              const picked = hits.find((h) => !usedSlideIds.has(h.id)) || hits[0];
+              if (picked) {
+                usedSlideIds.add(picked.id);
+                const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, picked.large_url, picked.id);
+                if (mirrored) {
+                  sl.photo_url = mirrored;
+                  if (!brief.background_image_url) {
+                    brief.background_image_url = mirrored;
+                    brief.stock_photo_source = 'pixabay_live';
+                    brief.stock_photo_query = sq;
+                    brief.stock_photo_author = picked.photographer;
+                    brief.ai_photo_provider = null;
+                  }
+                }
+              }
+            }
+          } else {
+            const fq = buildStockPhotoSearchQuery(
+              `${topic} ${brief.headline || ''}`,
+              brandKit.name || '',
+              brandKit.tagline || '',
+              brief.photo_search_query || null,
+            );
+            const hits = await searchPixabayPhotosLive(fq, 12);
+            const picked = hits.find((h) => !recentIds.has(h.id)) || hits[0];
+            if (picked) {
+              const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, picked.large_url, picked.id);
+              if (mirrored) {
+                brief.background_image_url = mirrored;
+                brief.stock_photo_source = 'pixabay_live';
+                brief.stock_photo_query = fq;
+                brief.stock_photo_author = picked.photographer;
+                brief.ai_photo_provider = null;
+              }
+            }
+          }
+        } catch (pxErr: any) {
+          console.warn('[creative-agent-engine] Pixabay live photo enrichment fallback:', pxErr?.message || pxErr);
+        }
+      } else if (explicitCustomPhoto) {
+        brief.background_image_url = explicitCustomPhoto;
+        brief.stock_photo_source = explicitCustomPhoto.includes('/creative-stock/') ? 'curated_bank' : 'custom_upload';
+        brief.ai_photo_provider = null;
+      }
 
       // Optional dispatch to Phase-2 Remotion Cloud Worker for Reels 9:16
       let jobStatus: string = 'ready';

@@ -1919,11 +1919,13 @@ export async function renderCreativeAssetsLocally(
     ignoreLegacyAiBackground?: boolean;
   },
 ): Promise<RenderedCreativeAsset[]> {
-  const explicitPhoto = options?.customPhotoUrl
-    ? options.customPhotoUrl
-    : options?.ignoreLegacyAiBackground
-      ? null
-      : brief.background_image_url;
+  const rawBriefBg = String(brief.background_image_url || '').trim();
+  const isLegacyAiUrl =
+    Boolean(brief.ai_photo_provider) || rawBriefBg.includes('/creative-agent/portraits/');
+  const safeBriefBg =
+    options?.ignoreLegacyAiBackground && isLegacyAiUrl ? null : rawBriefBg || null;
+
+  const explicitPhoto = options?.customPhotoUrl ? options.customPhotoUrl : safeBriefBg;
 
   const stockUrl = pickCommercialStockPhoto(
     `${brandKit.name || ''} ${options?.topic || brief.headline || ''}`,
@@ -1956,10 +1958,12 @@ export async function renderCreativeAssetsLocally(
         options?.visualStyle && options.visualStyle !== 'auto'
           ? options.visualStyle
           : carouselStyles[i % carouselStyles.length];
-      // Rotate real photos per carousel slide unless user uploaded a custom photo
-      const slidePhotoUrl = explicitPhoto
+      // Priority per slide: (1) explicit user custom photo, (2) per-slide Pixabay live real photo, (3) curated rotating fallback
+      const slideLiveUrl = !options?.customPhotoUrl && slide.photo_url ? String(slide.photo_url).trim() : null;
+      const slidePhotoUrl = options?.customPhotoUrl
         ? stockUrl
-        : pickCommercialStockPhoto(
+        : slideLiveUrl ||
+          pickCommercialStockPhoto(
             `${brandKit.name || ''} ${options?.topic || slide.headline || ''}`,
             `${brandKit.tagline || ''} ${slide.body || ''}`,
             null,
