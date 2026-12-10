@@ -1242,7 +1242,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `${params.format === 'carousel_4_5' ? ', slides' : ''}` +
     `${params.format === 'reel_9_16' ? ', reel_script, workflow_demo' : ''}. ` +
     `ESTRUCTURA OBLIGATORIA DE 3 ACTOS PARA CUALQUIER RUBRO: ` +
-    `1) PRIMEROS 3 SEGUNDOS (Escena 1 + hook_overlay): abre DIRECTAMENTE con la situación o pregunta real que vive el cliente según el brief (si el brief incluye una frase entre comillas como "¿Quién puede servir mañana?" o "¿Vendió un producto que ya no tenía?", úsala TEXTUALMENTE en Escena 1 y hook_overlay; NUNCA abras con frases genéricas corporativas). ` +
+    `1) PRIMEROS 3 SEGUNDOS (Escena 1 + hook_overlay): abre DIRECTAMENTE con la situación o pregunta real que vive el cliente según ESTE brief (si el brief incluye una frase textual entre comillas, úsala TEXTUALMENTE en Escena 1 y hook_overlay; NUNCA inventes preguntas de otro rubro ni abras con frases genéricas corporativas). ` +
     `2) ANTES DEL CIERRE (Escenas centrales + workflow_demo): muestra CÓMO la marca resuelve el problema paso a paso en la práctica (3 pasos operativos concretos alineados al brief). ` +
     `3) CIERRE LIMPIO (Última escena + cta): usa TEXTUALMENTE el cierre/CTA solicitado en el brief. ` +
     `REGLA CERO DATOS INVENTADOS: PROHIBIDO inventar porcentajes, cifras de dinero, calificaciones o métricas (como 96%, +34%, -60%, $12,480, 4.9 estrellas) que NO estén explícitamente aprobados en el brief o en los beneficios verificados de la marca. ` +

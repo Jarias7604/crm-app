@@ -3696,7 +3696,10 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const splitProgress = !hasRealScreenExec && tabletEnd > tabletStart + 20 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
+  const splitProgress =
+    !hasRealScreenExec && !avoidIllustratedExec && tabletEnd > tabletStart + 20
+      ? clamp01(Math.min(splitEnter, splitExit))
+      : 0;
   const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px full-screen -> 825px clean upper face hero!
 
   return (

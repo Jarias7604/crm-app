@@ -539,7 +539,10 @@ export default function CreativeAgent() {
         topic: topic.trim(),
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
-        explicitCta: studioCta.trim() || activeBrandKit.default_cta || null,
+        explicitCta:
+          studioCta.trim() && studioCta.trim() !== (activeBrandKit.default_cta || '').trim()
+            ? studioCta.trim()
+            : null,
         customPhotoUrl: resolvedPhotoUrl,
         sceneMediaOverrides: resolvedOverrides,
         ...(format === 'reel_9_16' && preExportPlan?.brief ? { plannedBrief: preExportPlan.brief } : {}),
@@ -919,7 +922,10 @@ export default function CreativeAgent() {
         topic: topic.trim(),
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
-        explicitCta: studioCta.trim() || activeBrandKit.default_cta || null,
+        explicitCta:
+          studioCta.trim() && studioCta.trim() !== (activeBrandKit.default_cta || '').trim()
+            ? studioCta.trim()
+            : null,
         creativeFinish,
         customPhotoUrl: resolvedPhotoUrl,
         sceneMediaOverrides: Array.from(mergedMap.values()),
