@@ -1645,3 +1645,79 @@ test('34. Entrega 3 · Audio Preview Studio (Escuchar voz, Escuchar música, mix
   assert.equal(uiSrc.includes('slider-music-mix-volume'), true);
   assert.equal(uiSrc.includes('0 cr. · Sin exportar'), true);
 });
+
+test('35. Preview Planning Draft · Brand-safe social account matching (Iclesia vs ARIAS ERP) and draft mode (never Publish Now)', async () => {
+  const {
+    matchBrandNameForPlanning,
+    resolvePlanningBrandTargets,
+    resolvePlanningPostMode,
+  } = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+
+  const accounts = [
+    { id: '1', platform: 'facebook', account_id: 'fb_iclesia', account_name: 'Iclesia', display_name: 'Iclesia Oficial', is_active: true, is_default: false },
+    { id: '2', platform: 'instagram', account_id: 'ig_iclesia', account_name: 'iclesia.ai', display_name: 'Iclesia', is_active: true, is_default: false },
+    { id: '3', platform: 'facebook', account_id: 'fb_arias', account_name: 'Arias Defense', display_name: 'Arias Defense', is_active: true, is_default: true },
+    { id: '4', platform: 'instagram', account_id: 'ig_arias', account_name: 'ariasgroup.sv', display_name: 'Arias Group', is_active: true, is_default: true },
+    { id: '5', platform: 'meta_ads', account_id: 'act_123', account_name: 'Arias Ads', display_name: 'Arias Ads', is_active: true, is_default: true },
+  ];
+
+  // Brand matcher separates Iclesia and ARIAS strictly
+  assert.equal(matchBrandNameForPlanning('iClesia AI', 'Iclesia Oficial'), true);
+  assert.equal(matchBrandNameForPlanning('iClesia AI', 'Arias Defense'), false);
+  assert.equal(matchBrandNameForPlanning('ARIAS ERP', 'Arias Defense'), true);
+  assert.equal(matchBrandNameForPlanning('ARIAS ERP', 'Iclesia Oficial'), false);
+
+  // Iclesia reel resolves ONLY Iclesia accounts (ZERO ARIAS leak!)
+  const iclesiaRes = resolvePlanningBrandTargets({
+    brandName: 'iClesia AI',
+    activeAccounts: accounts,
+    requestedPlatforms: ['facebook', 'instagram'],
+  });
+  assert.equal(iclesiaRes.matchedBy, 'brand_match');
+  assert.deepEqual(
+    iclesiaRes.targetAccounts.map((t) => t.account_id),
+    ['fb_iclesia', 'ig_iclesia'],
+  );
+  assert.equal(iclesiaRes.editorialLine, 'iClesia AI');
+
+  // ARIAS ERP reel resolves ONLY ARIAS accounts (ZERO Iclesia leak!)
+  const ariasRes = resolvePlanningBrandTargets({
+    brandName: 'ARIAS ERP',
+    activeAccounts: accounts,
+    requestedPlatforms: ['facebook', 'instagram'],
+  });
+  assert.equal(ariasRes.matchedBy, 'brand_match');
+  assert.deepEqual(
+    ariasRes.targetAccounts.map((t) => t.account_id),
+    ['fb_arias', 'ig_arias'],
+  );
+
+  // Unconnected brand NEVER hijacks Arias/Iclesia accounts
+  const unknownRes = resolvePlanningBrandTargets({
+    brandName: 'Ferretería San Miguel',
+    activeAccounts: accounts,
+    requestedPlatforms: ['facebook', 'instagram'],
+  });
+  assert.equal(unknownRes.matchedBy, 'none_for_brand');
+  assert.deepEqual(unknownRes.targetAccounts, []);
+  assert.equal(unknownRes.editorialLine, 'Ferretería San Miguel');
+
+  // Mode validation: draft requires no schedule, scheduled requires date, publishing is BLOCKED
+  const draftMode = resolvePlanningPostMode({ mode: 'draft', scheduledFor: null });
+  assert.equal(draftMode.ok, true);
+  assert.equal(draftMode.status, 'draft');
+  assert.equal(draftMode.scheduledAt, null);
+
+  const schedMode = resolvePlanningPostMode({ mode: 'scheduled', scheduledFor: '2026-12-11T10:00:00-06:00' });
+  assert.equal(schedMode.ok, true);
+  assert.equal(schedMode.status, 'scheduled');
+
+  const blockedNow = resolvePlanningPostMode({ mode: 'publishing', scheduledFor: null });
+  assert.equal(blockedNow.ok, false);
+
+  // UI exposes draft mode and brand-safe send modal
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('btn-send-creative-to-planning'), true);
+  assert.equal(uiSrc.includes('planning-mode-draft'), true);
+  assert.equal(uiSrc.includes('Guardar borrador en Planning'), true);
+});

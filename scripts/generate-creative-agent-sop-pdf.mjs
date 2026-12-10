@@ -643,7 +643,7 @@ const html = `<!DOCTYPE html>
         <tr>
           <td><code>creative_agent.publish</code></td>
           <td><strong>Apagado</strong></td>
-          <td>Autoriza enviar piezas aprobadas a <em>Social Planning</em> (programado) o abrir flujo <em>Meta Ads ($0 extra)</em>.</td>
+          <td>Autoriza enviar piezas aprobadas a <em>Social Planning</em> (<strong>borrador o programado bajo la marca exacta</strong>, nunca publicación inmediata) o abrir flujo <em>Meta Ads ($0 extra)</em>.</td>
         </tr>
         <tr>
           <td><code>creative_agent.admin</code></td>
@@ -701,7 +701,7 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v5.0):</strong> Todas las reglas de Fase 1 a v5.0 — <strong>exportación Full HD 1080×1920 verificada con ffprobe</strong>, <strong>coherencia de brief/CTA a 2 líneas sin «30 días gratis» no solicitado</strong>, <strong>diagnóstico Pixabay anti-animales/café + respeto de ubicación asignada</strong>, <strong>Estudio 2 columnas con brief de 6 líneas y modal «Elegir foto o clip»</strong>, y <strong>escucha previa de voz, música y mezcla con pausa mutua y 0 créditos</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (34 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>382 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v5.0):</strong> Todas las reglas de Fase 1 a v5.0 — <strong>exportación Full HD 1080×1920 verificada con ffprobe</strong>, <strong>coherencia de brief/CTA a 2 líneas sin «30 días gratis» no solicitado</strong>, <strong>diagnóstico Pixabay anti-animales/café + respeto de ubicación asignada</strong>, <strong>Estudio 2 columnas con brief de 6 líneas y modal «Elegir foto o clip»</strong>, <strong>escucha previa de voz, música y mezcla a 0 créditos</strong> y <strong>envío como borrador a Planning bajo la marca exacta</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (35 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>383 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
   ${ftr(9)}

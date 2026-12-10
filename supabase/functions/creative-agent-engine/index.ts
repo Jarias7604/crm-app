@@ -36,6 +36,8 @@ import {
   isValidWorkerSecret,
   resolveCommercialVoiceProfile,
   resolveEffectiveJobCredits,
+  resolvePlanningBrandTargets,
+  resolvePlanningPostMode,
   resolveTenantCapabilities,
   sanitizeAndScoreCreativeBrief,
   stripSensitivePii,
@@ -1429,6 +1431,7 @@ Deno.serve(async (req) => {
       jobsRes,
       ledgerRes,
       metaAcctRes,
+      socialAcctRes,
       metaRecCacheRes,
       planningCountRes,
       membersRes,
@@ -1471,6 +1474,13 @@ Deno.serve(async (req) => {
         .eq('company_id', targetCompanyId)
         .eq('platform', 'meta_ads')
         .limit(5),
+      adminClient
+        .from('social_accounts')
+        .select('id, platform, account_id, account_name, display_name, avatar_url, is_default, is_active')
+        .eq('company_id', targetCompanyId)
+        .neq('platform', 'meta_ads')
+        .eq('is_active', true)
+        .limit(50),
       adminClient
         .from('meta_ads_insights_cache')
         .select('payload, expires_at')
@@ -1683,6 +1693,7 @@ Deno.serve(async (req) => {
         ...(isSuperAdmin ? {} : { llm_tokens: undefined, estimated_cost_usd: undefined }),
       })),
       team_members: canAdmin ? (membersRes.data || []) : [],
+      social_accounts: Array.isArray(socialAcctRes?.data) ? socialAcctRes.data : [],
       products: productsRes.data || [],
       winning_angles: winningAngles,
       custom_photos: customPhotosList || [],
@@ -2908,7 +2919,7 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
-  // ── ACTION: send_to_planning (STRICTLY scheduled, NEVER Publish Now!) ──────────────────
+  // ── ACTION: send_to_planning (Draft or Scheduled under exact Brand — NEVER Publish Now!) ──
   if (action === 'send_to_planning') {
     const allowed = Array.isArray(company.allowed_permissions) ? company.allowed_permissions : [];
     if (!isSuperAdmin && !allowed.includes('social_planning')) {
@@ -2916,9 +2927,17 @@ Deno.serve(async (req) => {
     }
 
     const jobId = String(body.job_id || '').trim();
-    const scheduledFor = String(body.scheduled_for || '').trim();
-    if (!jobId || !scheduledFor) {
-      return json({ ok: false, error: 'Selecciona fecha y hora de programación (nunca publicación inmediata sin revisar).' }, 400);
+    if (!jobId) {
+      return json({ ok: false, error: 'Falta el identificador de la pieza creativa (job_id).' }, 400);
+    }
+
+    const modeRes = resolvePlanningPostMode({
+      mode: body.mode,
+      status: body.status,
+      scheduledFor: body.scheduled_for,
+    });
+    if (!modeRes.ok) {
+      return json({ ok: false, error: modeRes.error }, 400);
     }
 
     const { data: job, error: jobErr } = await adminClient
@@ -2932,16 +2951,42 @@ Deno.serve(async (req) => {
 
     const mediaUrl = (Array.isArray(job.output_urls) && job.output_urls[0]) || job.thumbnail_url || null;
     if (!mediaUrl) {
-      return json({ ok: false, error: 'Primero renderiza o adjunta el archivo visual antes de programar en Planning.' }, 400);
+      return json({ ok: false, error: 'Primero renderiza o adjunta el archivo visual antes de enviar a Planning.' }, 400);
     }
 
-    const caption = String(body.caption || job.brief_payload?.social_caption || job.title || '').trim();
-    const platforms = Array.isArray(body.platforms) && body.platforms.length > 0 ? body.platforms : ['facebook', 'instagram'];
-    const targetAccounts = Array.isArray(body.target_accounts) ? body.target_accounts : [];
-    const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl);
+    // Resolve exact Brand name from job's Brand Kit (never leaking another brand's accounts!)
+    let jobBrandName = String(body.brand_name || job.brief_payload?.brand_name || '').trim();
+    if (job.brand_kit_id) {
+      const { data: kitRow } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('id, name')
+        .eq('id', job.brand_kit_id)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      if (kitRow?.name) jobBrandName = String(kitRow.name).trim();
+    }
+    if (!jobBrandName) jobBrandName = String(company.name || '').trim();
 
-    const captionsObj: Record<string, string> = {};
-    for (const plat of platforms) captionsObj[String(plat)] = caption;
+    const { data: companySocialAccounts } = await adminClient
+      .from('social_accounts')
+      .select('id, platform, account_id, account_name, display_name, avatar_url, is_default, is_active')
+      .eq('company_id', targetCompanyId)
+      .neq('platform', 'meta_ads')
+      .eq('is_active', true)
+      .limit(50);
+
+    const resolvedBrand = resolvePlanningBrandTargets({
+      brandName: jobBrandName,
+      activeAccounts: Array.isArray(companySocialAccounts) ? companySocialAccounts : [],
+      explicitTargets: Array.isArray(body.target_accounts) ? body.target_accounts : null,
+      requestedPlatforms: Array.isArray(body.platforms) ? body.platforms : ['facebook', 'instagram'],
+    });
+
+    const caption = String(body.caption || job.brief_payload?.social_caption || job.title || '').trim();
+    const isVideo = job.format === 'reel_9_16' || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl);
+
+    const captionsObj: Record<string, string> = { default: caption };
+    for (const plat of resolvedBrand.platforms) captionsObj[String(plat)] = caption;
 
     const { data: post, error: postErr } = await adminClient
       .from('social_posts')
@@ -2952,20 +2997,20 @@ Deno.serve(async (req) => {
         thumbnail_url: job.thumbnail_url || (!isVideo ? mediaUrl : null),
         content_type: isVideo ? 'reel' : 'image',
         captions: captionsObj,
-        platforms,
-        target_account_ids: targetAccounts,
-        editorial_line: 'General',
+        platforms: resolvedBrand.platforms,
+        target_account_ids: resolvedBrand.targetAccounts,
+        editorial_line: resolvedBrand.editorialLine,
         episode_label: `CREATIVE ${job.format === 'reel_9_16' ? 'REEL' : job.format === 'carousel_4_5' ? 'CARRUSEL' : 'FLYER'}`,
         topic: String(job.title || '').slice(0, 60),
         source: 'crm',
-        status: 'scheduled',
-        scheduled_at: scheduledFor,
+        status: modeRes.status,
+        scheduled_at: modeRes.scheduledAt,
       })
-      .select('id, scheduled_at, status')
+      .select('id, scheduled_at, status, content_url, thumbnail_url, content_type, platforms, target_account_ids, editorial_line')
       .single();
 
     if (postErr || !post) {
-      return json({ ok: false, error: postErr?.message || 'No se pudo programar en Social Planning' }, 400);
+      return json({ ok: false, error: postErr?.message || 'No se pudo enviar a Social Planning' }, 400);
     }
 
     await adminClient
@@ -2977,7 +3022,13 @@ Deno.serve(async (req) => {
       })
       .eq('id', job.id);
 
-    return json({ ok: true, planning_post: post });
+    return json({
+      ok: true,
+      planning_post: post,
+      matched_brand: resolvedBrand.brandName,
+      matched_by: resolvedBrand.matchedBy,
+      matched_accounts_count: resolvedBrand.targetAccounts.length,
+    });
   }
 
   // ── ACTION: toggle_member_access (1-click Patricia / Grecia RBAC honoring PROTECTION_PROTOCOL.md) ──

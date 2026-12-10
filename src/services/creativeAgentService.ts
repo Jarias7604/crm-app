@@ -100,6 +100,7 @@ export interface CreativeBriefPayload {
   scene_media_overrides?: SceneMediaOverride[];
   scene_media_audit?: SceneMediaAuditEntry[];
   video_metadata?: VideoMetadataProbe;
+  brand_name?: string | null;
 }
 
 export type MediaAssignmentSlot = 'opening' | 'cover' | 'development' | 'closing' | number;
@@ -267,6 +268,17 @@ export interface SuperAdminCloudBudget {
   };
 }
 
+export interface CreativePlanningAccount {
+  id: string;
+  platform: string;
+  account_id: string;
+  account_name?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  is_default?: boolean | null;
+  is_active?: boolean | null;
+}
+
 export interface CreativeOverviewResponse {
   ok: boolean;
   company: { id: string; name: string; logo_url?: string | null; primary_color?: string | null };
@@ -308,6 +320,7 @@ export interface CreativeOverviewResponse {
     created_at: string;
   }>;
   team_members: CreativeTeamMember[];
+  social_accounts?: CreativePlanningAccount[];
   products: Array<{ id: string; name: string; description?: string | null }>;
   winning_angles?: CreativeWinningAngleChip[];
   custom_photos?: CreativeCustomPhotoItem[];
@@ -697,17 +710,37 @@ export const creativeAgentService = {
   async sendToPlanning(params: {
     companyId: string;
     jobId: string;
-    scheduledFor: string;
+    mode?: 'draft' | 'scheduled';
+    scheduledFor?: string | null;
     caption?: string;
     platforms?: string[];
-  }): Promise<{ planning_post: { id: string; scheduled_for: string; status: string } }> {
+    targetAccounts?: Array<{ platform: string; account_id: string; account_name?: string | null }>;
+    brandName?: string;
+  }): Promise<{
+    planning_post: {
+      id: string;
+      scheduled_at: string | null;
+      status: string;
+      content_url?: string | null;
+      thumbnail_url?: string | null;
+      platforms?: string[];
+      target_account_ids?: Array<{ platform: string; account_id: string; account_name?: string | null }>;
+      editorial_line?: string | null;
+    };
+    matched_brand?: string;
+    matched_by?: 'explicit' | 'brand_match' | 'none_for_brand';
+    matched_accounts_count?: number;
+  }> {
     return invokeCreativeEngine({
       action: 'send_to_planning',
       company_id: params.companyId,
       job_id: params.jobId,
-      scheduled_for: params.scheduledFor,
+      mode: params.mode || 'draft',
+      scheduled_for: params.mode === 'scheduled' ? params.scheduledFor || null : null,
       caption: params.caption,
       platforms: params.platforms || ['facebook', 'instagram'],
+      target_accounts: params.targetAccounts,
+      brand_name: params.brandName,
     });
   },
 

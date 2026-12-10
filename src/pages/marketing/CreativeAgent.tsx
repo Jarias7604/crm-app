@@ -219,13 +219,70 @@ export default function CreativeAgent() {
   const [rulesDraft, setRulesDraft] = useState<CreativeRules | null>(null);
   const [savingRules, setSavingRules] = useState(false);
 
-  // Schedule to Planning Modal (ONLY when capabilities.hasPlanning)
+  // Send to Planning Modal (Draft or Scheduled under exact Brand — NEVER Publish Now)
   const [planningJob, setPlanningJob] = useState<CreativeJob | null>(null);
+  const [planningMode, setPlanningMode] = useState<'draft' | 'scheduled'>('draft');
+  const [planningCaption, setPlanningCaption] = useState('');
+  const [planningSelectedAccountKeys, setPlanningSelectedAccountKeys] = useState<string[]>([]);
   const [scheduleDatetime, setScheduleDatetime] = useState(() => {
     const d = new Date(Date.now() + 24 * 3600_000);
     return `${d.toISOString().slice(0, 10)}T10:00`;
   });
   const [schedulingPlanning, setSchedulingPlanning] = useState(false);
+
+  const resolveJobBrandName = useCallback(
+    (job: CreativeJob | null): string => {
+      if (!job) return '';
+      const kit = overview?.brand_kits?.find((k) => k.id === job.brand_kit_id);
+      return String(kit?.name || job.brief_payload?.brand_name || overview?.company?.name || '').trim();
+    },
+    [overview],
+  );
+
+  const matchBrandAccountLabel = useCallback((brandName: string, accountLabel: string): boolean => {
+    const norm = (s: string) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    const stop = new Set(['the', 'and', 'del', 'los', 'las', 'para', 'con', 'inc', 'llc', 'de', 'el', 'la', 'sv', 'ai', 'erp', 'crm', 'app', 'saas', 'oficial', 'official', 'group', 'grupo', 'defense']);
+    const a = norm(brandName);
+    const b = norm(accountLabel);
+    if (!a || !b) return false;
+    if (a.length >= 4 && b.length >= 4 && (a === b || a.includes(b) || b.includes(a))) return true;
+    const core = (s: string) => {
+      const tokens = s.split(' ').filter((t) => t.length >= 2);
+      const filtered = tokens.filter((t) => t.length >= 3 && !stop.has(t));
+      return filtered.length > 0 ? filtered : tokens.filter((t) => t.length >= 3);
+    };
+    const ac = core(a);
+    const bc = core(b);
+    if (!ac.length || !bc.length) return false;
+    const bSet = new Set(bc);
+    const shared = ac.filter((t) => bSet.has(t));
+    if (!shared.length) return false;
+    if (ac.length === 1 || bc.length === 1) return shared.some((t) => t.length >= 4);
+    return shared.length >= 2 || shared.some((t) => t.length >= 5);
+  }, []);
+
+  const openPlanningModalForJob = useCallback(
+    (job: CreativeJob) => {
+      const brandLabel = resolveJobBrandName(job);
+      const allAccounts = (overview?.social_accounts || []).filter(
+        (a) => a && a.is_active !== false && a.platform !== 'meta_ads' && Boolean(a.account_id),
+      );
+      const matchedKeys = allAccounts
+        .filter((acc) => matchBrandAccountLabel(brandLabel, String(acc.display_name || acc.account_name || '')))
+        .map((acc) => `${acc.platform}:${acc.account_id}`);
+      setPlanningJob(job);
+      setPlanningMode('draft');
+      setPlanningCaption(String(job.brief_payload?.social_caption || job.title || ''));
+      setPlanningSelectedAccountKeys(matchedKeys);
+    },
+    [overview, resolveJobBrandName, matchBrandAccountLabel],
+  );
 
   const loadOverview = useCallback(
     async (silent = false) => {
@@ -566,19 +623,38 @@ export default function CreativeAgent() {
     if (!overview || !planningJob) return;
     setSchedulingPlanning(true);
     try {
-      const isoSv = `${scheduleDatetime}:00-06:00`;
-      await creativeAgentService.sendToPlanning({
+      const brandName = resolveJobBrandName(planningJob);
+      const allAccounts = (overview.social_accounts || []).filter(
+        (a) => a && a.is_active !== false && a.platform !== 'meta_ads' && Boolean(a.account_id),
+      );
+      const chosenTargets = allAccounts
+        .filter((acc) => planningSelectedAccountKeys.includes(`${acc.platform}:${acc.account_id}`))
+        .map((acc) => ({
+          platform: acc.platform,
+          account_id: acc.account_id,
+          account_name: acc.display_name || acc.account_name || acc.platform,
+        }));
+      const isoSv = planningMode === 'scheduled' ? `${scheduleDatetime}:00-06:00` : null;
+      const res = await creativeAgentService.sendToPlanning({
         companyId: overview.company.id,
         jobId: planningJob.id,
+        mode: planningMode,
         scheduledFor: isoSv,
-        caption: planningJob.brief_payload?.social_caption || planningJob.title,
-        platforms: ['facebook', 'instagram'],
+        caption: planningCaption.trim() || planningJob.brief_payload?.social_caption || planningJob.title,
+        platforms: chosenTargets.length > 0 ? Array.from(new Set(chosenTargets.map((t) => t.platform))) : ['facebook', 'instagram'],
+        targetAccounts: chosenTargets.length > 0 ? chosenTargets : undefined,
+        brandName,
       });
-      toast.success('Programado en Social Planning (FB + IG, Schedule date)');
+      const brandText = res.matched_brand || brandName || 'la marca';
+      if (planningMode === 'draft') {
+        toast.success(`Guardado como borrador en Planning bajo ${brandText}`);
+      } else {
+        toast.success(`Programado en Social Planning bajo ${brandText} (hora SV)`);
+      }
       setPlanningJob(null);
       await loadOverview(true);
     } catch (e: any) {
-      toast.error(e?.message || 'Error programando en Planning');
+      toast.error(e?.message || 'Error enviando a Social Planning');
     } finally {
       setSchedulingPlanning(false);
     }
@@ -2536,10 +2612,11 @@ export default function CreativeAgent() {
                       {capabilities.hasPlanning && viewer.can_publish && (
                         <button
                           type="button"
-                          onClick={() => setPlanningJob(selectedJob)}
+                          data-testid="btn-send-creative-to-planning"
+                          onClick={() => openPlanningModalForJob(selectedJob)}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer"
                         >
-                          <Calendar className="w-3.5 h-3.5" /> Programar en Planning
+                          <Calendar className="w-3.5 h-3.5" /> Enviar a Planning
                         </button>
                       )}
                       {capabilities.hasMetaAds && viewer.can_publish && (
@@ -3467,57 +3544,204 @@ export default function CreativeAgent() {
         onSave={handleSaveBrandKit}
       />
 
-      {/* Schedule to Social Planning Modal (strictly Schedule Date, NEVER Publish Now) */}
-      {planningJob && capabilities.hasPlanning && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#032D60]">Programar en Social Planning</h3>
-              <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] text-[10px] font-bold">
-                FB + IG · Schedule date
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              Se guardará como publicación <strong>Programada</strong> en hora de El Salvador (-06:00), nunca como publicación inmediata.
-            </p>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
-              <input
-                type="datetime-local"
-                value={scheduleDatetime}
-                onChange={(e) => setScheduleDatetime(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
-              />
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-              <Link
-                to="/marketing/planning"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:underline"
-              >
-                Abrir Planning <ExternalLink className="w-3 h-3" />
-              </Link>
-              <div className="flex items-center gap-2">
+      {/* Send to Social Planning Modal (Draft or Scheduled under exact Brand — NEVER Publish Now) */}
+      {planningJob && capabilities.hasPlanning && (() => {
+        const jobBrand = resolveJobBrandName(planningJob) || 'Marca activa';
+        const publishableAccounts = (overview?.social_accounts || []).filter(
+          (a) => a && a.is_active !== false && a.platform !== 'meta_ads' && Boolean(a.account_id),
+        );
+        const matchingBrandAccounts = publishableAccounts.filter((acc) =>
+          matchBrandAccountLabel(jobBrand, String(acc.display_name || acc.account_name || '')),
+        );
+        const otherBrandAccounts = publishableAccounts.filter(
+          (acc) => !matchBrandAccountLabel(jobBrand, String(acc.display_name || acc.account_name || '')),
+        );
+        const toggleAccountKey = (key: string) => {
+          setPlanningSelectedAccountKeys((prev) =>
+            prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+          );
+        };
+        const selectedOtherBrand = otherBrandAccounts.some((acc) =>
+          planningSelectedAccountKeys.includes(`${acc.platform}:${acc.account_id}`),
+        );
+
+        return (
+          <div className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-lg rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#032D60]">Enviar a Social Planning</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Marca de la pieza: <strong className="text-[#032D60]">{jobBrand}</strong>
+                  </p>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                  {planningMode === 'draft' ? 'Borrador seguro' : 'Programado (SV)'}
+                </span>
+              </div>
+
+              {/* Mode selector: Draft (recommended) vs Scheduled — NEVER Publish Now */}
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setPlanningJob(null)}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                  data-testid="planning-mode-draft"
+                  onClick={() => setPlanningMode('draft')}
+                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    planningMode === 'draft'
+                      ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
                 >
-                  Cancelar
+                  <div className="font-bold text-[11px] flex items-center justify-between">
+                    <span>Guardar como borrador</span>
+                    <span className="px-1.5 py-0.5 rounded bg-white text-[#0176D3] text-[9px] font-bold">Rec.</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-0.5">Queda en Planning para revisión antes de publicar.</p>
                 </button>
                 <button
                   type="button"
-                  disabled={schedulingPlanning}
-                  onClick={handleSchedulePlanning}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white font-bold cursor-pointer disabled:opacity-60"
+                  data-testid="planning-mode-scheduled"
+                  onClick={() => setPlanningMode('scheduled')}
+                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    planningMode === 'scheduled'
+                      ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
                 >
-                  {schedulingPlanning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Guardar programación
+                  <div className="font-bold text-[11px]">Programar fecha</div>
+                  <p className="text-[10px] text-slate-500 mt-0.5">Reserva fecha y hora SV (-06:00), sin publicar ya.</p>
                 </button>
+              </div>
+
+              {/* Brand-matched Social Accounts */}
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#032D60] text-[11px]">
+                    Cuentas conectadas para {jobBrand}
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    {planningSelectedAccountKeys.length} seleccionada(s)
+                  </span>
+                </div>
+
+                {matchingBrandAccounts.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {matchingBrandAccounts.map((acc) => {
+                      const key = `${acc.platform}:${acc.account_id}`;
+                      const checked = planningSelectedAccountKeys.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => toggleAccountKey(key)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                            checked
+                              ? 'border-[#0176D3] bg-white text-[#032D60] shadow-2xs'
+                              : 'border-slate-200 bg-white/60 text-slate-500'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                          <span className="uppercase text-[9px] font-black text-slate-400">{acc.platform}</span>
+                          <span>{acc.display_name || acc.account_name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    No hay cuentas sociales conectadas con el nombre <strong>{jobBrand}</strong>. El borrador se guardará etiquetado bajo <strong>{jobBrand}</strong> sin mezclarse con cuentas de otra marca.
+                  </p>
+                )}
+
+                {otherBrandAccounts.length > 0 && (
+                  <details className="pt-1">
+                    <summary className="text-[10px] font-semibold text-slate-500 cursor-pointer hover:text-slate-700">
+                      Otras marcas conectadas ({otherBrandAccounts.length}) — solo si deseas asignarlas manualmente
+                    </summary>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {otherBrandAccounts.map((acc) => {
+                        const key = `${acc.platform}:${acc.account_id}`;
+                        const checked = planningSelectedAccountKeys.includes(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => toggleAccountKey(key)}
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                              checked
+                                ? 'border-amber-500 bg-amber-50 text-amber-900'
+                                : 'border-slate-200 bg-white text-slate-500'
+                            }`}
+                          >
+                            <span className="uppercase text-[9px] font-bold">{acc.platform}</span>
+                            <span>{acc.display_name || acc.account_name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
+
+                {selectedOtherBrand && (
+                  <p className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                    Aviso: seleccionaste una cuenta que no coincide con el nombre «{jobBrand}». Confirma que sea la marca correcta antes de guardar.
+                  </p>
+                )}
+              </div>
+
+              {planningMode === 'scheduled' && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
+                  <input
+                    type="datetime-local"
+                    value={scheduleDatetime}
+                    onChange={(e) => setScheduleDatetime(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Copy para Social Planning</label>
+                <textarea
+                  rows={3}
+                  value={planningCaption}
+                  onChange={(e) => setPlanningCaption(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 resize-y"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                <Link
+                  to="/marketing/planning"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:underline"
+                >
+                  Abrir Planning <ExternalLink className="w-3 h-3" />
+                </Link>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPlanningJob(null)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-confirm-send-planning"
+                    disabled={schedulingPlanning}
+                    onClick={handleSchedulePlanning}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {schedulingPlanning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {planningMode === 'draft' ? 'Guardar borrador en Planning' : 'Guardar programación'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       <MediaPickerModal
         open={mediaPickerOpen}
         format={format}

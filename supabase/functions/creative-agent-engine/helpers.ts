@@ -2375,3 +2375,267 @@ export function buildWinningAngleChips(params: {
 
   return chips.sort((a, b) => b.score - a.score).slice(0, 5);
 }
+
+// =============================================================================
+// SOCIAL PLANNING DRAFT & BRAND-SAFE ACCOUNT MATCHING (ZERO CROSS-BRAND LEAK)
+// =============================================================================
+
+export interface PlanningTargetAccountRef {
+  platform: string;
+  account_id: string;
+  account_name?: string | null;
+}
+
+export interface PlanningSocialAccountLike {
+  id?: string | null;
+  platform: string;
+  account_id?: string | null;
+  account_name?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  is_default?: boolean | null;
+  is_active?: boolean | null;
+}
+
+export interface ResolvedPlanningTargetsResult {
+  brandName: string;
+  editorialLine: string;
+  targetAccounts: PlanningTargetAccountRef[];
+  platforms: string[];
+  matchedBy: 'explicit' | 'brand_match' | 'none_for_brand';
+  hasOtherBrandAccounts: boolean;
+}
+
+const PLANNING_BRAND_STOPWORDS = new Set([
+  'the',
+  'and',
+  'del',
+  'los',
+  'las',
+  'para',
+  'con',
+  'inc',
+  'llc',
+  'sas',
+  'ltd',
+  'srl',
+  'de',
+  'el',
+  'la',
+  'por',
+  'com',
+  'sv',
+  'ai',
+  'erp',
+  'crm',
+  'app',
+  'saas',
+  'oficial',
+  'official',
+  'group',
+  'grupo',
+  'defense',
+]);
+
+const PLANNING_PLATFORM_ORDER: Record<string, number> = {
+  facebook: 1,
+  instagram: 2,
+  youtube: 3,
+  tiktok: 4,
+};
+
+function normalizePlanningBrandText(text?: string | null): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function tokenizePlanningBrandCore(text?: string | null): string[] {
+  const norm = normalizePlanningBrandText(text);
+  if (!norm) return [];
+  const rawTokens = norm.split(' ').filter((t) => t.length >= 2);
+  const core = rawTokens.filter((t) => t.length >= 3 && !PLANNING_BRAND_STOPWORDS.has(t));
+  return core.length > 0 ? core : rawTokens.filter((t) => t.length >= 3);
+}
+
+/**
+ * Brand matcher aligned with src/lib/socialBrandMatcher.ts plus core-stem matching
+ * so "iClesia AI" matches "Iclesia" / "Iclesia Oficial" and "ARIAS ERP" matches
+ * "Arias Defense" / "Arias CRM" while NEVER cross-matching unrelated brands.
+ */
+export function matchBrandNameForPlanning(brandName?: string | null, accountName?: string | null): boolean {
+  const aNorm = normalizePlanningBrandText(brandName);
+  const bNorm = normalizePlanningBrandText(accountName);
+  if (!aNorm || !bNorm) return false;
+
+  if (aNorm.length >= 4 && bNorm.length >= 4) {
+    if (aNorm === bNorm || bNorm.includes(aNorm) || aNorm.includes(bNorm)) {
+      return true;
+    }
+  }
+
+  const aCompact = aNorm.replace(/\s+/g, '');
+  const bCompact = bNorm.replace(/\s+/g, '');
+  if (aCompact.length >= 6 && bCompact.length >= 6) {
+    if (aCompact.includes(bCompact) || bCompact.includes(aCompact)) {
+      return true;
+    }
+  }
+
+  const aCore = tokenizePlanningBrandCore(brandName);
+  const bCore = tokenizePlanningBrandCore(accountName);
+  if (aCore.length === 0 || bCore.length === 0) return false;
+
+  const bSet = new Set(bCore);
+  const shared = aCore.filter((t) => bSet.has(t));
+  if (shared.length === 0) return false;
+
+  if (aCore.length === 1 || bCore.length === 1) {
+    return shared.some((t) => t.length >= 4);
+  }
+  return shared.length >= 2 || shared.some((t) => t.length >= 5);
+}
+
+export function resolvePlanningPostMode(input: {
+  mode?: string | null;
+  status?: string | null;
+  scheduledFor?: string | null;
+}): { ok: true; status: 'draft' | 'scheduled'; scheduledAt: string | null } | { ok: false; error: string } {
+  const rawMode = String(input.mode || input.status || '').trim().toLowerCase();
+  if (rawMode === 'publishing' || rawMode === 'publish_now' || rawMode === 'published' || rawMode === 'now') {
+    return {
+      ok: false,
+      error: 'Por seguridad, Creative Agent nunca publica de inmediato: guarda como borrador o programa fecha en Social Planning.',
+    };
+  }
+
+  const cleanSched = String(input.scheduledFor || '').trim();
+  if (rawMode === 'draft' || rawMode === 'borrador' || (!rawMode && !cleanSched)) {
+    return { ok: true, status: 'draft', scheduledAt: null };
+  }
+
+  if (rawMode === 'scheduled' || rawMode === 'schedule' || (!rawMode && Boolean(cleanSched))) {
+    if (!cleanSched) {
+      return {
+        ok: false,
+        error: 'Selecciona fecha y hora de programación o cambia a modo Borrador.',
+      };
+    }
+    return { ok: true, status: 'scheduled', scheduledAt: cleanSched };
+  }
+
+  return {
+    ok: false,
+    error: 'Modo de envío a Planning inválido. Usa «draft» (borrador) o «scheduled» (programado).',
+  };
+}
+
+export function resolvePlanningBrandTargets(params: {
+  brandName?: string | null;
+  activeAccounts: PlanningSocialAccountLike[];
+  explicitTargets?: Array<string | PlanningTargetAccountRef> | null;
+  requestedPlatforms?: string[] | null;
+}): ResolvedPlanningTargetsResult {
+  const brandName = String(params.brandName || '').trim();
+  const editorialLine = brandName && brandName.toLowerCase() !== 'general' ? brandName.slice(0, 60) : 'General';
+  const requestedPlatforms = Array.isArray(params.requestedPlatforms)
+    ? params.requestedPlatforms
+        .map((p) => String(p || '').trim().toLowerCase())
+        .filter((p) => p && p !== 'meta_ads')
+    : [];
+
+  const publishable = (params.activeAccounts || [])
+    .filter((a) => a && a.is_active !== false && String(a.platform || '').toLowerCase() !== 'meta_ads' && Boolean(a.account_id))
+    .sort((a, b) => {
+      const pa = PLANNING_PLATFORM_ORDER[String(a.platform || '').toLowerCase()] ?? 99;
+      const pb = PLANNING_PLATFORM_ORDER[String(b.platform || '').toLowerCase()] ?? 99;
+      if (pa !== pb) return pa - pb;
+      return Number(Boolean(b.is_default)) - Number(Boolean(a.is_default));
+    });
+
+  const toRef = (acc: PlanningSocialAccountLike): PlanningTargetAccountRef => ({
+    platform: String(acc.platform || '').toLowerCase().trim(),
+    account_id: String(acc.account_id || '').trim(),
+    account_name: String(acc.display_name || acc.account_name || acc.platform || '').trim() || null,
+  });
+
+  // 1. Explicit user-selected accounts (validated strictly against active company accounts)
+  if (Array.isArray(params.explicitTargets) && params.explicitTargets.length > 0) {
+    const picked: PlanningTargetAccountRef[] = [];
+    const seen = new Set<string>();
+    for (const item of params.explicitTargets) {
+      const targetId = typeof item === 'string' ? item.trim() : String(item?.account_id || '').trim();
+      const targetPlat = typeof item === 'string' ? '' : String(item?.platform || '').toLowerCase().trim();
+      if (!targetId) continue;
+      const match = publishable.find(
+        (acc) =>
+          (String(acc.account_id) === targetId || String(acc.id || '') === targetId) &&
+          (!targetPlat || String(acc.platform).toLowerCase() === targetPlat),
+      );
+      if (!match) continue;
+      const ref = toRef(match);
+      const key = `${ref.platform}:${ref.account_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      picked.push(ref);
+    }
+    if (picked.length > 0) {
+      const platforms = Array.from(new Set(picked.map((t) => t.platform)));
+      return {
+        brandName: brandName || 'General',
+        editorialLine,
+        targetAccounts: picked,
+        platforms,
+        matchedBy: 'explicit',
+        hasOtherBrandAccounts: publishable.length > picked.length,
+      };
+    }
+  }
+
+  // 2. Automatic brand-safe resolution: ONLY match accounts belonging to this exact brand
+  const brandMatched = brandName
+    ? publishable.filter((acc) => {
+        const label = String(acc.display_name || acc.account_name || '').trim();
+        return Boolean(label && matchBrandNameForPlanning(brandName, label));
+      })
+    : [];
+
+  if (brandMatched.length > 0) {
+    const platFiltered =
+      requestedPlatforms.length > 0
+        ? brandMatched.filter((acc) => requestedPlatforms.includes(String(acc.platform || '').toLowerCase()))
+        : brandMatched;
+    const chosen = platFiltered.length > 0 ? platFiltered : brandMatched;
+    const refs: PlanningTargetAccountRef[] = [];
+    const seen = new Set<string>();
+    for (const acc of chosen) {
+      const ref = toRef(acc);
+      const key = `${ref.platform}:${ref.account_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      refs.push(ref);
+    }
+    return {
+      brandName: brandName || 'General',
+      editorialLine,
+      targetAccounts: refs,
+      platforms: Array.from(new Set(refs.map((r) => r.platform))),
+      matchedBy: 'brand_match',
+      hasOtherBrandAccounts: publishable.length > brandMatched.length,
+    };
+  }
+
+  // 3. ZERO cross-brand fallback: if this brand has no connected social account yet,
+  // NEVER hijack another brand's accounts! Preserve clean brand editorial_line only.
+  return {
+    brandName: brandName || 'General',
+    editorialLine,
+    targetAccounts: [],
+    platforms: requestedPlatforms.length > 0 ? requestedPlatforms : ['facebook', 'instagram'],
+    matchedBy: 'none_for_brand',
+    hasOtherBrandAccounts: publishable.length > 0,
+  };
+}
