@@ -48,6 +48,30 @@ export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
 export type VoiceDeliveryStyle = 'conversacional' | 'comercial' | 'sobria';
 export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
 export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+export type FocusHighlightMode = 'auto' | 'manual' | 'off';
+
+export interface FocusZoneRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SceneFocusHighlight {
+  id: string;
+  label: string;
+  scene_index: number;
+  order: number;
+  zone: FocusZoneRect;
+  panel_step_index?: number;
+  trigger_word?: string | null;
+  start_offset_ms?: number | null;
+  zoom_pan: boolean;
+  zoom_scale?: number;
+  border_style?: 'trace_glow' | 'pulse_frame' | 'corner_brackets';
+  enabled?: boolean;
+  source?: 'auto' | 'vision' | 'manual';
+}
 
 export interface SceneSfxDirective {
   sfx_id: CommercialSfxId;
@@ -72,7 +96,7 @@ export interface TimedMotionCue {
 }
 
 export interface SfxAuditEntry {
-  target: 'scene' | 'motion_cue' | 'cta' | 'opening' | 'transition';
+  target: 'scene' | 'motion_cue' | 'focus_highlight' | 'cta' | 'opening' | 'transition';
   scene_index?: number;
   sfx_id: CommercialSfxId;
   trigger_word?: string | null;
@@ -124,6 +148,8 @@ export interface CreativeBriefPayload {
       visual_entrance?: SceneVisualEntrance;
       sfx?: SceneSfxDirective;
       motion_cues?: TimedMotionCue[];
+      focus_highlight_mode?: FocusHighlightMode;
+      focus_highlights?: SceneFocusHighlight[];
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -139,6 +165,7 @@ export interface CreativeBriefPayload {
   music_mix_volume?: number;
   cta_sfx?: SceneSfxDirective;
   motion_cues?: TimedMotionCue[];
+  focus_highlights?: SceneFocusHighlight[];
   sfx_audit?: SfxAuditEntry[];
   creative_direction?: string;
   resolved_cta_source?: 'cta_field' | 'brief_override' | 'brand_kit' | 'default';
@@ -592,9 +619,12 @@ export const creativeAgentService = {
       visual_entrance?: SceneVisualEntrance;
       sfx?: SceneSfxDirective;
       motion_cues?: TimedMotionCue[];
+      focus_highlight_mode?: FocusHighlightMode;
+      focus_highlights?: SceneFocusHighlight[];
     }>;
     sceneMediaOverrides?: SceneMediaOverride[];
     ctaSfx?: SceneSfxDirective;
+    realScreenUrl?: string | null;
   }): Promise<{ job: CreativeJob }> {
     return invokeCreativeEngine({
       action: 'rerender_reel_logo',
@@ -616,6 +646,7 @@ export const creativeAgentService = {
         ? { scene_media_overrides: params.sceneMediaOverrides }
         : {}),
       ...(params.ctaSfx ? { cta_sfx: params.ctaSfx } : {}),
+      ...(params.realScreenUrl ? { real_screen_url: params.realScreenUrl } : {}),
     });
   },
 

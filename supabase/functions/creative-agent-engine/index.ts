@@ -16,6 +16,7 @@ import {
   NATIVE_LATAM_ELEVENLABS_VOICES,
   REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
+  buildAutomaticFocusHighlights,
   buildAutomaticSceneDirectives,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
@@ -44,6 +45,7 @@ import {
   resolveTenantCapabilities,
   resolveVoiceDeliveryStyle,
   sanitizeAndScoreCreativeBrief,
+  sanitizeFocusHighlight,
   stripSensitivePii,
   summarizeMetaWinningSignals,
   truncateWholeWords,
@@ -57,6 +59,8 @@ import {
   type PlatformCloudBudgetRow,
   type ReelDurationSeconds,
   type ReelVoiceEngine,
+  type FocusHighlightMode,
+  type SceneFocusHighlight,
   type SceneSfxDirective,
   type SceneVisualEntrance,
   type TalentRegion,
@@ -193,6 +197,101 @@ async function searchPixabayPhotosLive(
     }
   }
   return items.slice(0, limit);
+}
+
+/**
+ * Lightweight Multimodal Vision UI Zone Locator (v5.3):
+ * Uses existing OPENAI_API_KEY (gpt-4o-mini, ~$0.001-$0.002/call, ZERO new providers) to locate
+ * exact percentage bounding boxes (0..100) of UI cards, buttons, KPIs, or rows visible inside
+ * ANY user-uploaded product screenshot that match what the Reel narration mentions.
+ */
+async function detectScreenFocusHighlightsWithVision(params: {
+  imageUrl: string;
+  scenes: Array<{ index: number; narration: string; visual_cue?: string }>;
+  creativeDirection?: string;
+  brandName?: string;
+}): Promise<SceneFocusHighlight[]> {
+  const openaiKey = (Deno.env.get('OPENAI_API_KEY') || '').trim();
+  const url = String(params.imageUrl || '').trim();
+  if (!openaiKey || !url || !/^https?:\/\//i.test(url)) return [];
+  if (!Array.isArray(params.scenes) || params.scenes.length === 0) return [];
+
+  try {
+    // Parse exact natural dimensions from PNG IHDR / JPEG SOF header (fast, zero extra deps)
+    let dimHint = '';
+    try {
+      const imgResp = await fetch(url, { headers: { Range: 'bytes=0-32767' } });
+      if (imgResp.ok) {
+        const bytes = new Uint8Array(await imgResp.arrayBuffer());
+        if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+          const w = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+          const h = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+          if (w > 50 && h > 50) dimHint = ` Exact image resolution: ${w}x${h} px.`;
+        }
+      }
+    } catch {
+      // Optional dimension hint
+    }
+
+    const sceneLines = params.scenes
+      .map((s, idx) => `Scene ${s.index || idx + 1}: "${String(s.narration || '').slice(0, 180)}"`)
+      .join('\n');
+
+    const promptText =
+      `You are an expert UI motion director locating visible elements inside a real software screenshot for "${params.brandName || 'SaaS'}".${dimHint}\n` +
+      `Given the Reel narration scenes below, identify ONLY the specific visible UI cards, KPI tiles, action buttons, or table rows that are actually visible in this screenshot AND directly mentioned by the narration (in the exact order mentioned).\n` +
+      `Creative direction (optional): ${String(params.creativeDirection || '').slice(0, 350)}\n` +
+      `Narration scenes:\n${sceneLines}\n\n` +
+      `Rules:\n` +
+      `1. Return tight percentage bounding boxes (0..100) relative to the FULL screenshot width and height, enclosing each card/button's outer border cleanly (no clipping text or icon inside).\n` +
+      `2. Set "trigger_word" to the exact spoken word or 2-word phrase from that scene's narration (e.g. "cobrado", "por cobrar", "vencido", "existencia", "facturar", "turno confirmado").\n` +
+      `3. Assign sequential "order" (1, 2, 3...) matching spoken order. Max 4 highlights total.\n` +
+      `4. If the screenshot is NOT a software UI or none of the narrated elements are visible, return {"highlights":[]}.\n` +
+      `Return ONLY valid JSON: {"highlights":[{"scene_index":3,"order":1,"label":"Cobrado","trigger_word":"cobrado","x":35.0,"y":15.7,"w":20.0,"h":16.4,"zoom_pan":true}]}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9500);
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${openaiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0,
+        max_tokens: 520,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: promptText },
+              { type: 'image_url', image_url: { url, detail: 'high' } },
+            ],
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const jsonRes = await res.json();
+    const content = jsonRes?.choices?.[0]?.message?.content;
+    if (!content) return [];
+    const parsed = JSON.parse(content);
+    const rawList = Array.isArray(parsed?.highlights) ? parsed.highlights : [];
+    const cleaned = rawList
+      .slice(0, 5)
+      .map((item: any, idx: number) =>
+        sanitizeFocusHighlight({ ...item, source: 'vision' }, Number(item?.scene_index) || 3, Number(item?.order) || idx + 1),
+      )
+      .filter((h: SceneFocusHighlight | null): h is SceneFocusHighlight => Boolean(h));
+    return cleaned;
+  } catch (err: any) {
+    console.warn('[creative-agent-engine] Vision focus locator fallback:', err?.message || err);
+    return [];
+  }
 }
 
 async function searchPixabayVideosLiveEdge(
@@ -2386,6 +2485,65 @@ Deno.serve(async (req) => {
         brief.ai_photo_provider = null;
       }
 
+      // ── Fase 5.3: Reusable Sequential Animated Focus Highlights (Real Screenshot + Illustrated Panels) ──
+      if (format === 'reel_9_16' && brief?.reel_script?.scenes && Array.isArray(brief.reel_script.scenes)) {
+        const devImageOverride = sceneMediaOverrides.find(
+          (m) => m.media_type === 'image' && (m.slot === 'development' || (typeof m.slot === 'number' && m.slot >= 2)),
+        );
+        const isUploadedRealScreen =
+          Boolean(explicitCustomPhoto && !explicitCustomPhoto.includes('/creative-stock/')) ||
+          Boolean(devImageOverride?.url) ||
+          Boolean(brief.workflow_demo?.real_screen_url);
+        const resolvedRealScreenUrl =
+          devImageOverride?.url ||
+          brief.workflow_demo?.real_screen_url ||
+          (explicitCustomPhoto && !explicitCustomPhoto.includes('/creative-stock/') ? explicitCustomPhoto : null);
+
+        if (resolvedRealScreenUrl && brief.workflow_demo) {
+          brief.workflow_demo = {
+            ...brief.workflow_demo,
+            real_screen_url: resolvedRealScreenUrl,
+          };
+        }
+
+        const manualBodyHighlights = Array.isArray(body.focus_highlights)
+          ? body.focus_highlights
+              .map((h: any, idx: number) => sanitizeFocusHighlight({ ...h, source: 'manual' }, h?.scene_index || 3, idx + 1))
+              .filter((h: SceneFocusHighlight | null): h is SceneFocusHighlight => Boolean(h))
+          : [];
+
+        let visionHighlights: SceneFocusHighlight[] = [];
+        if (isUploadedRealScreen && resolvedRealScreenUrl && manualBodyHighlights.length === 0) {
+          visionHighlights = await detectScreenFocusHighlightsWithVision({
+            imageUrl: resolvedRealScreenUrl,
+            scenes: brief.reel_script.scenes,
+            creativeDirection: extraNotes || brief.creative_direction || '',
+            brandName: brandKit.name || '',
+          });
+        }
+
+        const scenesWithManual =
+          manualBodyHighlights.length > 0
+            ? brief.reel_script.scenes.map((sc: any) => {
+                const scH = manualBodyHighlights.filter((h) => h.scene_index === sc.index);
+                return scH.length > 0
+                  ? { ...sc, focus_highlight_mode: 'manual' as FocusHighlightMode, focus_highlights: scH }
+                  : sc;
+              })
+            : brief.reel_script.scenes;
+
+        const focusBuilt = buildAutomaticFocusHighlights({
+          scenes: scenesWithManual,
+          workflowDemo: brief.workflow_demo,
+          hasRealScreen: isUploadedRealScreen,
+          visionHighlights,
+          extraNotes: extraNotes || brief.creative_direction || '',
+          brandName: brandKit.name || '',
+        });
+        brief.reel_script = { ...brief.reel_script, scenes: focusBuilt.scenes };
+        (brief as any).focus_highlights = focusBuilt.focusHighlights;
+      }
+
       // Optional dispatch to Phase-2 Remotion Cloud Worker for Reels 9:16
       let jobStatus: string = 'ready';
       let workerJobId: string | null = null;
@@ -2499,6 +2657,7 @@ Deno.serve(async (req) => {
                 native_edge_pitch: voiceSynth.edgePitch,
                 scene_directives: Array.isArray(brief?.reel_script?.scenes) ? brief.reel_script.scenes : [],
                 motion_cues: Array.isArray(brief?.motion_cues) ? brief.motion_cues : [],
+                focus_highlights: Array.isArray((brief as any)?.focus_highlights) ? (brief as any).focus_highlights : [],
                 cta_sfx: brief?.cta_sfx || null,
                 brand_kit: brandKit,
                 brief,
@@ -2727,6 +2886,25 @@ Deno.serve(async (req) => {
             : sc.visual_entrance;
         const nextSfx = ov.sfx ? sanitizeSfxDirective(ov.sfx, true) : sc.sfx;
         const nextSceneCues = Array.isArray(ov.motion_cues) ? ov.motion_cues.slice(0, 4) : sc.motion_cues;
+        const nextFocusMode: FocusHighlightMode | undefined =
+          ov.focus_highlight_mode === 'auto' || ov.focus_highlight_mode === 'manual' || ov.focus_highlight_mode === 'off'
+            ? ov.focus_highlight_mode
+            : sc.focus_highlight_mode;
+        const nextFocusHighlights =
+          nextFocusMode === 'off'
+            ? []
+            : Array.isArray(ov.focus_highlights)
+              ? ov.focus_highlights
+                  .slice(0, 6)
+                  .map((h: any, hIdx: number) =>
+                    sanitizeFocusHighlight(
+                      { ...h, source: nextFocusMode === 'manual' ? 'manual' : h?.source || 'auto' },
+                      scIdx,
+                      Number(h?.order) || hIdx + 1,
+                    ),
+                  )
+                  .filter((h: SceneFocusHighlight | null): h is SceneFocusHighlight => Boolean(h))
+              : sc.focus_highlights;
         return {
           ...sc,
           index: scIdx,
@@ -2735,6 +2913,8 @@ Deno.serve(async (req) => {
           ...(nextEntrance ? { visual_entrance: nextEntrance } : {}),
           ...(nextSfx ? { sfx: nextSfx } : {}),
           ...(nextSceneCues ? { motion_cues: nextSceneCues } : {}),
+          ...(nextFocusMode ? { focus_highlight_mode: nextFocusMode } : {}),
+          ...(nextFocusHighlights !== undefined ? { focus_highlights: nextFocusHighlights } : {}),
         };
       });
 
@@ -2745,15 +2925,39 @@ Deno.serve(async (req) => {
         ctaSfx: nextCtaSfx,
       });
       // Re-attach user_edited flag on explicitly overridden scenes so build_audio logs source: 'user_override'
-      const finalScenes = rebuiltDirectives.scenes.map((sc: any) => {
+      const scenesWithUserFlags = rebuiltDirectives.scenes.map((sc: any) => {
         const ov = ovByIndex.get(sc.index);
         if (ov?.sfx && sc.sfx) {
           return { ...sc, sfx: { ...sc.sfx, user_edited: true } };
         }
         return sc;
       });
-      nextReelScript = { ...nextReelScript, scenes: finalScenes };
+      const existingRealScreenUrl = String(
+        body.real_screen_url || prevBrief?.workflow_demo?.real_screen_url || '',
+      ).trim() || null;
+      const needsVisionOnRerender =
+        Boolean(existingRealScreenUrl) &&
+        scenesWithUserFlags.every((s: any) => s.focus_highlight_mode !== 'manual' && s.focus_highlight_mode !== 'off') &&
+        scenesWithUserFlags.every((s: any) => !Array.isArray(s.focus_highlights) || s.focus_highlights.length === 0);
+      const rerenderVisionHighlights = needsVisionOnRerender && existingRealScreenUrl
+        ? await detectScreenFocusHighlightsWithVision({
+            imageUrl: existingRealScreenUrl,
+            scenes: scenesWithUserFlags,
+            creativeDirection: String(prevBrief.creative_direction || ''),
+            brandName: brandKit.name || '',
+          })
+        : [];
+      const rebuiltFocus = buildAutomaticFocusHighlights({
+        scenes: scenesWithUserFlags,
+        workflowDemo: prevBrief.workflow_demo,
+        hasRealScreen: Boolean(existingRealScreenUrl),
+        visionHighlights: rerenderVisionHighlights,
+        extraNotes: String(prevBrief.creative_direction || ''),
+        brandName: brandKit.name || '',
+      });
+      nextReelScript = { ...nextReelScript, scenes: rebuiltFocus.scenes };
       nextMotionCues = rebuiltDirectives.motionCues;
+      (prevBrief as any)._rebuiltFocusHighlights = rebuiltFocus.focusHighlights;
     }
 
     const nextSceneMediaOverrides = Array.isArray(body.scene_media_overrides)
@@ -2772,8 +2976,14 @@ Deno.serve(async (req) => {
 
     const legacyBg = String(prevBrief.background_image_url || '');
     const safePrevBg = legacyBg && !legacyBg.includes('/creative-agent/portraits/') ? legacyBg : null;
+    const nextFocusHighlightsList: SceneFocusHighlight[] = Array.isArray((prevBrief as any)._rebuiltFocusHighlights)
+      ? (prevBrief as any)._rebuiltFocusHighlights
+      : Array.isArray((prevBrief as any).focus_highlights)
+        ? (prevBrief as any).focus_highlights
+        : [];
+    const { _rebuiltFocusHighlights: _dropTmp, ...cleanPrevBrief } = prevBrief as any;
     const updatedBrief = {
-      ...prevBrief,
+      ...cleanPrevBrief,
       logo_position: logoPos,
       logo_scale: logoScale,
       creative_finish: nextCreativeFinish,
@@ -2784,6 +2994,10 @@ Deno.serve(async (req) => {
       ai_photo_provider: null,
       scene_media_overrides: nextSceneMediaOverrides,
       motion_cues: nextMotionCues,
+      focus_highlights: nextFocusHighlightsList,
+      ...(body.real_screen_url && cleanPrevBrief.workflow_demo
+        ? { workflow_demo: { ...cleanPrevBrief.workflow_demo, real_screen_url: String(body.real_screen_url).trim() } }
+        : {}),
       ...(nextCtaSfx ? { cta_sfx: nextCtaSfx } : {}),
       ...(nextCta ? { cta: nextCta } : {}),
       ...(nextHeadline ? { headline: nextHeadline } : {}),
@@ -2872,6 +3086,7 @@ Deno.serve(async (req) => {
             native_edge_pitch: voiceSynth.edgePitch,
             scene_directives: Array.isArray(updatedBrief?.reel_script?.scenes) ? updatedBrief.reel_script.scenes : [],
             motion_cues: Array.isArray(updatedBrief?.motion_cues) ? updatedBrief.motion_cues : [],
+            focus_highlights: Array.isArray((updatedBrief as any)?.focus_highlights) ? (updatedBrief as any).focus_highlights : [],
             cta_sfx: updatedBrief?.cta_sfx || null,
             brand_kit: brandKit,
             brief: updatedBrief,

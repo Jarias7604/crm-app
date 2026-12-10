@@ -21,6 +21,7 @@ import type {
   ReelCompositionProps,
   ReelSceneDirectiveProps,
   ReelWorkflowDemoProps,
+  SceneFocusHighlight,
   SceneVisualEntrance,
   TimedMotionCue,
   WordTiming,
@@ -1412,6 +1413,693 @@ function resolveFallbackWorkflowSteps(
   };
 }
 
+interface ResolvedFocusHighlightItem {
+  hl: SceneFocusHighlight;
+  startFrame: number;
+  endFrame: number;
+}
+
+function collectEnabledFocusHighlights(
+  sceneDirectives?: ReelSceneDirectiveProps[],
+  topLevel?: SceneFocusHighlight[],
+): SceneFocusHighlight[] {
+  const fromScenes: SceneFocusHighlight[] = [];
+  const offScenes = new Set<number>();
+  if (Array.isArray(sceneDirectives)) {
+    for (const d of sceneDirectives) {
+      if (d?.focus_highlight_mode === 'off') {
+        offScenes.add(Number(d.index) || 0);
+        continue;
+      }
+      if (Array.isArray(d?.focus_highlights)) {
+        for (const h of d.focus_highlights) {
+          if (h && h.enabled !== false) fromScenes.push(h);
+        }
+      }
+    }
+  }
+  const source = fromScenes.length > 0 ? fromScenes : Array.isArray(topLevel) ? topLevel : [];
+  return source
+    .filter((h) => h && h.enabled !== false && !offScenes.has(Number(h.scene_index) || 0))
+    .slice()
+    .sort((a, b) => (a.scene_index - b.scene_index) || ((a.order || 1) - (b.order || 1)));
+}
+
+function findMultiWordTriggerFrame(
+  triggerPhrase: string | null | undefined,
+  words: WordTiming[],
+  sceneIdx0: number,
+  off: number,
+  fps: number,
+): number | null {
+  const raw = String(triggerPhrase || '').trim();
+  if (!raw || !Array.isArray(words) || words.length === 0) return null;
+  const tokens = raw
+    .split(/\s+/)
+    .map((t) => norm(t))
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  const searchBuckets = [
+    words.filter((w) => w.s === sceneIdx0),
+    words.filter((w) => w.s >= 1 && w.s < Math.max(2, (words[words.length - 1]?.s ?? 1))),
+  ];
+
+  for (const bucket of searchBuckets) {
+    if (bucket.length === 0) continue;
+    if (tokens.length >= 2) {
+      const mLen = tokens.length;
+      for (let i = 0; i <= bucket.length - mLen; i++) {
+        let matched = true;
+        for (let j = 0; j < mLen; j++) {
+          const wn = norm(bucket[i + j].text);
+          const pt = tokens[j];
+          if (wn !== pt && !(pt.length >= 4 && wn.startsWith(pt.slice(0, Math.min(pt.length, 6))))) {
+            matched = false;
+            break;
+          }
+        }
+        if (matched) {
+          return Math.max(0, Math.round((bucket[i].start + off) * fps));
+        }
+      }
+    }
+    const exactSingle = bucket.find(
+      (w) => norm(w.text) === norm(raw) || (tokens.length === 1 && norm(w.text) === tokens[0]),
+    );
+    if (exactSingle) return Math.max(0, Math.round((exactSingle.start + off) * fps));
+
+    const keyTok = tokens[tokens.length - 1];
+    const stem = keyTok.length >= 5 ? keyTok.slice(0, 6) : keyTok;
+    if (stem.length >= 4) {
+      const partial = bucket.find((w) => {
+        const wn = norm(w.text);
+        return wn.startsWith(stem) || (wn.length >= 5 && stem.startsWith(wn.slice(0, 5)));
+      });
+      if (partial) return Math.max(0, Math.round((partial.start + off) * fps));
+    }
+  }
+  return null;
+}
+
+function resolveRealScreenWindowAndTimeline(params: {
+  timings: ReelCompositionProps['timings'];
+  fps: number;
+  hookEndFrame: number;
+  outroStartFrame: number;
+  sceneDirectives?: ReelSceneDirectiveProps[];
+  focusHighlights?: SceneFocusHighlight[];
+}): {
+  stageStartFrame: number;
+  stageEndFrame: number;
+  items: ResolvedFocusHighlightItem[];
+} {
+  const { timings, fps, hookEndFrame, outroStartFrame, sceneDirectives, focusHighlights } = params;
+  const off = timings.offset ?? 0.25;
+  const sents = timings.sentences || [];
+  const words = timings.words || [];
+  const list = collectEnabledFocusHighlights(sceneDirectives, focusHighlights);
+
+  let stageStartFrame = hookEndFrame + Math.round(Math.max(24, outroStartFrame - hookEndFrame) * 0.2);
+  if (list.length > 0 && sents.length > 0) {
+    const firstSceneIdx0 = Math.max(0, Math.min(sents.length - 1, (list[0].scene_index || 2) - 1));
+    const sStart = Math.round(((sents[firstSceneIdx0]?.start ?? 0) + off) * fps);
+    stageStartFrame = Math.max(hookEndFrame - 2, Math.min(outroStartFrame - 30, sStart - 4));
+  }
+  const stageEndFrame = Math.max(stageStartFrame + 24, outroStartFrame - 4);
+  const stageSpan = Math.max(24, stageEndFrame - stageStartFrame);
+
+  const rawStarts: number[] = [];
+  list.forEach((hl, idx) => {
+    const scIdx0 = Math.max(0, (hl.scene_index || 1) - 1);
+    const sentStartF =
+      sents[scIdx0] !== undefined
+        ? Math.max(stageStartFrame, Math.round((sents[scIdx0].start + off) * fps))
+        : stageStartFrame;
+    let startF: number | null = null;
+    if (typeof hl.start_offset_ms === 'number' && Number.isFinite(hl.start_offset_ms) && hl.start_offset_ms >= 0) {
+      startF = sentStartF + Math.round((hl.start_offset_ms / 1000) * fps);
+    } else {
+      startF = findMultiWordTriggerFrame(hl.trigger_word, words, scIdx0, off, fps);
+    }
+    if (startF === null) {
+      const slotW = Math.max(14, Math.floor((stageSpan - 8) / Math.max(1, list.length)));
+      startF = stageStartFrame + 6 + idx * slotW;
+    }
+    const prev = idx > 0 ? rawStarts[idx - 1] : stageStartFrame - 10;
+    const clamped = Math.max(stageStartFrame + 2, Math.min(stageEndFrame - 10, Math.max(prev + 10, startF)));
+    rawStarts.push(clamped);
+  });
+
+  const items: ResolvedFocusHighlightItem[] = list.map((hl, idx) => ({
+    hl,
+    startFrame: rawStarts[idx],
+    endFrame: idx + 1 < rawStarts.length ? rawStarts[idx + 1] : stageEndFrame,
+  }));
+
+  return { stageStartFrame, stageEndFrame, items };
+}
+
+/**
+ * Reusable Animated Focus Border (v5.3):
+ * Draws an animated SVG perimeter trace + luminous Brand Kit outer glow + crisp corner brackets.
+ * Compensates stroke width by `cameraScale` so borders remain razor-sharp at 1x or 3.6x zoom!
+ * Used identically on BOTH user-uploaded real captures AND illustrated WorkflowDemoPanels.
+ */
+const AnimatedBrandFocusBorder: React.FC<{
+  width: number;
+  height: number;
+  color: string;
+  localFrame: number;
+  fps: number;
+  cameraScale?: number;
+  borderStyle?: 'trace_glow' | 'pulse_frame' | 'corner_brackets';
+  radiusPx?: number;
+}> = ({
+  width,
+  height,
+  color,
+  localFrame,
+  fps,
+  cameraScale = 1,
+  borderStyle = 'trace_glow',
+  radiusPx = 18,
+}) => {
+  const safeScale = Math.max(0.5, cameraScale);
+  const drawProg = interpolate(localFrame, [0, 11], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const easeDraw = 1 - Math.pow(1 - drawProg, 3);
+  const pulse = 0.85 + 0.15 * Math.sin(localFrame / 5.5);
+  const enterPop = spring({ frame: Math.max(0, localFrame), fps, config: { damping: 14, stiffness: 180 } });
+
+  const strokeW = Math.max(1.8, 6.8 / safeScale);
+  const glowBlur = Math.max(4, 14 / safeScale);
+  const rad = Math.min(Math.max(4, radiusPx / safeScale), width / 3, height / 3);
+  const pad = strokeW * 0.6;
+  const rx = Math.max(1, width - pad * 2);
+  const ry = Math.max(1, height - pad * 2);
+  const perim = 2 * (rx + ry);
+  const cornerLen = Math.min(rx * 0.24, ry * 0.34, 24 / safeScale);
+  const cornerStroke = Math.max(2.2, 8.2 / safeScale);
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        overflow: 'visible',
+        pointerEvents: 'none',
+        filter: `drop-shadow(0 0 ${glowBlur}px ${color}B8)`,
+        opacity: clamp01(enterPop * 1.25),
+      }}
+    >
+      <rect
+        x={pad}
+        y={pad}
+        width={rx}
+        height={ry}
+        rx={rad}
+        ry={rad}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeW * 1.9}
+        opacity={0.22 * pulse * easeDraw}
+      />
+      {borderStyle !== 'corner_brackets' && (
+        <rect
+          x={pad}
+          y={pad}
+          width={rx}
+          height={ry}
+          rx={rad}
+          ry={rad}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeW}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray={borderStyle === 'pulse_frame' ? undefined : perim}
+          strokeDashoffset={borderStyle === 'pulse_frame' ? 0 : perim * (1 - easeDraw)}
+          opacity={borderStyle === 'pulse_frame' ? 0.8 + 0.2 * pulse : 1}
+        />
+      )}
+      {borderStyle === 'trace_glow' && (
+        <rect
+          x={pad}
+          y={pad}
+          width={rx}
+          height={ry}
+          rx={rad}
+          ry={rad}
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth={Math.max(0.8, strokeW * 0.26)}
+          strokeLinecap="round"
+          strokeDasharray={`${Math.max(12, perim * 0.14)} ${perim}`}
+          strokeDashoffset={perim * (1 - ((localFrame * 0.045) % 1))}
+          opacity={0.78 * easeDraw}
+        />
+      )}
+      <g
+        stroke={color}
+        strokeWidth={cornerStroke}
+        strokeLinecap="round"
+        fill="none"
+        opacity={clamp01(easeDraw * 1.15)}
+      >
+        <path d={`M ${pad} ${pad + cornerLen} L ${pad} ${pad} L ${pad + cornerLen} ${pad}`} />
+        <path d={`M ${width - pad - cornerLen} ${pad} L ${width - pad} ${pad} L ${width - pad} ${pad + cornerLen}`} />
+        <path d={`M ${pad} ${height - pad - cornerLen} L ${pad} ${height - pad} L ${pad + cornerLen} ${height - pad}`} />
+        <path
+          d={`M ${width - pad - cornerLen} ${height - pad} L ${width - pad} ${height - pad} L ${width - pad} ${height - pad - cornerLen}`}
+        />
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Single-Copy Real Screenshot Sequential Spotlight Stage (v5.3):
+ * Displays EXACTLY ONE clean copy of the user's real uploaded screenshot (ZERO duplicate background!)
+ * with smooth spring-eased camera zoom & pan to each sequentially spoken UI element
+ * sized large enough to read effortlessly on any smartphone screen.
+ */
+const RealScreenSpotlightStage: React.FC<{
+  brand: ReelBrandKitProps;
+  workflowDemo: ReelWorkflowDemoProps;
+  frame: number;
+  fps: number;
+  stageStartFrame: number;
+  stageEndFrame: number;
+  items: ResolvedFocusHighlightItem[];
+  logoPosition?: LogoPosition;
+  logoScale?: number;
+}> = ({
+  brand,
+  workflowDemo,
+  frame,
+  fps,
+  stageStartFrame,
+  stageEndFrame,
+  items,
+  logoPosition,
+  logoScale,
+}) => {
+  const realScreenUrl = workflowDemo.real_screen_data_url;
+  if (!realScreenUrl) return null;
+
+  const enterOp = interpolate(frame, [stageStartFrame - 4, stageStartFrame + 6], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const exitOp = interpolate(frame, [stageEndFrame - 6, stageEndFrame + 4], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const stageOp = clamp01(Math.min(enterOp, exitOp));
+  if (stageOp <= 0.01) return null;
+
+  const primary = brand.primary_color || '#BE0429';
+  const secondary = brand.secondary_color || '#0F172A';
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const cleanName = (brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM')
+    .replace(/\biclesia\s+ai\b/i, 'Iclesia');
+
+  const vpW = 1024;
+  const vpH = 1040;
+  const natW = workflowDemo.real_screen_size?.width || 1600;
+  const natH = workflowDemo.real_screen_size?.height || 757;
+  const natAR = Math.max(0.45, Math.min(3.5, natW / Math.max(1, natH)));
+
+  const planeW = vpW;
+  const planeH = Math.round(planeW / natAR);
+
+  let activeIdx = -1;
+  for (let i = 0; i < items.length; i++) {
+    if (frame >= items[i].startFrame) activeIdx = i;
+  }
+
+  const computePose = (hl: SceneFocusHighlight | null): { tx: number; ty: number; scale: number } => {
+    if (!hl || hl.zoom_pan === false) {
+      const baseScale = planeH < vpH * 0.62 ? Math.min(1.55, (vpH * 0.66) / Math.max(1, planeH)) : 1.0;
+      const scW = planeW * baseScale;
+      const scH = planeH * baseScale;
+      const tx = scW > vpW ? -(scW - vpW) * 0.5 : (vpW - scW) * 0.5;
+      const ty = scH > vpH ? 0 : (vpH - scH) * 0.5;
+      return { tx, ty, scale: baseScale };
+    }
+
+    const boxW = (hl.zone.w / 100) * planeW;
+    const boxH = (hl.zone.h / 100) * planeH;
+    const autoScale = Math.max(
+      1.35,
+      Math.min(3.65, Math.min((vpW * 0.78) / Math.max(30, boxW), (vpH * 0.44) / Math.max(24, boxH))),
+    );
+    const scale =
+      typeof hl.zoom_scale === 'number' && Number.isFinite(hl.zoom_scale) && hl.zoom_scale >= 1.0
+        ? Math.max(1.0, Math.min(4.0, hl.zoom_scale))
+        : autoScale;
+
+    const cx = ((hl.zone.x + hl.zone.w / 2) / 100) * planeW;
+    const cy = ((hl.zone.y + hl.zone.h / 2) / 100) * planeH;
+    const scW = planeW * scale;
+    const scH = planeH * scale;
+
+    const rawTx = vpW / 2 - cx * scale;
+    const rawTy = vpH * 0.46 - cy * scale;
+    const tx = scW > vpW ? Math.max(vpW - scW, Math.min(0, rawTx)) : (vpW - scW) / 2;
+    const ty = scH > vpH ? Math.max(vpH - scH, Math.min(0, rawTy)) : (vpH - scH) / 2;
+    return { tx, ty, scale };
+  };
+
+  const overviewPose = computePose(null);
+  let cam = overviewPose;
+  if (activeIdx >= 0) {
+    const curItem = items[activeIdx];
+    const fromPose = activeIdx === 0 ? overviewPose : computePose(items[activeIdx - 1].hl);
+    const toPose = computePose(curItem.hl);
+    const glideLocal = Math.max(0, frame - curItem.startFrame);
+    const tGlide = spring({ frame: glideLocal, fps, config: { damping: 16, mass: 0.85, stiffness: 125 } });
+    const easeT = clamp01(tGlide);
+    cam = {
+      tx: fromPose.tx + (toPose.tx - fromPose.tx) * easeT,
+      ty: fromPose.ty + (toPose.ty - fromPose.ty) * easeT,
+      scale: fromPose.scale + (toPose.scale - fromPose.scale) * easeT,
+    };
+  }
+
+  const activeItem = activeIdx >= 0 ? items[activeIdx] : null;
+  const activeBox = activeItem
+    ? {
+        x: (activeItem.hl.zone.x / 100) * planeW,
+        y: (activeItem.hl.zone.y / 100) * planeH,
+        w: (activeItem.hl.zone.w / 100) * planeW,
+        h: (activeItem.hl.zone.h / 100) * planeH,
+      }
+    : null;
+  const activeLocalF = activeItem ? Math.max(0, frame - activeItem.startFrame) : 0;
+  const dimOp = activeItem
+    ? interpolate(activeLocalF, [0, 8], [0, 0.28], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+    : 0;
+
+  return (
+    <AbsoluteFill
+      style={{
+        opacity: stageOp,
+        background: 'linear-gradient(180deg, #FAF8F8 0%, #F1F5F9 100%)',
+        zIndex: 24,
+        fontFamily: FONT,
+        overflow: 'hidden',
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          left: -180,
+          top: -120,
+          width: 580,
+          height: 580,
+          borderRadius: 999,
+          background: `radial-gradient(circle, ${orbLeft}22 0%, transparent 68%)`,
+          pointerEvents: 'none',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          right: -180,
+          bottom: 180,
+          width: 620,
+          height: 620,
+          borderRadius: 999,
+          background: `radial-gradient(circle, ${orbRight}1E 0%, transparent 68%)`,
+          pointerEvents: 'none',
+        }}
+      />
+
+      <div
+        style={{
+          position: 'absolute',
+          top: 72,
+          left: 36,
+          right: 36,
+          height: 76,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 16,
+          zIndex: 4,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            background: '#FFFFFF',
+            borderRadius: 999,
+            padding: '10px 22px',
+            border: `2px solid ${primary}28`,
+            boxShadow: '0 10px 26px rgba(15,23,42,0.10)',
+            transform: `scale(${Math.max(0.85, Math.min(1.2, logoScale || 1))})`,
+            transformOrigin: logoPosition === 'top-right' ? 'right center' : 'left center',
+          }}
+        >
+          {brand.logo_data_url ? (
+            <Img
+              src={brand.logo_data_url}
+              style={{ height: 38, maxWidth: 210, objectFit: 'contain', display: 'block' }}
+            />
+          ) : (
+            <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{cleanName}</span>
+          )}
+        </div>
+        <div
+          style={{
+            background: grad,
+            color: '#FFFFFF',
+            padding: '11px 22px',
+            borderRadius: 999,
+            fontSize: 18,
+            fontWeight: 800,
+            letterSpacing: 0.7,
+            textTransform: 'uppercase',
+            boxShadow: `0 10px 26px ${primary}44`,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {truncateWords(workflowDemo.demo_badge || `ASÍ LO RESUELVE ${cleanName.toUpperCase()}`, 28)}
+        </div>
+      </div>
+
+      <div
+        style={{
+          position: 'absolute',
+          top: 164,
+          left: 40,
+          right: 40,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+        }}
+      >
+        <div style={{ fontSize: 30, fontWeight: 800, color: '#0F172A', letterSpacing: -0.6, lineHeight: 1.12 }}>
+          {truncateWords(workflowDemo.demo_title || 'Vista real en vivo', 44)}
+        </div>
+        {activeItem && (
+          <div
+            style={{
+              background: '#FFFFFF',
+              border: `2.5px solid ${primary}`,
+              color: primary,
+              borderRadius: 999,
+              padding: '6px 18px',
+              fontSize: 18,
+              fontWeight: 800,
+              whiteSpace: 'nowrap',
+              boxShadow: `0 8px 20px ${primary}28`,
+            }}
+          >
+            ● {truncateWords(activeItem.hl.label, 20)}
+          </div>
+        )}
+      </div>
+
+      <div
+        style={{
+          position: 'absolute',
+          left: 28,
+          top: 222,
+          width: vpW,
+          height: vpH,
+          borderRadius: 30,
+          background: '#0F172A',
+          padding: 10,
+          boxShadow: '0 28px 68px rgba(15,23,42,0.24)',
+        }}
+      >
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            borderRadius: 22,
+            overflow: 'hidden',
+            background: '#F4F6FA',
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: planeW,
+              height: planeH,
+              transform: `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.scale})`,
+              transformOrigin: '0 0',
+              willChange: 'transform',
+            }}
+          >
+            <Img
+              src={realScreenUrl}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                objectFit: 'fill',
+              }}
+            />
+
+            {activeBox && dimOp > 0.01 && (
+              <svg
+                width={planeW}
+                height={planeH}
+                viewBox={`0 0 ${planeW} ${planeH}`}
+                style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+              >
+                <defs>
+                  <mask id={`spot-mask-${activeIdx}`}>
+                    <rect x={0} y={0} width={planeW} height={planeH} fill="white" />
+                    <rect
+                      x={Math.max(0, activeBox.x - 2)}
+                      y={Math.max(0, activeBox.y - 2)}
+                      width={activeBox.w + 4}
+                      height={activeBox.h + 4}
+                      rx={Math.max(4, 14 / cam.scale)}
+                      ry={Math.max(4, 14 / cam.scale)}
+                      fill="black"
+                    />
+                  </mask>
+                </defs>
+                <rect
+                  x={0}
+                  y={0}
+                  width={planeW}
+                  height={planeH}
+                  fill={`rgba(15, 23, 42, ${dimOp.toFixed(3)})`}
+                  mask={`url(#spot-mask-${activeIdx})`}
+                />
+              </svg>
+            )}
+
+            {activeItem && activeBox && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: activeBox.x,
+                  top: activeBox.y,
+                  width: activeBox.w,
+                  height: activeBox.h,
+                  pointerEvents: 'none',
+                }}
+              >
+                <AnimatedBrandFocusBorder
+                  width={activeBox.w}
+                  height={activeBox.h}
+                  color={primary}
+                  localFrame={activeLocalF}
+                  fps={fps}
+                  cameraScale={cam.scale}
+                  borderStyle={activeItem.hl.border_style || 'trace_glow'}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {items.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 36,
+            right: 36,
+            top: 1290,
+            display: 'flex',
+            gap: 12,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {items.slice(0, 4).map((it, i) => {
+            const isActive = i === activeIdx;
+            const isPast = activeIdx > i;
+            return (
+              <div
+                key={it.hl.id || i}
+                style={{
+                  flex: 1,
+                  borderRadius: 18,
+                  padding: '14px 16px',
+                  background: isActive ? primary : '#FFFFFF',
+                  color: isActive ? '#FFFFFF' : isPast ? '#0F172A' : '#475569',
+                  border: isActive ? `2.5px solid ${primary}` : isPast ? `2px solid ${primary}66` : '2px solid #E2E8F0',
+                  boxShadow: isActive ? `0 12px 28px ${primary}48` : '0 6px 16px rgba(15,23,42,0.06)',
+                  fontSize: items.length >= 4 ? 19 : 22,
+                  fontWeight: 800,
+                  textAlign: 'center',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  transform: `scale(${isActive ? 1.03 : 1})`,
+                }}
+              >
+                <span
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 999,
+                    background: isActive ? 'rgba(255,255,255,0.22)' : isPast ? `${primary}1A` : '#F1F5F9',
+                    color: isActive ? '#FFFFFF' : primary,
+                    fontSize: 15,
+                    fontWeight: 900,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {isPast ? '✓' : i + 1}
+                </span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {truncateWords(it.hl.label, 22)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
 /**
  * Universal Brief-Driven Product Solution Demo Stage (ZERO hardcoded/unapproved stats!):
  * Shows either the user's real product screenshot (real_screen_data_url) OR an animated 3-step
@@ -1426,7 +2114,24 @@ const ProductWorkflowDemoStage: React.FC<{
   durationFrames: number;
   top?: number;
   contextText?: string;
-}> = ({ brand, workflowDemo, bullets = [], localFrame, fps, durationFrames, top = 852, contextText = '' }) => {
+  frame?: number;
+  timings?: ReelCompositionProps['timings'];
+  sceneDirectives?: ReelSceneDirectiveProps[];
+  focusHighlights?: SceneFocusHighlight[];
+}> = ({
+  brand,
+  workflowDemo,
+  bullets = [],
+  localFrame,
+  fps,
+  durationFrames,
+  top = 852,
+  contextText = '',
+  frame,
+  timings,
+  sceneDirectives,
+  focusHighlights,
+}) => {
   const enter = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 120 } });
   const exit = interpolate(localFrame, [Math.max(10, durationFrames - 10), durationFrames], [1, 0], {
     extrapolateLeft: 'clamp',
@@ -1451,8 +2156,44 @@ const ProductWorkflowDemoStage: React.FC<{
   const realScreenUrl = workflowDemo?.real_screen_data_url || null;
 
   const phaseLen = Math.max(18, Math.floor(durationFrames / Math.max(1, steps.length)));
-  const activeStepIdx = Math.min(steps.length - 1, Math.floor(localFrame / phaseLen));
-  const phaseLocal = localFrame - activeStepIdx * phaseLen;
+  let activeStepIdx = Math.min(steps.length - 1, Math.floor(localFrame / phaseLen));
+  let phaseLocal = localFrame - activeStepIdx * phaseLen;
+
+  const enabledPanelHighlights = collectEnabledFocusHighlights(sceneDirectives, focusHighlights);
+  const allPanelScenesOff =
+    Array.isArray(sceneDirectives) &&
+    sceneDirectives.length > 0 &&
+    sceneDirectives.some((d) => d?.focus_highlight_mode === 'off') &&
+    enabledPanelHighlights.length === 0;
+  let activePanelBorderStyle: 'trace_glow' | 'pulse_frame' | 'corner_brackets' = 'trace_glow';
+
+  if (!realScreenUrl && timings && typeof frame === 'number' && enabledPanelHighlights.length > 0) {
+    const offS = timings.offset ?? 0.25;
+    const wordsArr = timings.words || [];
+    const sentsArr = timings.sentences || [];
+    const resolvedStarts = enabledPanelHighlights.map((hl, idx) => {
+      const sc0 = Math.max(0, (hl.scene_index || 1) - 1);
+      const sentStart = sentsArr[sc0] ? Math.round((sentsArr[sc0].start + offS) * fps) : frame - localFrame;
+      if (typeof hl.start_offset_ms === 'number' && hl.start_offset_ms >= 0) {
+        return sentStart + Math.round((hl.start_offset_ms / 1000) * fps);
+      }
+      const matched = findMultiWordTriggerFrame(hl.trigger_word, wordsArr, sc0, offS, fps);
+      return matched !== null ? matched : (frame - localFrame) + idx * phaseLen;
+    });
+    let chosen = -1;
+    for (let i = 0; i < resolvedStarts.length; i++) {
+      if (frame >= resolvedStarts[i]) chosen = i;
+    }
+    if (chosen >= 0) {
+      const targetHl = enabledPanelHighlights[chosen];
+      activeStepIdx =
+        typeof targetHl.panel_step_index === 'number'
+          ? Math.max(0, Math.min(steps.length - 1, targetHl.panel_step_index))
+          : Math.min(steps.length - 1, chosen);
+      phaseLocal = Math.max(0, frame - resolvedStarts[chosen]);
+      activePanelBorderStyle = targetHl.border_style || 'trace_glow';
+    }
+  }
   const stepPop = spring({ frame: Math.max(0, phaseLocal), fps, config: { damping: 13, stiffness: 165 } });
 
   return (
@@ -1624,11 +2365,12 @@ const ProductWorkflowDemoStage: React.FC<{
                 <div
                   key={idx}
                   style={{
+                    position: 'relative',
                     flex: 1,
                     borderRadius: 22,
                     padding: '20px 24px',
                     background: isActive ? '#F8FBFF' : '#F8FAFC',
-                    border: isActive ? `3px solid ${primary}` : '1.5px solid #E2E8F0',
+                    border: isActive && allPanelScenesOff ? `3px solid ${primary}` : isActive ? '2px solid transparent' : '1.5px solid #E2E8F0',
                     boxShadow: isActive ? `0 14px 34px ${primary}2E` : 'none',
                     transform: `translateY(${(1 - rowEnter) * 18}px) scale(${isActive ? 1 + 0.018 * stepPop : 1})`,
                     opacity: rowEnter,
@@ -1638,6 +2380,18 @@ const ProductWorkflowDemoStage: React.FC<{
                     gap: 18,
                   }}
                 >
+                  {isActive && !allPanelScenesOff && (
+                    <AnimatedBrandFocusBorder
+                      width={888}
+                      height={118}
+                      color={primary}
+                      localFrame={phaseLocal}
+                      fps={fps}
+                      cameraScale={1}
+                      borderStyle={activePanelBorderStyle}
+                      radiusPx={22}
+                    />
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 18, minWidth: 0, flex: 1 }}>
                     <div
                       style={{
@@ -1856,7 +2610,7 @@ const KaraokeCaption: React.FC<{
         bottom,
         display: 'flex',
         justifyContent: 'center',
-        zIndex: 28,
+        zIndex: 32,
         pointerEvents: 'none',
       }}
     >
@@ -1939,6 +2693,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   creativeFinish = 'sobrio',
   sceneDirectives,
   motionCues,
+  focusHighlights,
   logoPosition,
   logoScale,
   timings,
@@ -1948,6 +2703,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   const primary = brand.primary_color || '#A71929';
   const secondary = brand.secondary_color || '#24070B';
   const off = timings.offset ?? 0.25;
+  const narrTimeS = frame / fps - off;
 
   const sents = timings.sentences || [];
   const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
@@ -1958,6 +2714,26 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
     durationInFrames - Math.round(fps * 3.0),
     Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
   );
+  const hookEndFrameGlass =
+    sents.length > 1 ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps)) : Math.round(fps * 3.5);
+  const hasRealScreenGlass = Boolean(workflowDemo?.real_screen_data_url);
+  const realScreenWinGlass = hasRealScreenGlass
+    ? resolveRealScreenWindowAndTimeline({
+        timings,
+        fps,
+        hookEndFrame: hookEndFrameGlass,
+        outroStartFrame,
+        sceneDirectives,
+        focusHighlights,
+      })
+    : null;
+  const isRealScreenActiveGlass = Boolean(
+    realScreenWinGlass && frame >= realScreenWinGlass.stageStartFrame - 4 && frame <= realScreenWinGlass.stageEndFrame + 4,
+  );
+  const activeSentGlass = sents.find(
+    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeS >= s.start - 0.1 && narrTimeS <= s.end + 0.25,
+  );
+  const activeSentWordsGlass = activeSentGlass ? (timings.words || []).filter((w) => w.s === activeSentGlass.index) : [];
   const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.0);
 
   const sceneSegments = sents.length > 0
@@ -2161,17 +2937,46 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
-      {/* 4b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
-      <TimedSceneCueLayer
-        brand={brand}
-        cues={motionCues || []}
-        sceneDirectives={sceneDirectives}
-        timings={timings}
-        frame={frame}
-        fps={fps}
-        outroStartFrame={outroStartFrame}
-        creativeFinish={creativeFinish}
-      />
+      {/* 4b. Single-Copy Real Screenshot Sequential Spotlight (when user uploaded a real capture!) */}
+      {isRealScreenActiveGlass && workflowDemo && realScreenWinGlass && (
+        <RealScreenSpotlightStage
+          brand={brand}
+          workflowDemo={workflowDemo}
+          frame={frame}
+          fps={fps}
+          stageStartFrame={realScreenWinGlass.stageStartFrame}
+          stageEndFrame={realScreenWinGlass.stageEndFrame}
+          items={realScreenWinGlass.items}
+          logoPosition={logoPosition}
+          logoScale={logoScale}
+        />
+      )}
+      {isRealScreenActiveGlass && frame < outroStartFrame && activeSentWordsGlass.length > 0 && (
+        <KaraokeCaption
+          words={activeSentWordsGlass}
+          currentTimeS={narrTimeS}
+          primary={primary}
+          secondary={secondary}
+          accent={brand.accent_color}
+          brandName={brand.name}
+          keywords={keywords}
+          bottom={108}
+        />
+      )}
+
+      {/* 4c. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
+      {!isRealScreenActiveGlass && (
+        <TimedSceneCueLayer
+          brand={brand}
+          cues={motionCues || []}
+          sceneDirectives={sceneDirectives}
+          timings={timings}
+          frame={frame}
+          fps={fps}
+          outroStartFrame={outroStartFrame}
+          creativeFinish={creativeFinish}
+        />
+      )}
 
       {/* 5. Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
       {frame >= outroStartFrame - 4 && (
@@ -2203,6 +3008,9 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   photoDataUrls,
   videoClipUrls,
   sceneMedia,
+  workflowDemo,
+  sceneDirectives,
+  focusHighlights,
   logoPosition,
   logoScale,
   timings,
@@ -2213,6 +3021,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   const secondary = brand.secondary_color || '#24070B';
   const darkBgAccent = liftAccentForDarkVideo(primary);
   const off = timings.offset ?? 0.25;
+  const narrTimeSCinema = frame / fps - off;
   const sents = timings.sentences || [];
   const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
@@ -2222,6 +3031,26 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
     durationInFrames - Math.round(fps * 3.0),
     Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
   );
+  const hookEndCinema =
+    sents.length > 1 ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps)) : Math.round(fps * 3.5);
+  const hasRealScreenCinema = Boolean(workflowDemo?.real_screen_data_url);
+  const realScreenWinCinema = hasRealScreenCinema
+    ? resolveRealScreenWindowAndTimeline({
+        timings,
+        fps,
+        hookEndFrame: hookEndCinema,
+        outroStartFrame,
+        sceneDirectives,
+        focusHighlights,
+      })
+    : null;
+  const isRealScreenActiveCinema = Boolean(
+    realScreenWinCinema && frame >= realScreenWinCinema.stageStartFrame - 4 && frame <= realScreenWinCinema.stageEndFrame + 4,
+  );
+  const activeSentCinema = sents.find(
+    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeSCinema >= s.start - 0.1 && narrTimeSCinema <= s.end + 0.25,
+  );
+  const activeSentWordsCinema = activeSentCinema ? (timings.words || []).filter((w) => w.s === activeSentCinema.index) : [];
   const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.05);
 
   const sceneSegments = sents.length > 0
@@ -2372,6 +3201,32 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
+      {isRealScreenActiveCinema && workflowDemo && realScreenWinCinema && (
+        <RealScreenSpotlightStage
+          brand={brand}
+          workflowDemo={workflowDemo}
+          frame={frame}
+          fps={fps}
+          stageStartFrame={realScreenWinCinema.stageStartFrame}
+          stageEndFrame={realScreenWinCinema.stageEndFrame}
+          items={realScreenWinCinema.items}
+          logoPosition={logoPosition}
+          logoScale={logoScale}
+        />
+      )}
+      {isRealScreenActiveCinema && frame < outroStartFrame && activeSentWordsCinema.length > 0 && (
+        <KaraokeCaption
+          words={activeSentWordsCinema}
+          currentTimeS={narrTimeSCinema}
+          primary={primary}
+          secondary={secondary}
+          accent={brand.accent_color}
+          brandName={brand.name}
+          keywords={keywords}
+          bottom={108}
+        />
+      )}
+
       {/* Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
       {frame >= outroStartFrame - 4 && (
         <LuminousBrandEndCard
@@ -2413,6 +3268,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   creativeFinish = 'limpio',
   sceneDirectives,
   motionCues,
+  focusHighlights,
   logoPosition,
   logoScale,
   timings,
@@ -2472,10 +3328,24 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   const activeSentWords = activeSent ? (timings.words || []).filter((w) => w.s === activeSent.index) : [];
 
   // Universal Solution Demo Stage BEFORE close (so viewer ALWAYS sees how the product solves the problem!)
+  const hasRealScreenEd = Boolean(workflowDemo?.real_screen_data_url);
+  const realScreenWinEd = hasRealScreenEd
+    ? resolveRealScreenWindowAndTimeline({
+        timings,
+        fps,
+        hookEndFrame,
+        outroStartFrame,
+        sceneDirectives,
+        focusHighlights,
+      })
+    : null;
+  const isRealScreenActiveEd = Boolean(
+    realScreenWinEd && frame >= realScreenWinEd.stageStartFrame - 4 && frame <= realScreenWinEd.stageEndFrame + 4,
+  );
   const middleSpan = Math.max(48, outroStartFrame - hookEndFrame);
   const demoStart = hookEndFrame + Math.round(middleSpan * 0.20);
   const demoEnd = outroStartFrame - 6;
-  const isDemoActive = demoEnd > demoStart + 24 && frame >= demoStart && frame <= demoEnd + 4;
+  const isDemoActive = !hasRealScreenEd && demoEnd > demoStart + 24 && frame >= demoStart && frame <= demoEnd + 4;
   const splitEnter = interpolate(frame, [demoStart - 8, demoStart + 6], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
@@ -2484,7 +3354,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const splitProgress = demoEnd > demoStart + 24 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
+  const splitProgress = !hasRealScreenEd && demoEnd > demoStart + 24 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
   const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px -> 825px face-safe upper hero!
 
   return (
@@ -2595,8 +3465,20 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
         bottom={240}
       />
 
-      {/* 4. Brief-Driven Product Solution Demo Stage (shows HOW the brand resolves the problem before closing!) */}
-      {isDemoActive && (
+      {/* 4. Brief-Driven Product Solution Demo Stage (Single-Copy Real Screen Spotlight OR Illustrated 3-Step Panel!) */}
+      {isRealScreenActiveEd && workflowDemo && realScreenWinEd ? (
+        <RealScreenSpotlightStage
+          brand={brand}
+          workflowDemo={workflowDemo}
+          frame={frame}
+          fps={fps}
+          stageStartFrame={realScreenWinEd.stageStartFrame}
+          stageEndFrame={realScreenWinEd.stageEndFrame}
+          items={realScreenWinEd.items}
+          logoPosition={logoPosition}
+          logoScale={logoScale}
+        />
+      ) : isDemoActive ? (
         <div style={{ position: 'absolute', inset: 0, zIndex: 20, pointerEvents: 'none' }}>
           <ProductWorkflowDemoStage
             brand={brand}
@@ -2607,21 +3489,27 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
             durationFrames={demoEnd - demoStart}
             top={846}
             contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
+            frame={frame}
+            timings={timings}
+            sceneDirectives={sceneDirectives}
+            focusHighlights={focusHighlights}
           />
         </div>
-      )}
+      ) : null}
 
       {/* 4b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
-      <TimedSceneCueLayer
-        brand={brand}
-        cues={motionCues || []}
-        sceneDirectives={sceneDirectives}
-        timings={timings}
-        frame={frame}
-        fps={fps}
-        outroStartFrame={outroStartFrame}
-        creativeFinish={creativeFinish}
-      />
+      {!isRealScreenActiveEd && (
+        <TimedSceneCueLayer
+          brand={brand}
+          cues={motionCues || []}
+          sceneDirectives={sceneDirectives}
+          timings={timings}
+          frame={frame}
+          fps={fps}
+          outroStartFrame={outroStartFrame}
+          creativeFinish={creativeFinish}
+        />
+      )}
 
       {/* 5. Floating Crisp White Karaoke Pill Captions (never overlaps Demo Stage!) */}
       {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
@@ -2633,7 +3521,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
           accent={brand.accent_color}
           brandName={brand.name}
           keywords={keywords}
-          bottom={splitProgress > 0.25 ? 88 : 200}
+          bottom={isRealScreenActiveEd ? 108 : splitProgress > 0.25 ? 88 : 200}
         />
       )}
 
@@ -2685,6 +3573,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   creativeFinish = 'dinamico_comercial',
   sceneDirectives,
   motionCues,
+  focusHighlights,
   logoPosition,
   logoScale,
   timings,
@@ -2780,8 +3669,22 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   });
   const ctaPulse = 1 + Math.sin(outroLocal / 8) * 0.022;
 
-  const isTabletActive = tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4;
-  const isPillsActive = pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4;
+  const hasRealScreenExec = Boolean(workflowDemo?.real_screen_data_url);
+  const realScreenWinExec = hasRealScreenExec
+    ? resolveRealScreenWindowAndTimeline({
+        timings,
+        fps,
+        hookEndFrame,
+        outroStartFrame,
+        sceneDirectives,
+        focusHighlights,
+      })
+    : null;
+  const isRealScreenActiveExec = Boolean(
+    realScreenWinExec && frame >= realScreenWinExec.stageStartFrame - 4 && frame <= realScreenWinExec.stageEndFrame + 4,
+  );
+  const isTabletActive = !hasRealScreenExec && tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4;
+  const isPillsActive = !hasRealScreenExec && pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4;
   // Face-Safe Split-Screen Broadcast Stage: smoothly docks human video into the upper 44% window whenever 3D Tablet or Advantage Cards appear so ZERO graphics EVER cover a person's face!
   const splitEnter = interpolate(frame, [tabletStart - 8, tabletStart + 6], [0, 1], {
     extrapolateLeft: 'clamp',
@@ -2791,7 +3694,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const splitProgress = tabletEnd > tabletStart + 20 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
+  const splitProgress = !hasRealScreenExec && tabletEnd > tabletStart + 20 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
   const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px full-screen -> 825px clean upper face hero!
 
   return (
@@ -2909,8 +3812,20 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         bottom={200}
       />
 
-      {/* 4. Brief-Driven Product Solution Demo Stage — cleanly inside Face-Safe Lower Studio Deck! */}
-      {isTabletActive && (
+      {/* 4. Brief-Driven Product Solution Demo Stage — Single-Copy Real Screen Spotlight OR Illustrated 3-Step Panel! */}
+      {isRealScreenActiveExec && workflowDemo && realScreenWinExec ? (
+        <RealScreenSpotlightStage
+          brand={brand}
+          workflowDemo={workflowDemo}
+          frame={frame}
+          fps={fps}
+          stageStartFrame={realScreenWinExec.stageStartFrame}
+          stageEndFrame={realScreenWinExec.stageEndFrame}
+          items={realScreenWinExec.items}
+          logoPosition={logoPosition}
+          logoScale={logoScale}
+        />
+      ) : isTabletActive ? (
         <div style={{ position: 'absolute', inset: 0, zIndex: 20, pointerEvents: 'none' }}>
           <ProductWorkflowDemoStage
             brand={brand}
@@ -2921,9 +3836,13 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
             durationFrames={tabletEnd - tabletStart}
             top={846}
             contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
+            frame={frame}
+            timings={timings}
+            sceneDirectives={sceneDirectives}
+            focusHighlights={focusHighlights}
           />
         </div>
-      )}
+      ) : null}
 
       {/* 5. Animated Glassmorphic Benefit Pills — cleanly inside Face-Safe Lower Studio Deck! */}
       {isPillsActive && (
@@ -2938,16 +3857,18 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
       )}
 
       {/* 5b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
-      <TimedSceneCueLayer
-        brand={brand}
-        cues={motionCues || []}
-        sceneDirectives={sceneDirectives}
-        timings={timings}
-        frame={frame}
-        fps={fps}
-        outroStartFrame={outroStartFrame}
-        creativeFinish={creativeFinish}
-      />
+      {!isRealScreenActiveExec && (
+        <TimedSceneCueLayer
+          brand={brand}
+          cues={motionCues || []}
+          sceneDirectives={sceneDirectives}
+          timings={timings}
+          frame={frame}
+          fps={fps}
+          outroStartFrame={outroStartFrame}
+          creativeFinish={creativeFinish}
+        />
+      )}
 
       {/* 6. Claude Floating Crisp White Karaoke Subtitles (sits cleanly below lower deck during split scenes — ZERO overlap!) */}
       {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
@@ -2959,7 +3880,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
           accent={brand.accent_color}
           brandName={brand.name}
           keywords={keywords}
-          bottom={splitProgress > 0.25 ? 88 : 188}
+          bottom={isRealScreenActiveExec ? 108 : splitProgress > 0.25 ? 88 : 188}
         />
       )}
 

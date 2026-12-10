@@ -1740,12 +1740,25 @@ export async function renderReelJob(body: any): Promise<{
         visual_entrance: sc.visual_entrance,
         sfx: sc.sfx,
         motion_cues: sc.motion_cues,
+        focus_highlight_mode: sc.focus_highlight_mode,
+        focus_highlights: sc.focus_highlights,
       }));
   const motionCues = Array.isArray(body.motion_cues)
     ? body.motion_cues
     : Array.isArray(brief?.motion_cues)
       ? brief.motion_cues
       : [];
+  const focusHighlightsFromScenes = sceneDirectives.flatMap((d: any) =>
+    d?.focus_highlight_mode === 'off' || !Array.isArray(d?.focus_highlights) ? [] : d.focus_highlights,
+  );
+  const focusHighlights =
+    focusHighlightsFromScenes.length > 0
+      ? focusHighlightsFromScenes
+      : Array.isArray(body.focus_highlights)
+        ? body.focus_highlights
+        : Array.isArray(brief?.focus_highlights)
+          ? brief.focus_highlights
+          : [];
   const ctaSfx = body.cta_sfx || brief?.cta_sfx || null;
   const musicMixVolume =
     typeof body.music_mix_volume === 'number'
@@ -1765,6 +1778,7 @@ export async function renderReelJob(body: any): Promise<{
       scenes: rawScenes,
       scene_directives: sceneDirectives,
       motion_cues: motionCues,
+      focus_highlights: focusHighlights,
       cta_sfx: ctaSfx,
       music_mix_volume: musicMixVolume,
       continuous_voice: body.continuous_voice || null,
@@ -1831,6 +1845,53 @@ export async function renderReelJob(body: any): Promise<{
     `[render-worker] Brand logo status for "${brandKit.name || 'Arias'}": logo_url=${brandKit.logo_url || '(none)'} loaded=${Boolean(effectiveLogoDataUrl)}`,
   );
 
+  // Parse natural width x height of uploaded real screenshot so spotlight zoom/pan aligns pixel-for-pixel!
+  const parseDataUrlImageSize = (dataUrl?: string | null): { width: number; height: number } | null => {
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
+    try {
+      const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      const buf = Buffer.from(b64, 'base64');
+      // PNG IHDR
+      if (buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+        const w = buf.readUInt32BE(16);
+        const h = buf.readUInt32BE(20);
+        if (w > 20 && h > 20) return { width: w, height: h };
+      }
+      // JPEG SOF0/SOF1/SOF2
+      if (buf.length >= 12 && buf[0] === 0xff && buf[1] === 0xd8) {
+        let pos = 2;
+        while (pos + 9 < buf.length) {
+          if (buf[pos] !== 0xff) break;
+          const marker = buf[pos + 1];
+          const segLen = buf.readUInt16BE(pos + 2);
+          if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+            const h = buf.readUInt16BE(pos + 5);
+            const w = buf.readUInt16BE(pos + 7);
+            if (w > 20 && h > 20) return { width: w, height: h };
+            break;
+          }
+          if (segLen < 2) break;
+          pos += 2 + segLen;
+        }
+      }
+    } catch {
+      // Fallback to 16:9 default inside renderer
+    }
+    return null;
+  };
+  const realScreenSize = parseDataUrlImageSize(realScreenDataUrl);
+
+  // SINGLE-COPY DASHBOARD RULE: when user uploaded a real product capture (realScreenDataUrl)
+  // without explicitly pinning it to Scene 1 ('opening' / slot 1), do NOT duplicate that screenshot
+  // as the opening background photo — let Scenes 1-2 show real human video and show ONE crisp copy in the Demo Stage!
+  const openingExplicitlyUsesScreen = sceneMediaOverrides.some(
+    (m) => (m.slot === 'opening' || Number(m.slot) === 1) && m.url === rawWorkflowScreenUrl,
+  );
+  const bgExplicitPhotoForScenes =
+    realScreenDataUrl && safeExplicitPhotoUrl && safeExplicitPhotoUrl === rawWorkflowScreenUrl && !openingExplicitlyUsesScreen
+      ? null
+      : explicitUserPhotoDataUrl;
+
   const clipResult = await resolveMovingVideoClips({
     workDir,
     jobId,
@@ -1841,8 +1902,8 @@ export async function renderReelJob(body: any): Promise<{
     talentRegion,
     creativeDirection: String(body.extra_notes || brief.creative_direction || ''),
     avoidTerms,
-    explicitUserPhotoDataUrl,
-    explicitUserPhotoLabel: safeExplicitPhotoUrl ? path.basename(safeExplicitPhotoUrl) : null,
+    explicitUserPhotoDataUrl: bgExplicitPhotoForScenes,
+    explicitUserPhotoLabel: bgExplicitPhotoForScenes && safeExplicitPhotoUrl ? path.basename(safeExplicitPhotoUrl) : null,
     sceneMediaOverrides,
     listenPort: Number(body._listen_port) || PORT,
     pixabaySearchOverride: typeof body._pixabay_search_override === 'function' ? body._pixabay_search_override : undefined,
@@ -1879,6 +1940,7 @@ export async function renderReelJob(body: any): Promise<{
               }
             : null,
         real_screen_data_url: realScreenDataUrl,
+        real_screen_size: realScreenSize,
         ...(rawDemo.lot_map_semantic ? { lot_map_semantic: true } : {}),
         ...(Array.isArray(rawDemo.lot_map_items) && rawDemo.lot_map_items.length > 0
           ? { lot_map_items: rawDemo.lot_map_items.slice(0, 9) }
@@ -1916,6 +1978,7 @@ export async function renderReelJob(body: any): Promise<{
     creativeFinish,
     sceneDirectives,
     motionCues,
+    focusHighlights,
     reelStyle:
       body.reel_style === 'editorial_clean_reel' ||
       body.reel_style === 'glass_cards_reel' ||
@@ -2241,9 +2304,11 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.6.0',
+    version: '4.7.0',
     full_hd_1080x1920: true,
     creative_finishes_v52: true,
+    sequential_focus_highlight: true,
+    single_copy_real_screen_stage: true,
     word_synced_motion_cues: true,
     commercial_sfx_library: true,
     lot_map_semantic_colors: true,

@@ -86,8 +86,10 @@ import {
   type CreativeRadarItem,
   type CreativeRules,
   type CreativeWinningAngleChip,
+  type FocusHighlightMode,
   type LogoPosition,
   type ReelDurationSeconds,
+  type SceneFocusHighlight,
   type SceneMediaOverride,
   type SceneSfxDirective,
   type SceneVisualEntrance,
@@ -217,6 +219,8 @@ export default function CreativeAgent() {
       visual_cue: string;
       visual_entrance: SceneVisualEntrance;
       sfx: SceneSfxDirective;
+      focus_highlight_mode: FocusHighlightMode;
+      focus_highlights: SceneFocusHighlight[];
     }>
   >([]);
   const [ctaSfxDraft, setCtaSfxDraft] = useState<SceneSfxDirective>({
@@ -414,6 +418,14 @@ export default function CreativeAgent() {
                 volume: 0.68,
                 enabled: true,
               },
+          focus_highlight_mode: (sc.focus_highlight_mode as FocusHighlightMode) || 'auto',
+          focus_highlights: Array.isArray(sc.focus_highlights)
+            ? sc.focus_highlights
+            : Array.isArray(selectedJob?.brief_payload?.focus_highlights)
+              ? selectedJob.brief_payload.focus_highlights.filter(
+                  (fh) => Number(fh.scene_index) === (Number(sc.index) || idx + 1),
+                )
+              : [],
         })),
       );
       const rawCtaSfx = selectedJob?.brief_payload?.cta_sfx;
@@ -917,11 +929,21 @@ export default function CreativeAgent() {
             volume: sc.sfx.volume ?? 0.72,
             enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
           },
+          focus_highlight_mode: sc.focus_highlight_mode || 'auto',
+          focus_highlights:
+            sc.focus_highlight_mode === 'off'
+              ? []
+              : sc.focus_highlights.map((h, hIdx) => ({
+                  ...h,
+                  scene_index: sc.index,
+                  order: hIdx + 1,
+                  source: sc.focus_highlight_mode === 'manual' ? 'manual' : h.source || 'auto',
+                })),
         })),
       });
       setSelectedJob(res.job);
       setSceneEditMode('auto');
-      toast.success('Aplicando tus ajustes de escena, entradas y efectos al MP4 (0 cr. extra)…');
+      toast.success('Aplicando tus ajustes de escena, bordes animados y efectos al MP4 (0 cr. extra)…');
     } catch (err: any) {
       toast.error(err?.message || 'No se pudieron aplicar los ajustes de escena');
     } finally {
@@ -3966,6 +3988,396 @@ export default function CreativeAgent() {
                                           </div>
                                         )}
                                       </div>
+
+                                      {/* Reusable Sequential Animated Focus Border Controls (Auto / Manual / Off) */}
+                                      {(() => {
+                                        const focusMode = draft.focus_highlight_mode || 'auto';
+                                        const focusList = draft.focus_highlights || [];
+                                        const brandBorderHex = activeBrandKit?.primary_color || '#BE0429';
+                                        const realScreenPreview =
+                                          selectedJob?.brief_payload?.workflow_demo?.real_screen_url ||
+                                          (selectedJob?.brief_payload?.stock_photo_source === 'custom_upload'
+                                            ? selectedJob?.brief_payload?.background_image_url || null
+                                            : null);
+                                        const updateSceneFocus = (
+                                          nextMode: FocusHighlightMode,
+                                          nextList: SceneFocusHighlight[],
+                                        ) => {
+                                          setSceneDrafts((prev) =>
+                                            prev.map((row, rIdx) =>
+                                              rIdx === sIdx
+                                                ? {
+                                                    ...row,
+                                                    focus_highlight_mode: nextMode,
+                                                    focus_highlights: nextList,
+                                                  }
+                                                : row,
+                                            ),
+                                          );
+                                        };
+                                        const quickZonePresets: Array<{ label: string; zone: { x: number; y: number; w: number; h: number } }> = [
+                                          { label: 'T1', zone: { x: 13.5, y: 15.7, w: 20.0, h: 16.5 } },
+                                          { label: 'T2', zone: { x: 35.0, y: 15.7, w: 20.0, h: 16.5 } },
+                                          { label: 'T3', zone: { x: 56.2, y: 15.7, w: 20.1, h: 16.5 } },
+                                          { label: 'T4', zone: { x: 77.4, y: 15.7, w: 20.1, h: 16.5 } },
+                                          { label: 'Centro', zone: { x: 25, y: 34, w: 50, h: 30 } },
+                                        ];
+
+                                        return (
+                                          <div
+                                            data-testid={`scene-focus-controls-${sc.index}`}
+                                            className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-2 space-y-1.5"
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-1">
+                                              <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold text-[#032D60]">
+                                                <span
+                                                  className="w-2 h-2 rounded-full shrink-0"
+                                                  style={{ backgroundColor: brandBorderHex }}
+                                                />
+                                                Realce con borde animado
+                                              </span>
+                                              <div className="flex items-center gap-0.5">
+                                                {(
+                                                  [
+                                                    { id: 'auto', label: 'Automático' },
+                                                    { id: 'manual', label: 'Manual' },
+                                                    { id: 'off', label: 'Apagado' },
+                                                  ] as Array<{ id: FocusHighlightMode; label: string }>
+                                                ).map((m) => (
+                                                  <button
+                                                    key={m.id}
+                                                    type="button"
+                                                    data-testid={`btn-focus-mode-${sc.index}-${m.id}`}
+                                                    onClick={() => {
+                                                      const seedList =
+                                                        m.id === 'manual' && focusList.length === 0
+                                                          ? [
+                                                              {
+                                                                id: `fh_man_s${sc.index}_1`,
+                                                                label: 'Zona 1',
+                                                                scene_index: sc.index,
+                                                                order: 1,
+                                                                zone: { x: 35, y: 16, w: 20, h: 17 },
+                                                                trigger_word: null,
+                                                                start_offset_ms: null,
+                                                                zoom_pan: Boolean(realScreenPreview),
+                                                                border_style: 'trace_glow' as const,
+                                                                enabled: true,
+                                                                source: 'manual' as const,
+                                                              },
+                                                            ]
+                                                          : focusList;
+                                                      updateSceneFocus(m.id, m.id === 'off' ? [] : seedList);
+                                                    }}
+                                                    className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold border cursor-pointer ${
+                                                      focusMode === m.id
+                                                        ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
+                                                        : 'border-slate-200 bg-white text-slate-600'
+                                                    }`}
+                                                  >
+                                                    {m.label}
+                                                  </button>
+                                                ))}
+                                              </div>
+                                            </div>
+
+                                            {focusMode === 'auto' && (
+                                              <div className="flex flex-wrap items-center gap-1">
+                                                {focusList.length > 0 ? (
+                                                  focusList.map((fh, fhIdx) => (
+                                                    <span
+                                                      key={fh.id || fhIdx}
+                                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border text-[8.5px] font-bold text-slate-700"
+                                                      style={{ borderColor: `${brandBorderHex}66` }}
+                                                    >
+                                                      <span style={{ color: brandBorderHex }}>{fhIdx + 1}.</span>
+                                                      {fh.label}
+                                                      {fh.trigger_word ? (
+                                                        <span className="text-slate-400">«{fh.trigger_word}»</span>
+                                                      ) : null}
+                                                    </span>
+                                                  ))
+                                                ) : (
+                                                  <span className="text-[8.5px] text-slate-500">
+                                                    Automático resalta el elemento visible cuando la voz lo menciona (color del Brand Kit).
+                                                  </span>
+                                                )}
+                                              </div>
+                                            )}
+
+                                            {focusMode === 'manual' && (
+                                              <div className="space-y-2">
+                                                {realScreenPreview && focusList.length > 0 && (
+                                                  <div
+                                                    className="relative w-full rounded-md overflow-hidden border border-slate-300 bg-slate-900 cursor-crosshair select-none"
+                                                    title="Haz clic sobre la captura para centrar el último marco en esa zona"
+                                                    onClick={(e) => {
+                                                      const rect = e.currentTarget.getBoundingClientRect();
+                                                      if (!rect.width || !rect.height) return;
+                                                      const clickX = ((e.clientX - rect.left) / rect.width) * 100;
+                                                      const clickY = ((e.clientY - rect.top) / rect.height) * 100;
+                                                      const targetIdx = focusList.length - 1;
+                                                      const nextList = focusList.map((item, idx) => {
+                                                        if (idx !== targetIdx) return item;
+                                                        const nx = Math.max(0, Math.min(100 - item.zone.w, Number((clickX - item.zone.w / 2).toFixed(1))));
+                                                        const ny = Math.max(0, Math.min(100 - item.zone.h, Number((clickY - item.zone.h / 2).toFixed(1))));
+                                                        return { ...item, source: 'manual' as const, zone: { ...item.zone, x: nx, y: ny } };
+                                                      });
+                                                      updateSceneFocus('manual', nextList);
+                                                    }}
+                                                  >
+                                                    <img
+                                                      src={realScreenPreview}
+                                                      alt="Vista previa de zonas de realce"
+                                                      className="w-full h-auto block opacity-95"
+                                                    />
+                                                    {focusList.map((fh, fhIdx) => (
+                                                      <div
+                                                        key={fh.id || fhIdx}
+                                                        style={{
+                                                          position: 'absolute',
+                                                          left: `${fh.zone.x}%`,
+                                                          top: `${fh.zone.y}%`,
+                                                          width: `${fh.zone.w}%`,
+                                                          height: `${fh.zone.h}%`,
+                                                          border: `2px solid ${brandBorderHex}`,
+                                                          background: `${brandBorderHex}1A`,
+                                                          borderRadius: 4,
+                                                          pointerEvents: 'none',
+                                                        }}
+                                                      >
+                                                        <span
+                                                          style={{
+                                                            position: 'absolute',
+                                                            top: -11,
+                                                            left: 0,
+                                                            background: brandBorderHex,
+                                                            color: '#FFFFFF',
+                                                            fontSize: 8,
+                                                            fontWeight: 800,
+                                                            padding: '0 4px',
+                                                            borderRadius: 3,
+                                                            lineHeight: '11px',
+                                                          }}
+                                                        >
+                                                          {fhIdx + 1}
+                                                        </span>
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                )}
+
+                                                {focusList.map((fh, fhIdx) => (
+                                                  <div
+                                                    key={fh.id || fhIdx}
+                                                    className="rounded-md bg-white border border-slate-200 p-1.5 space-y-1.5"
+                                                  >
+                                                    <div className="flex items-center gap-1">
+                                                      <span
+                                                        className="w-4 h-4 rounded-full text-[8.5px] font-black text-white inline-flex items-center justify-center shrink-0"
+                                                        style={{ backgroundColor: brandBorderHex }}
+                                                      >
+                                                        {fhIdx + 1}
+                                                      </span>
+                                                      <input
+                                                        type="text"
+                                                        value={fh.label}
+                                                        placeholder="Etiqueta (ej. Cobrado)"
+                                                        onChange={(e) => {
+                                                          const nextList = focusList.map((it, i) =>
+                                                            i === fhIdx ? { ...it, label: e.target.value, source: 'manual' as const } : it,
+                                                          );
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-200 text-[9.5px] font-semibold text-slate-800"
+                                                      />
+                                                      <button
+                                                        type="button"
+                                                        title="Quitar realce"
+                                                        onClick={() => {
+                                                          const nextList = focusList.filter((_, i) => i !== fhIdx);
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                                      >
+                                                        <Trash2 className="w-3 h-3" />
+                                                      </button>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1">
+                                                      <input
+                                                        type="text"
+                                                        value={fh.trigger_word || ''}
+                                                        placeholder="Palabra (ej. por cobrar)"
+                                                        onChange={(e) => {
+                                                          const nextList = focusList.map((it, i) =>
+                                                            i === fhIdx
+                                                              ? { ...it, trigger_word: e.target.value || null, source: 'manual' as const }
+                                                              : it,
+                                                          );
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-200 text-[9px] text-slate-700"
+                                                      />
+                                                      <input
+                                                        type="number"
+                                                        step={100}
+                                                        min={0}
+                                                        max={15000}
+                                                        placeholder="ms"
+                                                        title="Tiempo manual opcional en ms desde inicio de escena"
+                                                        value={fh.start_offset_ms ?? ''}
+                                                        onChange={(e) => {
+                                                          const val = e.target.value === '' ? null : Number(e.target.value);
+                                                          const nextList = focusList.map((it, i) =>
+                                                            i === fhIdx ? { ...it, start_offset_ms: val, source: 'manual' as const } : it,
+                                                          );
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="w-14 shrink-0 h-6 px-1 rounded border border-slate-200 text-[9px] text-center text-slate-700"
+                                                      />
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-center gap-1">
+                                                      {quickZonePresets.map((pr) => (
+                                                        <button
+                                                          key={pr.label}
+                                                          type="button"
+                                                          onClick={() => {
+                                                            const nextList = focusList.map((it, i) =>
+                                                              i === fhIdx ? { ...it, zone: { ...pr.zone }, source: 'manual' as const } : it,
+                                                            );
+                                                            updateSceneFocus('manual', nextList);
+                                                          }}
+                                                          className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[8px] font-bold text-slate-600 cursor-pointer"
+                                                        >
+                                                          {pr.label}
+                                                        </button>
+                                                      ))}
+                                                    </div>
+
+                                                    <div className="grid grid-cols-4 gap-1">
+                                                      {(
+                                                        [
+                                                          { k: 'x', lbl: 'X%' },
+                                                          { k: 'y', lbl: 'Y%' },
+                                                          { k: 'w', lbl: 'An%' },
+                                                          { k: 'h', lbl: 'Al%' },
+                                                        ] as const
+                                                      ).map((axis) => (
+                                                        <label key={axis.k} className="block">
+                                                          <span className="block text-[8px] font-bold text-slate-400">{axis.lbl}</span>
+                                                          <input
+                                                            type="number"
+                                                            step={1}
+                                                            min={0}
+                                                            max={100}
+                                                            value={Math.round(fh.zone[axis.k])}
+                                                            onChange={(e) => {
+                                                              const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                                              const nextList = focusList.map((it, i) =>
+                                                                i === fhIdx
+                                                                  ? {
+                                                                      ...it,
+                                                                      zone: { ...it.zone, [axis.k]: v },
+                                                                      source: 'manual' as const,
+                                                                    }
+                                                                  : it,
+                                                              );
+                                                              updateSceneFocus('manual', nextList);
+                                                            }}
+                                                            className="w-full h-5 px-1 rounded border border-slate-200 text-[9px] text-center text-slate-800"
+                                                          />
+                                                        </label>
+                                                      ))}
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                                                      <label className="inline-flex items-center gap-1 text-[8.5px] font-bold text-slate-600 cursor-pointer">
+                                                        <input
+                                                          type="checkbox"
+                                                          checked={fh.zoom_pan !== false}
+                                                          onChange={(e) => {
+                                                            const nextList = focusList.map((it, i) =>
+                                                              i === fhIdx
+                                                                ? { ...it, zoom_pan: e.target.checked, source: 'manual' as const }
+                                                                : it,
+                                                            );
+                                                            updateSceneFocus('manual', nextList);
+                                                          }}
+                                                          className="accent-[#0176D3]"
+                                                        />
+                                                        Zoom y desplazamiento
+                                                      </label>
+                                                      {fh.zoom_pan !== false && (
+                                                        <div className="flex items-center gap-1">
+                                                          <input
+                                                            type="range"
+                                                            min={120}
+                                                            max={380}
+                                                            step={10}
+                                                            value={Math.round((fh.zoom_scale ?? 2.8) * 100)}
+                                                            onChange={(e) => {
+                                                              const nextList = focusList.map((it, i) =>
+                                                                i === fhIdx
+                                                                  ? {
+                                                                      ...it,
+                                                                      zoom_scale: Number(e.target.value) / 100,
+                                                                      source: 'manual' as const,
+                                                                    }
+                                                                  : it,
+                                                              );
+                                                              updateSceneFocus('manual', nextList);
+                                                            }}
+                                                            className="w-16 accent-[#0176D3] cursor-pointer"
+                                                          />
+                                                          <span className="text-[8.5px] font-bold text-[#0176D3] tabular-nums">
+                                                            {(fh.zoom_scale ?? 2.8).toFixed(1)}×
+                                                          </span>
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                ))}
+
+                                                {focusList.length < 4 && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      const nextOrd = focusList.length + 1;
+                                                      const preset = quickZonePresets[Math.min(quickZonePresets.length - 1, nextOrd)]?.zone || {
+                                                        x: 35,
+                                                        y: 16,
+                                                        w: 20,
+                                                        h: 17,
+                                                      };
+                                                      updateSceneFocus('manual', [
+                                                        ...focusList,
+                                                        {
+                                                          id: `fh_man_s${sc.index}_${nextOrd}`,
+                                                          label: `Zona ${nextOrd}`,
+                                                          scene_index: sc.index,
+                                                          order: nextOrd,
+                                                          zone: { ...preset },
+                                                          trigger_word: null,
+                                                          start_offset_ms: null,
+                                                          zoom_pan: Boolean(realScreenPreview),
+                                                          border_style: 'trace_glow',
+                                                          enabled: true,
+                                                          source: 'manual',
+                                                        },
+                                                      ]);
+                                                    }}
+                                                    className="w-full py-1 rounded border border-dashed border-[#0176D3]/50 bg-white hover:bg-[#EEF5FC] text-[9px] font-bold text-[#0176D3] cursor-pointer"
+                                                  >
+                                                    + Agregar zona de realce
+                                                  </button>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
                                     </div>
                                   ) : (
                                     <>
@@ -3975,6 +4387,20 @@ export default function CreativeAgent() {
                                       <p className="text-[11px] font-semibold text-slate-800 leading-snug">
                                         <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
                                       </p>
+                                      {Array.isArray(sc.focus_highlights) && sc.focus_highlights.length > 0 && sc.focus_highlight_mode !== 'off' && (
+                                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                          <span className="text-[8.5px] font-extrabold text-slate-500">Borde animado:</span>
+                                          {sc.focus_highlights.map((fh, fhIdx) => (
+                                            <span
+                                              key={fh.id || fhIdx}
+                                              className="px-1.5 py-0.5 rounded bg-white border text-[8.5px] font-bold text-slate-700"
+                                              style={{ borderColor: `${activeBrandKit?.primary_color || '#BE0429'}66` }}
+                                            >
+                                              {fhIdx + 1}. {fh.label}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
                                     </>
                                   )}
                                 </div>

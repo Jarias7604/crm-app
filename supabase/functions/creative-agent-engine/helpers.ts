@@ -8,6 +8,36 @@ export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
 export type VoiceDeliveryStyle = 'conversacional' | 'comercial' | 'sobria';
 export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
 export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+export type FocusHighlightMode = 'auto' | 'manual' | 'off';
+
+export interface FocusZoneRect {
+  /** Normalized percentages relative to the image / panel (0..100) */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SceneFocusHighlight {
+  id: string;
+  label: string;
+  scene_index: number;
+  order: number;
+  zone: FocusZoneRect;
+  /** Optional 0-based illustrated panel step index when applied to illustrated WorkflowDemoPanel */
+  panel_step_index?: number;
+  /** Spoken word or phrase (e.g. "cobrado", "por cobrar", "vencido", "existencia", "turno confirmado") */
+  trigger_word?: string | null;
+  /** Optional manual start offset in ms relative to scene start */
+  start_offset_ms?: number | null;
+  /** Smooth camera zoom & pan toward this zone so it is legible on mobile */
+  zoom_pan: boolean;
+  /** Optional manual camera zoom factor (1.0..4.0); auto-calculated from zone width when omitted */
+  zoom_scale?: number;
+  border_style?: 'trace_glow' | 'pulse_frame' | 'corner_brackets';
+  enabled?: boolean;
+  source?: 'auto' | 'vision' | 'manual';
+}
 export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
 export type ReelDurationSeconds = 15 | 30 | 60 | 120;
 export type TalentRegion = 'latam' | 'international';
@@ -36,7 +66,7 @@ export interface TimedMotionCue {
 }
 
 export interface SfxAuditEntry {
-  target: 'scene' | 'motion_cue' | 'cta' | 'opening' | 'transition';
+  target: 'scene' | 'motion_cue' | 'focus_highlight' | 'cta' | 'opening' | 'transition';
   scene_index?: number;
   sfx_id: CommercialSfxId;
   trigger_word?: string | null;
@@ -1636,6 +1666,8 @@ export function buildAutomaticSceneDirectives(params: {
     visual_entrance?: SceneVisualEntrance;
     sfx?: SceneSfxDirective;
     motion_cues?: TimedMotionCue[];
+    focus_highlight_mode?: FocusHighlightMode;
+    focus_highlights?: SceneFocusHighlight[];
   }>;
   creativeFinish?: CreativeFinish;
   brandName?: string;
@@ -1649,6 +1681,8 @@ export function buildAutomaticSceneDirectives(params: {
     visual_entrance: SceneVisualEntrance;
     sfx: SceneSfxDirective;
     motion_cues: TimedMotionCue[];
+    focus_highlight_mode?: FocusHighlightMode;
+    focus_highlights?: SceneFocusHighlight[];
   }>;
   motionCues: TimedMotionCue[];
   ctaSfx: SceneSfxDirective;
@@ -1809,12 +1843,23 @@ export function buildAutomaticSceneDirectives(params: {
     }
 
     allCues.push(...cues);
+    const preservedFocusMode: FocusHighlightMode | undefined =
+      sc.focus_highlight_mode === 'manual' || sc.focus_highlight_mode === 'off' || sc.focus_highlight_mode === 'auto'
+        ? sc.focus_highlight_mode
+        : undefined;
+    const preservedFocusHighlights = Array.isArray(sc.focus_highlights)
+      ? sc.focus_highlights
+          .map((h, hIdx) => sanitizeFocusHighlight(h, sceneIdx1, hIdx + 1))
+          .filter((h): h is SceneFocusHighlight => Boolean(h))
+      : undefined;
     return {
       ...sc,
       index: sceneIdx1,
       visual_entrance,
       sfx,
       motion_cues: cues,
+      ...(preservedFocusMode ? { focus_highlight_mode: preservedFocusMode } : {}),
+      ...(preservedFocusHighlights ? { focus_highlights: preservedFocusHighlights } : {}),
     };
   });
 
@@ -1834,6 +1879,287 @@ export function buildAutomaticSceneDirectives(params: {
         };
 
   return { scenes: enrichedScenes, motionCues: allCues, ctaSfx };
+}
+
+export function sanitizeFocusHighlight(
+  raw: any,
+  fallbackSceneIndex = 1,
+  fallbackOrder = 1,
+): SceneFocusHighlight | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const z = raw.zone && typeof raw.zone === 'object' ? raw.zone : raw;
+  const rx = Number(z.x);
+  const ry = Number(z.y);
+  const rw = Number(z.w);
+  const rh = Number(z.h);
+  const x = Number.isFinite(rx) ? Math.max(0, Math.min(92, Number(rx.toFixed(2)))) : 15;
+  const y = Number.isFinite(ry) ? Math.max(0, Math.min(92, Number(ry.toFixed(2)))) : 16;
+  const w = Number.isFinite(rw) ? Math.max(6, Math.min(100 - x, Number(rw.toFixed(2)))) : Math.min(28, 100 - x);
+  const h = Number.isFinite(rh) ? Math.max(6, Math.min(100 - y, Number(rh.toFixed(2)))) : Math.min(22, 100 - y);
+
+  const label = String(raw.label || raw.title || raw.trigger_word || `Zona ${fallbackOrder}`)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 38);
+  const sceneIdx = Number(raw.scene_index);
+  const orderNum = Number(raw.order);
+  const rawOffset = raw.start_offset_ms === null || raw.start_offset_ms === undefined || raw.start_offset_ms === ''
+    ? null
+    : Number(raw.start_offset_ms);
+  const rawZoom = raw.zoom_scale === null || raw.zoom_scale === undefined || raw.zoom_scale === ''
+    ? undefined
+    : Number(raw.zoom_scale);
+  const rawPanelStep =
+    raw.panel_step_index === null || raw.panel_step_index === undefined || raw.panel_step_index === ''
+      ? undefined
+      : Number(raw.panel_step_index);
+  const rawStyle = String(raw.border_style || '').trim();
+  const border_style: SceneFocusHighlight['border_style'] =
+    rawStyle === 'pulse_frame' || rawStyle === 'corner_brackets' || rawStyle === 'trace_glow'
+      ? rawStyle
+      : 'trace_glow';
+  const rawSource = String(raw.source || '').trim();
+  const source: SceneFocusHighlight['source'] =
+    rawSource === 'manual' || rawSource === 'vision' || rawSource === 'auto' ? rawSource : 'auto';
+
+  return {
+    id: String(raw.id || `fh_s${Number.isFinite(sceneIdx) && sceneIdx >= 1 ? Math.round(sceneIdx) : fallbackSceneIndex}_${fallbackOrder}`).slice(0, 48),
+    label: label || `Zona ${fallbackOrder}`,
+    scene_index: Number.isFinite(sceneIdx) && sceneIdx >= 1 ? Math.round(sceneIdx) : fallbackSceneIndex,
+    order: Number.isFinite(orderNum) && orderNum >= 1 ? Math.round(orderNum) : fallbackOrder,
+    zone: { x, y, w, h },
+    ...(Number.isFinite(rawPanelStep) && (rawPanelStep as number) >= 0
+      ? { panel_step_index: Math.min(5, Math.round(rawPanelStep as number)) }
+      : {}),
+    trigger_word:
+      typeof raw.trigger_word === 'string' && raw.trigger_word.trim()
+        ? raw.trigger_word.trim().slice(0, 48)
+        : null,
+    start_offset_ms:
+      rawOffset !== null && Number.isFinite(rawOffset)
+        ? Math.max(0, Math.min(20000, Math.round(rawOffset)))
+        : null,
+    zoom_pan: raw.zoom_pan !== false,
+    ...(rawZoom !== undefined && Number.isFinite(rawZoom)
+      ? { zoom_scale: Math.max(1.0, Math.min(4.0, Number(rawZoom.toFixed(2)))) }
+      : {}),
+    border_style,
+    enabled: raw.enabled !== false,
+    source,
+  };
+}
+
+/**
+ * Universal Sequential Animated Focus Highlight Builder (v5.3):
+ * Works identically for ANY brand/industry on BOTH user-uploaded real screenshots
+ * AND illustrated WorkflowDemoPanels:
+ *  - Respects manual user edits (`focus_highlight_mode === 'manual'` or `source === 'manual'`) 100%.
+ *  - Respects explicit opt-out (`focus_highlight_mode === 'off'`) per scene.
+ *  - In Automatic mode on a real screenshot: attaches Vision-detected UI zones (or deterministic
+ *    spoken-element fallback if Vision was unavailable) synced to exact spoken words/phrases.
+ *  - In Automatic mode on an illustrated panel: binds sequential animated borders to `workflowDemo.steps`
+ *    cards matching words/phrases mentioned in the demo scene's narration.
+ */
+export function buildAutomaticFocusHighlights(params: {
+  scenes: Array<{
+    index: number;
+    narration: string;
+    visual_cue?: string;
+    focus_highlight_mode?: FocusHighlightMode;
+    focus_highlights?: SceneFocusHighlight[];
+    [key: string]: any;
+  }>;
+  workflowDemo?: {
+    steps?: Array<{ label: string; detail?: string; status_badge?: string }>;
+    real_screen_url?: string | null;
+  } | null;
+  hasRealScreen?: boolean;
+  visionHighlights?: SceneFocusHighlight[];
+  extraNotes?: string;
+  brandName?: string;
+}): {
+  scenes: Array<any>;
+  focusHighlights: SceneFocusHighlight[];
+} {
+  const scenes = Array.isArray(params.scenes) ? params.scenes : [];
+  const total = scenes.length;
+  const hasRealScreen = Boolean(params.hasRealScreen || params.workflowDemo?.real_screen_url);
+  const normAscii = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  const visionByScene = new Map<number, SceneFocusHighlight[]>();
+  for (const vh of params.visionHighlights || []) {
+    const clean = sanitizeFocusHighlight({ ...vh, source: 'vision' }, vh.scene_index || 1, vh.order || 1);
+    if (!clean || clean.enabled === false) continue;
+    const list = visionByScene.get(clean.scene_index) || [];
+    list.push(clean);
+    visionByScene.set(clean.scene_index, list);
+  }
+
+  // Pick the primary demo/showcase scene index (first middle scene mentioning product UI/elements, else middle scene)
+  const detectDemoSceneIdx1 = (): number => {
+    if (total <= 1) return 1;
+    const uiRx = /\b(cobrad|por cobrar|vencid|cartera|tablero|dashboard|pantalla|captura|existencia|inventario|stock|factur|dte|turno|confirmad|voluntari|lotes?|mapa|panel|boton|reporte)\b/;
+    for (let i = 1; i < total - 1; i++) {
+      if (uiRx.test(normAscii(`${scenes[i]?.narration || ''} ${scenes[i]?.visual_cue || ''}`))) {
+        return scenes[i].index || i + 1;
+      }
+    }
+    return scenes[Math.min(Math.max(1, Math.floor(total / 2)), total - 2)]?.index || Math.min(2, total);
+  };
+  const primaryDemoSceneIdx1 = detectDemoSceneIdx1();
+
+  // Universal spoken-element detector for deterministic fallback on real screenshots
+  const detectSpokenElementsInOrder = (narration: string): Array<{ label: string; trigger: string; slotHint?: number }> => {
+    const n = normAscii(narration);
+    const catalog: Array<{ rx: RegExp; label: string; trigger: string; slotHint?: number }> = [
+      { rx: /\bcartera(?:\s+total)?\b/, label: 'Cartera total', trigger: 'cartera', slotHint: 0 },
+      { rx: /\bcobrado\b/, label: 'Cobrado', trigger: 'cobrado', slotHint: 1 },
+      { rx: /\bpor\s+cobrar\b/, label: 'Por cobrar', trigger: 'por cobrar', slotHint: 2 },
+      { rx: /\bvencid[oa]s?\b/, label: 'Vencido', trigger: 'vencido', slotHint: 3 },
+      { rx: /\bpendientes?\b/, label: 'Pendiente', trigger: 'pendiente', slotHint: 2 },
+      { rx: /\bexistencias?\b|\bstock\b|\binventario\b/, label: 'Existencia', trigger: 'existencia', slotHint: 1 },
+      { rx: /\b(?:emitir|factura(?:cion)?|dte)\b/, label: 'Facturación DTE', trigger: 'dte', slotHint: 3 },
+      { rx: /\bturnos?\s+confirmad[oa]s?\b|\bconfirmad[oa]s?\b/, label: 'Turno confirmado', trigger: 'confirmado', slotHint: 1 },
+      { rx: /\bturnos?\b|\bvoluntarios?\b/, label: 'Turnos del equipo', trigger: 'turnos', slotHint: 0 },
+      { rx: /\bventas?\b/, label: 'Ventas', trigger: 'ventas', slotHint: 1 },
+      { rx: /\badministracion\b/, label: 'Administración', trigger: 'administracion', slotHint: 2 },
+    ];
+    const found: Array<{ pos: number; label: string; trigger: string; slotHint?: number }> = [];
+    const seen = new Set<string>();
+    for (const item of catalog) {
+      const m = item.rx.exec(n);
+      if (m && typeof m.index === 'number' && !seen.has(item.label)) {
+        // Avoid double-matching "cobrado" inside "por cobrar" or overlapping "pendiente" if "por cobrar" already matched
+        if (item.label === 'Pendiente' && /\bpor\s+cobrar\b/.test(n)) continue;
+        seen.add(item.label);
+        found.push({ pos: m.index, label: item.label, trigger: m[0], slotHint: item.slotHint });
+      }
+    }
+    found.sort((a, b) => a.pos - b.pos);
+    return found.slice(0, 4).map(({ label, trigger, slotHint }) => ({ label, trigger, slotHint }));
+  };
+
+  // Standard 4-KPI top row geometry (used ONLY as deterministic fallback when Vision did not run)
+  const defaultTopKpiSlots: FocusZoneRect[] = [
+    { x: 13.5, y: 15.7, w: 20.0, h: 16.5 },
+    { x: 35.0, y: 15.7, w: 20.0, h: 16.5 },
+    { x: 56.2, y: 15.7, w: 20.1, h: 16.5 },
+    { x: 77.4, y: 15.7, w: 20.1, h: 16.5 },
+  ];
+
+  const allHighlights: SceneFocusHighlight[] = [];
+  const enrichedScenes = scenes.map((sc, idx) => {
+    const sceneIdx1 = Number(sc.index) || idx + 1;
+    const isLast = idx === total - 1 && total > 1;
+    const mode: FocusHighlightMode =
+      sc.focus_highlight_mode === 'off' || sc.focus_highlight_mode === 'manual' || sc.focus_highlight_mode === 'auto'
+        ? sc.focus_highlight_mode
+        : 'auto';
+
+    if (mode === 'off') {
+      return { ...sc, index: sceneIdx1, focus_highlight_mode: 'off' as FocusHighlightMode, focus_highlights: [] };
+    }
+
+    const existingCleaned = Array.isArray(sc.focus_highlights)
+      ? sc.focus_highlights
+          .map((h, hIdx) => sanitizeFocusHighlight(h, sceneIdx1, hIdx + 1))
+          .filter((h): h is SceneFocusHighlight => Boolean(h))
+      : [];
+
+    // Preserve explicit manual user highlights verbatim
+    if (mode === 'manual' || existingCleaned.some((h) => h.source === 'manual')) {
+      const enabledList = existingCleaned.filter((h) => h.enabled !== false);
+      allHighlights.push(...enabledList);
+      return {
+        ...sc,
+        index: sceneIdx1,
+        focus_highlight_mode: mode,
+        focus_highlights: existingCleaned,
+      };
+    }
+
+    // Automatic mode — 1) Use Vision-detected real screenshot zones for this scene if available
+    const visionList = visionByScene.get(sceneIdx1);
+    if (hasRealScreen && visionList && visionList.length > 0) {
+      const sorted = [...visionList].sort((a, b) => a.order - b.order);
+      allHighlights.push(...sorted);
+      return { ...sc, index: sceneIdx1, focus_highlight_mode: 'auto' as FocusHighlightMode, focus_highlights: sorted };
+    }
+
+    // Automatic mode — 2) Preserve existing auto/vision highlights if already populated
+    if (existingCleaned.length > 0) {
+      allHighlights.push(...existingCleaned.filter((h) => h.enabled !== false));
+      return { ...sc, index: sceneIdx1, focus_highlight_mode: 'auto' as FocusHighlightMode, focus_highlights: existingCleaned };
+    }
+
+    // Automatic mode — 3) Deterministic generation on the primary showcase scene (or any body scene mentioning UI targets)
+    if (isLast) {
+      return { ...sc, index: sceneIdx1, focus_highlight_mode: 'auto' as FocusHighlightMode, focus_highlights: [] };
+    }
+
+    if (hasRealScreen && sceneIdx1 === primaryDemoSceneIdx1) {
+      const spoken = detectSpokenElementsInOrder(`${sc.narration || ''} ${params.extraNotes ? '' : ''}`);
+      const targets =
+        spoken.length > 0
+          ? spoken
+          : [{ label: 'Indicador principal', trigger: '', slotHint: 1 }];
+      const generated: SceneFocusHighlight[] = targets.map((t, tIdx) => {
+        const slotIdx = typeof t.slotHint === 'number' ? Math.max(0, Math.min(3, t.slotHint)) : Math.min(3, tIdx);
+        return {
+          id: `fh_auto_s${sceneIdx1}_${tIdx + 1}`,
+          label: t.label,
+          scene_index: sceneIdx1,
+          order: tIdx + 1,
+          zone: { ...defaultTopKpiSlots[slotIdx] },
+          trigger_word: t.trigger || null,
+          start_offset_ms: null,
+          zoom_pan: true,
+          border_style: 'trace_glow',
+          enabled: true,
+          source: 'auto',
+        };
+      });
+      allHighlights.push(...generated);
+      return { ...sc, index: sceneIdx1, focus_highlight_mode: 'auto' as FocusHighlightMode, focus_highlights: generated };
+    }
+
+    // Automatic mode — 4) Illustrated WorkflowDemoPanel: bind sequential animated borders to panel step cards
+    if (!hasRealScreen && sceneIdx1 === primaryDemoSceneIdx1) {
+      const steps = Array.isArray(params.workflowDemo?.steps) ? params.workflowDemo!.steps.slice(0, 3) : [];
+      const narrNorm = normAscii(sc.narration || '');
+      const generated: SceneFocusHighlight[] = steps.map((st, sIdx) => {
+        // Pick the most informative word (>3 chars) from the step label that appears in the narration
+        const stepWords = normAscii(`${st.label || ''} ${st.status_badge || ''}`)
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length >= 4 && !['para', 'como', 'todo', 'este', 'esta', 'paso', 'listo'].includes(w));
+        const matchedWord = stepWords.find((w) => narrNorm.includes(w.slice(0, Math.min(w.length, 6)))) || stepWords[0] || null;
+        return {
+          id: `fh_panel_s${sceneIdx1}_${sIdx + 1}`,
+          label: String(st.label || `Paso ${sIdx + 1}`).slice(0, 34),
+          scene_index: sceneIdx1,
+          order: sIdx + 1,
+          panel_step_index: sIdx,
+          zone: { x: 4, y: 24 + sIdx * 24, w: 92, h: 21 },
+          trigger_word: matchedWord,
+          start_offset_ms: null,
+          zoom_pan: false,
+          border_style: 'trace_glow',
+          enabled: true,
+          source: 'auto',
+        };
+      });
+      allHighlights.push(...generated);
+      return { ...sc, index: sceneIdx1, focus_highlight_mode: 'auto' as FocusHighlightMode, focus_highlights: generated };
+    }
+
+    return { ...sc, index: sceneIdx1, focus_highlight_mode: 'auto' as FocusHighlightMode, focus_highlights: [] };
+  });
+
+  return { scenes: enrichedScenes, focusHighlights: allHighlights };
 }
 
 export function inferSceneSearchQueryFromText(params: {

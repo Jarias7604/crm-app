@@ -436,20 +436,36 @@ def load_commercial_sfx_wav(sfx_id: str, target_sr: int = 48000):
 
 
 def resolve_word_trigger_time(timings: dict, scene_idx_0: int, trigger_word: str, off: float, offset_ms: float = 0.0) -> float:
-    """Resolve exact millisecond timestamp of a spoken trigger word inside a scene (or scene start fallback)."""
+    """Resolve exact millisecond timestamp of a spoken trigger word or multi-word phrase (e.g. 'por cobrar', 'turno confirmado')."""
     words = timings.get("words") or []
     sents = timings.get("sentences") or []
-    tw_norm = norm(trigger_word or "")
+    raw_phrase = str(trigger_word or "").strip()
+    phrase_tokens = [norm(tok) for tok in re.split(r"\s+", raw_phrase) if norm(tok)]
+    tw_norm = norm(raw_phrase)
     scene_words = [w for w in words if int(w.get("s", -1)) == int(scene_idx_0)]
 
-    if tw_norm and scene_words:
-        # 1) Exact normalized match inside this scene
+    if phrase_tokens and scene_words:
+        # 0) Multi-word consecutive phrase match (e.g. "por cobrar", "turno confirmado", "emitir dte")
+        if len(phrase_tokens) >= 2:
+            m_len = len(phrase_tokens)
+            for i in range(0, len(scene_words) - m_len + 1):
+                ok = True
+                for j in range(m_len):
+                    wn = norm(scene_words[i + j].get("text") or "")
+                    pt = phrase_tokens[j]
+                    if wn != pt and not (len(pt) >= 4 and wn.startswith(pt[: min(len(pt), 6)])):
+                        ok = False
+                        break
+                if ok:
+                    return max(0.02, float(scene_words[i]["start"]) + off + (offset_ms / 1000.0))
+        # 1) Exact normalized single-word match inside this scene
         for w in scene_words:
             wn = norm(w.get("text") or "")
-            if wn == tw_norm:
+            if wn == tw_norm or (len(phrase_tokens) == 1 and wn == phrase_tokens[0]):
                 return max(0.02, float(w["start"]) + off + (offset_ms / 1000.0))
         # 2) Stem/prefix match (e.g. "lotes" <-> "lote", "administracion" <-> "administrativo")
-        stem = tw_norm[: min(len(tw_norm), 6)] if len(tw_norm) >= 5 else tw_norm
+        key_tok = phrase_tokens[-1] if phrase_tokens else tw_norm
+        stem = key_tok[: min(len(key_tok), 6)] if len(key_tok) >= 5 else key_tok
         for w in scene_words:
             wn = norm(w.get("text") or "")
             if len(stem) >= 4 and (wn.startswith(stem) or stem.startswith(wn[:5])):
@@ -470,6 +486,7 @@ def make_sfx(
     keywords: list[str],
     scene_directives: list[dict] | None = None,
     motion_cues: list[dict] | None = None,
+    focus_highlights: list[dict] | None = None,
     cta_sfx: dict | None = None,
     creative_finish: str = "dinamico_comercial",
 ) -> list[dict]:
@@ -643,6 +660,40 @@ def make_sfx(
                     "resolved_s": round(t_c, 3),
                     "volume": 0.62,
                     "source": "auto",
+                })
+
+        # Subtle synchronized UI click SFX as sequential focus borders trace across cards/elements
+        fh_all = list(focus_highlights or [])
+        for fh_idx, fh in enumerate(fh_all):
+            if not isinstance(fh, dict) or fh.get("enabled") is False:
+                continue
+            sc_i = max(0, int(fh.get("scene_index") or 1) - 1)
+            d = directives[sc_i] if sc_i < len(directives) and isinstance(directives[sc_i], dict) else {}
+            if str(d.get("focus_highlight_mode") or "").lower() == "off":
+                continue
+            sfx_cfg = d.get("sfx") if isinstance(d.get("sfx"), dict) else None
+            if isinstance(sfx_cfg, dict) and (sfx_cfg.get("enabled") is False or str(sfx_cfg.get("sfx_id") or "").lower() == "none"):
+                continue
+            manual_ms = fh.get("start_offset_ms")
+            tw = str(fh.get("trigger_word") or "").strip()
+            if isinstance(manual_ms, (int, float)) and manual_ms >= 0:
+                base_s = float(sents[sc_i]["start"]) + off if 0 <= sc_i < len(sents) else off
+                t_f = max(0.02, base_s + float(manual_ms) / 1000.0)
+            else:
+                t_f = resolve_word_trigger_time(timings, sc_i, tw, off, 0.0)
+            # Avoid colliding within 0.20s of an already-placed SFX in the same scene
+            if any(k_sc == sc_i and abs(k_t - round(t_f, 1)) <= 0.21 for (k_sc, k_t) in placed_keys):
+                continue
+            placed_keys.add((sc_i, round(t_f, 1)))
+            if mix_wav_clip("click", t_f, volume=0.52, pan_bias=0.45 if fh_idx % 2 == 0 else 0.55):
+                sfx_audit.append({
+                    "target": "focus_highlight",
+                    "scene_index": sc_i + 1,
+                    "sfx_id": "click",
+                    "trigger_word": tw or None,
+                    "resolved_s": round(t_f, 3),
+                    "volume": 0.52,
+                    "source": "user_override" if fh.get("source") == "manual" else "auto",
                 })
 
         # Subtle luminous End Card iris shimmer right as the closing finale opens (when not Sobrio & CTA audio active)
@@ -971,6 +1022,7 @@ async def main():
     # Commercial SFX Engine v5.2: word-synced motion cues + per-scene overrides + exact CTA sync!
     scene_directives = cfg.get("scene_directives") if isinstance(cfg.get("scene_directives"), list) else scenes
     motion_cues = cfg.get("motion_cues") if isinstance(cfg.get("motion_cues"), list) else []
+    focus_highlights = cfg.get("focus_highlights") if isinstance(cfg.get("focus_highlights"), list) else []
     cta_sfx_cfg = cfg.get("cta_sfx") if isinstance(cfg.get("cta_sfx"), dict) else None
     creative_finish = str(cfg.get("creative_finish") or "dinamico_comercial").strip().lower()
 
@@ -983,6 +1035,7 @@ async def main():
         keywords,
         scene_directives=scene_directives,
         motion_cues=motion_cues,
+        focus_highlights=focus_highlights,
         cta_sfx=cta_sfx_cfg,
         creative_finish=creative_finish,
     )

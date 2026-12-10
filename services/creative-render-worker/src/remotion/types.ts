@@ -38,6 +38,30 @@ export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-lef
 export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
 export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
 export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+export type FocusHighlightMode = 'auto' | 'manual' | 'off';
+
+export interface FocusZoneRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SceneFocusHighlight {
+  id: string;
+  label: string;
+  scene_index: number;
+  order: number;
+  zone: FocusZoneRect;
+  panel_step_index?: number;
+  trigger_word?: string | null;
+  start_offset_ms?: number | null;
+  zoom_pan: boolean;
+  zoom_scale?: number;
+  border_style?: 'trace_glow' | 'pulse_frame' | 'corner_brackets';
+  enabled?: boolean;
+  source?: 'auto' | 'vision' | 'manual';
+}
 
 export interface SceneSfxDirective {
   sfx_id: CommercialSfxId;
@@ -66,6 +90,8 @@ export interface ReelSceneDirectiveProps {
   visual_entrance?: SceneVisualEntrance;
   sfx?: SceneSfxDirective;
   motion_cues?: TimedMotionCue[];
+  focus_highlight_mode?: FocusHighlightMode;
+  focus_highlights?: SceneFocusHighlight[];
 }
 
 export interface ReelWorkflowDemoStepProps {
@@ -88,6 +114,7 @@ export interface ReelWorkflowDemoProps {
   steps: ReelWorkflowDemoStepProps[];
   approved_stat?: { label: string; value: string } | null;
   real_screen_data_url?: string | null;
+  real_screen_size?: { width: number; height: number } | null;
   lot_map_semantic?: boolean;
   lot_map_items?: LotMapItemProps[];
 }
@@ -108,6 +135,7 @@ export interface ReelCompositionProps {
   creativeFinish?: CreativeFinish;
   sceneDirectives?: ReelSceneDirectiveProps[];
   motionCues?: TimedMotionCue[];
+  focusHighlights?: SceneFocusHighlight[];
   reelStyle?:
     | 'editorial_clean_reel'
     | 'executive_focus_reel'

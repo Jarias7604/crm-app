@@ -2200,3 +2200,126 @@ test('40. Creative Agent v5.2 Assets, Audio Engine, Flyers Full CTA & Studio Per
   assert.equal(modalSrc.includes('<select'), false, 'BrandKitModal.tsx MUST NEVER contain native <select>');
   assert.equal(modalSrc.includes('SIPLE'), true, 'BrandKitModal should include SIPLE preset');
 });
+
+test('41. v5.3 Reusable Sequential Focus Highlights: Auto (real screen & illustrated panels), Manual overrides & Off mode across SIPLE, Arias ERP & Iclesia', async () => {
+  const helpers = await helpersPromise;
+  // 1) Real SIPLE dashboard capture in Auto mode -> Cobrado -> Por cobrar -> Vencido in exact spoken order with zoom_pan
+  const sipleReal = helpers.buildAutomaticFocusHighlights({
+    scenes: [
+      { index: 1, narration: '¿Cuánto cobró y cuánto sigue pendiente al cierre del mes?' },
+      { index: 2, narration: 'Sin un control claro, usted puede perder dinero.' },
+      { index: 3, narration: 'Con SIPLE, revise cobrado, por cobrar y vencido.' },
+      { index: 4, narration: 'Ordene hoy su cobranza.' },
+      { index: 5, narration: 'Escríbenos LOTES.' },
+    ],
+    workflowDemo: { real_screen_url: 'https://example.com/siple_demo.png', steps: [] },
+    hasRealScreen: true,
+    brandName: 'SIPLE',
+  });
+  assert.equal(sipleReal.focusHighlights.length, 3, 'SIPLE real screen must detect 3 sequential cards');
+  assert.deepEqual(
+    sipleReal.focusHighlights.map((h) => h.label),
+    ['Cobrado', 'Por cobrar', 'Vencido'],
+    'Cards must follow exact spoken order: Cobrado -> Por cobrar -> Vencido',
+  );
+  assert.equal(sipleReal.focusHighlights[1].trigger_word, 'por cobrar', 'Multi-word phrase "por cobrar" must be preserved');
+  assert.equal(sipleReal.focusHighlights.every((h) => h.zoom_pan === true), true, 'Real capture highlights must default to zoom_pan=true');
+
+  // 2) Illustrated panels for ARIAS ERP & Iclesia -> bind panel_step_index sequentially
+  const erpPanel = helpers.buildAutomaticFocusHighlights({
+    scenes: [
+      { index: 1, narration: '¿Vendió un producto que ya no tenía?' },
+      { index: 2, narration: 'Con ARIAS ERP consulte existencia real y emita su factura DTE.' },
+      { index: 3, narration: 'Solicite su demostración.' },
+    ],
+    workflowDemo: {
+      real_screen_url: null,
+      steps: [
+        { label: 'Consultar existencia real', detail: 'Stock por bodega', status_badge: 'Disponible' },
+        { label: 'Emitir factura DTE', detail: 'Validada en Hacienda', status_badge: 'Emitida' },
+      ],
+    },
+    hasRealScreen: false,
+    brandName: 'ARIAS ERP',
+  });
+  assert.equal(erpPanel.focusHighlights.length, 2, 'Illustrated ERP panel should highlight its 2 workflow steps');
+  assert.equal(erpPanel.focusHighlights[0].panel_step_index, 0);
+  assert.equal(erpPanel.focusHighlights[1].panel_step_index, 1);
+
+  const iclesiaPanel = helpers.buildAutomaticFocusHighlights({
+    scenes: [
+      { index: 1, narration: '¿Quién puede servir mañana?' },
+      { index: 2, narration: 'Con Iclesia cada voluntario tiene su turno confirmado antes del domingo.' },
+      { index: 3, narration: 'Escríbanos EQUIPO para una demo.' },
+    ],
+    workflowDemo: {
+      real_screen_url: null,
+      steps: [
+        { label: 'Asignar turnos del domingo', detail: 'Por ministerio', status_badge: 'Asignado' },
+        { label: 'Turno confirmado', detail: 'Desde el celular', status_badge: 'Confirmado' },
+      ],
+    },
+    hasRealScreen: false,
+    brandName: 'iClesia AI',
+  });
+  assert.equal(iclesiaPanel.focusHighlights.length, 2, 'Iclesia illustrated panel must attach sequential animated borders');
+
+  // 3) Manual overrides (zone, start_offset_ms, zoom_pan=false) & explicit Off mode are strictly respected
+  const manualAndOff = helpers.buildAutomaticFocusHighlights({
+    scenes: [
+      { index: 1, narration: 'Apertura', focus_highlight_mode: 'off' },
+      {
+        index: 2,
+        narration: 'Revisar factura DTE',
+        focus_highlight_mode: 'manual',
+        focus_highlights: [
+          {
+            id: 'man_1',
+            label: 'Botón Facturar',
+            scene_index: 2,
+            order: 1,
+            zone: { x: 72, y: 12, w: 22, h: 10 },
+            trigger_word: null,
+            start_offset_ms: 900,
+            zoom_pan: false,
+            source: 'manual',
+          },
+        ],
+      },
+      { index: 3, narration: 'Cierre' },
+    ],
+    hasRealScreen: true,
+    brandName: 'ARIAS ERP',
+  });
+  assert.equal(manualAndOff.scenes[0].focus_highlights.length, 0, 'Off mode must produce zero highlights');
+  assert.equal(manualAndOff.focusHighlights.length, 1);
+  assert.equal(manualAndOff.focusHighlights[0].label, 'Botón Facturar');
+  assert.equal(manualAndOff.focusHighlights[0].start_offset_ms, 900);
+  assert.equal(manualAndOff.focusHighlights[0].zoom_pan, false);
+  assert.deepEqual(manualAndOff.focusHighlights[0].zone, { x: 72, y: 12, w: 22, h: 10 });
+});
+
+test('42. v5.3 Single-Copy Real Screen Stage, Animated Brand Border, Multi-word Audio Sync & Per-Scene UI wiring', () => {
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('AnimatedBrandFocusBorder'), true, 'CreativeReel must define reusable AnimatedBrandFocusBorder');
+  assert.equal(reelSrc.includes('RealScreenSpotlightStage'), true, 'CreativeReel must define single-copy RealScreenSpotlightStage');
+  assert.equal(reelSrc.includes('findMultiWordTriggerFrame'), true, 'CreativeReel must support multi-word triggers like "por cobrar"');
+
+  const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(serverSrc.includes('real_screen_size'), true, 'server.ts must pass natural image dimensions for pixel-exact framing');
+  assert.equal(serverSrc.includes('bgExplicitPhotoForScenes'), true, 'server.ts must prevent duplicate dashboard copy in background');
+  assert.equal(serverSrc.includes('sequential_focus_highlight: true'), true, 'worker /health must advertise sequential_focus_highlight');
+
+  const audioPy = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
+  assert.equal(audioPy.includes('phrase_tokens'), true, 'build_audio.py must support multi-word phrase matching');
+  assert.equal(audioPy.includes('"target": "focus_highlight"'), true, 'build_audio.py must sync and audit focus_highlight SFX');
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes('detectScreenFocusHighlightsWithVision'), true, 'Edge function must auto-locate UI elements on uploaded screenshots');
+  assert.equal(engineSrc.includes('buildAutomaticFocusHighlights'), true, 'Edge function must build and preserve sequential focus highlights');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('Realce con borde animado'), true, 'Per-scene editor must expose animated border controls');
+  assert.equal(uiSrc.includes('Zoom y desplazamiento'), true, 'Manual focus editor must expose zoom & pan control');
+  assert.equal(uiSrc.includes('scene-focus-controls-'), true, 'Per-scene editor must render focus controls inside existing scene cards');
+});
