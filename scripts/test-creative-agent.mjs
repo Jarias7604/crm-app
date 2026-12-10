@@ -1751,6 +1751,27 @@ test('36. Auto Real Church-Only Strict Filter · rejects conferences, podcasts &
   assert.equal(payrollHit.accepted, false, 'Payroll office worker MUST be rejected for church');
   assert.match(String(payrollHit.rejectReason), /off_topic_corporate_for_church/);
 
+  const marathonHit = evaluatePixabayMediaRelevance({
+    tags: 'runner, running, road-race, jogging, athlete, group, sport, race, fitness, exercise, community',
+    query: 'church volunteers planning schedules',
+    industry: 'church',
+  });
+  assert.equal(marathonHit.accepted, false, 'Marathon runners tagged community MUST be rejected for church');
+
+  const fitnessBallHit = evaluatePixabayMediaRelevance({
+    tags: 'exercise, fitness, group, woman, workout, stretching, exercise-ball, park, gymnastics, community, sportswear',
+    query: 'church volunteer team meeting',
+    industry: 'church',
+  });
+  assert.equal(fitnessBallHit.accepted, false, 'Park fitness stretching tagged community MUST be rejected for church');
+
+  const fountainHit = evaluatePixabayMediaRelevance({
+    tags: 'fountain, buildings, church, trees, funchal, madeira, portugal, city, daylight, urban, water',
+    query: 'smiling church volunteers working together',
+    industry: 'church',
+  });
+  assert.equal(fountainHit.accepted, false, 'Tourist fountain skyline MUST be rejected for church');
+
   // 2. Generic people clip without church/ministry/volunteer/community anchor MUST be rejected for church
   const genericPeople = evaluatePixabayMediaRelevance({
     tags: 'people, group, walking, talking, modern, city',

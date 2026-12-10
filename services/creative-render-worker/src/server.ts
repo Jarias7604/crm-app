@@ -461,13 +461,16 @@ const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
   /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
 
 const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
-  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job)\b/i;
+  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
 
 const OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX =
   /\b(city[\s-]?street|traffic|sidewalk|pedestrian|sunglasses|man[\s-]?bun|shopping|beach|driving|nightclub|party|bar|alcohol)\b/i;
 
 const CHURCH_MINISTRY_ANCHOR_RX =
-  /\b(church|christian|worship|bible|pray|prayer|chapel|pastor|preacher|ministry|congregation|volunteer|volunteers|charity|fellowship|community|family|families|sunday|faith|choir|gospel|helping|churchgoers)\b/i;
+  /\b(church|christian|worship|bible|pray|prayer|chapel|pastor|preacher|ministry|congregation|volunteer|volunteers|charity|fellowship|sunday|faith|choir|gospel|churchgoers)\b/i;
+
+const CHURCH_HUMAN_PRESENCE_RX =
+  /\b(people|person|man|woman|family|families|group|hands|smiling|children|kids|friends|team|congregation|volunteer|volunteers|pastor|worship|choir)\b/i;
 
 export interface SceneMediaOverride {
   slot: 'cover' | 'opening' | 'development' | 'closing' | number;
@@ -542,7 +545,7 @@ export function evaluatePixabayVideoHit(params: {
       if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 56)})` };
       }
-    } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm)) {
+    } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm) || !CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
       return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 56)})` };
     }
   }
@@ -605,10 +608,10 @@ function buildSceneFallbackQueries(primaryQuery: string, industry: string, narra
     fallbacks.push('man looking at smartphone evening', 'person checking phone night');
   }
   if (industry === 'church' && /\b(volunteer|team|meeting|voluntari|equipo|coordin|reunion|domingo)\b/.test(`${qL} ${nL}`)) {
-    fallbacks.push('volunteer team meeting smiling', 'community group planning together');
+    fallbacks.push('church volunteer team helping', 'church fellowship smiling people');
   }
   if (industry === 'church') {
-    fallbacks.push('church community welcoming people', 'happy family community smiling');
+    fallbacks.push('church worship people smiling', 'christian family prayer church');
   } else if (industry === 'accounting') {
     fallbacks.push('business executive laptop office', 'business team meeting smiling');
   } else if (industry === 'warehouse') {
