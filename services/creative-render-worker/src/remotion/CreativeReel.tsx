@@ -31,7 +31,13 @@ function truncateWords(text: string, maxLen: number): string {
   if (clean.length <= maxLen) return clean;
   const slice = clean.slice(0, maxLen);
   const lastSpace = slice.lastIndexOf(' ');
-  return (lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+  let cut = (lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+  // Never end on a dangling Spanish preposition/connector or unclosed parenthesis!
+  cut = cut.replace(/\([^)]*$/, '').replace(/[,:;.\-–—(]+$/, '').trim();
+  cut = cut
+    .replace(/\s+\b(?:y|e|o|u|de|del|al|en|con|para|por|el|la|los|las|su|sus|un|una)\s*$/i, '')
+    .trim();
+  return cut;
 }
 
 function liftAccentForDarkVideo(hex: string): string {
@@ -371,11 +377,13 @@ const LuminousBrandEndCard: React.FC<{
           const cleanTagline = String(brand.tagline || subheadline || '').trim();
           const ctaNorm = norm(cta);
           const brandNorm = norm(cleanName);
+          // Show concise tagline ONLY if it fits completely (≤ 64 chars) without chopping mid-sentence!
           const shortTag =
             cleanTagline &&
+            cleanTagline.length <= 64 &&
             norm(cleanTagline) !== ctaNorm &&
             norm(cleanTagline) !== brandNorm
-              ? truncateWords(cleanTagline, 56)
+              ? cleanTagline
               : '';
           if (!shortTag) return null;
           return (

@@ -1202,13 +1202,14 @@ export function evaluateClipActionFit(params: {
     }
     case 'team_planning': {
       const hasTeamAction =
-        /\b(team|teamwork|meeting|discussion|planning|collaborat|group|volunteer|volunteers|colleagues|coworkers|talking|laptop|tablet|notes|notebook|table|working|helping|organizing|church|fellowship|workshop|brainstorm)\b/.test(
+        /\b(team|teamwork|meeting|discussion|planning|collaborat|group|volunteer|volunteers|colleagues|coworkers|talking|laptop|tablet|notes|notebook|table|working|helping|organizing|fellowship|workshop|brainstorm)\b/.test(
           tagsNorm,
         );
+      const isSolemnPrayerNotPlanning = /\b(kneeling|church[\s-]?pew|crucifix|altar|candle|cemetery|funeral|devotion|contemplation)\b/.test(tagsNorm);
       const isPassivePortraitOnly =
         /\b(portrait|selfie|posing|looking at camera|close[\s-]?up face)\b/.test(tagsNorm) &&
         !/\b(meeting|teamwork|planning|laptop|tablet|discussion|working|volunteer|group|helping)\b/.test(tagsNorm);
-      if (!hasTeamAction || isPassivePortraitOnly) {
+      if (!hasTeamAction || isPassivePortraitOnly || isSolemnPrayerNotPlanning) {
         return { ok: false, bonus: 0, reason: `action_mismatch:team_planning (${tagsRaw.slice(0, 56)})` };
       }
       return { ok: true, bonus: 4, reason: null };
@@ -1382,11 +1383,20 @@ export function buildWorkflowDemoFromBrief(params: {
       ? sanitize(params.rawWorkflowDemo.demo_title, 50)
       : defaultTitle;
 
+  // Always prefer our clean deterministic situational badge (zero parenthetical LLM filler or mid-word clips!)
+  const rawCtxLabel = String(params.rawWorkflowDemo?.opening_context_label || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const resolvedContextLabel =
+    params.openingHook.openingContextLabel !== 'SITUACIÓN REAL'
+      ? params.openingHook.openingContextLabel
+      : rawCtxLabel.length >= 6 && rawCtxLabel.length <= 30
+        ? rawCtxLabel.toUpperCase()
+        : params.openingHook.openingContextLabel;
+
   return {
-    opening_context_label: sanitize(
-      params.rawWorkflowDemo?.opening_context_label || params.openingHook.openingContextLabel,
-      36,
-    ),
+    opening_context_label: sanitize(resolvedContextLabel, 32),
     opening_message: sanitize(params.openingHook.openingMessage, 68),
     demo_badge: sanitize(`ASÍ LO RESUELVE ${cleanBrand.toUpperCase()}`, 40),
     demo_title: demoTitle,

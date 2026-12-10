@@ -159,15 +159,15 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   {
     url: 'https://assets.mixkit.co/videos/15914/15914-720.mp4',
     industries: ['retail', 'restaurant', 'business', 'accounting', 'warehouse'],
-    actions: ['inventory_system_demo', 'customer_service_care'],
-    semantics: ['cobro', 'cobros', 'cobrar', 'pago', 'pagos', 'pagar', 'tarjeta', 'pos', 'punto de venta', 'caja', 'ventas', 'vendio', 'tienda', 'mostrador', 'cliente', 'liquidez', 'efectivo', 'dte', 'factura'],
+    actions: ['customer_service_care'],
+    semantics: ['cobro', 'cobros', 'cobrar', 'pago', 'pagos', 'pagar', 'tarjeta', 'caja', 'mostrador', 'cliente', 'liquidez', 'efectivo'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/49381/49381-720.mp4',
-    industries: ['retail', 'business', 'restaurant', 'warehouse'],
-    actions: ['customer_service_care', 'inventory_system_demo'],
-    semantics: ['tienda', 'negocio', 'comercio', 'productos', 'stock', 'inventario', 'existencia', 'boutique', 'sucursal', 'ventas', 'vendio', 'mostrador', 'emprendedora'],
+    industries: ['retail', 'business', 'restaurant', 'warehouse', 'accounting'],
+    actions: ['inventory_system_demo', 'customer_service_care'],
+    semantics: ['tienda', 'negocio', 'comercio', 'productos', 'producto', 'stock', 'inventario', 'existencia', 'boutique', 'sucursal', 'ventas', 'vendio', 'punto de venta', 'mostrador', 'emprendedora'],
     latam: true,
     heroOpener: true,
   },
@@ -492,13 +492,14 @@ export function evaluateClipActionFit(params: {
     }
     case 'team_planning': {
       const hasTeamAction =
-        /\b(team|teamwork|meeting|discussion|planning|collaborat|group|volunteer|volunteers|colleagues|coworkers|talking|laptop|tablet|notes|notebook|table|working|helping|organizing|church|fellowship|workshop|brainstorm)\b/.test(
+        /\b(team|teamwork|meeting|discussion|planning|collaborat|group|volunteer|volunteers|colleagues|coworkers|talking|laptop|tablet|notes|notebook|table|working|helping|organizing|fellowship|workshop|brainstorm)\b/.test(
           tagsNorm,
         );
+      const isSolemnPrayerNotPlanning = /\b(kneeling|church[\s-]?pew|crucifix|altar|candle|cemetery|funeral|devotion|contemplation)\b/.test(tagsNorm);
       const isPassivePortraitOnly =
         /\b(portrait|selfie|posing|looking at camera|close[\s-]?up face)\b/.test(tagsNorm) &&
         !/\b(meeting|teamwork|planning|laptop|tablet|discussion|working|volunteer|group|helping)\b/.test(tagsNorm);
-      if (!hasTeamAction || isPassivePortraitOnly) {
+      if (!hasTeamAction || isPassivePortraitOnly || isSolemnPrayerNotPlanning) {
         return { ok: false, bonus: 0, reason: `action_mismatch:team_planning (${tagsRaw.slice(0, 56)})` };
       }
       return { ok: true, bonus: 4, reason: null };
