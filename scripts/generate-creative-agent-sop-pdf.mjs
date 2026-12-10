@@ -8,9 +8,10 @@ const SHOTS_V44_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/ffdaa383-adef-48
 const SHOTS_V5_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v5';
 const SHOTS_V52_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v52';
 const SHOTS_V53_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v53';
+const SHOTS_V54_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v54';
 const SCRATCH_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_CRM_Creative_Agent_SaaS_Arias_CRM.pdf');
-const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v53.html');
+const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v54.html');
 
 function resolveChromePath() {
   const candidates = [
@@ -36,11 +37,13 @@ const sV5Modal = loadShot(SHOTS_V5_DIR, 'shot_v5_02_gallery_modal.png');
 const sV52Audio = loadShot(SHOTS_V52_DIR, 'shot_v52_02_voice_styles_opening_audio.png');
 const sV52SceneEditor = loadShot(SHOTS_V52_DIR, 'shot_v52_03_per_scene_sfx_editor.png');
 const sV53FocusEditor = loadShot(SHOTS_V53_DIR, 'shot_v53_focus_border_scene_editor.png');
+const sV54ManualSearch = loadShot(SHOTS_V54_DIR, '01_manual_gallery_contadores.png');
+const sV54PreExportMissing = loadShot(SHOTS_V54_DIR, '02_preexport_missing_capture.png');
 const s4 = loadShot(SHOTS_V44_DIR, 'shot_04_piloto_automatico.png');
 const s5 = loadShot(SHOTS_V44_DIR, 'shot_05_consumo_accesos_rbac.png');
 const s6 = loadShot(SHOTS_V44_DIR, 'shot_06_super_admin_saas_console.png');
 
-const TOTAL_PAGES = 11;
+const TOTAL_PAGES = 12;
 const DOC_CODE = 'SOP-COM-2026-20 | Uso interno';
 
 const hdr = () => `
@@ -51,7 +54,7 @@ const hdr = () => `
 
 const ftr = (page) => `
   <div class="footer-rule">
-    <span>Arias CRM SaaS / Versión 5.3 · CRM Creative Agent (Realce Secuencial con Borde Animado · Captura Real Copia Única + Zoom · Editor por Escena)</span>
+    <span>Arias CRM SaaS / Versión 5.4 · CRM Creative Agent (Coherencia Brief→MP4 Multi-Industria · Búsqueda Manual Segura · Previsualización Pre-Exportación 0 cr.)</span>
     <span>${String(page).padStart(2, '0')} / ${String(TOTAL_PAGES).padStart(2, '0')}</span>
   </div>`;
 
@@ -59,7 +62,7 @@ const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<title>SOP Operativo — CRM Creative Agent SaaS v5.3 (Arias CRM)</title>
+<title>SOP Operativo — CRM Creative Agent SaaS v5.4 (Arias CRM)</title>
 <style>
   @page { size: letter; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -204,17 +207,16 @@ const html = `<!DOCTYPE html>
   <div>
     ${hdr()}
     <div class="kicker">Procedimiento Operativo Estándar · Módulo SaaS Independiente</div>
-    <div class="cover-title">CRM Creative Agent v5.3<br/>Realce Secuencial con Borde Animado, Captura Real y Control por Escena</div>
+    <div class="cover-title">CRM Creative Agent v5.4<br/>Coherencia Brief→MP4 Multi-Industria, Búsqueda Manual y Previsualización</div>
     <div class="cover-sub">
-      Manual institucional de operación para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350) con realce secuencial con borde animado
-      reutilizable sobre capturas reales (copia única con zoom/paneo legible en celular) y paneles ilustrados, acabados comerciales, sincronización voz-SFX y fidelidad estricta de CTA.
+      Manual institucional de operación para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350) con coherencia generalizada de acción por escena para cualquier industria, búsqueda manual aislada de Auto Real y protegida contra condiciones de carrera, previsualización pre-exportación (0 cr.) con alerta de captura faltante y realce secuencial con borde animado.
     </div>
 
     <table class="kv-table">
       <tr><td class="kv-key">Código documental</td><td class="kv-val">SOP-COM-2026-20</td></tr>
-      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.3 (Realce secuencial reutilizable con borde animado en color del Brand Kit sobre capturas reales y paneles ilustrados · Escenario de captura real en copia única con zoom/paneo automático y ajuste exacto al borde de tarjetas/botones · Controles Automático / Manual / Apagado integrados en el editor por escena a 0 cr. · Acabados Limpio / Dinámico comercial / Sobrio, estilos vocales, SFX con ducking y fidelidad de CTA) · 10 dic 2026</td></tr>
+      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.4 (Coherencia universal brief→escena→MP4 sin excepciones por cliente · Clasificación de rubro por brief antes que tagline · Rechazo cruzado de escenarios erróneos · Búsqueda manual aislada con guarda de secuencia ante respuestas invertidas · Previsualización pre-exportación en «Guion y escenas» a 0 cr. con miniaturas reales, aviso «Falta captura o grabación del producto», bloqueo exacto Vista previa→MP4 y reporte de duración objetivo vs. real · Realce secuencial con borde animado v5.3) · 10 dic 2026</td></tr>
       <tr><td class="kv-key">Propietario del proceso</td><td class="kv-val">Jimmy Arias · Super Admin (Arias Group)</td></tr>
-      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.7.2 / Studio v5.3 (us-central1 · Full HD 1080×1920 · Borde Animado Secuencial + Snap UI al Píxel)</td></tr>
+      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.8.0 / Studio v5.4 (us-central1 · Full HD 1080×1920 · Preview→MP4 Lock + Coherencia Universal de Acción)</td></tr>
       <tr><td class="kv-key">Ruta en Arias CRM</td><td class="kv-val">Sidebar independiente → Creative Agent (/creative-agent)</td></tr>
       <tr><td class="kv-key">Alcance de seguridad</td><td class="kv-val">Apagado por defecto para todas las empresas y colaboradores (solo Super Admin)</td></tr>
       <tr><td class="kv-key">Compatibilidad modular</td><td class="kv-val">Opera 100% independiente (sin Planning), con Planning, con Meta Ads ($0 extra) o Suite Completa</td></tr>
@@ -222,7 +224,7 @@ const html = `<!DOCTYPE html>
 
     <h3 class="sub-h">Propósito y Alcance Operativo</h3>
     <p class="body-p">
-      El módulo <strong>CRM Creative Agent v5.3</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> adaptables a cualquier marca del SaaS (<strong>SIPLE</strong>, <strong>Iclesia</strong>, <strong>ARIAS ERP</strong> y clientes externos): cada empresa conserva su logo oficial, su paleta, sus recursos, su CTA exacto y puede aplicar <strong>realce secuencial con borde animado y acercamiento móvil</strong> tanto sobre capturas reales subidas como sobre paneles ilustrados en modo <strong>Automático</strong> o <strong>Manual (0 créditos)</strong>.
+      El módulo <strong>CRM Creative Agent v5.4</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> adaptables a cualquier marca o industria del SaaS (<strong>ARIAS ERP</strong>, <strong>SIPLE</strong>, <strong>Iclesia</strong>, clínicas dentales, talleres automotrices y clientes externos): cada empresa conserva su logo oficial, su paleta, sus recursos, su CTA exacto, valida sus escenas en <strong>Guion y escenas antes de exportar (0 cr.)</strong> con aviso explícito si falta una captura real del producto, y garantiza que los mismos clips revisados lleguen íntegros al MP4.
     </p>
 
     <table class="inst">
@@ -264,14 +266,14 @@ const html = `<!DOCTYPE html>
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.3</div>
-    <h1 class="sec-h1">Flujo de Seguridad, Acabados y Realce Secuencial con Borde Animado</h1>
+    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.4</div>
+    <h1 class="sec-h1">Flujo de Seguridad, Coherencia Brief→MP4 y Borde Animado</h1>
     <p class="lead-p">
-      Cada pieza recorre una cadena determinista multimarca: validación RBAC/cuota, selección de acabado, detección visual + ajuste al píxel de zonas UI para el <strong>borde animado secuencial</strong>, sincronización voz-movimiento-SFX, render nativo <code>1080 × 1920</code> / <code>1080 × 1350</code> y auditoría final <code>ffprobe</code> + <code>sfx_audit</code>.
+      Cada pieza recorre una cadena determinista multimarca: validación RBAC/cuota, clasificación de rubro por brief, <strong>previsualización pre-exportación (0 cr.)</strong> con bloqueo exacto hacia el MP4, búsqueda manual aislada, <strong>borde animado secuencial</strong>, render nativo <code>1080 × 1920</code> / <code>1080 × 1350</code> y auditoría <code>ffprobe</code> + <code>sfx_audit</code>.
     </p>
 
     <div class="svg-wrap">
-      <svg viewBox="0 0 680 188" width="100%" height="184" xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 680 188" width="100%" height="176" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#142136" />
@@ -287,19 +289,19 @@ const html = `<!DOCTYPE html>
         <rect x="8" y="114" width="132" height="58" rx="6" fill="#ffffff" stroke="#991B2B" stroke-width="1.8" />
         <text x="74" y="133" text-anchor="middle" fill="#991B2B" font-size="9.5" font-weight="800" font-family="Segoe UI">CAPA 2 · RBAC</text>
         <text x="74" y="147" text-anchor="middle" fill="#1f2937" font-size="8" font-family="Segoe UI">profiles.permissions snapshot</text>
-        <text x="74" y="159" text-anchor="middle" fill="#475569" font-size="7.8" font-family="Segoe UI">Preview Audio 0 cr. · Sin exportar</text>
+        <text x="74" y="159" text-anchor="middle" fill="#475569" font-size="7.8" font-family="Segoe UI">Preview Plan/Audio 0 cr.</text>
 
         <line x1="74" y1="72" x2="74" y2="110" stroke="#142136" stroke-width="1.5" marker-end="url(#arr)" />
 
         <!-- Layer 3 / Core Engine -->
         <rect x="176" y="28" width="164" height="130" rx="8" fill="#ffffff" stroke="#142136" stroke-width="1.8" />
         <rect x="176" y="28" width="164" height="24" rx="7" fill="#991B2B" />
-        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.3</text>
-        <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">1. Acabado + CTA + Paleta Marca</text>
-        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">2. Vision Grid + Snap UI al Píxel</text>
-        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">3. Borde Animado + Voz + SFX</text>
-        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">4. Copia Única Zoom + 1080×1920</text>
-        <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.8" font-weight="700" font-family="Segoe UI">5. Auditoría ffprobe + sfx_audit</text>
+        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.4</text>
+        <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="8.0" font-weight="700" font-family="Segoe UI">1. Rubro por Brief + Paleta/CTA</text>
+        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.0" font-weight="700" font-family="Segoe UI">2. Plan 0 cr. + Lock Preview→MP4</text>
+        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.7" font-family="Segoe UI">3. Búsqueda Manual + Alerta Captura</text>
+        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.7" font-family="Segoe UI">4. Borde Animado + Voz + SFX</text>
+        <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.7" font-weight="700" font-family="Segoe UI">5. 1080×1920 + ffprobe Objetivo/Real</text>
         <text x="258" y="148" text-anchor="middle" fill="#475569" font-size="7.3" font-family="Segoe UI">Reembolso auto si falla render</text>
 
         <line x1="140" y1="44" x2="172" y2="66" stroke="#142136" stroke-width="1.5" marker-end="url(#arr)" />
@@ -341,7 +343,7 @@ const html = `<!DOCTYPE html>
       </svg>
     </div>
 
-    <h3 class="sub-h">Mejoras Comerciales Incorporadas hasta Versión 5.3</h3>
+    <h3 class="sub-h">Mejoras Comerciales Incorporadas hasta Versión 5.4</h3>
     <table class="inst tight">
       <thead>
         <tr>
@@ -363,13 +365,18 @@ const html = `<!DOCTYPE html>
         </tr>
         <tr>
           <td><strong>v5.2 · Acabados + SFX</strong></td>
-          <td>Metraje apagado, elementos visuales sin sincronía con la voz, sin ajuste manual por escena ni control de estilo vocal.</td>
-          <td>3 acabados (<strong>Limpio</strong>, <strong>Dinámico comercial</strong>, <strong>Sobrio</strong>) en Reels y Flyers, calendario/tarjetas sincronizados, 4 SFX comerciales con ducking, 3 estilos vocales y fidelidad del campo CTA.</td>
+          <td>Metraje apagado, elementos visuales sin sincronía vocal y sin control manual por escena.</td>
+          <td>3 acabados (<strong>Limpio</strong>, <strong>Dinámico comercial</strong>, <strong>Sobrio</strong>) en Reels y Flyers, 4 SFX con ducking, 3 estilos vocales y fidelidad del CTA.</td>
         </tr>
         <tr>
           <td><strong>v5.3 · Borde Animado</strong></td>
-          <td>Capturas reales duplicadas en fondo y tableta, tarjetas ilegibles en celular y sin marco secuencial reutilizable.</td>
-          <td><strong>Realce secuencial con borde animado</strong> en color del Brand Kit sobre <strong>capturas reales (copia única con zoom/paneo móvil)</strong> y paneles ilustrados; detección Vision + cuadrícula + ajuste al píxel (<code>/snap-ui-zones</code>) en <em>Automático</em> y selector visual/coordenadas/zoom en <em>Manual</em> (0 cr.).</td>
+          <td>Capturas reales duplicadas en fondo/tableta y tarjetas ilegibles en celular.</td>
+          <td><strong>Realce secuencial con borde animado</strong> en color de marca sobre <strong>copia única con zoom/paneo</strong>; Vision + <code>/snap-ui-zones</code> en <em>Automático</em> y editor visual/coordenadas en <em>Manual</em> (0 cr.).</td>
+        </tr>
+        <tr>
+          <td><strong>v5.4 · Brief→MP4</strong></td>
+          <td>Montacargas/peluquería en briefs contables, bodegas al buscar «contadores», paneles ilustrados no pedidos y desfase 15 s vs. 30 s.</td>
+          <td>Clasificación por brief primero (16 rubros sin listas por cliente), búsqueda manual aislada con guarda de secuencia, <strong>previsualización en «Guion y escenas» (0 cr.)</strong> con aviso <strong>«Falta captura o grabación del producto»</strong>, bloqueo Preview→MP4 y reporte <strong>Objetivo vs. Real</strong>.</td>
         </tr>
       </tbody>
     </table>
@@ -678,7 +685,78 @@ const html = `<!DOCTYPE html>
   ${ftr(8)}
 </section>
 
-<!-- ════════════════════ PAGE 9: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
+<!-- ════════════════════ PAGE 9: PASO 2F — COHERENCIA BRIEF→MP4, BÚSQUEDA MANUAL Y PREVISUALIZACIÓN PRE-EXPORTACIÓN (v5.4) ════════════════════ -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v5.4</div>
+    <h1 class="sec-h1">Paso 2F — Coherencia Brief→MP4, Búsqueda Manual y Previsualización (0 cr.)</h1>
+    <p class="lead-p">
+      En <strong>v5.4</strong> cada escena conserva sujeto, acción visible, frase narrada y tipo de recurso requerido para <strong>cualquier rubro</strong> sin listas de excepciones por cliente. Antes de gastar créditos, <strong>«Previsualizar guion y escenas (0 cr.)»</strong> muestra miniaturas reales y advierte <strong>«Falta captura o grabación del producto»</strong> cuando falta material de interfaz real.
+    </p>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:4px 0 3px 0;">
+      <div>
+        <div class="shot-frame" style="margin:0;">
+          <img src="${sV54ManualSearch}" alt="Búsqueda manual aislada para contadores protegida contra condiciones de carrera" />
+          <div class="callout-box" style="left:14.8%; top:14.2%; width:69.4%; height:5.6%;">
+            <span class="callout-tag">1. Consulta «contadores» + botón siempre activo</span>
+          </div>
+          <div class="callout-box" style="left:14.8%; top:33.5%; width:38.2%; height:4.8%;">
+            <span class="callout-tag bottom">2. Resultados manuales verificados (0 bodegas)</span>
+          </div>
+        </div>
+        <div class="fig-cap" style="margin-top:3px;">
+          <strong>Figura 7A.</strong> Búsqueda manual desacoplada de Auto Real: incluso si <em>«almacén»</em> responde después de <em>«contadores»</em>, la guarda de secuencia descarta la respuesta vieja y muestra contadores reales.
+        </div>
+      </div>
+      <div>
+        <div class="shot-frame" style="margin:0;">
+          <img src="${sV54PreExportMissing}" alt="Previsualización pre-exportación Guion y escenas con aviso Falta captura o grabación del producto" />
+          <div class="callout-box" style="left:60.6%; top:13.2%; width:32.2%; height:16.4%;">
+            <span class="callout-tag right">3. Alerta: Falta captura del producto</span>
+          </div>
+          <div class="callout-box" style="left:60.6%; top:30.6%; width:32.2%; height:42.2%;">
+            <span class="callout-tag bottom right">4. Miniaturas reales + Escena 3 por asignar</span>
+          </div>
+        </div>
+        <div class="fig-cap" style="margin-top:3px;">
+          <strong>Figura 7B.</strong> Previsualización pre-exportación (<strong>0 cr.</strong>) en <strong>ERP CONTA (30 s)</strong>: muestra miniaturas reales por escena, alerta explícita en Escena 3 y CTA confirmado <em>«Escríbanos CONTABILIDAD»</em>.
+        </div>
+      </div>
+    </div>
+
+    <table class="inst tight" style="margin-top:4px;">
+      <thead>
+        <tr>
+          <th style="width:23%">Mejora v5.4</th>
+          <th style="width:41%">Regla Técnica Generalizada (Cualquier Industria)</th>
+          <th style="width:36%">Resultado Verificado en Preview</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Coherencia de acción</strong></td>
+          <td>Clasifica el rubro por el <strong>brief primero</strong> (el tagline del Brand Kit nunca secuestra la búsqueda). Evalúa sujeto + acción + escenario con rechazo cruzado universal (bloquea montacargas, salones de belleza y discos de vinilo fuera de su rubro).</td>
+          <td><strong>ERP CONTA (30 s):</strong> 6/6 clips de contadores/oficina + captura real en Escena 3.<br/><strong>Clínica Dental y Taller Mecánico (Auto Real):</strong> 100% clips pertinentes sin selección manual.</td>
+        </tr>
+        <tr>
+          <td><strong>Búsqueda manual segura</strong></td>
+          <td>Desacoplada de Auto Real; guarda monótona (<code>createLatestSearchGuard</code>) + botón <code>Buscar en vivo</code> siempre clickeable. Traduce términos en español (singular/plural) y muestra estado vacío explícito si no hay resultados pertinentes.</td>
+          <td>Prueba real en navegador con <em>«almacén»</em> retrasado y <em>«contadores»</em> inmediato: la pantalla mantiene <strong>«Resultados manuales para contadores»</strong> con 12 clips contables y 0 bodegas.</td>
+        </tr>
+        <tr>
+          <td><strong>Previsualización y bloqueo MP4</strong></td>
+          <td>Acción <code>plan_reel_preview</code> (<strong>0 cr.</strong>) resuelve y fija <code>planned_media</code> por escena antes de exportar. Si el brief pide interfaz real sin archivo, marca <code>Falta captura o grabación del producto</code> y suprime paneles ilustrados si el brief lo indica.</td>
+          <td>Al asignar la captura real a Escena 3, el plan cambia a <strong>✓ Todas las escenas verificadas</strong>; el worker <strong>v4.8.0</strong> consume esos mismos clips (<code>locked_from_scene_plan_preview</code>) y reporta <strong>Objetivo vs. Duración real</strong>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(9)}
+</section>
+
+<!-- ════════════════════ PAGE 10: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -701,7 +779,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 7.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
+      <strong>Figura 8.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
     </div>
 
     <div class="step-hdr"><span class="num">03.</span> Reglas obligatorias de operación autónoma</div>
@@ -711,10 +789,10 @@ const html = `<!DOCTYPE html>
       <li><strong>Freno por cuota y QA:</strong> Si la empresa alcanza el <strong>90%</strong> de su cuota o un puntaje QA menor a <strong>80/100</strong>, la automatización se detiene y exige revisión humana.</li>
     </ul>
   </div>
-  ${ftr(9)}
+  ${ftr(10)}
 </section>
 
-<!-- ════════════════════ PAGE 10: PASO 4 — RBAC EQUIPO ════════════════════ -->
+<!-- ════════════════════ PAGE 11: PASO 4 — RBAC EQUIPO ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -737,7 +815,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 8.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
+      <strong>Figura 9.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
     </div>
 
     <table class="inst">
@@ -752,7 +830,7 @@ const html = `<!DOCTYPE html>
         <tr>
           <td><code>creative_agent.view</code></td>
           <td><strong>Apagado</strong></td>
-          <td>Permite ver el módulo, el Radar, abrir la galería y probar voz/música/mezcla (<strong>0 cr.</strong>). Al apagarse, revoca en cascada los permisos inferiores.</td>
+          <td>Permite ver el módulo, el Radar, abrir la galería, previsualizar guion y escenas, y probar voz/música/mezcla (<strong>0 cr.</strong>). Al apagarse, revoca en cascada los permisos inferiores.</td>
         </tr>
         <tr>
           <td><code>creative_agent.generate</code></td>
@@ -772,10 +850,10 @@ const html = `<!DOCTYPE html>
       </tbody>
     </table>
   </div>
-  ${ftr(10)}
+  ${ftr(11)}
 </section>
 
-<!-- ════════════════════ PAGE 11: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
+<!-- ════════════════════ PAGE 12: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -798,7 +876,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 9.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
+      <strong>Figura 10.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
     </div>
 
     <table class="inst tight">
@@ -820,10 +898,10 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v5.3):</strong> Todas las reglas de Fase 1 a v5.3 — <strong>exportación Full HD 1080×1920 y Flyers 1080×1350</strong>, <strong>realce secuencial con borde animado en color del Brand Kit sobre capturas reales (copia única con zoom/paneo móvil) y paneles ilustrados</strong>, <strong>detección Vision + cuadrícula + snap al píxel (<code>/snap-ui-zones</code>)</strong>, <strong>controles Automático/Manual/Apagado en el editor por escena (0 cr.)</strong>, <strong>3 acabados comerciales</strong>, <strong>SFX con ducking</strong> y <strong>fidelidad de CTA</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (43 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>391 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v5.4):</strong> Todas las reglas de Fase 1 a v5.4 — <strong>coherencia universal brief→escena→MP4 sin listas de excepciones</strong>, <strong>búsqueda manual desacoplada con guarda contra respuestas fuera de orden</strong>, <strong>previsualización pre-exportación en «Guion y escenas» (0 cr.) con alerta «Falta captura o grabación del producto»</strong>, <strong>bloqueo Vista previa→MP4 y duración objetivo vs. real (<code>ffprobe</code>)</strong>, <strong>exportación Full HD 1080×1920</strong> y <strong>realce secuencial con borde animado (v5.3)</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (46 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>394 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
-  ${ftr(11)}
+  ${ftr(12)}
 </section>
 
 </body>
