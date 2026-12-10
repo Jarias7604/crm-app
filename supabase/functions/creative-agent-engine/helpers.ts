@@ -1172,7 +1172,7 @@ export function inferSceneActionIntent(params: {
 }
 
 const UNIVERSAL_LOW_CLARITY_CLIPS_RX =
-  /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|timelapse|traffic[\s-]?jam|empty[\s-]?street)\b/i;
+  /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|time[\s-]?lapse|pedestrian|pedestrian[\s-]?zone|traffic[\s-]?jam|empty[\s-]?street|mental[\s-]?health|emotional[\s-]?distress|loneliness|sadness|hoodie)\b/i;
 
 export function evaluateClipActionFit(params: {
   tags: string;
@@ -2660,8 +2660,11 @@ export function evaluatePixabayMediaRelevance(params: {
 
   for (const av of params.avoidTerms || []) {
     const cleanAv = String(av || '').toLowerCase().trim();
-    if (cleanAv.length >= 3 && tagsNorm.includes(cleanAv)) {
-      return { accepted: false, score: 0, rejectReason: `avoid_term:${cleanAv} (${tagsRaw.slice(0, 60)})` };
+    if (cleanAv.length >= 3) {
+      const escapedAv = cleanAv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escapedAv}\\b`, 'i').test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `avoid_term:${cleanAv} (${tagsRaw.slice(0, 60)})` };
+      }
     }
   }
 
