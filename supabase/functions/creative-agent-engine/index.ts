@@ -639,19 +639,28 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `Responde ÚNICAMENTE con un objeto JSON PLANO (sin envolverlo en ninguna clave padre como "esquema_requerido", "brief" o "data") y sin markdown. ` +
     `Las claves de primer nivel DEBEN ser exactamente: headline, subheadline, kicker, bullets, cta, social_caption, hashtags, meta_ad_headline, meta_ad_primary_text, layout_variant, photo_art_direction, photo_search_query, video_tags` +
     `${params.format === 'carousel_4_5' ? ', slides' : ''}` +
-    `${params.format === 'reel_9_16' ? ', reel_script' : ''}. ` +
-    `REGLA SUPREMA DE FIDELIDAD AL BRIEF: Portada (headline, hook_overlay), TODAS las escenas (narration, visual_cue, video_search_query), copy y cierre (cta + última escena narrada) DEBEN obedecer 100% el Tema, el Objetivo comercial y la Dirección creativa / Qué evitar. ` +
-    `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. Si el brief especifica un cierre o palabra clave (ej. "Escríbanos EQUIPO para una demo"), úsalo TEXTUALMENTE en cta, social_caption y última escena. ` +
-    `Para cada escena de video escribe un video_search_query en inglés literal y concreto sobre personas/acción real (ej. "pastor checking phone", "church volunteer team meeting", "business owner laptop office") — NUNCA pongas solo palabras ambiguas, animales ni tazas de café. ` +
+    `${params.format === 'reel_9_16' ? ', reel_script, workflow_demo' : ''}. ` +
+    `ESTRUCTURA OBLIGATORIA DE 3 ACTOS PARA CUALQUIER RUBRO: ` +
+    `1) PRIMEROS 3 SEGUNDOS (Escena 1 + hook_overlay): abre DIRECTAMENTE con la situación o pregunta real que vive el cliente según el brief (si el brief incluye una frase entre comillas como "¿Quién puede servir mañana?" o "¿Vendió un producto que ya no tenía?", úsala TEXTUALMENTE en Escena 1 y hook_overlay; NUNCA abras con frases genéricas corporativas). ` +
+    `2) ANTES DEL CIERRE (Escenas centrales + workflow_demo): muestra CÓMO la marca resuelve el problema paso a paso en la práctica (3 pasos operativos concretos alineados al brief). ` +
+    `3) CIERRE LIMPIO (Última escena + cta): usa TEXTUALMENTE el cierre/CTA solicitado en el brief. ` +
+    `REGLA CERO DATOS INVENTADOS: PROHIBIDO inventar porcentajes, cifras de dinero, calificaciones o métricas (como 96%, +34%, -60%, $12,480, 4.9 estrellas) que NO estén explícitamente aprobados en el brief o en los beneficios verificados de la marca. ` +
+    `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
+    `Para cada escena de video escribe un video_search_query en inglés literal sobre la ACCIÓN concreta de personas reales (ej. "pastor checking phone", "church volunteer team meeting", "warehouse worker checking tablet inventory", "store cashier laptop billing") — NUNCA palabras ambiguas, animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
     `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
+
+  const approvedValueProps = Array.isArray((safeKit as any).value_props)
+    ? (safeKit as any).value_props.map((v: any) => String(v || '').trim()).filter(Boolean)
+    : [];
 
   const userPrompt =
     `Contexto del cliente:\n` +
     `- Marca: ${safeBrandName}\n` +
     `- Tagline: ${safeKit.tagline || 'N/A'}\n` +
     `- Tono: ${safeKit.tone || 'corporativo'}\n` +
+    `${approvedValueProps.length > 0 ? `- Beneficios / datos aprobados por la marca (ÚNICOS datos permitidos si incluyes cifras): ${approvedValueProps.join(' | ')}\n` : `- Datos numéricos aprobados por la marca: NINGUNO (NO inventes porcentajes ni montos).\n`}` +
     `- ${ctaDirective.source === 'brief_override' ? 'CTA OBLIGATORIO DEL BRIEF (USAR TEXTUALMENTE EN CIERRE Y ÚLTIMA ESCENA)' : 'CTA preferido'}: ${ctaDirective.cta}\n` +
     `- Formato: ${params.format}\n` +
     `- Tema / Oferta: ${params.topic}\n` +
@@ -715,12 +724,24 @@ async function generateAiBriefAndOptionalPhoto(params: {
                       { index: 7, narration: 'Cierre memorable con marca y llamado a la acción (10 a 14 palabras)', visual_cue: 'Cierre luminoso con logo y botón CTA', video_search_query: '3-4 English words for real HD video clip scene 7' },
                     ]
                   : [
-                      { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento', video_search_query: '3-4 English words for real HD video clip scene 1' },
-                      { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video', video_search_query: '3-4 English words for real HD video clip scene 2' },
-                      { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro', video_search_query: '3-4 English words for real HD video clip scene 3' },
-                      { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo', video_search_query: '3-4 English words for real HD video clip scene 4' },
-                      { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante', video_search_query: '3-4 English words for real HD video clip scene 5' },
+                      { index: 1, narration: 'Abre con la situación o pregunta EXACTA del brief en los primeros 3 segundos (6 a 12 palabras)', visual_cue: 'Acción real de apertura pedida por el brief', video_search_query: '3-4 English words for real HD video clip scene 1' },
+                      { index: 2, narration: 'Consecuencia concreta que frena al cliente hoy (7 a 12 palabras)', visual_cue: 'Acción real que muestra el problema cotidiano', video_search_query: '3-4 English words for real HD video clip scene 2' },
+                      { index: 3, narration: 'Cómo la marca lo resuelve en pantalla paso a paso (8 a 13 palabras)', visual_cue: 'Demostración real de la solución en acción', video_search_query: '3-4 English words for real HD video clip scene 3' },
+                      { index: 4, narration: 'Resultado ordenado y tranquilidad para el equipo o negocio (7 a 12 palabras)', visual_cue: 'Equipo o cliente viendo la solución en marcha', video_search_query: '3-4 English words for real HD video clip scene 4' },
+                      { index: 5, narration: 'Cierre con nombre de marca y CTA EXACTO del brief (8 a 12 palabras)', visual_cue: 'Cierre limpio con logo oficial y llamado a la acción', video_search_query: '3-4 English words for real HD video clip scene 5' },
                     ],
+            },
+            workflow_demo: {
+              opening_context_label: 'EJ: SÁBADO · MENSAJE EN CELULAR o EN PUNTO DE VENTA (≤32 chars)',
+              opening_message: 'Frase o pregunta exacta de apertura del brief (≤64 chars)',
+              demo_badge: `ASÍ LO RESUELVE ${safeBrandName.toUpperCase()}`,
+              demo_title: 'Título claro de lo que se demuestra en pantalla (≤48 chars, SIN cifras inventadas)',
+              steps: [
+                { label: 'Paso operativo 1 (≤38 chars)', detail: 'Acción concreta que resuelve el problema (≤56 chars)', status_badge: 'Estado cualitativo (ej. Disponible / Confirmado)' },
+                { label: 'Paso operativo 2 (≤38 chars)', detail: 'Acción concreta paso 2 (≤56 chars)', status_badge: 'Estado cualitativo (ej. Asignado / Verificado)' },
+                { label: 'Paso operativo 3 (≤38 chars)', detail: 'Resultado concreto antes del cierre (≤56 chars)', status_badge: 'Estado cualitativo (ej. Listo / DTE emitido)' },
+              ],
+              approved_stat: null,
             },
           }
         : {}),

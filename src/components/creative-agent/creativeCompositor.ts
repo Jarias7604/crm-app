@@ -955,24 +955,25 @@ function drawSoftwareTabletMockup(
 
   const kpiW = (mw - 12) / 2;
   const kpiH = 62;
+  // Qualitative operational cards only — ZERO fabricated percentages or unapproved currency figures!
   const kpis = isChurch
     ? [
-        { label: 'Familias activas', value: '1,240', delta: '+16%', accent: pal.primary },
-        { label: 'Asistencia hoy', value: '96.4%', delta: 'Al día', accent: '#059669' },
+        { label: 'Turnos del domingo', value: 'Asignados', delta: 'Al día', accent: pal.primary },
+        { label: 'Voluntarios', value: 'Confirmados', delta: 'En orden', accent: '#059669' },
       ]
     : isHealth
       ? [
-          { label: 'Citas confirmadas', value: '98.5%', delta: '+22%', accent: pal.primary },
-          { label: 'Satisfacción', value: '4.9 ★', delta: 'Óptimo', accent: '#059669' },
+          { label: 'Agenda clínica', value: 'Confirmada', delta: 'Al día', accent: pal.primary },
+          { label: 'Seguimiento', value: 'En orden', delta: 'Activo', accent: '#059669' },
         ]
       : isErpOrCommerce
         ? [
-            { label: 'Ventas del día', value: '$12,480', delta: '+18%', accent: pal.primary },
-            { label: 'Stock exacto', value: '99.4%', delta: 'Al día', accent: '#059669' },
+            { label: 'Existencia real', value: 'Disponible', delta: 'En vivo', accent: pal.primary },
+            { label: 'Factura DTE', value: 'Validada', delta: 'Emitida', accent: '#059669' },
           ]
         : [
-            { label: 'Crecimiento', value: '+34%', delta: 'Mensual', accent: pal.primary },
-            { label: 'Cumplimiento', value: '99.2%', delta: 'Al día', accent: '#059669' },
+            { label: 'Operación diaria', value: 'Centralizada', delta: 'En vivo', accent: pal.primary },
+            { label: 'Seguimiento', value: 'Al día', delta: 'Activo', accent: '#059669' },
           ];
   kpis.forEach((k, idx) => {
     const kx = mx + idx * (kpiW + 12);
@@ -988,14 +989,14 @@ function drawSoftwareTabletMockup(
     ctx.fillStyle = '#64748B';
     ctx.fillText(k.label, kx + 12, ky + 20);
 
-    ctx.font = '900 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '900 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#0F172A';
-    ctx.fillText(k.value, kx + 12, ky + 46);
+    ctx.fillText(k.value, kx + 12, ky + 45);
 
-    ctx.font = '800 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '800 10.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = k.accent;
     ctx.textAlign = 'right';
-    ctx.fillText(k.delta, kx + kpiW - 12, ky + 46);
+    ctx.fillText(k.delta, kx + kpiW - 12, ky + 45);
     ctx.textAlign = 'left';
   });
 
@@ -1110,34 +1111,41 @@ function drawMobileAppPhoneMockup(
   ctx.fillText('ACTIVO', pad + iw - 46, pad + 57);
   ctx.textAlign = 'left';
 
-  // Primary gradient hero card inside phone
+  // Primary gradient hero card inside phone (qualitative workflow status — ZERO unapproved stats!)
   drawRoundedRect(ctx, pad + 18, pad + 110, iw - 36, 118, 20);
   ctx.fillStyle = makeBrandLinearGradient(ctx, pad + 18, pad + 110, pad + iw - 18, pad + 228, pal.gradStops);
   ctx.fill();
   ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  ctx.fillText(isChurch ? 'Asistencia & Cuidado' : 'Indicador Principal', pad + 34, pad + 138);
-  ctx.font = '900 34px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(isChurch ? 'Coordinación Ministerial' : isHealth ? 'Agenda Clínica' : 'Flujo en Vivo', pad + 34, pad + 138);
+  ctx.font = '900 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(isChurch ? '96.4%' : '+34%', pad + 34, pad + 180);
+  ctx.fillText(isChurch ? 'Turnos en orden' : isHealth ? 'Citas confirmadas' : 'Stock y DTE al día', pad + 34, pad + 178);
   ctx.font = '600 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillText(isChurch ? 'Familias conectadas hoy' : 'Crecimiento mensual verificado', pad + 34, pad + 206);
+  ctx.fillText(isChurch ? 'Equipos listos antes del domingo' : isHealth ? 'Pacientes atendidos a tiempo' : 'Existencia verificada en tiempo real', pad + 34, pad + 206);
 
-  // 2x2 clean feature tiles inside app (exact Claude Iclesia app screen rhythm!)
+  // 2x2 clean operational workflow tiles inside app (ZERO fake percentages or dollar amounts!)
   const tiles = isChurch
     ? [
-        { t: 'Radar Pastoral', v: 'Al día' },
-        { t: 'Niños Seguro', v: 'QR / NFC' },
-        { t: 'Visitantes', v: '18 nuevos' },
-        { t: 'Ofrendas', v: 'Reportes' },
+        { t: 'Turnos Domingo', v: 'Confirmados ✓' },
+        { t: 'Voluntarios', v: 'Asignados' },
+        { t: 'Recordatorios', v: 'Automáticos' },
+        { t: 'Equipos', v: 'Al día ✓' },
       ]
-    : [
-        { t: 'Ventas POS', v: '$12.4k' },
-        { t: 'Inventario', v: '99.4%' },
-        { t: 'Facturas DTE', v: 'Sellado ✓' },
-        { t: 'Reportes', v: 'En vivo' },
-      ];
+    : isHealth
+      ? [
+          { t: 'Citas Hoy', v: 'Confirmadas ✓' },
+          { t: 'Expedientes', v: 'En pantalla' },
+          { t: 'Recordatorios', v: 'Automáticos' },
+          { t: 'Seguimiento', v: 'Al día' },
+        ]
+      : [
+          { t: 'Existencia', v: 'Verificada ✓' },
+          { t: 'Ventas POS', v: 'Conectado' },
+          { t: 'Factura DTE', v: 'Emitida ✓' },
+          { t: 'Reportes', v: 'En vivo' },
+        ];
   const tileW = (iw - 48) / 2;
   tiles.forEach((tl, idx) => {
     const col = idx % 2;

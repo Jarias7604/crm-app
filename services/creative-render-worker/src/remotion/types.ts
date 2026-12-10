@@ -36,6 +36,22 @@ export interface ReelBrandKitProps {
 
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
 
+export interface ReelWorkflowDemoStepProps {
+  label: string;
+  detail: string;
+  status_badge: string;
+}
+
+export interface ReelWorkflowDemoProps {
+  opening_context_label: string;
+  opening_message: string;
+  demo_badge: string;
+  demo_title: string;
+  steps: ReelWorkflowDemoStepProps[];
+  approved_stat?: { label: string; value: string } | null;
+  real_screen_data_url?: string | null;
+}
+
 export interface ReelCompositionProps {
   brand: ReelBrandKitProps;
   kicker: string;
@@ -48,6 +64,7 @@ export interface ReelCompositionProps {
   photoDataUrls: string[];
   videoClipUrls?: string[];
   sceneMedia?: Array<{ kind: 'video' | 'photo'; src: string }>;
+  workflowDemo?: ReelWorkflowDemoProps;
   reelStyle?:
     | 'editorial_clean_reel'
     | 'executive_focus_reel'

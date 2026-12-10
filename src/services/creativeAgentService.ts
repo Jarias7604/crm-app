@@ -99,8 +99,25 @@ export interface CreativeBriefPayload {
   avoid_terms?: string[];
   scene_media_overrides?: SceneMediaOverride[];
   scene_media_audit?: SceneMediaAuditEntry[];
+  workflow_demo?: ReelWorkflowDemo;
   video_metadata?: VideoMetadataProbe;
   brand_name?: string | null;
+}
+
+export interface ReelWorkflowDemoStep {
+  label: string;
+  detail: string;
+  status_badge: string;
+}
+
+export interface ReelWorkflowDemo {
+  opening_context_label: string;
+  opening_message: string;
+  demo_badge: string;
+  demo_title: string;
+  steps: ReelWorkflowDemoStep[];
+  approved_stat?: { label: string; value: string } | null;
+  real_screen_url?: string | null;
 }
 
 export type MediaAssignmentSlot = 'opening' | 'cover' | 'development' | 'closing' | number;
@@ -115,6 +132,9 @@ export interface SceneMediaOverride {
 export interface SceneMediaAuditEntry {
   scene_index: number;
   scene_role: 'opening' | 'development' | 'closing';
+  scene_action_intent?: string;
+  action_match_verified?: boolean;
+  needs_user_media_review?: boolean;
   narration_excerpt: string;
   search_query: string;
   fallback_queries_tried: string[];

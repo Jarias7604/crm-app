@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Bot,
   Calendar,
   Check,
@@ -2454,12 +2455,25 @@ export default function CreativeAgent() {
               >
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="inline-flex items-center gap-1.5 font-bold text-[#032D60]">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: activeBrandKit?.primary_color || '#0176D3' }}
-                    />
+                    {activeBrandKit?.logo_url || activeBrandKit?.logo_white_url ? (
+                      <img
+                        src={activeBrandKit.logo_url || activeBrandKit.logo_white_url || ''}
+                        alt={activeBrandKit.name}
+                        className="h-4 max-w-[68px] object-contain shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: activeBrandKit?.primary_color || '#0176D3' }}
+                      />
+                    )}
                     {activeBrandKit?.name || overview.company.name}
                   </span>
+                  {activeBrandKit && !activeBrandKit.logo_url && !activeBrandKit.logo_white_url && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                      Sin logo
+                    </span>
+                  )}
                   <span className="text-slate-300">·</span>
                   <span className="font-semibold text-slate-700">
                     {format === 'reel_9_16'
@@ -2514,6 +2528,34 @@ export default function CreativeAgent() {
 
             {/* Right Live Preview & Actions Stage — Sticky vertical 9:16 preview + structured script on laptop */}
             <div className="lg:col-span-6 lg:sticky lg:top-4 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 flex flex-col gap-3.5 shadow-xs">
+              {activeBrandKit && !activeBrandKit.logo_url && !activeBrandKit.logo_white_url && (
+                <div
+                  data-testid="missing-brand-logo-alert"
+                  className="rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-amber-950"
+                >
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-amber-950">
+                        {activeBrandKit.name} todavía no tiene logo oficial cargado
+                      </p>
+                      <p className="text-[10.5px] text-amber-800 leading-snug mt-0.5">
+                        Agrégalo antes de exportar para mostrar tu logo oficial en la apertura y la tarjeta final (si exportas sin logo, se mostrará solo el nombre de la marca).
+                      </p>
+                    </div>
+                  </div>
+                  {viewer.can_admin && (
+                    <button
+                      type="button"
+                      data-testid="btn-add-missing-brand-logo"
+                      onClick={() => setEditingKit(activeBrandKit)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0 shadow-xs"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Agregar logo
+                    </button>
+                  )}
+                </div>
+              )}
               {!selectedJob ? (
                 <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
                   <FormatVectorBadge format={format} active />

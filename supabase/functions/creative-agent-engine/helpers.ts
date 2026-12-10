@@ -437,6 +437,23 @@ export interface BrandKitLike {
   default_cta?: string | null;
   privacy_guard_enabled?: boolean | null;
   tagline?: string | null;
+  value_props?: string[] | null;
+}
+
+export interface ReelWorkflowDemoStep {
+  label: string;
+  detail: string;
+  status_badge: string;
+}
+
+export interface ReelWorkflowDemo {
+  opening_context_label: string;
+  opening_message: string;
+  demo_badge: string;
+  demo_title: string;
+  steps: ReelWorkflowDemoStep[];
+  approved_stat?: { label: string; value: string } | null;
+  real_screen_url?: string | null;
 }
 
 export interface CreativeBriefPayload {
@@ -500,6 +517,9 @@ export interface CreativeBriefPayload {
   scene_media_audit?: Array<{
     scene_index: number;
     scene_role: 'opening' | 'development' | 'closing';
+    scene_action_intent?: string;
+    action_match_verified?: boolean;
+    needs_user_media_review?: boolean;
     narration_excerpt: string;
     search_query: string;
     fallback_queries_tried: string[];
@@ -510,6 +530,7 @@ export interface CreativeBriefPayload {
     final_mp4_clip: string;
     fallback_reason: string | null;
   }>;
+  workflow_demo?: ReelWorkflowDemo;
   video_metadata?: {
     width: number;
     height: number;
@@ -730,6 +751,35 @@ export function sanitizeAndScoreCreativeBrief(
     ...(Array.isArray(raw.scene_media_audit) && raw.scene_media_audit.length > 0
       ? { scene_media_audit: raw.scene_media_audit.slice(0, 16) }
       : {}),
+    ...(raw.workflow_demo && typeof raw.workflow_demo === 'object'
+      ? {
+          workflow_demo: {
+            opening_context_label: cleanStr(raw.workflow_demo.opening_context_label || 'SITUACIÓN REAL', 36),
+            opening_message: cleanStr(raw.workflow_demo.opening_message || headline, 68),
+            demo_badge: cleanStr(raw.workflow_demo.demo_badge || `ASÍ LO RESUELVE ${cleanBrandName.toUpperCase()}`, 40),
+            demo_title: cleanStr(raw.workflow_demo.demo_title || 'Cómo funciona paso a paso', 52),
+            steps: (Array.isArray(raw.workflow_demo.steps) ? raw.workflow_demo.steps : [])
+              .slice(0, 3)
+              .map((st, idx) => ({
+                label: cleanStr(st?.label || `Paso ${idx + 1}`, 42),
+                detail: cleanStr(st?.detail || '', 62),
+                status_badge: cleanStr(st?.status_badge || 'Listo', 22),
+              })),
+            approved_stat:
+              raw.workflow_demo.approved_stat &&
+              raw.workflow_demo.approved_stat.label &&
+              raw.workflow_demo.approved_stat.value
+                ? {
+                    label: cleanStr(raw.workflow_demo.approved_stat.label, 34),
+                    value: cleanStr(raw.workflow_demo.approved_stat.value, 18),
+                  }
+                : null,
+            ...(raw.workflow_demo.real_screen_url
+              ? { real_screen_url: String(raw.workflow_demo.real_screen_url).trim() }
+              : {}),
+          },
+        }
+      : {}),
     ...(raw.video_metadata ? { video_metadata: raw.video_metadata } : {}),
   };
 
@@ -916,6 +966,436 @@ export function extractAvoidTermsFromBrief(extraNotes?: string): string[] {
 
 const FREE_TRIAL_LEAK_RX = /\b30\s*d[ií]as\s*gratis(?:\s*[·•\-–—]\s*iclesia\.ai)?\b/gi;
 
+const NEGATIVE_CLAUSE_STRIP_RX =
+  /\b(?:evitar|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b(?:[^\n.;]|\.\d){0,180}/gi;
+
+const NUMERIC_CLAIM_RX =
+  /(?:[+-]?\d{1,3}(?:[.,]\d{1,3})*\s*%|\$\s*\d{1,3}(?:[.,]\d{1,3})*(?:\s*[kKmM])?|\b\d(?:[.,]\d)?\s*★)/g;
+
+function normalizeNumericToken(raw: string): string {
+  return String(raw || '').replace(/\s+/g, '').toLowerCase();
+}
+
+export function extractApprovedNumericClaims(sources: Array<string | null | undefined>): string[] {
+  const claims = new Set<string>();
+  for (const src of sources || []) {
+    const positiveOnly = String(src || '').replace(NEGATIVE_CLAUSE_STRIP_RX, ' ');
+    const matches = positiveOnly.match(NUMERIC_CLAIM_RX) || [];
+    for (const m of matches) {
+      const normTok = normalizeNumericToken(m);
+      if (normTok) claims.add(normTok);
+    }
+  }
+  return Array.from(claims);
+}
+
+export function stripUnapprovedNumericClaims(text: string, approvedClaims: string[] = []): string {
+  const approvedSet = new Set((approvedClaims || []).map(normalizeNumericToken));
+  let out = String(text || '');
+  if (!out) return out;
+  let removedAny = false;
+  out = out.replace(
+    /(?:(?:hasta|m[aá]s\s+de|menos\s+de|en\s+un|con\s+un|un|del|de|al)\s+)?([+-]?\d{1,3}(?:[.,]\d{1,3})*\s*%|\$\s*\d{1,3}(?:[.,]\d{1,3})*(?:\s*[kKmM])?|\b\d(?:[.,]\d)?\s*★)/gi,
+    (fullMatch, token: string) => {
+      const normTok = normalizeNumericToken(token);
+      if (approvedSet.has(normTok)) return fullMatch;
+      removedAny = true;
+      return '';
+    },
+  );
+  if (!removedAny) return out;
+  return out
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([·•\-–—])\s*([·•\-–—])/g, '$1')
+    .replace(/^\s*[·•\-–—,:]+\s*/g, '')
+    .replace(/\s*[·•\-–—,]+\s*$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function splitBalancedHookLines(phrase: string, maxLineChars = 28): [string, string] {
+  const clean = String(phrase || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return ['', ''];
+  if (clean.length <= maxLineChars) return [clean, ''];
+  const words = clean.split(' ');
+  if (words.length <= 1) {
+    return [clean.slice(0, maxLineChars), clean.slice(maxLineChars, maxLineChars * 2)];
+  }
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const left = words.slice(0, i).join(' ');
+    const right = words.slice(i).join(' ');
+    const diff = Math.abs(left.length - right.length) + (left.length > maxLineChars ? 14 : 0) + (right.length > maxLineChars ? 14 : 0);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i;
+    }
+  }
+  return [
+    truncateWholeWords(words.slice(0, bestSplit).join(' '), maxLineChars + 6),
+    truncateWholeWords(words.slice(bestSplit).join(' '), maxLineChars + 6),
+  ];
+}
+
+export function extractOpeningHookFromBrief(params: {
+  topic?: string;
+  objective?: string;
+  extraNotes?: string;
+  brandName?: string | null;
+}): {
+  openingMessage: string;
+  openingContextLabel: string;
+  isExplicitQuoteOrQuestion: boolean;
+} {
+  const topic = String(params.topic || '').trim();
+  const objective = String(params.objective || '').trim();
+  const extraNotes = String(params.extraNotes || '').trim();
+  const combined = `${extraNotes}\n${topic}\n${objective}`;
+  const normAll = combined
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  // Derive situational context badge strictly from the brief's own real-world moment
+  let openingContextLabel = 'SITUACIÓN REAL';
+  if (/\bsabado\b/.test(normAll) && /\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+    openingContextLabel = 'SÁBADO · MENSAJE EN CELULAR';
+  } else if (/\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+    openingContextLabel = 'MENSAJE EN CELULAR';
+  } else if (/\b(punto de venta|caja|mostrador|vendio|vender|sin existencia|ya no tenia|tienda)\b/.test(normAll)) {
+    openingContextLabel = 'EN PUNTO DE VENTA';
+  } else if (/\b(bodega|inventario|stock|existencia|almacen|despacho)\b/.test(normAll)) {
+    openingContextLabel = 'EN INVENTARIO Y BODEGA';
+  } else if (/\b(clinica|paciente|cita|consultorio|doctor|dental|dentista)\b/.test(normAll)) {
+    openingContextLabel = 'EN CONSULTA Y AGENDA';
+  } else if (/\b(restaurante|cocina|mesa|pedido|comensal|menu)\b/.test(normAll)) {
+    openingContextLabel = 'EN SERVICIO Y COCINA';
+  } else if (/\b(iglesia|pastor|domingo|culto|voluntario|ministerio)\b/.test(normAll)) {
+    openingContextLabel = 'ANTES DEL DOMINGO';
+  }
+
+  // 1) Explicit opening quote in extraNotes / topic (e.g. «¿Quién puede servir mañana?», «¿Vendió un producto que ya no tenía?»)
+  const openingQuotePatterns = [
+    /(?:apertura|abrir|abre|empezar|iniciar|gancho|mensaje|pregunta|arranque)[^\n«"“']{0,52}[«"“']([^»"”'\n]{8,68})[»"”']/i,
+    /[«"“](¿[^»"”\n]{6,64}\?)[»"”]/i,
+  ];
+  for (const rx of openingQuotePatterns) {
+    const m = combined.match(rx);
+    if (m?.[1]) {
+      const cleaned = enforceExactBrandSpelling(m[1].replace(/\s+/g, ' ').trim(), params.brandName);
+      if (cleaned.length >= 8 && !/\b(?:escr[ií]banos|solicite|agende|30\s*d[ií]as)\b/i.test(cleaned)) {
+        return {
+          openingMessage: truncateWholeWords(cleaned, 66),
+          openingContextLabel,
+          isExplicitQuoteOrQuestion: true,
+        };
+      }
+    }
+  }
+
+  // 2) Direct Spanish question in topic
+  const topicQ = topic.match(/(¿[^?\n]{6,64}\?)/);
+  if (topicQ?.[1]) {
+    return {
+      openingMessage: truncateWholeWords(enforceExactBrandSpelling(topicQ[1].trim(), params.brandName), 66),
+      openingContextLabel,
+      isExplicitQuoteOrQuestion: true,
+    };
+  }
+
+  // 3) Direct Spanish question in extraNotes (outside avoid clauses)
+  const positiveNotes = extraNotes.replace(NEGATIVE_CLAUSE_STRIP_RX, ' ');
+  const notesQ = positiveNotes.match(/(¿[^?\n]{6,64}\?)/);
+  if (notesQ?.[1]) {
+    return {
+      openingMessage: truncateWholeWords(enforceExactBrandSpelling(notesQ[1].trim(), params.brandName), 66),
+      openingContextLabel,
+      isExplicitQuoteOrQuestion: true,
+    };
+  }
+
+  // 4) Fallback to clean topic
+  return {
+    openingMessage: truncateWholeWords(enforceExactBrandSpelling(topic || 'Resuelva su operación diaria', params.brandName), 58),
+    openingContextLabel,
+    isExplicitQuoteOrQuestion: false,
+  };
+}
+
+export type SceneActionIntent =
+  | 'checking_phone'
+  | 'team_planning'
+  | 'inventory_system_demo'
+  | 'customer_service_care'
+  | 'warm_outcome';
+
+export function inferSceneActionIntent(params: {
+  narration?: string;
+  visualCue?: string;
+  searchQuery?: string;
+  sceneIndex: number;
+  totalScenes: number;
+  industry: string;
+}): SceneActionIntent {
+  const hay = `${params.visualCue || ''} ${params.narration || ''} ${params.searchQuery || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (/\b(celular|telefono|smartphone|mobile|whatsapp|mensaje|texting|checking phone|sabado|noche|mirando su celular|revisando su celular)\b/.test(hay)) {
+    return 'checking_phone';
+  }
+  if (/\b(existencia|stock|inventario|dte|factura|facturacion|pos|punto de venta|caja|bodega|almacen|sistema|pantalla|erp|software|dashboard|tablero|laptop|computer|tablet|checkout|cashier|warehouse|inventory)\b/.test(hay)) {
+    return 'inventory_system_demo';
+  }
+  if (/\b(turno|turnos|voluntari|equipo|coordin|asignar|asignando|reunion|planific|servir|sirve|organiza|relevo|volunteer|team|meeting|planning|collaborat|schedule|shift)\b/.test(hay)) {
+    return 'team_planning';
+  }
+  if (/\b(cliente|clientes|paciente|pacientes|atencion|mostrador|tienda|consulta|doctor|dentista|comensal|cocina|chef|pedido|customer|patient|clinic|store|shop|retail)\b/.test(hay)) {
+    return 'customer_service_care';
+  }
+  if (params.sceneIndex >= params.totalScenes - 1) {
+    return 'warm_outcome';
+  }
+  if (params.industry === 'church') {
+    return params.sceneIndex === 0 ? 'checking_phone' : 'team_planning';
+  }
+  if (params.industry === 'accounting' || params.industry === 'warehouse' || params.industry === 'retail') {
+    return 'inventory_system_demo';
+  }
+  if (params.industry === 'health' || params.industry === 'restaurant') {
+    return 'customer_service_care';
+  }
+  return 'team_planning';
+}
+
+const UNIVERSAL_LOW_CLARITY_CLIPS_RX =
+  /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|timelapse|traffic[\s-]?jam|empty[\s-]?street)\b/i;
+
+export function evaluateClipActionFit(params: {
+  tags: string;
+  actionIntent: SceneActionIntent;
+  industry: string;
+}): { ok: boolean; bonus: number; reason: string | null } {
+  const tagsRaw = String(params.tags || '').trim();
+  const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!tagsNorm) return { ok: false, bonus: 0, reason: 'missing_tags' };
+
+  if (UNIVERSAL_LOW_CLARITY_CLIPS_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `low_action_or_blurry_clip (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|chef|customer|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids)\b/.test(tagsNorm);
+  if (!hasHuman) {
+    return { ok: false, bonus: 0, reason: `no_human_action (${tagsRaw.slice(0, 56)})` };
+  }
+
+  switch (params.actionIntent) {
+    case 'checking_phone': {
+      const hasPhoneAction = /\b(phone|smartphone|mobile|cellphone|texting|typing|screen|message|call)\b/.test(tagsNorm);
+      if (!hasPhoneAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:checking_phone (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'team_planning': {
+      const hasTeamAction =
+        /\b(team|teamwork|meeting|discussion|planning|collaborat|group|volunteer|volunteers|colleagues|coworkers|talking|laptop|tablet|notes|notebook|table|working|helping|organizing|church|fellowship|workshop|brainstorm)\b/.test(
+          tagsNorm,
+        );
+      const isPassivePortraitOnly =
+        /\b(portrait|selfie|posing|looking at camera|close[\s-]?up face)\b/.test(tagsNorm) &&
+        !/\b(meeting|teamwork|planning|laptop|tablet|discussion|working|volunteer|group|helping)\b/.test(tagsNorm);
+      if (!hasTeamAction || isPassivePortraitOnly) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:team_planning (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'inventory_system_demo': {
+      const hasSystemOrInventoryAction =
+        /\b(laptop|computer|tablet|screen|typing|desk|office|warehouse|inventory|boxes|shelf|shelves|storage|logistics|cashier|checkout|register|pos|payment|counter|store|shop|barcode|scanner|accounting|dashboard|monitor|working)\b/.test(
+          tagsNorm,
+        );
+      const isJustWalking =
+        /\b(walking|corridor|hallway|stairs|lobby|commute|street)\b/.test(tagsNorm) &&
+        !/\b(laptop|tablet|boxes|inventory|warehouse|counter|checkout|working|desk|computer)\b/.test(tagsNorm);
+      if (!hasSystemOrInventoryAction || isJustWalking) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:inventory_system_demo (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'customer_service_care': {
+      const hasServiceAction =
+        /\b(customer|client|patient|doctor|dentist|clinic|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|helping|service|consultation|smiling|talking|handshake|tablet|care)\b/.test(
+          tagsNorm,
+        );
+      if (!hasServiceAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:customer_service_care (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 3, reason: null };
+    }
+    case 'warm_outcome':
+    default: {
+      const hasWarmth =
+        /\b(smiling|smile|happy|joy|team|teamwork|family|community|handshake|welcoming|together|success|celebrat|worship|fellowship|friendly)\b/.test(
+          tagsNorm,
+        );
+      if (!hasWarmth) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:warm_outcome (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 2, reason: null };
+    }
+  }
+}
+
+export function buildWorkflowDemoFromBrief(params: {
+  brandName: string;
+  industry: string;
+  topic: string;
+  objective: string;
+  extraNotes?: string;
+  bullets: string[];
+  rawWorkflowDemo?: Partial<ReelWorkflowDemo> | null;
+  approvedClaims: string[];
+  openingHook: { openingMessage: string; openingContextLabel: string };
+  realScreenUrl?: string | null;
+}): ReelWorkflowDemo {
+  const cleanBrand = enforceExactBrandSpelling(params.brandName || 'Arias CRM', params.brandName);
+  const sanitize = (s: string, maxLen: number) =>
+    truncateWholeWords(
+      enforceExactBrandSpelling(stripUnapprovedNumericClaims(String(s || ''), params.approvedClaims), params.brandName),
+      maxLen,
+    );
+
+  const briefHay = `${params.topic} ${params.objective} ${params.extraNotes || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  // Check if LLM supplied valid, concrete workflow steps (stripped of unbacked stats!)
+  const llmSteps: ReelWorkflowDemoStep[] = Array.isArray(params.rawWorkflowDemo?.steps)
+    ? params.rawWorkflowDemo!.steps
+        .map((st) => ({
+          label: sanitize(st?.label || '', 40),
+          detail: sanitize(st?.detail || '', 60),
+          status_badge: sanitize(st?.status_badge || 'Listo', 20) || 'Listo',
+        }))
+        .filter((st) => st.label.length >= 4 && st.detail.length >= 6)
+        .slice(0, 3)
+    : [];
+
+  let defaultTitle = `Así trabaja ${cleanBrand}`;
+  let defaultSteps: ReelWorkflowDemoStep[];
+
+  if (params.industry === 'church' && /\b(turno|voluntari|servir|equipo|domingo|sabado|coordin)\b/.test(briefHay)) {
+    defaultTitle = 'Asignación de turnos para el domingo';
+    defaultSteps = [
+      { label: 'Turno · Alabanza y Sonido', detail: 'Asignado y confirmado desde el celular', status_badge: 'Confirmado' },
+      { label: 'Turno · Ujieres y Bienvenida', detail: 'Horario claro para todo el equipo', status_badge: 'Asignado' },
+      { label: 'Turno · Ministerio Infantil', detail: 'Relevo inmediato sin mensajes sueltos', status_badge: 'Cubierto' },
+    ];
+  } else if (params.industry === 'church') {
+    defaultTitle = 'Coordinación ministerial en un solo lugar';
+    defaultSteps = [
+      { label: 'Equipos y voluntarios', detail: 'Cada área sabe quién sirve cada domingo', status_badge: 'Al día' },
+      { label: 'Recordatorios automáticos', detail: 'Confirmación clara antes del servicio', status_badge: 'Enviado' },
+      { label: 'Seguimiento pastoral', detail: 'Familias y visitantes atendidos a tiempo', status_badge: 'Activo' },
+    ];
+  } else if (
+    /\b(existencia|stock|inventario|vendio|producto)\b/.test(briefHay) &&
+    /\b(dte|factura|facturacion|hacienda|tribut)\b/.test(briefHay)
+  ) {
+    defaultTitle = 'Consulta de existencia y emisión DTE';
+    defaultSteps = [
+      { label: '1. Consultar existencia real', detail: 'Disponibilidad por bodega y sucursal al instante', status_badge: 'Disponible' },
+      { label: '2. Registrar venta exacta', detail: 'Descuento automático de inventario en caja', status_badge: 'Verificado' },
+      { label: '3. Emitir factura DTE', detail: 'Documento tributario validado al momento', status_badge: 'DTE emitido' },
+    ];
+  } else if (params.industry === 'accounting' || params.industry === 'warehouse' || params.industry === 'retail') {
+    defaultTitle = 'Control de inventario, ventas y DTE';
+    defaultSteps = [
+      { label: 'Existencia en tiempo real', detail: 'Consulte stock disponible antes de vender', status_badge: 'En vivo' },
+      { label: 'Venta y caja conectados', detail: 'Sin vender productos agotados ni doble captura', status_badge: 'Sincronizado' },
+      { label: 'Facturación electrónica DTE', detail: 'Emisión directa al cerrar la venta', status_badge: 'Emitido' },
+    ];
+  } else if (params.industry === 'health') {
+    defaultTitle = 'Agenda clínica y atención ordenada';
+    defaultSteps = [
+      { label: 'Confirmación de citas', detail: 'Recordatorio claro antes de cada consulta', status_badge: 'Confirmada' },
+      { label: 'Expediente a la mano', detail: 'Historial del paciente listo en pantalla', status_badge: 'Al día' },
+      { label: 'Seguimiento oportuno', detail: 'Próxima cita programada sin pérdidas', status_badge: 'Agendada' },
+    ];
+  } else if (params.industry === 'restaurant') {
+    defaultTitle = 'Pedidos y cocina sincronizados';
+    defaultSteps = [
+      { label: 'Disponibilidad de platos', detail: 'Insumos verificados antes de tomar orden', status_badge: 'Disponible' },
+      { label: 'Comanda directa a cocina', detail: 'Sin errores ni demoras en horas pico', status_badge: 'En cocina' },
+      { label: 'Cobro claro al cierre', detail: 'Cuenta exacta lista para entregar', status_badge: 'Listo' },
+    ];
+  } else {
+    const cleanBullets = (params.bullets || [])
+      .map((b) => sanitize(b, 42))
+      .filter((b) => b.length >= 4);
+    defaultTitle = `Cómo ${cleanBrand} resuelve su operación`;
+    defaultSteps = [
+      {
+        label: cleanBullets[0] || 'Diagnóstico y orden inmediato',
+        detail: `Flujo claro adaptado a su equipo con ${cleanBrand}`,
+        status_badge: 'Activo',
+      },
+      {
+        label: cleanBullets[1] || 'Ejecución guiada sin errores',
+        detail: 'Cada responsable ve su tarea al instante',
+        status_badge: 'Verificado',
+      },
+      {
+        label: cleanBullets[2] || 'Control total antes del cierre',
+        detail: 'Seguimiento ordenado y atención a tiempo',
+        status_badge: 'Listo',
+      },
+    ];
+  }
+
+  // Only allow an approved_stat if backed by approvedClaims from brief or Brand Kit value_props!
+  let approvedStat: { label: string; value: string } | null = null;
+  if (
+    params.approvedClaims.length > 0 &&
+    params.rawWorkflowDemo?.approved_stat?.value &&
+    params.rawWorkflowDemo?.approved_stat?.label
+  ) {
+    const candidateVal = String(params.rawWorkflowDemo.approved_stat.value).trim();
+    const matchedClaim = (candidateVal.match(NUMERIC_CLAIM_RX) || []).some((tok) =>
+      params.approvedClaims.includes(normalizeNumericToken(tok)),
+    );
+    if (matchedClaim) {
+      approvedStat = {
+        label: sanitize(params.rawWorkflowDemo.approved_stat.label, 34),
+        value: truncateWholeWords(candidateVal, 18),
+      };
+    }
+  }
+
+  const demoTitle =
+    params.rawWorkflowDemo?.demo_title && sanitize(params.rawWorkflowDemo.demo_title, 50).length >= 8
+      ? sanitize(params.rawWorkflowDemo.demo_title, 50)
+      : defaultTitle;
+
+  return {
+    opening_context_label: sanitize(
+      params.rawWorkflowDemo?.opening_context_label || params.openingHook.openingContextLabel,
+      36,
+    ),
+    opening_message: sanitize(params.openingHook.openingMessage, 68),
+    demo_badge: sanitize(`ASÍ LO RESUELVE ${cleanBrand.toUpperCase()}`, 40),
+    demo_title: demoTitle,
+    steps: llmSteps.length === 3 ? llmSteps : defaultSteps,
+    approved_stat: approvedStat,
+    real_screen_url: params.realScreenUrl || params.rawWorkflowDemo?.real_screen_url || null,
+  };
+}
+
 export function inferSceneSearchQueryFromText(params: {
   narration?: string;
   visualCue?: string;
@@ -938,7 +1418,7 @@ export function inferSceneSearchQueryFromText(params: {
     if (/\b(celular|telefono|whatsapp|mensaje|sabado|noche|preocup|revisando|mirando)\b/.test(hay)) {
       return 'pastor checking phone';
     }
-    if (/\b(voluntari|equipo|coordin|reunion|turno|servir|sirve|organiza|lideres|planific)\b/.test(hay)) {
+    if (/\b(voluntari|equipo|coordin|reunion|turno|servir|sirve|organiza|lideres|planific|asign)\b/.test(hay)) {
       return 'church volunteer team meeting';
     }
     if (/\b(nino|ninos|infantil|padres|hijos|check|segur)\b/.test(hay)) {
@@ -954,6 +1434,13 @@ export function inferSceneSearchQueryFromText(params: {
       return 'church community smiling together';
     }
     return 'church volunteer team meeting';
+  }
+
+  if (/\b(existencia|stock|inventario|bodega|almacen|producto agotado|ya no tenia)\b/.test(hay)) {
+    return 'warehouse inventory worker checking tablet';
+  }
+  if (/\b(dte|factura|facturacion|hacienda|punto de venta|caja|mostrador|cobro)\b/.test(hay)) {
+    return 'store owner laptop cashier checkout billing';
   }
 
   if (params.industry === 'accounting') {
@@ -1020,45 +1507,32 @@ export function enforceBriefCoherenceOnReel(params: {
       ? enforceExactBrandSpelling(brandKit.name.trim(), brandKit.name)
       : 'Arias CRM';
 
-  const stripUnrequestedTrial = (txt: string): string => {
+  // Approved numeric claims come STRICTLY from the positive user brief or Brand Kit value_props / tagline
+  const approvedClaims = extractApprovedNumericClaims([
+    topic,
+    objective,
+    extraNotes,
+    brandKit.tagline,
+    ...(Array.isArray(brandKit.value_props) ? brandKit.value_props : []),
+  ]);
+
+  const openingHook = extractOpeningHookFromBrief({
+    topic,
+    objective,
+    extraNotes,
+    brandName: brandKit.name,
+  });
+
+  const cleanText = (txt: string): string => {
     let out = String(txt || '');
     if (!ctaResolution.allowFreeTrial) {
       out = out.replace(FREE_TRIAL_LEAK_RX, resolvedCta);
     }
+    out = stripUnapprovedNumericClaims(out, approvedClaims);
     return enforceExactBrandSpelling(out, brandKit.name).replace(/\s{2,}/g, ' ').trim();
   };
 
-  const nextBrief: CreativeBriefPayload = {
-    ...brief,
-    headline: stripUnrequestedTrial(brief.headline || topic),
-    subheadline: stripUnrequestedTrial(brief.subheadline || ''),
-    kicker: stripUnrequestedTrial(brief.kicker || cleanBrand.toUpperCase()),
-    bullets: (Array.isArray(brief.bullets) ? brief.bullets : []).map(stripUnrequestedTrial).filter(Boolean),
-    cta:
-      ctaResolution.source === 'brief_override'
-        ? resolvedCta
-        : stripUnrequestedTrial(brief.cta || resolvedCta) || resolvedCta,
-    social_caption: stripUnrequestedTrial(brief.social_caption || ''),
-    meta_ad_headline: stripUnrequestedTrial(brief.meta_ad_headline || brief.headline || topic),
-    meta_ad_primary_text: stripUnrequestedTrial(brief.meta_ad_primary_text || brief.social_caption || ''),
-    duration_seconds: dur,
-    resolved_cta_source: ctaResolution.source,
-    ...(extraNotes && extraNotes.trim() ? { creative_direction: extraNotes.trim().slice(0, 2000) } : {}),
-    ...(avoidTerms.length > 0 ? { avoid_terms: avoidTerms } : {}),
-  };
-
-  // Make sure social_caption & meta_ad_primary_text reflect the explicit CTA if overridden
-  if (ctaResolution.source === 'brief_override') {
-    const ctaLower = nextBrief.cta.toLowerCase();
-    if (nextBrief.social_caption && !nextBrief.social_caption.toLowerCase().includes(ctaLower)) {
-      nextBrief.social_caption = `${nextBrief.social_caption}\n\n${nextBrief.cta}.`;
-    }
-    if (nextBrief.meta_ad_primary_text && !nextBrief.meta_ad_primary_text.toLowerCase().includes(ctaLower)) {
-      nextBrief.meta_ad_primary_text = `${nextBrief.meta_ad_primary_text}\n\n${nextBrief.cta}.`;
-    }
-  }
-
-  // Detect industry strictly so per-scene search queries match the real story
+  // Detect industry strictly so per-scene search queries & workflow demo match the real story
   const industryHay = `${cleanBrand} ${brandKit.tagline || ''} ${topic} ${objective} ${extraNotes || ''}`
     .toLowerCase()
     .normalize('NFD')
@@ -1077,11 +1551,88 @@ export function enforceBriefCoherenceOnReel(params: {
               ? 'accounting'
               : 'business';
 
+  const nextBullets = (Array.isArray(brief.bullets) ? brief.bullets : []).map(cleanText).filter(Boolean);
+
+  // If user assigned a real product screenshot image to 'development' slot, wire it into workflow_demo!
+  const devScreenOverride = (Array.isArray(brief.scene_media_overrides) ? brief.scene_media_overrides : []).find(
+    (ov) => ov && ov.media_type === 'image' && (ov.slot === 'development' || ov.slot === 3 || ov.slot === 2),
+  );
+
+  const workflowDemo = buildWorkflowDemoFromBrief({
+    brandName: cleanBrand,
+    industry,
+    topic,
+    objective,
+    extraNotes,
+    bullets: nextBullets,
+    rawWorkflowDemo: brief.workflow_demo,
+    approvedClaims,
+    openingHook,
+    realScreenUrl: devScreenOverride?.url || null,
+  });
+
+  const nextBrief: CreativeBriefPayload = {
+    ...brief,
+    headline: openingHook.isExplicitQuoteOrQuestion
+      ? truncateWholeWords(openingHook.openingMessage, 54)
+      : cleanText(brief.headline || topic),
+    subheadline: cleanText(brief.subheadline || ''),
+    kicker: cleanText(brief.kicker || cleanBrand.toUpperCase()),
+    bullets: nextBullets,
+    cta:
+      ctaResolution.source === 'brief_override'
+        ? resolvedCta
+        : cleanText(brief.cta || resolvedCta) || resolvedCta,
+    social_caption: cleanText(brief.social_caption || ''),
+    meta_ad_headline: cleanText(brief.meta_ad_headline || brief.headline || topic),
+    meta_ad_primary_text: cleanText(brief.meta_ad_primary_text || brief.social_caption || ''),
+    workflow_demo: workflowDemo,
+    duration_seconds: dur,
+    resolved_cta_source: ctaResolution.source,
+    ...(extraNotes && extraNotes.trim() ? { creative_direction: extraNotes.trim().slice(0, 2000) } : {}),
+    ...(avoidTerms.length > 0 ? { avoid_terms: avoidTerms } : {}),
+  };
+
+  // Make sure social_caption & meta_ad_primary_text reflect the explicit CTA if overridden
+  if (ctaResolution.source === 'brief_override') {
+    const ctaLower = nextBrief.cta.toLowerCase();
+    if (nextBrief.social_caption && !nextBrief.social_caption.toLowerCase().includes(ctaLower)) {
+      nextBrief.social_caption = `${nextBrief.social_caption}\n\n${nextBrief.cta}.`;
+    }
+    if (nextBrief.meta_ad_primary_text && !nextBrief.meta_ad_primary_text.toLowerCase().includes(ctaLower)) {
+      nextBrief.meta_ad_primary_text = `${nextBrief.meta_ad_primary_text}\n\n${nextBrief.cta}.`;
+    }
+  }
+
   if (nextBrief.reel_script && Array.isArray(nextBrief.reel_script.scenes) && nextBrief.reel_script.scenes.length > 0) {
     const total = nextBrief.reel_script.scenes.length;
     const syncedScenes = nextBrief.reel_script.scenes.map((sc, idx) => {
-      let narration = stripUnrequestedTrial(sc.narration || '');
-      const visualCue = stripUnrequestedTrial(sc.visual_cue || '');
+      let narration = cleanText(sc.narration || '');
+      const visualCue = cleanText(sc.visual_cue || '');
+
+      // Scene 1 (0-3s): MUST immediately surface the brief's opening problem/question verbatim so the viewer understands the situation right away!
+      if (idx === 0 && openingHook.isExplicitQuoteOrQuestion) {
+        const openingNorm = openingHook.openingMessage
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[¿?¡!.,«»"']/g, '')
+          .trim();
+        const narrNorm = narration
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[¿?¡!.,«»"']/g, '')
+          .trim();
+        if (!narrNorm.includes(openingNorm)) {
+          const briefNormAll = `${topic} ${extraNotes || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          if (industry === 'church' && /\bsabado\b/.test(briefNormAll)) {
+            narration = `Sábado por la noche en su celular: ${openingHook.openingMessage}`;
+          } else {
+            narration = openingHook.openingMessage;
+          }
+        }
+      }
 
       // Final closing scene MUST speak the exact locked CTA when brief specifies one (or if LLM drifted away!)
       if (idx === total - 1) {
@@ -1130,13 +1681,17 @@ export function enforceBriefCoherenceOnReel(params: {
       };
     });
 
-    const hook0 = stripUnrequestedTrial(nextBrief.reel_script.hook_overlay?.[0] || truncateWholeWords(nextBrief.headline, 24));
-    const hook1 = stripUnrequestedTrial(nextBrief.reel_script.hook_overlay?.[1] || truncateWholeWords(cleanBrand.toUpperCase(), 24));
+    const balancedOpening = openingHook.isExplicitQuoteOrQuestion
+      ? splitBalancedHookLines(openingHook.openingMessage, 24)
+      : [
+          cleanText(nextBrief.reel_script.hook_overlay?.[0] || truncateWholeWords(nextBrief.headline, 24)),
+          cleanText(nextBrief.reel_script.hook_overlay?.[1] || truncateWholeWords(cleanBrand.toUpperCase(), 24)),
+        ] as [string, string];
 
     nextBrief.reel_script = {
       ...nextBrief.reel_script,
       estimated_duration_s: dur,
-      hook_overlay: [hook0, hook1],
+      hook_overlay: balancedOpening,
       scenes: syncedScenes,
     };
   }

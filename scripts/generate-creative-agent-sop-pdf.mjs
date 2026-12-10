@@ -47,7 +47,7 @@ const hdr = () => `
 
 const ftr = (page) => `
   <div class="footer-rule">
-    <span>Arias CRM SaaS / Versión 5.0 · CRM Creative Agent (Reels Full HD 1080×1920 · Brief 6 Líneas · Galería Modal · Escucha Voz + Música 0 cr.)</span>
+    <span>Arias CRM SaaS / Versión 5.1 · CRM Creative Agent (Narrativa 3 Actos · Auto Real por Acción · Cero Cifras Inventadas · Logos Oficiales)</span>
     <span>${String(page).padStart(2, '0')} / ${String(TOTAL_PAGES).padStart(2, '0')}</span>
   </div>`;
 
@@ -55,7 +55,7 @@ const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<title>SOP Operativo — CRM Creative Agent SaaS v5.0 (Arias CRM)</title>
+<title>SOP Operativo — CRM Creative Agent SaaS v5.1 (Arias CRM)</title>
 <style>
   @page { size: letter; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -200,17 +200,17 @@ const html = `<!DOCTYPE html>
   <div>
     ${hdr()}
     <div class="kicker">Procedimiento Operativo Estándar · Módulo SaaS Independiente</div>
-    <div class="cover-title">CRM Creative Agent v5.0<br/>Estudio Comercial Full HD, Galería Modal y Audio Previo</div>
+    <div class="cover-title">CRM Creative Agent v5.1<br/>Estudio Comercial Full HD, Demo en 3 Actos y Logos Oficiales</div>
     <div class="cover-sub">
-      Manual institucional de operación para producción de Reels 9:16 Full HD reales (1080 × 1920), brief completo de 6 líneas,
-      selección modal de fotos/clips por escena, escucha previa de voz + música a 0 créditos y gobierno RBAC de 3 capas.
+      Manual institucional de operación para Reels 9:16 Full HD reales (1080 × 1920) con narrativa universal en 3 actos (problema en 3 s,
+      demostración práctica sin cifras inventadas y tarjeta final limpia), Auto Real evaluado por acción, logos oficiales y aviso en vista previa.
     </div>
 
     <table class="kv-table">
       <tr><td class="kv-key">Código documental</td><td class="kv-val">SOP-COM-2026-20</td></tr>
-      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.0 (Entrega 1: Exportación Full HD real 1080×1920 verificada con ffprobe, coherencia brief→portada/escenas/subtítulos/CTA completo a 2 líneas, filtro Pixabay anti-animales/café con auditoría por escena y tope 140 s · Entrega 2: Estudio 2 columnas laptop / 1 móvil, brief a todo ancho de 6 líneas ampliable, modal amplio «Elegir foto o clip» con asignación de escena y guion estructurado · Entrega 3: «Escuchar voz», «Escuchar música» y mezcla «Escuchar voz + música» con control de volumen a 0 créditos) · 9 dic 2026</td></tr>
+      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.1 (Full HD 1080×1920 ffprobe + narrativa universal 3 actos: apertura exacta del brief en 3 s, demostración operativa sin porcentajes inventados, tarjeta final limpia Marca + CTA · Auto Real evaluado por acción de escena y rubro · Logos oficiales proporcionados en apertura/cierre, discretos en escenas y alerta en vista previa si la marca no tiene logo · Galería modal y escucha previa de voz/música a 0 cr.) · 10 dic 2026</td></tr>
       <tr><td class="kv-key">Propietario del proceso</td><td class="kv-val">Jimmy Arias · Super Admin (Arias Group)</td></tr>
-      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.5.0 (us-central1 · Full HD 1080×1920 scale=1 · ffprobe verificado · tope 140 s)</td></tr>
+      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v5.1 (us-central1 · Full HD 1080×1920 scale=1 · Demo de Flujo 3 Actos · Auto Real por Acción)</td></tr>
       <tr><td class="kv-key">Ruta en Arias CRM</td><td class="kv-val">Sidebar independiente → Creative Agent (/creative-agent)</td></tr>
       <tr><td class="kv-key">Alcance de seguridad</td><td class="kv-val">Apagado por defecto para todas las empresas y colaboradores (solo Super Admin)</td></tr>
       <tr><td class="kv-key">Compatibilidad modular</td><td class="kv-val">Opera 100% independiente (sin Planning), con Planning, con Meta Ads ($0 extra) o Suite Completa</td></tr>
@@ -218,7 +218,7 @@ const html = `<!DOCTYPE html>
 
     <h3 class="sub-h">Propósito y Alcance Operativo</h3>
     <p class="body-p">
-      El módulo <strong>CRM Creative Agent v5.0</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> fieles al brief del cliente de principio a fin: apertura, escenas, locución, subtítulos con ortografía exacta de marca y cierre CTA completo a 2 líneas legibles en celular. Incorpora diagnóstico Pixabay por escena con rechazo automático de animales/café/arte IA, respeto estricto a fotos o clips asignados por el usuario, galería modal amplia y escucha previa de voz, música y mezcla a <strong>0 créditos</strong>.
+      El módulo <strong>CRM Creative Agent v5.1</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> fieles al brief del cliente de principio a fin: apertura en 3 s con la situación real, demostración práctica sin cifras inventadas, subtítulos exactos, logos oficiales y cierre CTA limpio a 2 líneas legibles en celular. Incorpora Auto Real evaluado por acción de escena y rubro, galería modal amplia y escucha previa de voz, música y mezcla a <strong>0 créditos</strong>.
     </p>
 
     <table class="inst">
@@ -701,7 +701,7 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v5.0):</strong> Todas las reglas de Fase 1 a v5.0 — <strong>exportación Full HD 1080×1920 verificada con ffprobe</strong>, <strong>coherencia de brief/CTA a 2 líneas sin «30 días gratis» no solicitado</strong>, <strong>diagnóstico Pixabay anti-animales/café + respeto de ubicación asignada</strong>, <strong>Estudio 2 columnas con brief de 6 líneas y modal «Elegir foto o clip»</strong>, <strong>escucha previa de voz, música y mezcla a 0 créditos</strong> y <strong>envío como borrador a Planning bajo la marca exacta</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (35 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>383 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v5.1):</strong> Todas las reglas de Fase 1 a v5.1 — <strong>exportación Full HD 1080×1920 verificada con ffprobe</strong>, <strong>narrativa universal en 3 actos (problema real en 3 s + demostración de solución sin cifras inventadas + tarjeta final simplificada Marca y CTA)</strong>, <strong>Auto Real evaluado por acción de escena y rubro</strong>, <strong>logos oficiales proporcionados (discretos en escenas y aviso si falta logo en vista previa)</strong>, <strong>escucha previa a 0 cr.</strong> y <strong>borradores en Planning por marca</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (38 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>386 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
   ${ftr(9)}

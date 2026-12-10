@@ -496,7 +496,7 @@ test('17. Multi-industry HD moving-video engine maps SaaS industries cleanly and
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
   assert.equal(reelSrc.includes('OffthreadVideo'), true, 'Cloud Run Reel must render real moving-people video clips via OffthreadVideo');
-  assert.equal(reelSrc.includes('Panel Ministerial'), true, '3D tablet must adapt dynamically for non-ERP SaaS tenants like churches');
+  assert.equal(reelSrc.includes('Asignación de turnos para el domingo'), true, 'Workflow demo stage must adapt dynamically for non-ERP SaaS tenants like churches');
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(srvSrc.includes('resolveMovingVideoClips'), true, 'Worker must dynamically resolve moving commercial video clips');
@@ -666,7 +666,7 @@ test('21. Studio Agency v3.0 dual voice token engine (Edge-TTS 10 cr. vs Native 
   assert.equal(enrique.musicMood, 'upbeat_acoustic');
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
-  assert.equal(reelSrc.includes('calloutPos.arrowPath'), true, 'AnimatedTablet3D must draw animated SVG pointer arrows toward focused metrics');
+  assert.equal(reelSrc.includes('ProductWorkflowDemoStage'), true, 'ProductWorkflowDemoStage must highlight sequential workflow steps dynamically');
   assert.equal(reelSrc.includes('CinemaKpiReel916'), true, 'Worker must expose 3 distinct agency Reel styles including CinemaKpiReel916');
 
   const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
@@ -928,7 +928,7 @@ test('26. Studio Agency v3.3 Face-Safe Split Stage, Zero-Excel Hispanic catalog,
   assert.equal(reelSrc.includes('videoWindowHeight'), true, 'ExecutiveTabletReel916 must use Face-Safe Split-Screen stage so graphics NEVER overlap faces');
   assert.equal(reelSrc.includes("objectPosition: '50% 18%'"), true, 'MovingVideoShot must anchor crop on faces (50% 18%)');
   assert.equal(reelSrc.includes('truncateWords('), true, 'Closing trust badges must truncate on whole words (no sliced trailing letters)');
-  assert.equal(reelSrc.includes('isMarketingCrm'), true, 'AnimatedTablet3D must include dedicated Meta Ads + WhatsApp IA + CAPI dashboard variant');
+  assert.equal(reelSrc.includes('resolveFallbackWorkflowSteps'), true, 'ProductWorkflowDemoStage must adapt dynamically across any SaaS industry from its brief');
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(srvSrc.includes('308-720.mp4'), false, 'Excel spreadsheet clip 308 must remain permanently purged');
@@ -1811,4 +1811,210 @@ test('36. Auto Real Church-Only Strict Filter · rejects conferences, podcasts &
   assert.equal(srvSrc.includes('podcast|microphone|radio|payroll'), true);
   const resolveBody = srvSrc.slice(srvSrc.indexOf('export async function resolveMovingVideoClips'));
   assert.equal(resolveBody.indexOf('matchOverrideForSceneSlot') < resolveBody.indexOf('searchPixabayVideosLive'), true, 'User manual slot assignment MUST remain Priority #1 before Pixabay Auto Real');
+});
+
+test('37. Creative Quality v5.1 · 3-act brief opening, approved-stats-only guard, action-aware Auto Real & simplified End Card (multi-industry)', async () => {
+  const {
+    extractApprovedNumericClaims,
+    stripUnapprovedNumericClaims,
+    extractOpeningHookFromBrief,
+    enforceBriefCoherenceOnReel,
+    inferSceneActionIntent,
+    evaluateClipActionFit,
+  } = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+
+  // 1. Approved-stats-only guard strips fabricated stats while keeping explicitly backed ones
+  const approvedEmpty = extractApprovedNumericClaims(['¿Vendió un producto que ya no tenía?', 'Sin porcentajes inventados como 96.4%']);
+  assert.deepEqual(approvedEmpty, []);
+  const stripped = stripUnapprovedNumericClaims('Ahorra hasta 60% y vende $12,480 con 99.4% de exactitud y 4.9 ★.', approvedEmpty);
+  assert.equal(stripped.includes('60%'), false);
+  assert.equal(stripped.includes('$12,480'), false);
+  assert.equal(stripped.includes('99.4%'), false);
+  assert.equal(stripped.includes('4.9 ★'), false);
+
+  const approvedBacked = extractApprovedNumericClaims(['Ahorro comprobado del 35% en cierre mensual']);
+  assert.equal(approvedBacked.includes('35%'), true);
+  const keptBacked = stripUnapprovedNumericClaims('Ahorro del 35% validado y 99.4% inventado.', approvedBacked);
+  assert.equal(keptBacked.includes('35%'), true);
+  assert.equal(keptBacked.includes('99.4%'), false);
+
+  // 2. Opening hook + workflow_demo for Iclesia, ARIAS ERP & a 3rd SaaS industry (dental clinic)
+  const iclesiaHook = extractOpeningHookFromBrief({
+    topic: '¿Quién puede servir mañana?',
+    extraNotes: 'Pastor mirando su celular el sábado por la noche con el mensaje «¿Quién puede servir mañana?», equipo asignando turnos, cierre «Escríbanos EQUIPO para una demo».',
+    brandName: 'Iclesia',
+  });
+  assert.equal(iclesiaHook.openingMessage, '¿Quién puede servir mañana?');
+  assert.equal(iclesiaHook.openingContextLabel, 'SÁBADO · MENSAJE EN CELULAR');
+
+  const iclesiaRes = enforceBriefCoherenceOnReel({
+    brief: {
+      headline: 'Tecnología para iglesias con 96.4% de éxito',
+      subheadline: 'Optimice su congregación en +34%',
+      kicker: 'ICLESIA',
+      bullets: ['96.4% asistencia', 'Turnos claros', 'Sin improvisar'],
+      cta: '30 días gratis',
+      social_caption: 'Mejore 96.4% hoy',
+      hashtags: ['#Iclesia'],
+      meta_ad_headline: 'Iclesia',
+      meta_ad_primary_text: 'Mejore 96.4%',
+      layout_variant: 'hero_split',
+      reel_script: {
+        voice_locale: 'es-GT-AndresNeural',
+        estimated_duration_s: 15,
+        hook_overlay: ['ORGANICE SU IGLESIA', 'HOY MISMO'],
+        scenes: [
+          { index: 1, narration: 'Optimice su iglesia con tecnología moderna.', visual_cue: 'Pastor mirando celular sábado' },
+          { index: 2, narration: 'Asigne turnos con 96.4% de cobertura.', visual_cue: 'Equipo asignando turnos' },
+          { index: 3, narration: 'Pruébalo 30 días gratis.', visual_cue: 'Cierre' },
+        ],
+      },
+    },
+    topic: '¿Quién puede servir mañana?',
+    objective: 'Generar demos de Iclesia',
+    extraNotes: 'Pastor el sábado mirando celular con «¿Quién puede servir mañana?», equipo asignando turnos, cierre «Escríbanos EQUIPO para una demo».',
+    brandKit: { name: 'iClesia AI', default_cta: '30 días gratis' },
+    durationSeconds: 15,
+  });
+  assert.equal(iclesiaRes.reel_script.scenes[0].narration.includes('¿Quién puede servir mañana?'), true);
+  assert.equal(iclesiaRes.reel_script.scenes[1].narration.includes('96.4%'), false);
+  assert.equal(iclesiaRes.cta, 'Escríbanos EQUIPO para una demo');
+  assert.equal(iclesiaRes.workflow_demo.opening_context_label, 'SÁBADO · MENSAJE EN CELULAR');
+  assert.equal(iclesiaRes.workflow_demo.steps.length, 3);
+  assert.equal(iclesiaRes.workflow_demo.approved_stat, null);
+
+  const erpRes = enforceBriefCoherenceOnReel({
+    brief: {
+      headline: 'Optimice su negocio $12,480 diarios',
+      subheadline: 'Con 99.4% de stock exacto',
+      kicker: 'ARIAS ERP',
+      bullets: ['Ventas +18%', 'Stock 99.4%', 'DTE al instante'],
+      cta: 'Solicite su demostración',
+      social_caption: 'Controle inventario',
+      hashtags: ['#AriasERP'],
+      meta_ad_headline: 'ARIAS ERP',
+      meta_ad_primary_text: 'Controle inventario',
+      layout_variant: 'hero_split',
+      reel_script: {
+        voice_locale: 'es-GT-AndresNeural',
+        estimated_duration_s: 15,
+        hook_overlay: ['SOLUCIÓN INTEGRAL', 'PARA SU EMPRESA'],
+        scenes: [
+          { index: 1, narration: 'Mejore su empresa hoy con tecnología avanzada.', visual_cue: 'Punto de venta' },
+          { index: 2, narration: 'Consulte existencia y emita DTE sin vender agotados.', visual_cue: 'Sistema inventario DTE' },
+          { index: 3, narration: 'Solicite su demostración con ARIAS ERP.', visual_cue: 'Cierre' },
+        ],
+      },
+    },
+    topic: '¿Vendió un producto que ya no tenía?',
+    objective: 'Mostrar consulta de existencia y emisión de DTE',
+    extraNotes: 'Abra con «¿Vendió un producto que ya no tenía?», muestre cómo se consulta existencia y se emite DTE, cierre con invitación a demo.',
+    brandKit: { name: 'ARIAS ERP', default_cta: 'Solicite su demostración' },
+    durationSeconds: 15,
+  });
+  assert.equal(erpRes.reel_script.scenes[0].narration.includes('¿Vendió un producto que ya no tenía?'), true);
+  assert.equal(erpRes.headline.includes('$12,480'), false);
+  assert.equal(erpRes.subheadline.includes('99.4%'), false);
+  assert.equal(erpRes.workflow_demo.opening_context_label, 'EN PUNTO DE VENTA');
+  assert.match(erpRes.workflow_demo.demo_title, /existencia.*DTE/i);
+  assert.equal(erpRes.workflow_demo.approved_stat, null);
+
+  // 3rd unrelated SaaS industry (Dental Clinic)
+  const dentalRes = enforceBriefCoherenceOnReel({
+    brief: {
+      headline: 'Clínica moderna 4.9 ★',
+      subheadline: '98.5% citas confirmadas',
+      kicker: 'SONRISA',
+      bullets: ['Confirmación WhatsApp', 'Expediente digital', 'Seguimiento puntual'],
+      cta: 'Agende su demo',
+      social_caption: 'Ordene su clínica',
+      hashtags: ['#ClinicaDental'],
+      meta_ad_headline: 'Sonrisa',
+      meta_ad_primary_text: 'Ordene su clínica',
+      layout_variant: 'hero_split',
+      reel_script: {
+        voice_locale: 'es-GT-AndresNeural',
+        estimated_duration_s: 15,
+        hook_overlay: ['CLÍNICA DENTAL', 'MODERNA'],
+        scenes: [
+          { index: 1, narration: 'Modernice su consultorio dental hoy.', visual_cue: 'Consultorio dental' },
+          { index: 2, narration: 'Confirme citas y revise expedientes al instante.', visual_cue: 'Doctora revisando agenda' },
+          { index: 3, narration: 'Agende su demo.', visual_cue: 'Cierre' },
+        ],
+      },
+    },
+    topic: '¿Otro paciente que canceló a última hora?',
+    objective: 'Mostrar confirmación automática de citas',
+    extraNotes: 'Clínica dental: abrir con «¿Otro paciente que canceló a última hora?», mostrar confirmación de citas.',
+    brandKit: { name: 'Clínica Sonrisa', default_cta: 'Agende su demo' },
+    durationSeconds: 15,
+  });
+  assert.equal(dentalRes.reel_script.scenes[0].narration.includes('¿Otro paciente que canceló a última hora?'), true);
+  assert.equal(dentalRes.workflow_demo.opening_context_label, 'EN CONSULTA Y AGENDA');
+  assert.equal(dentalRes.subheadline.includes('98.5%'), false);
+
+  // 3. Action-aware Auto Real rejects blurry silhouettes, passive portraits & outdoor tourist landmarks universally
+  assert.equal(
+    inferSceneActionIntent({ narration: 'Equipo asignando turnos para el domingo', sceneIndex: 1, totalScenes: 4, industry: 'church' }),
+    'team_planning',
+  );
+  assert.equal(
+    inferSceneActionIntent({ narration: 'Consulte existencia en bodega y emita el DTE', sceneIndex: 1, totalScenes: 4, industry: 'accounting' }),
+    'inventory_system_demo',
+  );
+  assert.equal(
+    evaluateClipActionFit({ tags: 'people, walking, silhouette, blur, window, office', actionIntent: 'inventory_system_demo', industry: 'accounting' }).ok,
+    false,
+    'Blurry backlit silhouettes MUST be rejected',
+  );
+  assert.equal(
+    evaluateClipActionFit({ tags: 'woman, portrait, posing, looking at camera, scars', actionIntent: 'team_planning', industry: 'church' }).ok,
+    false,
+    'Passive portrait MUST be rejected for team_planning action',
+  );
+  assert.equal(
+    evaluateClipActionFit({ tags: 'church, buildings, funchal, madeira, city, street', actionIntent: 'team_planning', industry: 'church' }).ok,
+    false,
+    'Outdoor tourist building MUST be rejected for team_planning action',
+  );
+  assert.equal(
+    evaluateClipActionFit({ tags: 'team, teamwork, meeting, laptop, discussion, office, people', actionIntent: 'team_planning', industry: 'business' }).ok,
+    true,
+  );
+  assert.equal(
+    evaluateClipActionFit({ tags: 'warehouse, worker, tablet, inventory, shelves, checking, man', actionIntent: 'inventory_system_demo', industry: 'warehouse' }).ok,
+    true,
+  );
+
+  // 4. ZERO hardcoded fake stats left in CreativeReel.tsx or creativeCompositor.ts + simplified End Card
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+  for (const fake of ['96.4%', '96.2%', '98.5%', '99.4%', '99.2%', '$12,480', '$12.4k', '4.9 ★', '1,240', '100% cubierto', '18 nuevos', "'+34%'", "'-60%'"]) {
+    assert.equal(reelSrc.includes(fake), false, `CreativeReel.tsx MUST NOT contain hardcoded fake stat: ${fake}`);
+    assert.equal(compSrc.includes(fake), false, `creativeCompositor.ts MUST NOT contain hardcoded fake stat: ${fake}`);
+  }
+  assert.equal(reelSrc.includes('ProductWorkflowDemoStage'), true, 'CreativeReel.tsx must render universal ProductWorkflowDemoStage');
+  assert.equal(reelSrc.includes('Calidad comercial Full HD'), false, 'Simplified End Card must omit cluttered footer');
+});
+
+test('38. Official Brand Logos & Missing-Logo Preview Alert · proportional opening/end-card logo, discrete mid-scene logo & universal SaaS warning', () => {
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  const workerSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+
+  // 1. Remotion BrandPill supports subtle mid-scene mode and eliminates generic initial-letter circles
+  assert.equal(reelSrc.includes('subtle?: boolean'), true, 'BrandPill must support subtle mid-scene mode');
+  assert.equal(reelSrc.includes('subtle={frame >= hookEndFrame}'), true, 'Templates must keep logo discrete after opening hook');
+  assert.equal(reelSrc.includes('cleanName[0].toUpperCase()'), false, 'BrandPill must NOT render generic initial circles I/A');
+
+  // 2. Worker resolves bundled container logos and wires workflowDemo cleanly
+  assert.equal(workerSrc.includes('BRAND_LOGOS_DIR'), true, 'Worker must resolve bundled brand logos inside Docker image');
+  assert.equal(workerSrc.includes('effectiveLogoDataUrl'), true, 'Worker must fallback to white logo if primary logo_url absent');
+  assert.equal(workerSrc.includes('workflowDemo'), true, 'Worker must pass workflowDemo into Remotion inputProps');
+  assert.equal(fs.existsSync(path.resolve('services/creative-render-worker/assets/brand-logos/iclesia-brand-logo.png')), true);
+
+  // 3. Studio preview alerts ANY SaaS company when the selected Brand Kit has no logo uploaded yet
+  assert.equal(uiSrc.includes('missing-brand-logo-alert'), true, 'Studio preview must warn when active brand has no logo');
+  assert.equal(uiSrc.includes('btn-add-missing-brand-logo'), true, 'Studio preview alert must offer 1-click button to add logo');
+  assert.equal(uiSrc.includes('todavía no tiene logo oficial cargado'), true);
 });
