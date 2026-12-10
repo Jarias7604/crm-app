@@ -1001,13 +1001,13 @@ function drawSoftwareTabletMockup(
   // Qualitative operational cards only — ZERO fabricated percentages or unapproved currency figures!
   const kpis = isLotification
     ? [
-        { label: 'Ventas', value: 'Lotes al día', delta: 'En vivo', accent: '#16A34A' },
-        { label: 'Administración', value: 'Cierre en orden', delta: 'Verificado', accent: pal.primary },
+        { label: 'Ventas', value: 'Al día', delta: 'En vivo', accent: '#16A34A' },
+        { label: 'Administración', value: 'En orden', delta: 'Listo', accent: pal.primary },
       ]
     : isChurch
     ? [
         { label: 'Turnos del domingo', value: 'Asignados', delta: 'Al día', accent: pal.primary },
-        { label: 'Voluntarios', value: 'Confirmados', delta: 'En orden', accent: '#059669' },
+        { label: 'Voluntarios', value: 'Confirmados', delta: 'Listo', accent: '#059669' },
       ]
     : isHealth
       ? [
@@ -1037,14 +1037,14 @@ function drawSoftwareTabletMockup(
     ctx.fillStyle = '#64748B';
     ctx.fillText(k.label, kx + 12, ky + 20);
 
-    ctx.font = '900 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '900 15px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#0F172A';
-    ctx.fillText(k.value, kx + 12, ky + 45);
+    ctx.fillText(k.value, kx + 12, ky + 45, kpiW - 72);
 
-    ctx.font = '800 10.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = k.accent;
     ctx.textAlign = 'right';
-    ctx.fillText(k.delta, kx + kpiW - 12, ky + 45);
+    ctx.fillText(k.delta, kx + kpiW - 12, ky + 45, 56);
     ctx.textAlign = 'left';
   });
 

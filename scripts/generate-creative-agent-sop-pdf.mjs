@@ -6,9 +6,10 @@ import { pathToFileURL } from 'node:url';
 const WORKSPACE = process.cwd();
 const SHOTS_V44_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/ffdaa383-adef-4878-abdf-12e9e3e536cf/scratch/shots_v44';
 const SHOTS_V5_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v5';
+const SHOTS_V52_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v52';
 const SCRATCH_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_CRM_Creative_Agent_SaaS_Arias_CRM.pdf');
-const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v5.html');
+const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v52.html');
 
 function resolveChromePath() {
   const candidates = [
@@ -31,12 +32,13 @@ function loadShot(dir, name) {
 const s1 = loadShot(SHOTS_V44_DIR, 'shot_01_radar_cola.png');
 const sV5Studio = loadShot(SHOTS_V5_DIR, 'shot_v5_01_studio_brief_preview.png');
 const sV5Modal = loadShot(SHOTS_V5_DIR, 'shot_v5_02_gallery_modal.png');
-const sV5Audio = loadShot(SHOTS_V5_DIR, 'shot_v5_03_audio_studio_summary.png');
+const sV52Audio = loadShot(SHOTS_V52_DIR, 'shot_v52_02_voice_styles_opening_audio.png');
+const sV52SceneEditor = loadShot(SHOTS_V52_DIR, 'shot_v52_03_per_scene_sfx_editor.png');
 const s4 = loadShot(SHOTS_V44_DIR, 'shot_04_piloto_automatico.png');
 const s5 = loadShot(SHOTS_V44_DIR, 'shot_05_consumo_accesos_rbac.png');
 const s6 = loadShot(SHOTS_V44_DIR, 'shot_06_super_admin_saas_console.png');
 
-const TOTAL_PAGES = 9;
+const TOTAL_PAGES = 10;
 const DOC_CODE = 'SOP-COM-2026-20 | Uso interno';
 
 const hdr = () => `
@@ -47,7 +49,7 @@ const hdr = () => `
 
 const ftr = (page) => `
   <div class="footer-rule">
-    <span>Arias CRM SaaS / Versión 5.1 · CRM Creative Agent (Narrativa 3 Actos · Auto Real por Acción · Cero Cifras Inventadas · Logos Oficiales)</span>
+    <span>Arias CRM SaaS / Versión 5.2 · CRM Creative Agent (Acabados Comerciales · Voz/Movimiento/SFX Sincronizados · Editor por Escena · CTA Exacto)</span>
     <span>${String(page).padStart(2, '0')} / ${String(TOTAL_PAGES).padStart(2, '0')}</span>
   </div>`;
 
@@ -55,7 +57,7 @@ const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<title>SOP Operativo — CRM Creative Agent SaaS v5.1 (Arias CRM)</title>
+<title>SOP Operativo — CRM Creative Agent SaaS v5.2 (Arias CRM)</title>
 <style>
   @page { size: letter; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -200,17 +202,17 @@ const html = `<!DOCTYPE html>
   <div>
     ${hdr()}
     <div class="kicker">Procedimiento Operativo Estándar · Módulo SaaS Independiente</div>
-    <div class="cover-title">CRM Creative Agent v5.1<br/>Estudio Comercial Full HD, Demo en 3 Actos y Logos Oficiales</div>
+    <div class="cover-title">CRM Creative Agent v5.2<br/>Acabados Comerciales, Sincronización Voz-SFX y Control por Escena</div>
     <div class="cover-sub">
-      Manual institucional de operación para Reels 9:16 Full HD reales (1080 × 1920) con narrativa universal en 3 actos (problema en 3 s,
-      demostración práctica sin cifras inventadas y tarjeta final limpia), Auto Real evaluado por acción, logos oficiales y aviso en vista previa.
+      Manual institucional de operación para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350) con acabados universales
+      (Limpio, Dinámico comercial y Sobrio), sincronización palabra-a-movimiento-y-SFX, estilos de locución, editor por escena a 0 créditos y fidelidad estricta de CTA.
     </div>
 
     <table class="kv-table">
       <tr><td class="kv-key">Código documental</td><td class="kv-val">SOP-COM-2026-20</td></tr>
-      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.1 (Full HD 1080×1920 ffprobe + narrativa universal 3 actos: apertura exacta del brief en 3 s, demostración operativa sin porcentajes inventados, tarjeta final limpia Marca + CTA · Auto Real evaluado por acción de escena y rubro · Logos oficiales proporcionados en apertura/cierre, discretos en escenas y alerta en vista previa si la marca no tiene logo · Galería modal y escucha previa de voz/música a 0 cr.) · 10 dic 2026</td></tr>
+      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.2 (Acabados Limpio / Dinámico comercial / Sobrio para cualquier marca conservando paleta, logo oficial y colores semánticos de mapa de lotes SIPLE · Sincronización palabra-a-movimiento y biblioteca SFX comercial con sidechain ducking · Estilos de locución Conversacional / Comercial / Sobria + escucha de apertura del propio guion a 0 cr. · Modo Automático + editor por escena para clip, texto, entrada y SFX a 0 cr. · Fidelidad estricta del campo CTA en Reels y Flyers sin truncar ni forzar la narración) · 10 dic 2026</td></tr>
       <tr><td class="kv-key">Propietario del proceso</td><td class="kv-val">Jimmy Arias · Super Admin (Arias Group)</td></tr>
-      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v5.1 (us-central1 · Full HD 1080×1920 scale=1 · Demo de Flujo 3 Actos · Auto Real por Acción)</td></tr>
+      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.6.0 / Studio v5.2 (us-central1 · Full HD 1080×1920 · SFX Comercial + Cues Sincronizados a Voz)</td></tr>
       <tr><td class="kv-key">Ruta en Arias CRM</td><td class="kv-val">Sidebar independiente → Creative Agent (/creative-agent)</td></tr>
       <tr><td class="kv-key">Alcance de seguridad</td><td class="kv-val">Apagado por defecto para todas las empresas y colaboradores (solo Super Admin)</td></tr>
       <tr><td class="kv-key">Compatibilidad modular</td><td class="kv-val">Opera 100% independiente (sin Planning), con Planning, con Meta Ads ($0 extra) o Suite Completa</td></tr>
@@ -218,7 +220,7 @@ const html = `<!DOCTYPE html>
 
     <h3 class="sub-h">Propósito y Alcance Operativo</h3>
     <p class="body-p">
-      El módulo <strong>CRM Creative Agent v5.1</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> fieles al brief del cliente de principio a fin: apertura en 3 s con la situación real, demostración práctica sin cifras inventadas, subtítulos exactos, logos oficiales y cierre CTA limpio a 2 líneas legibles en celular. Incorpora Auto Real evaluado por acción de escena y rubro, galería modal amplia y escucha previa de voz, música y mezcla a <strong>0 créditos</strong>.
+      El módulo <strong>CRM Creative Agent v5.2</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> con acabado comercial adaptable a cualquier empresa del SaaS (<strong>SIPLE</strong>, <strong>Iclesia</strong>, <strong>ARIAS ERP</strong> y clientes externos): cada marca conserva su logo oficial, su paleta, sus recursos y su texto exacto de CTA, con sincronización automática de voz, movimiento y efectos sonoros comerciales y ajuste manual por escena a <strong>0 créditos</strong>.
     </p>
 
     <table class="inst">
@@ -260,10 +262,10 @@ const html = `<!DOCTYPE html>
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.0</div>
-    <h1 class="sec-h1">Flujo de Seguridad, Coherencia del Brief y Exportación Full HD</h1>
+    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.2</div>
+    <h1 class="sec-h1">Flujo de Seguridad, Acabados Comerciales y Sincronización Voz-SFX</h1>
     <p class="lead-p">
-      Cada Reel recorre una cadena determinista: validación RBAC/cuota, extracción del CTA explícito y términos a evitar del brief, filtrado semántico de Pixabay por escena, render nativo Remotion <code>1080 × 1920</code> (<code>scale: 1</code>) y verificación final con <code>ffprobe</code>.
+      Cada pieza recorre una cadena determinista multimarca: validación RBAC/cuota, selección de acabado (<strong>Limpio</strong>, <strong>Dinámico comercial</strong> o <strong>Sobrio</strong>), fidelidad del campo CTA, sincronización palabra-a-movimiento-y-SFX, render nativo <code>1080 × 1920</code> / <code>1080 × 1350</code> y auditoría final <code>ffprobe</code> + <code>sfx_audit</code>.
     </p>
 
     <div class="svg-wrap">
@@ -290,12 +292,12 @@ const html = `<!DOCTYPE html>
         <!-- Layer 3 / Core Engine -->
         <rect x="176" y="28" width="164" height="130" rx="8" fill="#ffffff" stroke="#142136" stroke-width="1.8" />
         <rect x="176" y="28" width="164" height="24" rx="7" fill="#991B2B" />
-        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.0</text>
-        <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">1. Brief Lock (CTA + Qué evitar)</text>
-        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">2. Slot Usuario / Filtro Pixabay</text>
-        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">3. Voz Pro + Subtítulos exactos</text>
-        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">4. Remotion Full HD 1080×1920</text>
-        <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.8" font-weight="700" font-family="Segoe UI">5. Auditoría ffprobe + Escenas</text>
+        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.2</text>
+        <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">1. Acabado + CTA + Paleta Marca</text>
+        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">2. Slot Usuario / Auto Real Acción</text>
+        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">3. Voz Pro + Cues + SFX Ducking</text>
+        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">4. Remotion Full HD / Flyers 4:5</text>
+        <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.8" font-weight="700" font-family="Segoe UI">5. Auditoría ffprobe + sfx_audit</text>
         <text x="258" y="148" text-anchor="middle" fill="#475569" font-size="7.3" font-family="Segoe UI">Reembolso auto si falla render</text>
 
         <line x1="140" y1="44" x2="172" y2="66" stroke="#142136" stroke-width="1.5" marker-end="url(#arr)" />
@@ -337,36 +339,36 @@ const html = `<!DOCTYPE html>
       </svg>
     </div>
 
-    <h3 class="sub-h">Mejoras Comerciales Incorporadas en Versión 5.0 (Entregas 1, 2 y 3)</h3>
-    <table class="inst">
+    <h3 class="sub-h">Mejoras Comerciales Incorporadas hasta Versión 5.2</h3>
+    <table class="inst tight">
       <thead>
         <tr>
-          <th style="width:18%">Entrega</th>
-          <th style="width:34%">Problema Resuelto</th>
-          <th style="width:48%">Solución Auditada en Producción</th>
+          <th style="width:20%">Versión / Bloque</th>
+          <th style="width:32%">Problema Resuelto</th>
+          <th style="width:48%">Solución Auditada y Verificada</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><strong>Entrega 1</strong><br/><em>Brief y Full HD</em></td>
-          <td>Salía 720×1280, CTA cortado a 26 chars, fugas de «30 días gratis» y clips de animales/café en Iclesia.</td>
-          <td>Exportación real <strong>1080×1920</strong> (<code>scale: 1</code> + <code>ffprobe</code>), CTA completo a 2 líneas legibles en celular, tope <code>Root.tsx</code> ampliado a 140 s, filtro estricto anti-animales/café y trazabilidad <code>scene_media_audit</code>.</td>
+          <td><strong>v5.0 · Base Full HD</strong></td>
+          <td>Salía 720×1280, CTA cortado a 26 chars, fugas de «30 días gratis» y clips irrelevantes.</td>
+          <td>Exportación real <strong>1080×1920</strong> (<code>ffprobe</code>), galería modal amplia, escucha previa voz/música a 0 cr. y <code>scene_media_audit</code>.</td>
         </tr>
         <tr>
-          <td><strong>Entrega 2</strong><br/><em>Estudio Pro</em></td>
-          <td>Campos de brief estrechos de 1 línea y tira miniatura donde no se veían ni reproducían recursos.</td>
-          <td>Layout 2 columnas en laptop (configuración izquierda + vista previa vertical fija derecha) y 1 en móvil; <strong>Dirección creativa de 6 líneas ampliable</strong>; modal amplio <strong>«Elegir foto o clip»</strong> con ubicación por escena y guion estructurado.</td>
+          <td><strong>v5.1 · 3 Actos + Logos</strong></td>
+          <td>Inicios genéricos, cifras inventadas e iniciales «I/A» en vez de logos oficiales.</td>
+          <td>Apertura directa del brief en 3 s, demo operativa sin cifras inventadas, Auto Real por acción y logos oficiales con alerta si falta logo.</td>
         </tr>
         <tr>
-          <td><strong>Entrega 3</strong><br/><em>Audio Previo</em></td>
-          <td>Solo se podía oír la voz aislada, sin probar la música de fondo ni el balance voz/música antes de generar.</td>
-          <td>Botones <strong>«Escuchar voz»</strong> y <strong>«Escuchar música»</strong> junto a cada selector + mezcla <strong>«Escuchar voz + música»</strong> con slider de volumen (5%–55%, default 22%), pausa mutua automática y caché local a <strong>0 créditos</strong>.</td>
+          <td><strong>v5.2 · Acabados + SFX</strong></td>
+          <td>Metraje apagado, elementos visuales sin sincronía con la voz, sin ajuste manual por escena ni control de estilo vocal.</td>
+          <td>3 acabados (<strong>Limpio</strong>, <strong>Dinámico comercial</strong>, <strong>Sobrio</strong>) en Reels y Flyers, calendario/tarjetas sincronizados a palabras clave (ej. <em>«cierre»</em>, <em>«ventas»</em> → <em>«administración»</em>), 4 SFX comerciales con sidechain ducking, 3 estilos vocales + escucha de apertura del propio guion (0 cr.), editor por escena y fidelidad exacta del campo CTA.</td>
         </tr>
       </tbody>
     </table>
 
     <div class="alert-sample">
-      <strong>Aislamiento de Marcas Garantizado:</strong> Los cambios de v5.0 preservan intacta la identidad, colores carmesí, escenas empresariales y llamado a la acción propio (<em>«Solicite su demostración»</em>) de <strong>ARIAS ERP</strong>, mientras bloquean estrictamente cualquier mezcla de industrias en <strong>Iclesia</strong> (cero escritorios corporativos, cero animales, cero «30 días gratis» no solicitado).
+      <strong>Aislamiento Multimarca Verificado:</strong> Cada empresa conserva su logo, paleta, recursos, CTA y borrador en Planning: <strong>SIPLE</strong> (esmeralda/pizarra, mapa de lotes <em>Disponible</em> verde / <em>Reservado</em> ámbar / <em>Vendido</em> rojo, <em>«Escríbenos LOTES»</em>), <strong>Iclesia</strong> (cian/azul/violeta, <em>«Escríbanos EQUIPO para una demo»</em>) y <strong>ARIAS ERP</strong> (carmesí oficial, <em>«Solicite su demostración»</em>).
     </div>
   </div>
   ${ftr(2)}
@@ -509,33 +511,33 @@ const html = `<!DOCTYPE html>
   ${ftr(5)}
 </section>
 
-<!-- ════════════════════ PAGE 6: PASO 2C — AUDIO PREVIO (VOZ + MÚSICA + MEZCLA 0 CR.) ════════════════════ -->
+<!-- ════════════════════ PAGE 6: PASO 2C — AUDIO PREVIO, ESTILOS DE LOCUCIÓN Y APERTURA DEL GUION (v5.2) ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v5.0 (Entrega 3)</div>
-    <h1 class="sec-h1">Paso 2C — Escuchar Voz, Música y Mezcla Antes de Generar (0 cr.)</h1>
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Actualización v5.2</div>
+    <h1 class="sec-h1">Paso 2C — Acabado, Estilos de Locución y Escucha Previa (0 cr.)</h1>
     <p class="lead-p">
-      Antes de consumir créditos o despachar un render, el usuario puede audicionar la <strong>voz</strong>, la <strong>música de fondo</strong> y una muestra corta de <strong>voz con música mezclada</strong> ajustando el volumen para confirmar inteligibilidad. Reproducir una muestra pausa automáticamente la anterior.
+      El Estudio permite elegir el acabado comercial (<strong>Limpio</strong>, <strong>Dinámico comercial</strong> o <strong>Sobrio</strong>), el estilo vocal (<strong>Conversacional</strong>, <strong>Comercial</strong> o <strong>Sobria</strong>) y escuchar la <strong>apertura de tu propio guion</strong>, la música de fondo y la mezcla con ducking antes de exportar (<strong>0 créditos</strong>).
     </p>
 
     <div class="shot-frame compact">
-      <img src="${sV5Audio}" alt="Controles Escuchar voz, Escuchar música, Escuchar voz + música y resumen pre-generación" />
-      <div class="callout-box" style="left:23.0%; top:52.2%; width:33.8%; height:5.2%;">
-        <span class="callout-tag" style="top:3px; left:calc(100% + 6px);">1. «Escuchar voz» (0 cr.)</span>
+      <img src="${sV52Audio}" alt="Acabados profesionales, estilos de locución, escucha de apertura del guion y mezcla voz con música" />
+      <div class="callout-box" style="left:23.0%; top:22.4%; width:33.8%; height:9.2%;">
+        <span class="callout-tag" style="top:8px; left:calc(100% + 6px);">1. Acabado: Limpio · Dinámico · Sobrio</span>
       </div>
-      <div class="callout-box" style="left:23.0%; top:73.2%; width:33.8%; height:4.8%;">
-        <span class="callout-tag" style="top:2px; left:calc(100% + 6px);">2. «Escuchar música»</span>
+      <div class="callout-box" style="left:23.0%; top:46.2%; width:33.8%; height:7.8%;">
+        <span class="callout-tag" style="top:6px; left:calc(100% + 6px);">2. Estilo vocal + Escuchar apertura del guion</span>
       </div>
-      <div class="callout-box" style="left:23.0%; top:78.8%; width:33.8%; height:6.6%;">
-        <span class="callout-tag" style="top:6px; left:calc(100% + 6px);">3. «Voz + música» (22%)</span>
+      <div class="callout-box" style="left:23.0%; top:71.8%; width:33.8%; height:11.6%;">
+        <span class="callout-tag" style="top:12px; left:calc(100% + 6px);">3. Música + «Escuchar voz + música» (0 cr.)</span>
       </div>
-      <div class="callout-box" style="left:23.0%; top:86.2%; width:33.8%; height:13.2%;">
-        <span class="callout-tag" style="top:14px; left:calc(100% + 6px);">4. Resumen + «Generar reel»</span>
+      <div class="callout-box" style="left:23.0%; top:85.2%; width:33.8%; height:12.6%;">
+        <span class="callout-tag" style="top:14px; left:calc(100% + 6px);">4. Resumen de marca + «Generar reel»</span>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 4.</strong> Captura real 1440×900 del estudio de audio v5.0: botones <strong>Escuchar voz</strong>, <strong>Escuchar música</strong> y <strong>Escuchar voz + música</strong> con control de volumen (<code>22%</code>), indicador <code>0 cr. · Sin exportar</code> y tarjeta de resumen junto a <strong>Generar reel</strong>.
+      <strong>Figura 4.</strong> Captura real 1440×900 del estudio v5.2 mostrando los 3 acabados profesionales, 3 estilos de locución, el botón <strong>Escuchar apertura del guion</strong>, <strong>Escuchar voz</strong>, <strong>Escuchar música</strong> y la mezcla con control de volumen (<code>22%</code>) a <strong>0 créditos</strong>.
     </div>
 
     <table class="inst tight">
@@ -549,8 +551,8 @@ const html = `<!DOCTYPE html>
         </tr>
       </thead>
       <tbody>
-        <tr><td><strong>15 s (Rec.)</strong></td><td>4 escenas</td><td>10 cr. / 14 cr.</td><td>1080 × 1920 (9:16)</td><td>Anuncio ágil Meta/IG (~14–16 s reales).</td></tr>
-        <tr><td><strong>30 s (Comercial)</strong></td><td>7 escenas</td><td>10 cr. / 14 cr.</td><td>1080 × 1920 (9:16)</td><td>Historia completa (~29–31 s) + cierre 6 s legibles.</td></tr>
+        <tr><td><strong>15 s (Rec.)</strong></td><td>4 escenas</td><td>10 cr. / 14 cr.</td><td>1080 × 1920 (9:16)</td><td>Anuncio ágil Meta/IG con ducking automático.</td></tr>
+        <tr><td><strong>30 s (Comercial)</strong></td><td>7 escenas</td><td>10 cr. / 14 cr.</td><td>1080 × 1920 (9:16)</td><td>Historia completa (~29–31 s) + cierre legible.</td></tr>
         <tr><td><strong>60 s (1 min)</strong></td><td>10 escenas</td><td>16 cr. / 22 cr.</td><td>1080 × 1920 (9:16)</td><td>Explicación profunda (tope <code>Root.tsx</code> 140 s).</td></tr>
         <tr><td><strong>120 s (2 min)</strong></td><td>14 escenas</td><td>24 cr. / 32 cr.</td><td>1080 × 1920 (9:16)</td><td>Mini-demo completa sin recorte a 60 s.</td></tr>
       </tbody>
@@ -559,7 +561,66 @@ const html = `<!DOCTYPE html>
   ${ftr(6)}
 </section>
 
-<!-- ════════════════════ PAGE 7: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
+<!-- ════════════════════ PAGE 7: PASO 2D — EDITOR POR ESCENA, SINCRONIZACIÓN VOZ-SFX Y CTA EXACTO (v5.2) ════════════════════ -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v5.2</div>
+    <h1 class="sec-h1">Paso 2D — Modo Automático, Editor por Escena y Fidelidad de CTA</h1>
+    <p class="lead-p">
+      En modo <strong>Automático</strong>, el motor sincroniza tarjetas, calendario y efectos sonoros con palabras clave de la voz (por ejemplo, calendario + clic suave en <em>«cierre»</em>; tarjetas de <em>Ventas</em> y <em>Administración</em> en ese orden). Con <strong>«Ajustar escenas»</strong>, el usuario puede editar cualquier clip, texto, entrada visual o SFX y regenerar el MP4 a <strong>0 créditos extra</strong>.
+    </p>
+
+    <div class="shot-frame">
+      <img src="${sV52SceneEditor}" alt="Editor por escena v5.2 con pistas sincronizadas a voz, entradas, SFX, volumen y campo exacto de CTA" />
+      <div class="callout-box" style="left:23.0%; top:15.4%; width:33.6%; height:9.8%;">
+        <span class="callout-tag">1. Campo CTA exacto (no reescribe la voz)</span>
+      </div>
+      <div class="callout-box" style="left:23.0%; top:72.8%; width:33.6%; height:10.0%;">
+        <span class="callout-tag">2. Acabado profesional (Limpio · Dinámico · Sobrio)</span>
+      </div>
+      <div class="callout-box" style="left:80.5%; top:2.0%; width:12.6%; height:72.8%;">
+        <span class="callout-tag right">3. Cues a voz + Editor SFX/clip</span>
+      </div>
+      <div class="callout-box" style="left:80.5%; top:76.6%; width:12.6%; height:22.4%;">
+        <span class="callout-tag" style="top:14px; right:calc(100% + 6px); left:auto;">4. SFX CTA + Aplicar (0 cr.)</span>
+      </div>
+    </div>
+    <div class="fig-cap">
+      <strong>Figura 5.</strong> Captura real 1440×900 del modo <strong>Ajuste por escena</strong> sobre el Reel de <strong>SIPLE</strong>: etiquetas <em>Sincronizado a voz</em> (<code>Cierre del mes → «cierre»</code>, <code>Ventas → «ventas»</code>, <code>Administración → «administracion»</code>), selector de entrada, efecto comercial audicionable (<code>Clic suave</code>, <code>Notificación</code>, <code>Transición</code>, <code>Confirmación</code>), desfase en ms, volumen y botón <strong>Aplicar ajustes al MP4 (0 cr.)</strong>.
+    </div>
+
+    <table class="inst tight">
+      <thead>
+        <tr>
+          <th style="width:24%">Control v5.2</th>
+          <th style="width:36%">Comportamiento Automático</th>
+          <th style="width:40%">Ajuste Manual Permitido (0 créditos)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Campo de CTA (1)</strong></td>
+          <td>Precargado desde el Brand Kit de cada marca (ej. <em>«Escríbenos LOTES»</em> en SIPLE; <em>«Escríbanos EQUIPO para una demo»</em> en Iclesia).</td>
+          <td>El botón de cierre muestra ese texto exacto (en Reels y Flyers hasta 46 chars sin cortar). La voz <strong>solo</strong> lo pronuncia si forma parte del guion aprobado.</td>
+        </tr>
+        <tr>
+          <td><strong>Escenas y SFX (3)</strong></td>
+          <td>Propone entradas (<em>Aparición suave</em>, <em>Deslizamiento</em>, <em>Realce</em>) y efectos sincronizados a palabras clave con sidechain ducking.</td>
+          <td>Cambiar clip/foto de escena, editar locución, elegir entrada, agregar/cambiar/mover (ms), bajar volumen o quitar cualquier SFX; todo queda trazado en <code>sfx_audit</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Botón CTA + SFX (4)</strong></td>
+          <td>Efecto <em>Confirmación</em> sincronizado al fotograma exacto en que entra el botón de cierre (<code>+0.80 s</code>).</td>
+          <td>Cambiar a <em>Clic suave</em>, <em>Notificación</em> o <em>Sin efecto</em> y aplicarlo al MP4 descargado sin consumir créditos adicionales.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(7)}
+</section>
+
+<!-- ════════════════════ PAGE 8: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -582,7 +643,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 5.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
+      <strong>Figura 6.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
     </div>
 
     <div class="step-hdr"><span class="num">03.</span> Reglas obligatorias de operación autónoma</div>
@@ -592,10 +653,10 @@ const html = `<!DOCTYPE html>
       <li><strong>Freno por cuota y QA:</strong> Si la empresa alcanza el <strong>90%</strong> de su cuota o un puntaje QA menor a <strong>80/100</strong>, la automatización se detiene y exige revisión humana.</li>
     </ul>
   </div>
-  ${ftr(7)}
+  ${ftr(8)}
 </section>
 
-<!-- ════════════════════ PAGE 8: PASO 4 — RBAC EQUIPO ════════════════════ -->
+<!-- ════════════════════ PAGE 9: PASO 4 — RBAC EQUIPO ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -618,7 +679,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 6.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
+      <strong>Figura 7.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
     </div>
 
     <table class="inst">
@@ -653,10 +714,10 @@ const html = `<!DOCTYPE html>
       </tbody>
     </table>
   </div>
-  ${ftr(8)}
+  ${ftr(9)}
 </section>
 
-<!-- ════════════════════ PAGE 9: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
+<!-- ════════════════════ PAGE 10: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -679,7 +740,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 7.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
+      <strong>Figura 8.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
     </div>
 
     <table class="inst tight">
@@ -701,10 +762,10 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v5.1):</strong> Todas las reglas de Fase 1 a v5.1 — <strong>exportación Full HD 1080×1920 verificada con ffprobe</strong>, <strong>narrativa universal en 3 actos (problema real en 3 s + demostración de solución sin cifras inventadas + tarjeta final simplificada Marca y CTA)</strong>, <strong>Auto Real evaluado por acción de escena y rubro</strong>, <strong>logos oficiales proporcionados (discretos en escenas y aviso si falta logo en vista previa)</strong>, <strong>escucha previa a 0 cr.</strong> y <strong>borradores en Planning por marca</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (38 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>386 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v5.2):</strong> Todas las reglas de Fase 1 a v5.2 — <strong>exportación Full HD 1080×1920 y Flyers 1080×1350</strong>, <strong>3 acabados comerciales universales</strong>, <strong>sincronización palabra-a-movimiento y 4 SFX comerciales con sidechain ducking</strong>, <strong>colores semánticos de mapa de lotes SIPLE</strong>, <strong>estilos de locución + escucha de apertura del guion (0 cr.)</strong>, <strong>editor manual por escena (0 cr.)</strong>, <strong>fidelidad estricta del campo CTA</strong> y <strong>borradores en Planning por marca</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (40 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>388 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
-  ${ftr(9)}
+  ${ftr(10)}
 </section>
 
 </body>

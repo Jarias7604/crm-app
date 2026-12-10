@@ -2315,6 +2315,22 @@ Deno.serve(async (req) => {
             if (m?.[1]) recentIds.add(m[1]);
           }
 
+          const flyerHay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${topic} ${extraNotes || ''}`
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          const flyerIndustry = /\b(iglesia|iclesia|church|pastor|ministerio|culto|congregacion|voluntari)\b/.test(flyerHay)
+            ? 'church'
+            : /\b(restaurante|cafe|cafeteria|cocina|chef|barista)\b/.test(flyerHay)
+              ? 'restaurant'
+              : /\b(veterinaria|mascota|perro|gato)\b/.test(flyerHay)
+                ? 'veterinary'
+                : 'business';
+          const flyerSearchOpts = {
+            industry: flyerIndustry,
+            avoidTerms: Array.isArray(brief.avoid_terms) ? brief.avoid_terms : extractAvoidTermsFromBrief(extraNotes),
+          };
+
           if (format === 'carousel_4_5' && Array.isArray(brief.slides) && brief.slides.length > 0) {
             const usedSlideIds = new Set<string>(recentIds);
             for (const sl of brief.slides) {
@@ -2324,7 +2340,7 @@ Deno.serve(async (req) => {
                 brandKit.tagline || '',
                 sl.photo_search_query || brief.photo_search_query || null,
               );
-              const hits = await searchPixabayPhotosLive(sq, 10);
+              const hits = await searchPixabayPhotosLive(sq, 10, flyerSearchOpts);
               const picked = hits.find((h) => !usedSlideIds.has(h.id)) || hits[0];
               if (picked) {
                 usedSlideIds.add(picked.id);
@@ -2348,7 +2364,7 @@ Deno.serve(async (req) => {
               brandKit.tagline || '',
               brief.photo_search_query || null,
             );
-            const hits = await searchPixabayPhotosLive(fq, 12);
+            const hits = await searchPixabayPhotosLive(fq, 12, flyerSearchOpts);
             const picked = hits.find((h) => !recentIds.has(h.id)) || hits[0];
             if (picked) {
               const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, picked.large_url, picked.id);

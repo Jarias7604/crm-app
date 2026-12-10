@@ -3750,8 +3750,8 @@ export default function CreativeAgent() {
                                   data-testid={`scene-card-${sc.index}`}
                                   className="bg-white rounded-lg border border-slate-200/80 p-2 space-y-1.5"
                                 >
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <div className="flex items-center gap-1.5 min-w-0">
+                                  <div className="flex flex-wrap items-center justify-between gap-1">
+                                    <div className="flex flex-wrap items-center gap-1 min-w-0">
                                       <span className="text-[9.5px] font-extrabold text-[#032D60] uppercase shrink-0">
                                         Escena {sc.index}
                                       </span>
@@ -3853,10 +3853,11 @@ export default function CreativeAgent() {
 
                                       {/* Per-Scene SFX Selector + Audition + Timing Shift + Volume */}
                                       <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-2 space-y-1.5">
-                                        <div className="flex items-center gap-1.5">
+                                        <div className="flex items-center gap-1 min-w-0">
                                           <ModernSelect
-                                            className="flex-1"
+                                            className="flex-1 min-w-0"
                                             size="sm"
+                                            hideTriggerBadge
                                             testId={`select-scene-sfx-${sc.index}`}
                                             value={draft.sfx.enabled === false ? 'none' : draft.sfx.sfx_id}
                                             onChange={(val) => {
@@ -3889,17 +3890,17 @@ export default function CreativeAgent() {
                                             disabled={!sfxEnabled || sfxId === 'none'}
                                             onClick={() => handlePreviewSfx(sfxId, draft.sfx.volume ?? 0.72)}
                                             title="Escuchar efecto (0 cr.)"
-                                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#0176D3]/30 bg-white text-[#0176D3] hover:bg-[#EEF5FC] disabled:opacity-40 cursor-pointer shrink-0"
+                                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[#0176D3]/30 bg-white text-[#0176D3] hover:bg-[#EEF5FC] disabled:opacity-40 cursor-pointer shrink-0"
                                           >
                                             <Play className="w-3 h-3 fill-current" />
                                           </button>
                                         </div>
 
                                         {sfxEnabled && sfxId !== 'none' && (
-                                          <div className="grid grid-cols-2 gap-1.5">
+                                          <div className="space-y-1.5">
                                             <div>
                                               <label className="block text-[9px] font-bold text-slate-500">
-                                                Palabra / desfase (ms)
+                                                Palabra disparadora · desfase (ms)
                                               </label>
                                               <div className="flex items-center gap-1 mt-0.5">
                                                 <input
@@ -3915,7 +3916,7 @@ export default function CreativeAgent() {
                                                       ),
                                                     )
                                                   }
-                                                  className="w-full h-6 px-1.5 rounded border border-slate-200 bg-white text-[10px] text-slate-800"
+                                                  className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-200 bg-white text-[10px] text-slate-800"
                                                 />
                                                 <input
                                                   type="number"
@@ -3932,17 +3933,12 @@ export default function CreativeAgent() {
                                                       ),
                                                     )
                                                   }
-                                                  className="w-14 h-6 px-1 rounded border border-slate-200 bg-white text-[10px] text-center text-slate-800"
+                                                  className="w-14 shrink-0 h-6 px-1 rounded border border-slate-200 bg-white text-[10px] text-center text-slate-800"
                                                 />
                                               </div>
                                             </div>
-                                            <div>
-                                              <div className="flex items-center justify-between text-[9px] font-bold text-slate-500">
-                                                <span>Volumen</span>
-                                                <span className="text-[#0176D3]">
-                                                  {Math.round((draft.sfx.volume ?? 0.72) * 100)}%
-                                                </span>
-                                              </div>
+                                            <div className="flex items-center gap-2">
+                                              <span className="text-[9px] font-bold text-slate-500 shrink-0">Volumen</span>
                                               <input
                                                 type="range"
                                                 min={10}
@@ -3961,8 +3957,11 @@ export default function CreativeAgent() {
                                                     ),
                                                   )
                                                 }
-                                                className="w-full mt-1 accent-[#0176D3] cursor-pointer"
+                                                className="flex-1 min-w-0 accent-[#0176D3] cursor-pointer"
                                               />
+                                              <span className="text-[9px] font-bold text-[#0176D3] w-7 text-right tabular-nums shrink-0">
+                                                {Math.round((draft.sfx.volume ?? 0.72) * 100)}%
+                                              </span>
                                             </div>
                                           </div>
                                         )}
