@@ -1250,7 +1250,7 @@ test('31. Studio Agency v4.4 Pro Voice Studio (9 LATAM voices + 0-cr preview + s
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(srvSrc.includes("'/preview-edge-voice'"), true);
-  assert.equal(srvSrc.includes("version: '4.4.0'"), true);
+  assert.match(srvSrc, /version:\s*'4\.[4-9]\.\d+'/);
   assert.equal(srvSrc.includes('long_reels_60_120s: true'), true);
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
@@ -1261,4 +1261,230 @@ test('31. Studio Agency v4.4 Pro Voice Studio (9 LATAM voices + 0-cr preview + s
   assert.equal(uiSrc.includes('select-voice-speed'), true, 'UI must include voice speed ModernSelect');
   assert.equal(uiSrc.includes('120 s (2 min)'), true, 'UI must offer 60s and 120s Reel durations');
   assert.equal(uiSrc.includes('15 s Rec.'), true, 'UI must highlight 15s as sky-blue Recommended pill');
+});
+
+test('32. Entrega 1 · Brief coherence (Iclesia EQUIPO CTA, zero "30 días gratis" leak, Arias ERP intact), Pixabay relevance guard, slot overrides & Full HD 1080×1920', async () => {
+  const {
+    extractExplicitCtaFromBrief,
+    extractAvoidTermsFromBrief,
+    enforceBriefCoherenceOnReel,
+    evaluatePixabayMediaRelevance,
+    buildFallbackCreativeBrief,
+    sanitizeAndScoreCreativeBrief,
+    CREATIVE_CREDIT_COSTS,
+  } = await helpersPromise;
+
+  // 1. Exact Iclesia brief CTA extraction & avoid terms
+  const iclesiaDirection = [
+    'Apertura: debe verse un pastor mirando su celular un sábado por la noche preocupado por quién sirve mañana.',
+    'Desarrollo: equipo de voluntarios de la iglesia coordinando turnos el domingo con orden.',
+    'Cierre: Escríbanos EQUIPO para una demo.',
+    'Evitar: animales, perros, ovejas, tazas de café, dibujos animados y ofertas de 30 días gratis.',
+  ].join('\n');
+
+  const extractedCtaRes = extractExplicitCtaFromBrief({
+    topic: '¿Quién sirve mañana?',
+    objective: 'Generar solicitudes de demo de Iclesia para pastores y líderes de ministerio',
+    extraNotes: iclesiaDirection,
+    brandDefaultCta: '30 días gratis · iclesia.ai',
+    brandName: 'iClesia AI',
+  });
+  assert.equal(extractedCtaRes.cta, 'Escríbanos EQUIPO para una demo');
+  assert.equal(extractedCtaRes.source, 'brief_override');
+  assert.equal(extractedCtaRes.allowFreeTrial, false, 'Mentioning "30 días gratis" inside an Evitar clause must NOT enable free trial');
+
+  const avoidTerms = extractAvoidTermsFromBrief(iclesiaDirection);
+  assert.equal(avoidTerms.includes('animal'), true);
+  assert.equal(avoidTerms.includes('dog'), true);
+  assert.equal(avoidTerms.includes('coffee'), true);
+
+  // 2. Fallback & brief coherence enforcement eradicate unrequested "30 días gratis" and align cover + scenes + CTA
+  const iclesiaBrand = {
+    name: 'iClesia AI',
+    industry: 'Plataforma de gestión para iglesias y ministerios',
+    default_cta: '30 días gratis · iclesia.ai', // simulate old DB row with legacy default CTA!
+  };
+
+  const dirtyBrief = {
+    headline: '¿Quién sirve mañana?',
+    subheadline: 'Prueba 30 días gratis con Iclesia',
+    kicker: 'ICLESIA AI',
+    cta: '30 días gratis',
+    bullets: ['30 días gratis sin tarjeta', 'Turnos automáticos de voluntarios', 'Confirmación por WhatsApp'],
+    social_caption: 'Organiza tu iglesia hoy. Prueba 30 días gratis.',
+    hashtags: ['#Iclesia'],
+    meta_ad_headline: '¿Quién sirve mañana?',
+    meta_ad_primary_text: 'Prueba 30 días gratis hoy.',
+    layout_variant: 'hero_split',
+    reel_script: {
+      hook_overlay: ['¿Quién sirve mañana?', '30 días gratis'],
+      estimated_duration_s: 30,
+      scenes: [
+        {
+          index: 1,
+          visual_cue: 'Pastor mirando su celular un sábado por la noche preocupado por los turnos',
+          video_search_query: 'pastor',
+          narration: 'Es sábado por la noche y todavía no sabes quién sirve mañana.',
+        },
+        {
+          index: 2,
+          visual_cue: 'Equipo de voluntarios de la iglesia coordinando el domingo',
+          video_search_query: 'coffee meeting',
+          narration: 'Con Iclesia tu equipo de voluntarios coordina el domingo en minutos.',
+        },
+        {
+          index: 3,
+          visual_cue: 'Cierre de marca Iclesia para solicitar demo',
+          video_search_query: 'church community',
+          narration: 'Prueba 30 días gratis hoy mismo.',
+        },
+      ],
+    },
+  };
+
+  const aligned = enforceBriefCoherenceOnReel({
+    brief: dirtyBrief,
+    topic: '¿Quién sirve mañana?',
+    objective: 'Generar solicitudes de demo de Iclesia para pastores',
+    extraNotes: iclesiaDirection,
+    brandKit: iclesiaBrand,
+    durationSeconds: 30,
+  });
+
+  assert.equal(aligned.cta, 'Escríbanos EQUIPO para una demo');
+  assert.equal(aligned.resolved_cta_source, 'brief_override');
+  const renderedOutputFields = { ...aligned, creative_direction: undefined, avoid_terms: undefined };
+  assert.equal(
+    JSON.stringify(renderedOutputFields).toLowerCase().includes('30 días gratis'),
+    false,
+    'Legacy "30 días gratis" must NEVER leak into cover, bullets, caption, CTA, or scenes when brief requests EQUIPO demo',
+  );
+  // Conversely, when the brief EXPLICITLY offers 30 días gratis, it IS respected:
+  const trialAllowed = extractExplicitCtaFromBrief({
+    topic: 'Lanza tu iglesia digital',
+    objective: 'Ofrecer 30 días gratis de prueba',
+    extraNotes: 'Cierre: Prueba 30 días gratis en iclesia.ai',
+    brandDefaultCta: 'Escríbanos EQUIPO para una demo',
+    brandName: 'iClesia AI',
+  });
+  assert.equal(trialAllowed.allowFreeTrial, true);
+  assert.equal(trialAllowed.cta.toLowerCase().includes('30 días gratis'), true);
+  const scenes = aligned.reel_script.scenes;
+  assert.equal(scenes[0].video_search_query.toLowerCase().includes('phone'), true, 'Opening pastor scene query must resolve to phone/smartphone scene, not bare "pastor"');
+  assert.equal(scenes[1].video_search_query.toLowerCase().includes('coffee'), false, 'Development volunteer scene must not search coffee');
+  assert.equal(scenes[1].video_search_query.toLowerCase().includes('volunteer') || scenes[1].video_search_query.toLowerCase().includes('church'), true);
+  assert.equal(scenes[scenes.length - 1].narration.toLowerCase().includes('equipo'), true, 'Closing voiceover must explicitly state EQUIPO CTA');
+
+  // 3. Arias ERP preserves its own brand, scenes and CTA cleanly
+  const ariasErpFallback = buildFallbackCreativeBrief(
+    'Control de ventas, POS, inventario y facturación electrónica DTE Hacienda',
+    'Agendar demos con gerentes de empresas en El Salvador',
+    'reel_9_16',
+    {
+      name: 'ARIAS ERP',
+      tagline: 'ERP, POS y DTE Hacienda',
+      default_cta: 'Solicite su demostración',
+      industry: 'Software ERP y CRM empresarial',
+    },
+    30,
+    'Empresario revisando su punto de venta y equipo administrativo.',
+  );
+  const ariasSanitized = sanitizeAndScoreCreativeBrief(
+    ariasErpFallback,
+    'reel_9_16',
+    {
+      name: 'ARIAS ERP',
+      tagline: 'ERP, POS y DTE Hacienda',
+      default_cta: 'Solicite su demostración',
+      primary_color: '#1e3a8a',
+    },
+  ).brief;
+  assert.equal(ariasSanitized.cta, 'Solicite su demostración');
+  assert.equal(ariasSanitized.reel_script.scenes.length, 7);
+  assert.equal(JSON.stringify(ariasSanitized).toLowerCase().includes('iclesia'), false);
+  assert.equal(JSON.stringify(ariasSanitized).toLowerCase().includes('30 días gratis'), false);
+
+  // 4. All 4 durations (15, 30, 60, 120s) scale scene counts faithfully to match real spoken duration
+  for (const [dur, expectedScenes] of [[15, 4], [30, 7], [60, 10], [120, 14]]) {
+    const fb = buildFallbackCreativeBrief('¿Quién sirve mañana?', 'Solicitar demo', 'reel_9_16', iclesiaBrand, dur, iclesiaDirection);
+    assert.equal(fb.reel_script.estimated_duration_s, dur, `Fallback brief must honor ${dur}s target duration`);
+    assert.equal(fb.reel_script.scenes.length, expectedScenes, `Fallback brief for ${dur}s must build ${expectedScenes} scenes`);
+  }
+  assert.equal(CREATIVE_CREDIT_COSTS.reel_9_16.label.includes('(30 s)'), false, 'Format label must not hardcode (30 s)');
+  const audioPySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
+  assert.equal(audioPySrc.includes('clean_tok = "Iclesia"'), true, 'build_audio.py must restore clean visual spelling "Iclesia" in subtitles while speaking phonetic "Íklesia"');
+
+  // 5. Strict Pixabay media relevance filter rejects animals, shepherd dogs, sheep, coffee cups & AI renders
+  assert.equal(
+    evaluatePixabayMediaRelevance({
+      tags: 'german shepherd, dog, pastor, animal, pet, outdoor',
+      query: 'pastor checking phone',
+      industry: 'church',
+      avoidTerms,
+    }).accepted,
+    false,
+    'German Shepherd dog ("pastor alemán") MUST be rejected for pastor checking phone',
+  );
+  assert.equal(
+    evaluatePixabayMediaRelevance({
+      tags: 'sheep, pasture, flock, farm, animal, nature',
+      query: 'pastor checking phone',
+      industry: 'church',
+      avoidTerms,
+    }).accepted,
+    false,
+    'Sheep/pasture animals MUST be rejected',
+  );
+  assert.equal(
+    evaluatePixabayMediaRelevance({
+      tags: 'coffee, cup, espresso, cafe, morning, drink',
+      query: 'church volunteer team meeting',
+      industry: 'church',
+      avoidTerms,
+    }).accepted,
+    false,
+    'Coffee cup MUST be rejected for church volunteer team meeting',
+  );
+  assert.equal(
+    evaluatePixabayMediaRelevance({
+      tags: 'man, smartphone, checking, phone, night, serious, indoor',
+      query: 'pastor checking phone',
+      industry: 'church',
+      avoidTerms,
+    }).accepted,
+    true,
+    'Real man checking smartphone at night MUST be accepted',
+  );
+  assert.equal(
+    evaluatePixabayMediaRelevance({
+      tags: 'church, volunteers, team, meeting, smiling, people, community',
+      query: 'church volunteer team meeting',
+      industry: 'church',
+      avoidTerms,
+    }).accepted,
+    true,
+    'Real church volunteer team meeting MUST be accepted',
+  );
+
+  // 6. Full HD 1080×1920 pipeline invariants & zero hardcoded "30 DÍAS GRATIS" / 720×1280 downscale
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('scale=720:1280'), false, 'Render worker must NEVER downscale clips or covers to 720x1280');
+  assert.equal(srvSrc.includes('scale: 2 / 3'), false, 'Remotion renderMedia must NEVER use scale: 2 / 3 (720x1280)');
+  assert.equal(srvSrc.includes('scale: 1,'), true, 'Remotion renderMedia must render at native Full HD scale: 1 (1080x1920)');
+  assert.equal(srvSrc.includes('scale=1080:1920'), true, 'FFmpeg clip & cover normalization must target Full HD 1080x1920');
+  assert.equal(srvSrc.includes('probeMp4Metadata'), true, 'Render worker must verify output MP4 dimensions with ffprobe');
+  assert.equal(srvSrc.includes('scene_media_audit'), true, 'Render worker must emit per-scene Pixabay & media audit');
+  assert.equal(srvSrc.includes('scene_media_overrides'), true, 'Render worker must honor user-assigned per-scene media overrides');
+
+  const rootSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/Root.tsx'), 'utf8');
+  assert.equal(rootSrc.includes('Math.min(60,'), false, 'Root.tsx must NOT cap Reels at 60s when 120s is offered');
+  assert.equal(rootSrc.includes('Math.min(140,'), true, 'Root.tsx must allow up to 140s for 120s Reels');
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes("'30 DÍAS GRATIS'"), false, 'CreativeReel.tsx must NOT hardcode 30 DÍAS GRATIS fallback');
+  assert.equal(reelSrc.includes('cta.slice(0, 26)'), false, 'LuminousBrandEndCard must NOT slice CTA mid-word at 26 chars');
+  assert.equal(reelSrc.includes('sceneMedia'), true, 'CreativeReel.tsx must render slot-specific sceneMedia overrides');
+
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+  assert.equal(compSrc.includes("'30 DÍAS GRATIS'"), false, 'creativeCompositor.ts must NOT hardcode 30 DÍAS GRATIS fallback');
 });

@@ -28,7 +28,7 @@ const PRESET_PALETTES = [
     secondary: '#071640',
     accent: '#06C7D9',
     defaultLogo: '/images/marketing/iclesia-brand-logo.png',
-    defaultCta: '30 días gratis · iclesia.ai',
+    defaultCta: 'Escríbanos EQUIPO para una demo',
   },
   { name: 'AI + LEAN™ (Azul Eléctrico)', primary: '#2563EB', secondary: '#060D28', accent: '#38BDF8' },
   { name: 'Ejecutivo Esmeralda', primary: '#059669', secondary: '#064E3B', accent: '#ECFDF5' },

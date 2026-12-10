@@ -60,7 +60,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   {
     url: 'https://assets.mixkit.co/videos/261/261-720.mp4',
     industries: ['business', 'accounting', 'warehouse', 'retail', 'church', 'health'],
-    semantics: ['equipo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop', 'agencia'],
+    semantics: ['equipo', 'voluntarios', 'turnos', 'coordinar', 'coordinando', 'servir', 'sirve', 'lideres', 'ministerio', 'iglesia', 'iclesia', 'domingo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop', 'agencia'],
     latam: true,
     heroOpener: true,
   },
@@ -73,8 +73,8 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   },
   {
     url: 'https://assets.mixkit.co/videos/14669/14669-720.mp4',
-    industries: ['business', 'retail', 'health', 'restaurant'],
-    semantics: ['whatsapp', 'mensajes', 'chat', 'celular', 'telefono', 'movil', 'leads', 'prospectos', 'atencion', '24/7', 'respuesta', 'reels', 'redes', 'social', 'meta', 'anuncios', 'crm', 'clientes'],
+    industries: ['business', 'retail', 'health', 'restaurant', 'church'],
+    semantics: ['whatsapp', 'mensajes', 'chat', 'celular', 'telefono', 'movil', 'sabado', 'noche', 'pastor', 'confirmar', 'leads', 'prospectos', 'atencion', '24/7', 'respuesta', 'reels', 'redes', 'social', 'meta', 'anuncios', 'crm', 'clientes'],
     latam: true,
     heroOpener: true,
   },
@@ -272,7 +272,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   {
     url: 'https://assets.mixkit.co/videos/20845/20845-720.mp4',
     industries: ['church'],
-    semantics: ['iglesia', 'iclesia', 'templo', 'domingo', 'parroquia', 'culto', 'pastor', 'congregacion', 'ministerio'],
+    semantics: ['fachada', 'templo', 'catedral', 'arquitectura'],
     latam: true,
   },
   {
@@ -391,10 +391,11 @@ export function selectSemanticClipsForScenes(params: {
   const dirNorm = normTxt(params.creativeDirection || '');
   const avoidPaperCalc = /\b(sin excel|sin hojas|sin calculadora|sin papel|sin papeles|sin oficinas aburridas)\b/.test(dirNorm);
 
-  // Strictly exclude church/restaurant/health/accounting-only clips unless matching the real industry!
+  // Strictly isolate specialized industries so church NEVER gets corporate desks/coffee cups and business NEVER gets church/restaurant clips!
   const eligible = AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => {
     if (region === 'latam' && !c.latam) return false;
-    if (avoidPaperCalc && (c.url.includes('/47416/') || c.url.includes('/46685/'))) return false;
+    if (avoidPaperCalc && (c.url.includes('/47416/') || c.url.includes('/46685/') || c.url.includes('/4809/'))) return false;
+    if (industry === 'church' && !c.industries.includes('church')) return false;
     if (c.industries.length === 1 && c.industries[0] === 'church' && industry !== 'church') return false;
     if (c.industries.length === 1 && c.industries[0] === 'restaurant' && industry !== 'restaurant') return false;
     if (c.industries.length === 1 && c.industries[0] === 'health' && industry !== 'health') return false;
@@ -450,67 +451,357 @@ export function selectSemanticClipsForScenes(params: {
 const BANNED_VIDEO_TAGS_RX =
   /\b(ai[\s-]?generated|animation|animated|cartoon|anime|3d[\s-]?render|illustration|vector|cgi|green[\s-]?screen|abstract|fractal|particle|neon|cyberpunk|sci-?fi|robot|logo|intro|template|motion[\s-]?graphics)\b/i;
 
-const PIXABAY_VIDEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const pixabayVideoCache = new Map<string, { ts: number; hits: Array<{ id: string; url: string; tags: string }> }>();
+const OFF_TOPIC_ANIMAL_TAGS_RX =
+  /\b(dog|dogs|puppy|puppies|german[\s-]?shepherd|shepherd[\s-]?dog|cat|cats|kitten|animal|animals|wildlife|sheep|lamb|flock|pasture|cow|cattle|horse|bird|birds|fish|insect|lion|tiger|wolf|bear|deer|pet|pets|zoo|livestock|farm[\s-]?animal|duck|swan|owl|eagle|butterfly|monkey|elephant)\b/i;
 
-async function searchPixabayVideosLive(rawQuery: string): Promise<Array<{ id: string; url: string; tags: string }>> {
-  if (!PIXABAY_API_KEY) return [];
+const OFF_TOPIC_COFFEE_FOOD_TAGS_RX =
+  /\b(coffee|coffee[\s-]?cup|espresso|latte|cappuccino|mug|tea[\s-]?cup|barista|cafe|pouring[\s-]?coffee|food|pizza|burger|cake|dessert|cooking|breakfast|drink|beverage|wine|beer|cocktail)\b/i;
+
+export interface SceneMediaOverride {
+  slot: 'cover' | 'opening' | 'development' | 'closing' | number;
+  url: string;
+  media_type: 'image' | 'video';
+  label?: string;
+}
+
+export interface SceneMediaAuditEntry {
+  scene_index: number;
+  scene_role: 'opening' | 'development' | 'closing';
+  narration_excerpt: string;
+  search_query: string;
+  fallback_queries_tried: string[];
+  pixabay_hits_total: number;
+  pixabay_rejected_reasons: string[];
+  selected_source: 'user_assigned_media' | 'pixabay_live' | 'approved_brand_media' | 'audited_catalog';
+  selected_candidate: string;
+  final_mp4_clip: string;
+  fallback_reason: string | null;
+}
+
+export interface VideoMetadataProbe {
+  width: number;
+  height: number;
+  duration_s: number;
+  aspect_ratio: string;
+  codec: string;
+  audio_codec: string;
+}
+
+export function evaluatePixabayVideoHit(params: {
+  tags: string;
+  query: string;
+  industry: string;
+  avoidTerms?: string[];
+}): { accepted: boolean; score: number; rejectReason: string | null } {
+  const tagsRaw = String(params.tags || '').trim();
+  const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const queryNorm = String(params.query || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const ind = String(params.industry || 'business').toLowerCase();
+
+  if (!tagsNorm) return { accepted: false, score: 0, rejectReason: 'missing_tags' };
+  if (BANNED_VIDEO_TAGS_RX.test(tagsRaw)) {
+    return { accepted: false, score: 0, rejectReason: `synthetic_or_non_camera (${tagsRaw.slice(0, 56)})` };
+  }
+  const allowsAnimals = ind === 'veterinary' || /\b(dog|cat|pet|vet|animal)\b/.test(queryNorm);
+  if (!allowsAnimals && OFF_TOPIC_ANIMAL_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_animal (${tagsRaw.slice(0, 56)})` };
+  }
+  const allowsCoffeeFood = ind === 'restaurant' || /\b(coffee|cafe|chef|barista|food|restaurant|kitchen)\b/.test(queryNorm);
+  if (!allowsCoffeeFood && OFF_TOPIC_COFFEE_FOOD_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_coffee_or_food (${tagsRaw.slice(0, 56)})` };
+  }
+  for (const av of params.avoidTerms || []) {
+    const cleanAv = String(av || '').toLowerCase().trim();
+    if (cleanAv.length >= 3 && tagsNorm.includes(cleanAv)) {
+      return { accepted: false, score: 0, rejectReason: `avoid_term:${cleanAv} (${tagsRaw.slice(0, 56)})` };
+    }
+  }
+
+  const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'real', 'modern', 'bright', 'checking', 'looking']);
+  const SYNONYMS: Record<string, string[]> = {
+    pastor: ['man', 'person', 'leader', 'preacher', 'church', 'minister', 'christian', 'people'],
+    phone: ['phone', 'smartphone', 'mobile', 'cellphone', 'texting', 'call', 'screen', 'message', 'hand'],
+    smartphone: ['phone', 'smartphone', 'mobile', 'cellphone', 'texting', 'screen'],
+    church: ['church', 'christian', 'worship', 'bible', 'pray', 'prayer', 'chapel', 'community', 'people', 'family', 'congregation'],
+    volunteer: ['volunteer', 'team', 'teamwork', 'group', 'community', 'people', 'meeting', 'friends', 'helping', 'planning'],
+    team: ['team', 'teamwork', 'meeting', 'group', 'people', 'office', 'colleagues', 'coworkers', 'discussion', 'planning'],
+    meeting: ['meeting', 'discussion', 'team', 'teamwork', 'office', 'conference', 'talking', 'people', 'planning'],
+    business: ['business', 'office', 'executive', 'manager', 'laptop', 'computer', 'work', 'team', 'meeting', 'corporate'],
+    office: ['office', 'desk', 'laptop', 'work', 'business', 'meeting', 'computer', 'corporate'],
+    laptop: ['laptop', 'computer', 'screen', 'work', 'desk', 'office', 'typing'],
+    warehouse: ['warehouse', 'logistics', 'boxes', 'inventory', 'storage', 'delivery', 'worker', 'shipping'],
+    retail: ['store', 'shop', 'shopping', 'customer', 'cashier', 'boutique', 'retail', 'payment'],
+    doctor: ['doctor', 'clinic', 'hospital', 'medical', 'dentist', 'health', 'patient', 'nurse'],
+  };
+
+  const qTokens = queryNorm.split(/[^a-z0-9]+/).filter((t) => t.length >= 3 && !STOP.has(t));
+  let score = 0;
+  let matched = 0;
+  for (const tok of qTokens) {
+    const expansions = SYNONYMS[tok] || [tok];
+    if (expansions.some((exp) => new RegExp(`\\b${exp}`, 'i').test(tagsNorm))) {
+      matched += 1;
+      score += tagsNorm.includes(tok) ? 4 : 2;
+    }
+  }
+  if (/\b(people|person|man|woman|team|group|family|friends|smiling|human|hands)\b/.test(tagsNorm)) {
+    score += 1;
+  }
+  if (matched === 0 || score < 3) {
+    return {
+      accepted: false,
+      score,
+      rejectReason: `low_relevance(score=${score}, tags="${tagsRaw.slice(0, 56)}")`,
+    };
+  }
+  return { accepted: true, score, rejectReason: null };
+}
+
+function buildSceneFallbackQueries(primaryQuery: string, industry: string, narration: string): string[] {
+  const qL = String(primaryQuery || '').toLowerCase();
+  const nL = String(narration || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const fallbacks: string[] = [];
+
+  if (/\bpastor\b/.test(qL) || (industry === 'church' && /\b(celular|telefono|whatsapp|sabado|noche|phone|smartphone)\b/.test(`${qL} ${nL}`))) {
+    fallbacks.push('man looking at smartphone evening', 'person checking phone night');
+  }
+  if (industry === 'church' && /\b(volunteer|team|meeting|voluntari|equipo|coordin|reunion|domingo)\b/.test(`${qL} ${nL}`)) {
+    fallbacks.push('volunteer team meeting smiling', 'community group planning together');
+  }
+  if (industry === 'church') {
+    fallbacks.push('church community welcoming people', 'happy family community smiling');
+  } else if (industry === 'accounting') {
+    fallbacks.push('business executive laptop office', 'business team meeting smiling');
+  } else if (industry === 'warehouse') {
+    fallbacks.push('warehouse worker tablet inventory', 'logistics team checking boxes');
+  } else if (industry === 'retail') {
+    fallbacks.push('retail shop owner smiling customer', 'store cashier tablet payment');
+  } else {
+    fallbacks.push('hispanic business team meeting', 'business owner laptop modern office');
+  }
+
+  return Array.from(new Set(fallbacks.filter((f) => f.toLowerCase() !== qL)));
+}
+
+const PIXABAY_VIDEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const pixabayVideoCache = new Map<
+  string,
+  {
+    ts: number;
+    totalRaw: number;
+    accepted: Array<{ id: string; url: string; tags: string; score: number }>;
+    rejectedReasons: string[];
+  }
+>();
+
+async function searchPixabayVideosLive(
+  rawQuery: string,
+  opts?: { industry?: string; avoidTerms?: string[] },
+): Promise<{
+  totalRaw: number;
+  accepted: Array<{ id: string; url: string; tags: string; score: number }>;
+  rejectedReasons: string[];
+}> {
+  if (!PIXABAY_API_KEY) return { totalRaw: 0, accepted: [], rejectedReasons: ['pixabay_api_key_not_configured'] };
   const cleanQ = String(rawQuery || '')
     .replace(/[^a-zA-Z0-9\s-]/g, ' ')
     .replace(/\b(ai|generated|3d|render|logo|text|ad|poster|general|excel|spreadsheet)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .split(' ')
-    .slice(0, 4)
+    .slice(0, 5)
     .join(' ');
-  if (cleanQ.length < 3) return [];
+  if (cleanQ.length < 3) return { totalRaw: 0, accepted: [], rejectedReasons: ['empty_query'] };
 
-  const cacheKey = cleanQ.toLowerCase();
+  const industry = String(opts?.industry || 'business').toLowerCase();
+  const avoidKey = (opts?.avoidTerms || []).join(',');
+  const cacheKey = `${cleanQ.toLowerCase()}|${industry}|${avoidKey}`;
   const cached = pixabayVideoCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < PIXABAY_VIDEO_CACHE_TTL_MS) {
-    return cached.hits;
+    return { totalRaw: cached.totalRaw, accepted: cached.accepted, rejectedReasons: cached.rejectedReasons };
   }
 
   try {
     const url =
       `https://pixabay.com/api/videos/?key=${encodeURIComponent(PIXABAY_API_KEY)}` +
-      `&q=${encodeURIComponent(cleanQ)}&video_type=film&safesearch=true&per_page=12`;
+      `&q=${encodeURIComponent(cleanQ)}&video_type=film&safesearch=true&per_page=18`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
+    const timer = setTimeout(() => controller.abort(), 7500);
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
-    if (!res.ok) return [];
+    if (!res.ok) return { totalRaw: 0, accepted: [], rejectedReasons: [`pixabay_http_${res.status}`] };
     const data: any = await res.json();
     const rawHits: any[] = Array.isArray(data?.hits) ? data.hits : [];
-    const hits = rawHits
-      .filter((h) => {
-        if (!h || Number(h.duration || 0) < 4) return false;
-        if (String(h.type || 'film').toLowerCase() !== 'film') return false;
-        if (BANNED_VIDEO_TAGS_RX.test(String(h.tags || ''))) return false;
-        const vidUrl = String(h.videos?.medium?.url || h.videos?.large?.url || '').trim();
-        return vidUrl.startsWith('https://');
-      })
-      .map((h) => ({
-        id: String(h.id),
-        // Prefer 1280x720 medium (fast download ~3-6MB, sharp 9:16 crop) or large if medium absent
-        url: String(h.videos?.medium?.url || h.videos?.large?.url || '').trim(),
-        tags: String(h.tags || ''),
-      }));
 
-    if (hits.length > 0) {
-      pixabayVideoCache.set(cacheKey, { ts: Date.now(), hits });
-      if (pixabayVideoCache.size > 120) {
-        const firstKey = pixabayVideoCache.keys().next().value;
-        if (firstKey) pixabayVideoCache.delete(firstKey);
+    const accepted: Array<{ id: string; url: string; tags: string; score: number }> = [];
+    const rejectedReasons: string[] = [];
+
+    for (const h of rawHits) {
+      if (!h) continue;
+      if (Number(h.duration || 0) < 4) {
+        rejectedReasons.push(`id=${h.id}: too_short(${h.duration}s)`);
+        continue;
       }
+      if (String(h.type || 'film').toLowerCase() !== 'film') {
+        rejectedReasons.push(`id=${h.id}: non_film(${h.type})`);
+        continue;
+      }
+      // Prefer Full HD 1920x1080 large source before 1080x1920 vertical crop, fall back to medium
+      const vidUrl = String(h.videos?.large?.url || h.videos?.medium?.url || '').trim();
+      if (!vidUrl.startsWith('https://')) {
+        rejectedReasons.push(`id=${h.id}: missing_https_url`);
+        continue;
+      }
+      const ev = evaluatePixabayVideoHit({
+        tags: String(h.tags || ''),
+        query: cleanQ,
+        industry,
+        avoidTerms: opts?.avoidTerms,
+      });
+      if (!ev.accepted) {
+        if (rejectedReasons.length < 6) {
+          rejectedReasons.push(`id=${h.id}: ${ev.rejectReason}`);
+        }
+        continue;
+      }
+      accepted.push({
+        id: String(h.id),
+        url: vidUrl,
+        tags: String(h.tags || ''),
+        score: ev.score,
+      });
     }
-    return hits;
-  } catch {
-    return [];
+
+    accepted.sort((a, b) => b.score - a.score);
+    const result = { totalRaw: rawHits.length, accepted, rejectedReasons };
+    pixabayVideoCache.set(cacheKey, { ts: Date.now(), ...result });
+    if (pixabayVideoCache.size > 140) {
+      const firstKey = pixabayVideoCache.keys().next().value;
+      if (firstKey) pixabayVideoCache.delete(firstKey);
+    }
+    return result;
+  } catch (err: any) {
+    return { totalRaw: 0, accepted: [], rejectedReasons: [`fetch_error:${String(err?.message || err).slice(0, 60)}`] };
   }
 }
 
-async function resolveMovingVideoClips(params: {
+async function normalizeRemoteVideoToFullHd(params: {
+  remoteUrl: string;
+  workDir: string;
+  clipsDir: string;
+  jobId: string;
+  outputFileName: string;
+  listenPort: number;
+}): Promise<{ localUrl: string; absPath: string } | null> {
+  const rawPath = path.join(params.clipsDir, `raw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`);
+  const normPath = path.join(params.clipsDir, params.outputFileName);
+  try {
+    if (params.remoteUrl.startsWith('file://') || fs.existsSync(params.remoteUrl)) {
+      const srcPath = params.remoteUrl.startsWith('file://') ? fileURLToPath(params.remoteUrl) : params.remoteUrl;
+      fs.copyFileSync(srcPath, rawPath);
+    } else {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 16000);
+      const res = await fetch(params.remoteUrl, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength < 60_000 || buf.byteLength > 45_000_000) return null;
+      fs.writeFileSync(rawPath, buf);
+    }
+
+    await execFileAsync(FFMPEG_BIN, [
+      '-y',
+      '-v', 'error',
+      '-i', rawPath,
+      '-t', '12',
+      '-an',
+      '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=brightness=0.055:contrast=1.06:saturation=1.15,unsharp=3:3:0.45',
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-crf', '19',
+      '-g', '30',
+      '-pix_fmt', 'yuv420p',
+      '-movflags', '+faststart',
+      normPath,
+    ]);
+
+    try { fs.unlinkSync(rawPath); } catch {}
+    if (fs.existsSync(normPath) && fs.statSync(normPath).size > 40_000) {
+      return {
+        localUrl: `http://127.0.0.1:${params.listenPort}/_local_clip/${encodeURIComponent(params.jobId)}/${params.outputFileName}`,
+        absPath: normPath,
+      };
+    }
+    return null;
+  } catch {
+    try { fs.unlinkSync(rawPath); } catch {}
+    return null;
+  }
+}
+
+export function matchOverrideForSceneSlot(
+  overrides: SceneMediaOverride[],
+  sceneIndex: number,
+  totalScenes: number,
+): SceneMediaOverride | null {
+  for (const ov of overrides) {
+    if (typeof ov.slot === 'number') {
+      // 1-based scene numbers (1..14) match exact sceneIndex + 1; slot 0 maps strictly to sceneIndex 0
+      if ((ov.slot === 0 && sceneIndex === 0) || (ov.slot >= 1 && ov.slot === sceneIndex + 1)) return ov;
+    } else if (ov.slot === 'opening' && sceneIndex === 0) {
+      return ov;
+    } else if (ov.slot === 'closing' && sceneIndex === totalScenes - 1) {
+      return ov;
+    } else if (ov.slot === 'development' && sceneIndex > 0 && sceneIndex < totalScenes - 1) {
+      return ov;
+    }
+  }
+  return null;
+}
+
+export function buildContextualSceneQuery(params: {
+  rawQuery?: string;
+  narration?: string;
+  visualCue?: string;
+  industry: string;
+  sceneIndex: number;
+  totalScenes: number;
+  cleanTags: string[];
+}): string {
+  const raw = String(params.rawQuery || '').trim();
+  const rawNorm = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const hay = `${params.visualCue || ''} ${params.narration || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const isBareOrAmbiguousPastor =
+    /\bpastor\b/.test(rawNorm) && !/\b(phone|smartphone|church|sermon|bible|preach|community|volunteer|team)\b/.test(rawNorm);
+  const isTooShort = !raw || raw.length < 6 || rawNorm.split(/\s+/).filter(Boolean).length < 2;
+
+  if (!isTooShort && !isBareOrAmbiguousPastor) {
+    return raw;
+  }
+
+  if (params.industry === 'church') {
+    if (/\b(celular|telefono|whatsapp|sabado|noche|mensaje|preocup|revisando|mirando|phone)\b/.test(`${rawNorm} ${hay}`)) {
+      return 'pastor checking phone';
+    }
+    if (/\b(voluntari|equipo|coordin|reunion|turno|servir|sirve|organiza|lideres|domingo)\b/.test(`${rawNorm} ${hay}`)) {
+      return 'church volunteer team meeting';
+    }
+    if (params.sceneIndex === 0) return 'pastor checking phone';
+    if (params.sceneIndex === params.totalScenes - 1) return 'church community welcoming people';
+    return 'church volunteer team meeting';
+  }
+
+  if (params.cleanTags[params.sceneIndex]) return `${params.cleanTags[params.sceneIndex]} people smiling`;
+  if (params.cleanTags[0]) return `${params.cleanTags[0]} people`;
+  return 'business team office';
+}
+
+export async function resolveMovingVideoClips(params: {
   workDir: string;
   jobId: string;
   topicText: string;
@@ -519,100 +810,296 @@ async function resolveMovingVideoClips(params: {
   targetCount: number;
   talentRegion?: 'latam' | 'international';
   creativeDirection?: string;
-}): Promise<{ clipUrls: string[]; realCoverDataUrl: string | null }> {
+  avoidTerms?: string[];
+  explicitUserPhotoDataUrl?: string | null;
+  explicitUserPhotoLabel?: string | null;
+  sceneMediaOverrides?: SceneMediaOverride[];
+  listenPort?: number;
+  pixabaySearchOverride?: (
+    query: string,
+    opts?: { industry?: string; avoidTerms?: string[] },
+  ) => Promise<{
+    totalRaw: number;
+    accepted: Array<{ id: string; url: string; tags: string; score: number }>;
+    rejectedReasons: string[];
+  }>;
+  disableNetworkCatalogFallback?: boolean;
+}): Promise<{
+  clipUrls: string[];
+  sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }>;
+  realCoverDataUrl: string | null;
+  audit: SceneMediaAuditEntry[];
+}> {
   const clipsDir = path.join(params.workDir, 'clips');
   fs.mkdirSync(clipsDir, { recursive: true });
   activeClipDirs.set(params.jobId, clipsDir);
+  const listenPort = params.listenPort || PORT;
+
+  const industry = detectStrictIndustry(params.topicText);
+  const region = params.talentRegion === 'international' ? 'international' : 'latam';
+  const sceneList =
+    Array.isArray(params.scenes) && params.scenes.length > 0
+      ? params.scenes
+      : [{ narration: params.topicText, visual_cue: '', video_search_query: '' }];
+  const totalScenes = Math.max(1, Math.min(14, Math.max(params.targetCount, sceneList.length)));
 
   const cleanTags = Array.from(
-    new Set((params.videoTags || []).map((t) => String(t || '').toLowerCase().replace(/[^a-z-]/g, '').trim()).filter((t) => t.length >= 3)),
-  ).slice(0, 4);
+    new Set(
+      (params.videoTags || [])
+        .map((t) => String(t || '').toLowerCase().replace(/[^a-z-]/g, '').trim())
+        .filter((t) => t.length >= 3),
+    ),
+  ).slice(0, 6);
 
-  const region = params.talentRegion === 'international' ? 'international' : 'latam';
-  // 0. Fase 4.3 Live Pixabay HD Video Engine (scene-by-scene real moving clips for ANY industry in the world!)
-  const livePixabayUrls: string[] = [];
-  if (PIXABAY_API_KEY) {
-    const usedPixIds = new Set<string>();
-    const sceneList = Array.isArray(params.scenes) ? params.scenes : [];
-    const maxLiveQueries = Math.min(params.targetCount, Math.max(sceneList.length, cleanTags.length, 3));
-    for (let i = 0; i < maxLiveQueries && livePixabayUrls.length < params.targetCount; i++) {
-      const sc = sceneList[i];
-      const q =
-        (sc?.video_search_query && sc.video_search_query.trim().length >= 4
-          ? sc.video_search_query.trim()
-          : '') ||
-        (cleanTags[i] ? `${cleanTags[i]} people smiling` : cleanTags[0] ? `${cleanTags[0]} modern` : '');
-      if (!q) continue;
-      const hits = await searchPixabayVideosLive(q);
-      const picked = hits.find((h) => !usedPixIds.has(h.id));
-      if (picked) {
-        usedPixIds.add(picked.id);
-        livePixabayUrls.push(picked.url);
-      }
-    }
-    if (livePixabayUrls.length > 0) {
-      console.log(`[render-worker] Pixabay Live matched ${livePixabayUrls.length}/${params.targetCount} coherent HD video clips for job=${params.jobId}`);
-    }
-  }
-
-  // 1. Scene-by-scene semantic matching against audited Mixkit catalog (fallback & fill!)
+  // Precompute industry-safe Mixkit semantic candidates (strictly isolated by industry, ZERO coffee/animals leaked!)
   const semanticCandidates = selectSemanticClipsForScenes({
     topicText: params.topicText,
-    scenes: params.scenes || [],
-    targetCount: params.targetCount,
+    scenes: sceneList,
+    targetCount: totalScenes + 2,
     talentRegion: region,
     creativeDirection: params.creativeDirection,
   });
-  const globalBackup = region === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL.business : VERIFIED_HISPANIC_VIDEO_POOL.business;
-  const candidates = Array.from(new Set([...livePixabayUrls, ...semanticCandidates, ...globalBackup])).slice(0, 14);
-  const localUrls: string[] = [];
+
+  // Precompute approved local brand stock photos for this strict industry (used if Pixabay & network clip fail)
+  const approvedBrandPhotos = STOCK_BANK.filter((s) =>
+    industry === 'church' ? s.category === 'church' : s.category !== 'church',
+  );
+
+  const overrides = Array.isArray(params.sceneMediaOverrides) ? params.sceneMediaOverrides : [];
+  const usedPixIds = new Set<string>();
+  const usedMixkitUrls = new Set<string>();
+  const normalizedUrlCache = new Map<string, { localUrl: string; absPath: string }>();
+
+  const sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }> = [];
+  const clipUrls: string[] = [];
+  const audit: SceneMediaAuditEntry[] = [];
   let firstClipLocalPath: string | null = null;
+  let coverOverrideDataUrl: string | null = null;
 
-  // 2. Download & normalize into BRIGHT daylight broadcast-graded 720x1280 9:16 30fps muted H.264 clips
-  for (let i = 0; i < candidates.length && localUrls.length < params.targetCount; i++) {
-    const remoteUrl = candidates[i];
-    const rawPath = path.join(clipsDir, `raw_${i}.mp4`);
-    const normName = `scene_${localUrls.length}.mp4`;
-    const normPath = path.join(clipsDir, normName);
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
-      const res = await fetch(remoteUrl, { signal: controller.signal });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.byteLength < 60_000 || buf.byteLength > 25_000_000) continue;
-      fs.writeFileSync(rawPath, buf);
-
-      await execFileAsync(FFMPEG_BIN, [
-        '-y',
-        '-v', 'error',
-        '-i', rawPath,
-        '-t', '10',
-        '-an',
-        '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,eq=brightness=0.055:contrast=1.06:saturation=1.15,unsharp=3:3:0.45',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-crf', '20',
-        '-g', '30',
-        '-pix_fmt', 'yuv420p',
-        '-movflags', '+faststart',
-        normPath,
-      ]);
-
-      try { fs.unlinkSync(rawPath); } catch {}
-      if (fs.existsSync(normPath) && fs.statSync(normPath).size > 40_000) {
-        if (!firstClipLocalPath) firstClipLocalPath = normPath;
-        localUrls.push(`http://127.0.0.1:${PORT}/_local_clip/${encodeURIComponent(params.jobId)}/${normName}`);
-      }
-    } catch {
-      try { fs.unlinkSync(rawPath); } catch {}
-    }
+  // Check if user assigned an explicit Cover media override
+  const coverOverride = overrides.find((o) => o.slot === 'cover' && o.media_type === 'image');
+  if (coverOverride?.url) {
+    coverOverrideDataUrl = await fetchImageAsDataUrl(coverOverride.url);
   }
 
-  // 3. Extract a 100% REAL photographic frame from scene_0.mp4 for CreativeReelCover916 (Claude src_ic_Thumb.tsx rule — ZERO synthetic AI faces!)
-  let realCoverDataUrl: string | null = null;
-  if (firstClipLocalPath && fs.existsSync(firstClipLocalPath)) {
+  for (let i = 0; i < totalScenes; i++) {
+    const sc = sceneList[i] || { narration: params.topicText, visual_cue: '', video_search_query: '' };
+    const role: 'opening' | 'development' | 'closing' =
+      i === 0 ? 'opening' : i === totalScenes - 1 ? 'closing' : 'development';
+    const narrationExcerpt = String(sc.narration || '').replace(/\s+/g, ' ').trim().slice(0, 96);
+
+    // 1) Respect explicit user-assigned photo or clip for THIS exact scene slot FIRST!
+    const slotOv = matchOverrideForSceneSlot(overrides, i, totalScenes);
+    if (slotOv?.url) {
+      if (slotOv.media_type === 'video') {
+        const norm = await normalizeRemoteVideoToFullHd({
+          remoteUrl: slotOv.url,
+          workDir: params.workDir,
+          clipsDir,
+          jobId: params.jobId,
+          outputFileName: `scene_${i}_user.mp4`,
+          listenPort,
+        });
+        if (norm) {
+          if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
+          sceneMedia.push({ kind: 'video', src: norm.localUrl });
+          clipUrls.push(norm.localUrl);
+          audit.push({
+            scene_index: i + 1,
+            scene_role: role,
+            narration_excerpt: narrationExcerpt,
+            search_query: '(user_assigned_video)',
+            fallback_queries_tried: [],
+            pixabay_hits_total: 0,
+            pixabay_rejected_reasons: [],
+            selected_source: 'user_assigned_media',
+            selected_candidate: slotOv.label || slotOv.url,
+            final_mp4_clip: `scene_${i}_user.mp4`,
+            fallback_reason: null,
+          });
+          continue;
+        }
+      } else {
+        const photoData = await fetchImageAsDataUrl(slotOv.url);
+        if (photoData) {
+          if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
+          sceneMedia.push({ kind: 'photo', src: photoData });
+          audit.push({
+            scene_index: i + 1,
+            scene_role: role,
+            narration_excerpt: narrationExcerpt,
+            search_query: '(user_assigned_photo)',
+            fallback_queries_tried: [],
+            pixabay_hits_total: 0,
+            pixabay_rejected_reasons: [],
+            selected_source: 'user_assigned_media',
+            selected_candidate: slotOv.label || slotOv.url,
+            final_mp4_clip: `user_photo_scene_${i}`,
+            fallback_reason: null,
+          });
+          continue;
+        }
+      }
+    }
+
+    // If user selected a single custom_photo_url in Studio (without slot overrides), honor it in Opening Scene 0 too!
+    if (i === 0 && overrides.length === 0 && params.explicitUserPhotoDataUrl) {
+      sceneMedia.push({ kind: 'photo', src: params.explicitUserPhotoDataUrl });
+      audit.push({
+        scene_index: 1,
+        scene_role: 'opening',
+        narration_excerpt: narrationExcerpt,
+        search_query: '(user_selected_opening_photo)',
+        fallback_queries_tried: [],
+        pixabay_hits_total: 0,
+        pixabay_rejected_reasons: [],
+        selected_source: 'user_assigned_media',
+        selected_candidate: params.explicitUserPhotoLabel || 'Foto seleccionada por el usuario',
+        final_mp4_clip: 'user_photo_opening',
+        fallback_reason: null,
+      });
+      continue;
+    }
+
+    // 2) Live Pixabay HD video search per scene with strict relevance & anti-animal/anti-coffee filtering
+    const primaryQuery = buildContextualSceneQuery({
+      rawQuery: sc.video_search_query,
+      narration: sc.narration,
+      visualCue: sc.visual_cue,
+      industry,
+      sceneIndex: i,
+      totalScenes,
+      cleanTags,
+    });
+
+    const fallbackQueries = buildSceneFallbackQueries(primaryQuery, industry, `${sc.narration || ''} ${sc.visual_cue || ''}`);
+    const queriesTried: string[] = [];
+    let totalPixHits = 0;
+    const allRejected: string[] = [];
+    let chosenPix: { id: string; url: string; tags: string; score: number; usedQuery: string } | null = null;
+    const searchFn = params.pixabaySearchOverride || (PIXABAY_API_KEY ? searchPixabayVideosLive : null);
+
+    if (searchFn) {
+      for (const candidateQ of [primaryQuery, ...fallbackQueries.slice(0, 2)]) {
+        if (candidateQ !== primaryQuery) queriesTried.push(candidateQ);
+        const searchRes = await searchFn(candidateQ, {
+          industry,
+          avoidTerms: params.avoidTerms,
+        });
+        totalPixHits += searchRes.totalRaw;
+        for (const r of searchRes.rejectedReasons) {
+          if (allRejected.length < 8) allRejected.push(`[${candidateQ}] ${r}`);
+        }
+        const pick = searchRes.accepted.find((h) => !usedPixIds.has(h.id));
+        if (pick) {
+          usedPixIds.add(pick.id);
+          chosenPix = { ...pick, usedQuery: candidateQ };
+          break;
+        }
+      }
+    } else {
+      allRejected.push('PIXABAY_API_KEY not set in worker environment');
+    }
+
+    if (chosenPix) {
+      const outName = `scene_${i}.mp4`;
+      const norm = await normalizeRemoteVideoToFullHd({
+        remoteUrl: chosenPix.url,
+        workDir: params.workDir,
+        clipsDir,
+        jobId: params.jobId,
+        outputFileName: outName,
+        listenPort,
+      });
+      if (norm) {
+        if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
+        sceneMedia.push({ kind: 'video', src: norm.localUrl });
+        clipUrls.push(norm.localUrl);
+        audit.push({
+          scene_index: i + 1,
+          scene_role: role,
+          narration_excerpt: narrationExcerpt,
+          search_query: primaryQuery,
+          fallback_queries_tried: queriesTried,
+          pixabay_hits_total: totalPixHits,
+          pixabay_rejected_reasons: allRejected,
+          selected_source: 'pixabay_live',
+          selected_candidate: `pixabay#${chosenPix.id} (${chosenPix.tags}) [score=${chosenPix.score}]`,
+          final_mp4_clip: outName,
+          fallback_reason: chosenPix.usedQuery !== primaryQuery ? `retried_query:${chosenPix.usedQuery}` : null,
+        });
+        continue;
+      }
+    }
+
+    // 3) Audited strict-industry Mixkit catalog fallback (NEVER leaks unrelated industries or coffee/animals!)
+    const mixkitPick = params.disableNetworkCatalogFallback
+      ? null
+      : semanticCandidates.find((u) => !usedMixkitUrls.has(u)) ||
+        semanticCandidates[i % Math.max(1, semanticCandidates.length)] ||
+        null;
+
+    if (mixkitPick) {
+      usedMixkitUrls.add(mixkitPick);
+      const cachedNorm = normalizedUrlCache.get(mixkitPick);
+      const outName = `scene_${i}.mp4`;
+      const norm =
+        cachedNorm ||
+        (await normalizeRemoteVideoToFullHd({
+          remoteUrl: mixkitPick,
+          workDir: params.workDir,
+          clipsDir,
+          jobId: params.jobId,
+          outputFileName: outName,
+          listenPort,
+        }));
+      if (norm) {
+        normalizedUrlCache.set(mixkitPick, norm);
+        if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
+        sceneMedia.push({ kind: 'video', src: norm.localUrl });
+        clipUrls.push(norm.localUrl);
+        audit.push({
+          scene_index: i + 1,
+          scene_role: role,
+          narration_excerpt: narrationExcerpt,
+          search_query: primaryQuery,
+          fallback_queries_tried: queriesTried,
+          pixabay_hits_total: totalPixHits,
+          pixabay_rejected_reasons: allRejected,
+          selected_source: 'audited_catalog',
+          selected_candidate: mixkitPick,
+          final_mp4_clip: path.basename(norm.absPath),
+          fallback_reason: PIXABAY_API_KEY
+            ? 'no_relevant_pixabay_hit_after_strict_filter'
+            : 'pixabay_key_not_configured_used_audited_catalog',
+        });
+        continue;
+      }
+    }
+
+    // 4) Final approved local brand photography fallback (always offline-safe, strict industry match!)
+    const stockPick = approvedBrandPhotos[i % Math.max(1, approvedBrandPhotos.length)] || STOCK_BANK[0];
+    const absStock = path.join(STOCK_DIR, stockPick.file);
+    const dataUrl = fs.existsSync(absStock) ? fileToDataUrl(absStock, 'image/jpeg') : '';
+    sceneMedia.push({ kind: 'photo', src: dataUrl });
+    audit.push({
+      scene_index: i + 1,
+      scene_role: role,
+      narration_excerpt: narrationExcerpt,
+      search_query: primaryQuery,
+      fallback_queries_tried: queriesTried,
+      pixabay_hits_total: totalPixHits,
+      pixabay_rejected_reasons: allRejected,
+      selected_source: 'approved_brand_media',
+      selected_candidate: stockPick.file,
+      final_mp4_clip: `brand_photo:${stockPick.file}`,
+      fallback_reason: 'approved_brand_stock_photo_fallback',
+    });
+  }
+
+  // 5. Extract a 100% REAL Full HD photographic frame from scene_0 (if video) when no explicit user/cover photo was provided
+  let realCoverDataUrl: string | null = coverOverrideDataUrl || params.explicitUserPhotoDataUrl || null;
+  if (!realCoverDataUrl && firstClipLocalPath && fs.existsSync(firstClipLocalPath)) {
     const coverFramePath = path.join(clipsDir, 'cover_real_frame.jpg');
     try {
       await execFileAsync(FFMPEG_BIN, [
@@ -632,8 +1119,45 @@ async function resolveMovingVideoClips(params: {
     }
   }
 
-  console.log(`[render-worker] Resolved ${localUrls.length} HD moving-people clips + realCover=${Boolean(realCoverDataUrl)} for job=${params.jobId} (tags=${cleanTags.join(',')})`);
-  return { clipUrls: localUrls, realCoverDataUrl };
+  console.log(
+    `[render-worker] Resolved ${sceneMedia.length} scenes (Full HD 1080x1920) for job=${params.jobId} industry=${industry}:\n` +
+      audit
+        .map(
+          (a) =>
+            `  Scene ${a.scene_index} [${a.scene_role}]: query="${a.search_query}" -> ${a.selected_source} (${a.selected_candidate}) => ${a.final_mp4_clip}${a.fallback_reason ? ` [${a.fallback_reason}]` : ''}`,
+        )
+        .join('\n'),
+  );
+  return { clipUrls, sceneMedia, realCoverDataUrl, audit };
+}
+
+export async function probeMp4Metadata(mp4Path: string): Promise<VideoMetadataProbe> {
+  const ffprobeBin = FFMPEG_BIN.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+  try {
+    const { stdout } = await execFileAsync(ffprobeBin, [
+      '-v', 'error',
+      '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration',
+      '-of', 'json',
+      mp4Path,
+    ]);
+    const parsed = JSON.parse(String(stdout || '{}'));
+    const streams: any[] = Array.isArray(parsed?.streams) ? parsed.streams : [];
+    const vStream = streams.find((s) => s.codec_type === 'video') || {};
+    const aStream = streams.find((s) => s.codec_type === 'audio') || {};
+    const width = Number(vStream.width || 0);
+    const height = Number(vStream.height || 0);
+    const duration_s = Number((parseFloat(String(parsed?.format?.duration || 0)) || 0).toFixed(2));
+    return {
+      width,
+      height,
+      duration_s,
+      aspect_ratio: width === 1080 && height === 1920 ? '9:16' : width && height ? `${width}:${height}` : 'unknown',
+      codec: String(vStream.codec_name || 'unknown'),
+      audio_codec: String(aStream.codec_name || 'none'),
+    };
+  } catch {
+    return { width: 0, height: 0, duration_s: 0, aspect_ratio: 'unknown', codec: 'unknown', audio_codec: 'unknown' };
+  }
 }
 
 function timingSafeSecretEqual(provided: string, expected: string): boolean {
@@ -658,6 +1182,17 @@ async function fetchImageAsDataUrl(url?: string | null): Promise<string | null> 
     const localStock = path.join(STOCK_DIR, safeFile);
     if (fs.existsSync(localStock)) return fileToDataUrl(localStock, 'image/jpeg');
     return null;
+  }
+  if (clean.startsWith('/images/')) {
+    const repoPublicImg = path.resolve(ROOT_DIR, '..', '..', 'public', clean.replace(/^\//, ''));
+    if (fs.existsSync(repoPublicImg)) {
+      const mime = /\.png$/i.test(repoPublicImg) ? 'image/png' : /\.webp$/i.test(repoPublicImg) ? 'image/webp' : 'image/jpeg';
+      return fileToDataUrl(repoPublicImg, mime);
+    }
+  }
+  if (fs.existsSync(clean)) {
+    const mime = /\.png$/i.test(clean) ? 'image/png' : /\.webp$/i.test(clean) ? 'image/webp' : 'image/jpeg';
+    return fileToDataUrl(clean, mime);
   }
   const resolvedUrl = clean.startsWith('/images/') ? `https://www.ariascrm.com${clean}` : clean;
   if (!resolvedUrl.startsWith('https://')) return null;
@@ -848,6 +1383,8 @@ export async function renderReelJob(body: any): Promise<{
   coverPath: string;
   durationS: number;
   workDir: string;
+  sceneMediaAudit: SceneMediaAuditEntry[];
+  videoMetadata: VideoMetadataProbe;
 }> {
   const jobId = String(body.job_id || `local_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
   const brandKit = body.brand_kit || {};
@@ -925,25 +1462,44 @@ export async function renderReelJob(body: any): Promise<{
   // Strictly ignore any legacy synthetic AI portrait URL so Reels ALWAYS use a real video frame or user's real photo!
   const rawExplicitUrl = String(body.custom_photo_url || '').trim();
   const safeExplicitPhotoUrl = rawExplicitUrl && !rawExplicitUrl.includes('/creative-agent/portraits/') ? rawExplicitUrl : null;
+  const sceneMediaOverrides: SceneMediaOverride[] = Array.isArray(body.scene_media_overrides)
+    ? body.scene_media_overrides
+    : Array.isArray(brief.scene_media_overrides)
+      ? brief.scene_media_overrides
+      : [];
+  const avoidTerms: string[] = Array.isArray(body.avoid_terms)
+    ? body.avoid_terms
+    : Array.isArray(brief.avoid_terms)
+      ? brief.avoid_terms
+      : [];
 
-  const [logoDataUrl, logoWhiteDataUrl, explicitUserPhotoDataUrl, clipResult] = await Promise.all([
+  const [logoDataUrl, logoWhiteDataUrl, explicitUserPhotoDataUrl] = await Promise.all([
     fetchImageAsDataUrl(brandKit.logo_url),
     fetchImageAsDataUrl(brandKit.logo_white_url),
     fetchImageAsDataUrl(safeExplicitPhotoUrl),
-    resolveMovingVideoClips({
-      workDir,
-      jobId,
-      topicText: topicComposite,
-      scenes: rawScenes,
-      videoTags,
-      targetCount: Math.max(4, Math.min(10, rawScenes.length)),
-      talentRegion,
-      creativeDirection: String(body.extra_notes || brief.creative_direction || ''),
-    }),
   ]);
+
+  const clipResult = await resolveMovingVideoClips({
+    workDir,
+    jobId,
+    topicText: `${topicComposite} ${body.extra_notes || brief.creative_direction || ''}`,
+    scenes: rawScenes,
+    videoTags,
+    targetCount: Math.max(4, Math.min(14, rawScenes.length)),
+    talentRegion,
+    creativeDirection: String(body.extra_notes || brief.creative_direction || ''),
+    avoidTerms,
+    explicitUserPhotoDataUrl,
+    explicitUserPhotoLabel: safeExplicitPhotoUrl ? path.basename(safeExplicitPhotoUrl) : null,
+    sceneMediaOverrides,
+    listenPort: Number(body._listen_port) || PORT,
+    pixabaySearchOverride: typeof body._pixabay_search_override === 'function' ? body._pixabay_search_override : undefined,
+    disableNetworkCatalogFallback: Boolean(body._disable_network_catalog_fallback),
+  });
   const videoClipUrls = clipResult.clipUrls;
-  // ALWAYS prefer real frame extracted from the Reel video (or user's own uploaded photo) — NEVER synthetic AI portraits!
-  const heroCoverPhotoDataUrl = explicitUserPhotoDataUrl || clipResult.realCoverDataUrl;
+  const sceneMedia = clipResult.sceneMedia;
+  // ALWAYS prefer real frame extracted from the Reel video (or user's own uploaded/assigned photo) — NEVER synthetic AI portraits!
+  const heroCoverPhotoDataUrl = clipResult.realCoverDataUrl || explicitUserPhotoDataUrl;
   const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhotoDataUrl);
 
   const hookArr = Array.isArray(brief?.reel_script?.hook_overlay) ? brief.reel_script.hook_overlay : [];
@@ -974,6 +1530,7 @@ export async function renderReelJob(body: any): Promise<{
     keywords,
     photoDataUrls,
     videoClipUrls,
+    sceneMedia,
     reelStyle:
       body.reel_style === 'editorial_clean_reel' ||
       body.reel_style === 'glass_cards_reel' ||
@@ -990,7 +1547,7 @@ export async function renderReelJob(body: any): Promise<{
     throw new Error('Remotion bundle missing at dist-remotion. Run npm run bundle first.');
   }
 
-  // 3. Render 1080x1920 video (muted) + 1080x1920 cover still via Remotion
+  // 3. Render true Full HD 1080x1920 video (muted, scale: 1) + 1080x1920 cover still via Remotion
   const composition = await selectComposition({
     serveUrl: BUNDLE_DIR,
     id: 'CreativeReel916',
@@ -1008,7 +1565,7 @@ export async function renderReelJob(body: any): Promise<{
     composition,
     serveUrl: BUNDLE_DIR,
     codec: 'h264',
-    scale: 2 / 3,
+    scale: 1,
     imageFormat: 'jpeg',
     jpegQuality: 92,
     pixelFormat: 'yuv420p',
@@ -1021,7 +1578,7 @@ export async function renderReelJob(body: any): Promise<{
     browserExecutable: BROWSER_EXEC,
     chromiumOptions: { disableWebSecurity: true },
   });
-  console.log(`[render-worker] renderMedia finished in ${Math.round((Date.now() - renderStartedAt) / 1000)}s (${composition.durationInFrames} frames @ 720x1280 HD, style=${inputProps.reelStyle})`);
+  console.log(`[render-worker] renderMedia finished in ${Math.round((Date.now() - renderStartedAt) / 1000)}s (${composition.durationInFrames} frames @ 1080x1920 Full HD, style=${inputProps.reelStyle})`);
 
   const coverComp = await selectComposition({
     serveUrl: BUNDLE_DIR,
@@ -1042,7 +1599,7 @@ export async function renderReelJob(body: any): Promise<{
     chromiumOptions: { disableWebSecurity: true },
   });
 
-  // 4. Mux video + -14 LUFS AAC audio, then prepend Claude's 0.9s luminous real-photo cover + 0.3s fade (so Frame 0 is ALWAYS the real cover on WhatsApp/IG/FB!)
+  // 4. Mux Full HD 1080x1920 video + -14 LUFS AAC audio, then prepend 0.9s luminous real-photo cover + 0.3s fade (Frame 0 = Full HD Cover!)
   const muxedMp4Path = path.join(workDir, 'muxed_reel.mp4');
   await execFileAsync(FFMPEG_BIN, [
     '-y',
@@ -1071,7 +1628,7 @@ export async function renderReelJob(body: any): Promise<{
       '-i', coverPath,
       '-i', muxedMp4Path,
       '-filter_complex',
-      '[0:v]scale=720:1280,format=yuv420p,setsar=1,fps=30,settb=1/30[c];[1:v]scale=720:1280,format=yuv420p,setsar=1,fps=30,settb=1/30[m];[c][m]xfade=transition=fade:duration=0.3:offset=0.9,format=yuv420p[v];[1:a]aresample=48000,adelay=900|900[a]',
+      '[0:v]scale=1080:1920,format=yuv420p,setsar=1,fps=30,settb=1/30[c];[1:v]scale=1080:1920,format=yuv420p,setsar=1,fps=30,settb=1/30[m];[c][m]xfade=transition=fade:duration=0.3:offset=0.9,format=yuv420p[v];[1:a]aresample=48000,adelay=900|900[a]',
       '-map', '[v]',
       '-map', '[a]',
       '-c:v', 'libx264',
@@ -1094,11 +1651,18 @@ export async function renderReelJob(body: any): Promise<{
     finalOut = muxedMp4Path;
   }
 
+  const videoMetadata = await probeMp4Metadata(finalOut);
+  console.log(
+    `[render-worker] ffprobe verified output: ${videoMetadata.width}x${videoMetadata.height} (${videoMetadata.aspect_ratio}) duration=${videoMetadata.duration_s}s video=${videoMetadata.codec} audio=${videoMetadata.audio_codec}`,
+  );
+
   return {
     mp4Path: finalOut,
     coverPath,
-    durationS: Number((timings.total_duration + (finalOut === finalMp4Path ? 0.9 : 0)).toFixed(2)),
+    durationS: videoMetadata.duration_s || Number((timings.total_duration + (finalOut === finalMp4Path ? 0.9 : 0)).toFixed(2)),
     workDir,
+    sceneMediaAudit: clipResult.audit,
+    videoMetadata,
   };
 }
 
@@ -1231,7 +1795,7 @@ export async function renderCoverOnlyJob(body: any): Promise<{
   };
 }
 
-const app = express();
+export const app = express();
 app.use(express.json({ limit: '5mb' }));
 
 // Loopback-only local clip streaming route for Remotion <OffthreadVideo>
@@ -1258,7 +1822,11 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.4.0',
+    version: '4.5.0',
+    full_hd_1080x1920: true,
+    duration_cap_140s: true,
+    scene_media_audit: true,
+    pixabay_strict_relevance_filter: true,
     pixabay_live_video_engine: Boolean(PIXABAY_API_KEY),
     long_reels_60_120s: true,
     voice_preview_studio: true,
@@ -1415,6 +1983,8 @@ app.post('/render-reel', async (req, res) => {
       output_urls: [mp4Url, coverUrl],
       thumbnail_url: coverUrl,
       qa_score: 100,
+      scene_media_audit: rendered.sceneMediaAudit,
+      video_metadata: rendered.videoMetadata,
     });
 
     const elapsedS = Math.round((Date.now() - startedAt) / 1000);
@@ -1425,6 +1995,8 @@ app.post('/render-reel', async (req, res) => {
       mp4_url: mp4Url,
       cover_url: coverUrl,
       duration_s: rendered.durationS,
+      video_metadata: rendered.videoMetadata,
+      scene_media_audit: rendered.sceneMediaAudit,
       elapsed_s: elapsedS,
     });
   } catch (err: any) {

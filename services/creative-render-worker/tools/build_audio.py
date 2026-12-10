@@ -157,7 +157,23 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
                 merged.append({"text": "DTE", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
                 j += 3
                 continue
-        merged.append(word_events[j])
+        if j + 1 < len(word_events):
+            w1 = word_events[j + 1]["text"].lower()
+            if w0 == "cu" and w1.startswith("erre"):
+                end_o = word_events[j + 1]["offset"] + word_events[j + 1]["duration"]
+                merged.append({"text": "QR", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
+                j += 2
+                continue
+        # Restore exact visual brand/product spelling (audio speaks phonetic "Íklesia"/"Guatsap", subtitles show "Iclesia"/"WhatsApp")
+        clean_tok = word_events[j]["text"]
+        w0_norm = norm(w0)
+        if w0_norm == "iklesia":
+            clean_tok = "Iclesia"
+        elif w0_norm == "guatsap":
+            clean_tok = "WhatsApp"
+        elif w0_norm == "sas":
+            clean_tok = "SaaS"
+        merged.append({**word_events[j], "text": clean_tok})
         j += 1
 
     # Fallback if a voice doesn't emit WordBoundary events: distribute original words evenly
@@ -599,8 +615,8 @@ async def main():
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
     music_mood = str(cfg.get("music_mood") or "corporate_pop").strip().lower()
     off = 0.25
-    tail = 2.30
-    gap_cycle = [0.24, 0.22, 0.26, 0.22, 0.24]
+    tail = 2.80
+    gap_cycle = [0.20, 0.18, 0.20, 0.18, 0.20]
 
     voz_wav = os.path.join(out_dir, "voz.wav")
     sentences_out = []
