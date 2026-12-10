@@ -21,7 +21,7 @@ interface BrandKitModalProps {
 
 const PRESET_PALETTES = [
   { name: 'Arias CRM (Azul)', primary: '#0176D3', secondary: '#032D60', accent: '#EEF5FC' },
-  { name: 'Arias ERP (Carmesí)', primary: '#A71929', secondary: '#24070B', accent: '#FDF2F3' },
+  { name: 'Arias ERP (Carmesí)', primary: '#BE0429', secondary: '#24070B', accent: '#FDF2F3' },
   {
     name: 'Iclesia™ (Cyan · Violeta)',
     primary: '#2563EB',
@@ -31,10 +31,10 @@ const PRESET_PALETTES = [
     defaultCta: 'Escríbanos EQUIPO para una demo',
   },
   {
-    name: 'SIPLE (Esmeralda · Lotes)',
-    primary: '#0F766E',
-    secondary: '#0F172A',
-    accent: '#10B981',
+    name: 'SIPLE (Carmesí · Lotes)',
+    primary: '#BE0429',
+    secondary: '#8A031E',
+    accent: '#BE0429',
     defaultCta: 'Escríbenos LOTES',
   },
   { name: 'AI + LEAN™ (Azul Eléctrico)', primary: '#2563EB', secondary: '#060D28', accent: '#38BDF8' },
