@@ -3,11 +3,136 @@
 
 export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel_9_16';
 export type ReelVoiceEngine = 'edge_tts' | 'elevenlabs';
-export type ReelVisualStyle = 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+export type ReelVisualStyle = 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
+export type VoiceDeliveryStyle = 'conversacional' | 'comercial' | 'sobria';
+export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
+export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
 export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
 export type ReelDurationSeconds = 15 | 30 | 60 | 120;
 export type TalentRegion = 'latam' | 'international';
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+export interface SceneSfxDirective {
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  offset_ms?: number;
+  volume?: number;
+  enabled?: boolean;
+}
+
+export interface TimedMotionCue {
+  id: string;
+  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  trigger_word: string;
+  scene_index: number;
+  order?: number;
+  entrance?: SceneVisualEntrance;
+  sfx_id?: CommercialSfxId;
+  accent_variant?: 'brand' | 'available' | 'reserved' | 'sold';
+}
+
+export interface SfxAuditEntry {
+  target: 'scene' | 'motion_cue' | 'cta' | 'opening' | 'transition';
+  scene_index?: number;
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  resolved_s: number;
+  volume: number;
+  source: 'auto' | 'user_override';
+}
+
+export const CREATIVE_FINISH_CONFIG: Record<
+  CreativeFinish,
+  {
+    label: string;
+    subtitle: string;
+    reelStyle: ReelVisualStyle;
+    visualStyle: 'bright_wave' | 'glass_cards' | 'editorial_pro' | 'cinema_ribbon';
+    defaultEntrance: SceneVisualEntrance;
+  }
+> = {
+  limpio: {
+    label: 'Limpio',
+    subtitle: 'Metraje nítido, jerarquía clara y entradas suaves',
+    reelStyle: 'editorial_clean_reel',
+    visualStyle: 'bright_wave',
+    defaultEntrance: 'fade',
+  },
+  dinamico_comercial: {
+    label: 'Dinámico comercial',
+    subtitle: 'Ritmo ágil, realces con color de marca y tarjetas activas',
+    reelStyle: 'executive_focus_reel',
+    visualStyle: 'glass_cards',
+    defaultEntrance: 'slide',
+  },
+  sobrio: {
+    label: 'Sobrio',
+    subtitle: 'Editorial ejecutivo, contraste sereno y acentos medidos',
+    reelStyle: 'glass_cards_reel',
+    visualStyle: 'editorial_pro',
+    defaultEntrance: 'fade',
+  },
+};
+
+export const VOICE_DELIVERY_STYLE_CONFIG: Record<
+  VoiceDeliveryStyle,
+  {
+    label: string;
+    subtitle: string;
+    edgeRateDelta: number;
+    edgePitch: string;
+    elevenStability: number;
+    elevenStyle: number;
+  }
+> = {
+  conversacional: {
+    label: 'Conversacional',
+    subtitle: 'Natural, cercana y fluida',
+    edgeRateDelta: 0,
+    edgePitch: '+1Hz',
+    elevenStability: 0.56,
+    elevenStyle: 0.24,
+  },
+  comercial: {
+    label: 'Comercial',
+    subtitle: 'Segura, nítida y con energía publicitaria',
+    edgeRateDelta: 2,
+    edgePitch: '+3Hz',
+    elevenStability: 0.65,
+    elevenStyle: 0.18,
+  },
+  sobria: {
+    label: 'Sobria',
+    subtitle: 'Pausada, institucional y ejecutiva',
+    edgeRateDelta: -4,
+    edgePitch: '-1Hz',
+    elevenStability: 0.78,
+    elevenStyle: 0.06,
+  },
+};
+
+export function resolveCreativeFinish(raw?: string | null, fallbackReelStyle?: string | null): CreativeFinish {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean === 'limpio' || clean === 'dinamico_comercial' || clean === 'sobrio') {
+    return clean;
+  }
+  const rs = String(fallbackReelStyle || '').trim().toLowerCase();
+  if (rs === 'editorial_clean_reel') return 'limpio';
+  if (rs === 'glass_cards_reel' || rs === 'editorial_pro') return 'sobrio';
+  return 'dinamico_comercial';
+}
+
+export function resolveVoiceDeliveryStyle(raw?: string | null): VoiceDeliveryStyle {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean === 'conversacional' || clean === 'comercial' || clean === 'sobria') {
+    return clean;
+  }
+  return 'comercial';
+}
 export const REEL_ELEVENLABS_EXTRA_CREDITS = 4;
 
 export function resolveEffectiveJobCredits(
@@ -49,7 +174,7 @@ export const CREATIVE_CREDIT_COSTS: Record<CreativeFormat, { credits: number; es
   brief_copy:   { credits: 1,  estUsd: 0.01, label: 'Análisis & Copy IA',       dimensions: 'Texto + Ángulos' },
   flyer_4_5:    { credits: 2,  estUsd: 0.08, label: 'Flyer Profesional 4:5',    dimensions: '1080 × 1350 px' },
   carousel_4_5: { credits: 5,  estUsd: 0.18, label: 'Carrusel (4 láminas 4:5)', dimensions: '4 × 1080 × 1350 px' },
-  reel_9_16:    { credits: 10, estUsd: 0.25, label: 'Reel 9:16 HD (30 s)',      dimensions: '1080 × 1920 px' },
+  reel_9_16:    { credits: 10, estUsd: 0.25, label: 'Reel 9:16 Full HD',        dimensions: '1080 × 1920 px' },
 };
 
 // Super Admin ONLY pricing reference (20% more competitive for El Salvador / LATAM SMB market)
@@ -437,6 +562,25 @@ export interface BrandKitLike {
   default_cta?: string | null;
   privacy_guard_enabled?: boolean | null;
   tagline?: string | null;
+  value_props?: string[] | null;
+}
+
+export interface ReelWorkflowDemoStep {
+  label: string;
+  detail: string;
+  status_badge: string;
+}
+
+export interface ReelWorkflowDemo {
+  opening_context_label: string;
+  opening_message: string;
+  demo_badge: string;
+  demo_title: string;
+  steps: ReelWorkflowDemoStep[];
+  approved_stat?: { label: string; value: string } | null;
+  real_screen_url?: string | null;
+  lot_map_semantic?: boolean;
+  lot_map_items?: Array<{ code: string; status: 'disponible' | 'reservado' | 'vendido'; label?: string }>;
 }
 
 export interface CreativeBriefPayload {
@@ -451,6 +595,7 @@ export interface CreativeBriefPayload {
   meta_ad_primary_text: string;
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
   visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
+  creative_finish?: CreativeFinish;
   photo_art_direction?: string;
   photo_search_query?: string;
   stock_photo_source?: 'pixabay_live' | 'pexels_live' | 'custom_upload' | 'curated_bank' | null;
@@ -476,6 +621,9 @@ export interface CreativeBriefPayload {
       narration: string;
       visual_cue: string;
       video_search_query?: string;
+      visual_entrance?: SceneVisualEntrance;
+      sfx?: SceneSfxDirective;
+      motion_cues?: TimedMotionCue[];
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -486,8 +634,47 @@ export interface CreativeBriefPayload {
   voice_engine?: ReelVoiceEngine;
   voice_id?: string;
   voice_speed?: number;
+  voice_style?: VoiceDeliveryStyle;
   music_mood?: ReelMusicMood;
+  music_mix_volume?: number;
+  cta_sfx?: SceneSfxDirective;
+  motion_cues?: TimedMotionCue[];
+  sfx_audit?: SfxAuditEntry[];
   background_image_url?: string | null;
+  creative_direction?: string;
+  resolved_cta_source?: 'cta_field' | 'brief_override' | 'brand_kit' | 'default';
+  avoid_terms?: string[];
+  scene_media_overrides?: Array<{
+    slot: 'cover' | 'opening' | 'development' | 'closing' | number;
+    url: string;
+    media_type: 'image' | 'video';
+    label?: string;
+  }>;
+  scene_media_audit?: Array<{
+    scene_index: number;
+    scene_role: 'opening' | 'development' | 'closing';
+    scene_action_intent?: string;
+    action_match_verified?: boolean;
+    needs_user_media_review?: boolean;
+    narration_excerpt: string;
+    search_query: string;
+    fallback_queries_tried: string[];
+    pixabay_hits_total: number;
+    pixabay_rejected_reasons: string[];
+    selected_source: 'user_assigned_media' | 'pixabay_live' | 'approved_brand_media' | 'audited_catalog';
+    selected_candidate: string;
+    final_mp4_clip: string;
+    fallback_reason: string | null;
+  }>;
+  workflow_demo?: ReelWorkflowDemo;
+  video_metadata?: {
+    width: number;
+    height: number;
+    duration_s: number;
+    aspect_ratio: string;
+    codec?: string;
+    audio_codec?: string;
+  };
 }
 
 export interface QaReport {
@@ -541,8 +728,11 @@ export function truncateWholeWords(text: string, maxLen: number, ellipsis = ''):
   const budget = Math.max(4, maxLen - ellipsis.length);
   const sliced = clean.slice(0, budget);
   const lastSpace = sliced.lastIndexOf(' ');
-  const cut = lastSpace >= Math.floor(budget * 0.55) ? sliced.slice(0, lastSpace) : sliced;
-  return `${cut.replace(/[,:;.\-–—]+$/, '').trim()}${ellipsis}`;
+  let cut = lastSpace >= Math.floor(budget * 0.55) ? sliced.slice(0, lastSpace) : sliced;
+  // Never end a truncated Spanish headline/hook on a dangling connector ("y", "de", "para", "con", etc.)
+  cut = cut.replace(/[,:;.\-–—]+$/, '').trim();
+  cut = cut.replace(/\s+\b(?:y|e|o|u|de|del|al|en|con|para|por|el|la|los|las|su|sus)\s*$/i, '').trim();
+  return `${cut}${ellipsis}`;
 }
 
 export function unwrapCreativeBriefJson(parsed: any): Record<string, any> | null {
@@ -588,7 +778,7 @@ export function sanitizeAndScoreCreativeBrief(
     raw.kicker && raw.kicker.trim().toLowerCase() !== 'general' ? raw.kicker : cleanBrandName.toUpperCase(),
     44,
   );
-  const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite una demo', 42);
+  const cta = cleanStr(raw.cta || brandKit.default_cta || 'Solicite una demo', 46);
   const bullets = (Array.isArray(raw.bullets) ? raw.bullets : [])
     .map((b) => cleanStr(String(b), 52))
     .filter(Boolean)
@@ -628,21 +818,44 @@ export function sanitizeAndScoreCreativeBrief(
         : targetDurS === 30 || sceneCountIn >= 6
           ? 7
           : 5;
-  const maxDurationS = targetDurS === 120 ? 132 : targetDurS === 60 ? 68 : targetDurS === 30 ? 34 : 26;
+  const maxDurationS = targetDurS === 120 ? 136 : targetDurS === 60 ? 68 : targetDurS === 30 ? 35 : 26;
   const maxSceneChars = targetDurS >= 60 ? 185 : 118;
   const reel_script = raw.reel_script
     ? {
         voice_locale: raw.reel_script.voice_locale || 'es-GT-AndresNeural',
         estimated_duration_s: Math.min(maxDurationS, Math.max(15, Number(raw.reel_script.estimated_duration_s) || targetDurS)),
         hook_overlay: [
-          cleanStr(raw.reel_script.hook_overlay?.[0] || truncateWholeWords(headline, 24), 28),
-          cleanStr(raw.reel_script.hook_overlay?.[1] || truncateWholeWords(cta, 24), 28),
+          cleanStr(raw.reel_script.hook_overlay?.[0] || truncateWholeWords(headline, 34), 34),
+          cleanStr(raw.reel_script.hook_overlay?.[1] || truncateWholeWords(cta, 32), 32),
         ] as [string, string],
         scenes: (raw.reel_script.scenes || []).slice(0, maxReelScenes).map((sc, idx) => ({
           index: idx + 1,
           narration: cleanStr(sc.narration, maxSceneChars),
           visual_cue: cleanStr(sc.visual_cue, 120),
           ...(sc.video_search_query ? { video_search_query: cleanStr(sc.video_search_query, 80) } : {}),
+          ...(sc.visual_entrance && ['fade', 'slide', 'highlight'].includes(sc.visual_entrance)
+            ? { visual_entrance: sc.visual_entrance }
+            : {}),
+          ...(sc.sfx && typeof sc.sfx === 'object'
+            ? {
+                sfx: {
+                  sfx_id: (['none', 'click', 'notification', 'transition', 'confirm'].includes(String(sc.sfx.sfx_id))
+                    ? sc.sfx.sfx_id
+                    : 'none') as CommercialSfxId,
+                  ...(sc.sfx.trigger_word ? { trigger_word: cleanStr(String(sc.sfx.trigger_word), 32) } : {}),
+                  ...(typeof sc.sfx.offset_ms === 'number' && Number.isFinite(sc.sfx.offset_ms)
+                    ? { offset_ms: Math.max(-1000, Math.min(2000, Math.round(sc.sfx.offset_ms))) }
+                    : {}),
+                  ...(typeof sc.sfx.volume === 'number' && Number.isFinite(sc.sfx.volume)
+                    ? { volume: Math.max(0.1, Math.min(1, Number(sc.sfx.volume.toFixed(2)))) }
+                    : {}),
+                  enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
+                },
+              }
+            : {}),
+          ...(Array.isArray(sc.motion_cues) && sc.motion_cues.length > 0
+            ? { motion_cues: sc.motion_cues.slice(0, 4) }
+            : {}),
         })),
       }
     : undefined;
@@ -662,6 +875,7 @@ export function sanitizeAndScoreCreativeBrief(
     meta_ad_primary_text,
     layout_variant: raw.layout_variant || 'hero_split',
     ...(raw.visual_style ? { visual_style: raw.visual_style } : {}),
+    ...(raw.creative_finish ? { creative_finish: resolveCreativeFinish(raw.creative_finish, raw.reel_style) } : {}),
     ...(raw.duration_seconds ? { duration_seconds: raw.duration_seconds } : {}),
     ...(raw.talent_region ? { talent_region: raw.talent_region } : {}),
     ...(raw.logo_position ? { logo_position: raw.logo_position } : {}),
@@ -670,7 +884,14 @@ export function sanitizeAndScoreCreativeBrief(
     ...(raw.voice_engine ? { voice_engine: raw.voice_engine } : {}),
     ...(raw.voice_id ? { voice_id: raw.voice_id } : {}),
     ...(typeof raw.voice_speed === 'number' ? { voice_speed: Math.max(0.85, Math.min(1.15, Number(raw.voice_speed))) } : {}),
+    ...(raw.voice_style ? { voice_style: resolveVoiceDeliveryStyle(raw.voice_style) } : {}),
     ...(raw.music_mood ? { music_mood: raw.music_mood } : {}),
+    ...(typeof raw.music_mix_volume === 'number' && Number.isFinite(raw.music_mix_volume)
+      ? { music_mix_volume: Math.max(0.05, Math.min(0.55, Number(raw.music_mix_volume.toFixed(2)))) }
+      : {}),
+    ...(raw.cta_sfx && typeof raw.cta_sfx === 'object' ? { cta_sfx: raw.cta_sfx } : {}),
+    ...(Array.isArray(raw.motion_cues) && raw.motion_cues.length > 0 ? { motion_cues: raw.motion_cues.slice(0, 12) } : {}),
+    ...(Array.isArray(raw.sfx_audit) && raw.sfx_audit.length > 0 ? { sfx_audit: raw.sfx_audit.slice(0, 24) } : {}),
     ...(raw.photo_art_direction ? { photo_art_direction: cleanStr(raw.photo_art_direction, 240) } : {}),
     ...(raw.photo_search_query ? { photo_search_query: cleanStr(raw.photo_search_query, 90) } : {}),
     ...(raw.stock_photo_source ? { stock_photo_source: raw.stock_photo_source } : {}),
@@ -688,6 +909,49 @@ export function sanitizeAndScoreCreativeBrief(
     ...(slides ? { slides } : {}),
     ...(reel_script ? { reel_script } : {}),
     background_image_url: raw.background_image_url || null,
+    ...(raw.creative_direction ? { creative_direction: String(raw.creative_direction).trim().slice(0, 2000) } : {}),
+    ...(raw.resolved_cta_source ? { resolved_cta_source: raw.resolved_cta_source } : {}),
+    ...(Array.isArray(raw.avoid_terms) && raw.avoid_terms.length > 0 ? { avoid_terms: raw.avoid_terms.slice(0, 20) } : {}),
+    ...(Array.isArray(raw.scene_media_overrides) && raw.scene_media_overrides.length > 0
+      ? { scene_media_overrides: raw.scene_media_overrides.slice(0, 14) }
+      : {}),
+    ...(Array.isArray(raw.scene_media_audit) && raw.scene_media_audit.length > 0
+      ? { scene_media_audit: raw.scene_media_audit.slice(0, 16) }
+      : {}),
+    ...(raw.workflow_demo && typeof raw.workflow_demo === 'object'
+      ? {
+          workflow_demo: {
+            opening_context_label: cleanStr(raw.workflow_demo.opening_context_label || 'SITUACIÓN REAL', 36),
+            opening_message: cleanStr(raw.workflow_demo.opening_message || headline, 68),
+            demo_badge: cleanStr(raw.workflow_demo.demo_badge || `ASÍ LO RESUELVE ${cleanBrandName.toUpperCase()}`, 40),
+            demo_title: cleanStr(raw.workflow_demo.demo_title || 'Cómo funciona paso a paso', 52),
+            steps: (Array.isArray(raw.workflow_demo.steps) ? raw.workflow_demo.steps : [])
+              .slice(0, 3)
+              .map((st, idx) => ({
+                label: cleanStr(st?.label || `Paso ${idx + 1}`, 42),
+                detail: cleanStr(st?.detail || '', 62),
+                status_badge: cleanStr(st?.status_badge || 'Listo', 22),
+              })),
+            approved_stat:
+              raw.workflow_demo.approved_stat &&
+              raw.workflow_demo.approved_stat.label &&
+              raw.workflow_demo.approved_stat.value
+                ? {
+                    label: cleanStr(raw.workflow_demo.approved_stat.label, 34),
+                    value: cleanStr(raw.workflow_demo.approved_stat.value, 18),
+                  }
+                : null,
+            ...(raw.workflow_demo.real_screen_url
+              ? { real_screen_url: String(raw.workflow_demo.real_screen_url).trim() }
+              : {}),
+            ...(raw.workflow_demo.lot_map_semantic ? { lot_map_semantic: true } : {}),
+            ...(Array.isArray(raw.workflow_demo.lot_map_items) && raw.workflow_demo.lot_map_items.length > 0
+              ? { lot_map_items: raw.workflow_demo.lot_map_items.slice(0, 9) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(raw.video_metadata ? { video_metadata: raw.video_metadata } : {}),
   };
 
   const checks = [
@@ -700,7 +964,7 @@ export function sanitizeAndScoreCreativeBrief(
     {
       id: 'cta_clarity',
       label: 'Llamado a la acción claro',
-      ok: brief.cta.length >= 6 && brief.cta.length <= 42,
+      ok: brief.cta.length >= 6 && brief.cta.length <= 46,
       detail: brief.cta,
     },
     {
@@ -747,33 +1011,1208 @@ export function sanitizeAndScoreCreativeBrief(
   };
 }
 
+export function extractExplicitCtaFromBrief(params: {
+  topic?: string;
+  objective?: string;
+  extraNotes?: string;
+  explicitCta?: string | null;
+  brandDefaultCta?: string | null;
+  brandName?: string | null;
+}): { cta: string; source: 'cta_field' | 'brief_override' | 'brand_kit' | 'default'; explicitKeyword?: string; allowFreeTrial: boolean } {
+  const topic = String(params.topic || '').trim();
+  const objective = String(params.objective || '').trim();
+  const extraNotes = String(params.extraNotes || '').trim();
+  const explicitFieldCta = String(params.explicitCta || '').replace(/\s+/g, ' ').trim();
+  const brandDefault = String(params.brandDefaultCta || '').trim();
+  const combinedBrief = `${extraNotes}\n${objective}\n${topic}`.trim();
+  const combinedNorm = combinedBrief
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const combinedWithoutAvoid = combinedNorm.replace(
+    /\b(?:evitar|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b[^\n.;]{0,180}/g,
+    ' ',
+  );
+  const allowFreeTrial = /\b(30\s*dias\s*gratis|prueba\s*gratis|mes\s*gratis|free\s*trial)\b/.test(combinedWithoutAvoid);
+
+  // 0) Explicit user-configured CTA field takes absolute precedence for the closing button!
+  //    (Voiceover ONLY speaks it if it is already part of the approved script.)
+  if (explicitFieldCta.length >= 2) {
+    const cleanField = truncateWholeWords(enforceExactBrandSpelling(explicitFieldCta, params.brandName), 46);
+    const kwMatch = cleanField.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
+    return {
+      cta: cleanField,
+      source: 'cta_field',
+      explicitKeyword: kwMatch?.[1],
+      allowFreeTrial: allowFreeTrial || /\b(30\s*d[ií]as\s*gratis|gratis)\b/i.test(cleanField),
+    };
+  }
+
+  // 1) Explicit quoted closing/CTA phrase inside extraNotes / objective / topic (e.g. «Escríbanos EQUIPO para una demo»)
+  const quotedClosingPatterns = [
+    /(?:cierre|cta|llamado\s+a\s+la\s+acci[oó]n|final(?:ice|izar)?|termina(?:r)?|debe\s+decir|que\s+diga)[^\n"«“”']{0,48}[«"“']([^»"”'\n]{6,52})[»"”']/i,
+    /[«"“]((?:escr[ií]banos|escr[ií]benos|escribe|env[ií]a|env[ií]e|comenta|comente|solicita|solicite|agenda|agende|pide|pida)[^»"”\n]{3,44})[»"”]/i,
+  ];
+  for (const rx of quotedClosingPatterns) {
+    const m = combinedBrief.match(rx);
+    if (m?.[1]) {
+      const extracted = enforceExactBrandSpelling(m[1].replace(/\s+/g, ' ').trim(), params.brandName);
+      if (extracted.length >= 6) {
+        const kwMatch = extracted.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
+        return {
+          cta: truncateWholeWords(extracted, 44),
+          source: 'brief_override',
+          explicitKeyword: kwMatch?.[1],
+          allowFreeTrial,
+        };
+      }
+    }
+  }
+
+  // 2) Direct Spanish CTA sentence in extraNotes / objective (e.g. "cierre: Escríbanos EQUIPO para una demo")
+  const labeledRx =
+    /(?:^|\n|[.;])\s*(?:cierre|cta|llamado\s+a\s+la\s+acci[oó]n)\s*(?:debe\s+decir|con|:|-)\s*([^\n.;]{6,52})/i;
+  const labeledMatch = combinedBrief.match(labeledRx);
+  if (labeledMatch?.[1]) {
+    const rawCta = labeledMatch[1].replace(/^[«"“'\s]+|[»"”'\s]+$/g, '').trim();
+    if (rawCta.length >= 6 && !/^(para|de|el|la|un|una)\s+solicitar\b/i.test(rawCta)) {
+      const kwMatch = rawCta.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
+      return {
+        cta: truncateWholeWords(enforceExactBrandSpelling(rawCta, params.brandName), 44),
+        source: 'brief_override',
+        explicitKeyword: kwMatch?.[1],
+        allowFreeTrial,
+      };
+    }
+  }
+
+  // 3) Keyword-triggered CTA (e.g. "escríbanos EQUIPO para una demo" or "escriban la palabra EQUIPO para demo")
+  const keywordCtaRx =
+    /(?:escr[ií]banos|escr[ií]benos|escriban|escribe|env[ií]e|env[ií]a|comente|comenta|mande|manda)\s+(?:la\s+palabra\s+)?[«"“']?([A-ZÁÉÍÓÚÑ]{3,16})[»"”']?(?:\s+para\s+(?:una\s+)?(demo(?:straci[oó]n)?|informaci[oó]n|cotizaci[oó]n|asesor[ií]a))?/i;
+  const kwM = combinedBrief.match(keywordCtaRx);
+  if (kwM?.[1]) {
+    const word = kwM[1].toUpperCase();
+    const purpose = kwM[2] ? (kwM[2].toLowerCase().startsWith('demo') ? 'para una demo' : `para ${kwM[2].toLowerCase()}`) : 'para una demo';
+    return {
+      cta: `Escríbanos ${word} ${purpose}`,
+      source: 'brief_override',
+      explicitKeyword: word,
+      allowFreeTrial,
+    };
+  }
+
+  // 4) If the brief explicitly requests a demo/demonstration, NEVER let a stale "30 días gratis" Brand Kit default hijack it!
+  const asksForDemo = /\b(demo|demostracion|agendar\s+reunion|solicitar\s+una\s+demo)\b/.test(combinedNorm);
+  const brandDefaultIsFreeTrial = /\b(30\s*dias\s*gratis|gratis|free\s*trial)\b/i.test(
+    brandDefault.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+  );
+  if (asksForDemo && (!brandDefault || (brandDefaultIsFreeTrial && !allowFreeTrial))) {
+    return {
+      cta: 'Solicite una demo',
+      source: 'brief_override',
+      allowFreeTrial,
+    };
+  }
+
+  // 5) Otherwise honor Brand Kit default CTA (unless it's a free trial contradicted by a non-trial brief)
+  if (brandDefault && !(brandDefaultIsFreeTrial && !allowFreeTrial)) {
+    return {
+      cta: truncateWholeWords(enforceExactBrandSpelling(brandDefault, params.brandName), 44),
+      source: 'brand_kit',
+      allowFreeTrial,
+    };
+  }
+
+  return {
+    cta: 'Solicite su demostración',
+    source: 'default',
+    allowFreeTrial,
+  };
+}
+
+export function extractAvoidTermsFromBrief(extraNotes?: string): string[] {
+  const raw = String(extraNotes || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!raw) return [];
+  const avoid = new Set<string>();
+  const negativePatterns: Array<[RegExp, string[]]> = [
+    [/\b(?:sin|evitar|no\s+mostrar|no\s+incluir|nada\s+de)\b[^\n.;]{0,160}\b(?:excel|hoja|calculador|papel)/, ['excel', 'spreadsheet', 'calculator', 'paper']],
+    [/\b(?:sin|evitar|no\s+mostrar|no\s+incluir|nada\s+de)\b[^\n.;]{0,160}\b(?:animal|perro|gato|mascota|oveja)/, ['animal', 'dog', 'cat', 'sheep', 'pet']],
+    [/\b(?:sin|evitar|no\s+mostrar|no\s+incluir|nada\s+de)\b[^\n.;]{0,160}\b(?:cafe|taza|barista|bebida)/, ['coffee', 'cup', 'mug', 'cafe', 'barista']],
+    [/\b(?:sin|evitar|no\s+mostrar|no\s+incluir|nada\s+de)\b[^\n.;]{0,160}\b(?:gratis|30\s*dias)/, ['30_dias_gratis', 'gratis']],
+  ];
+  for (const [rx, terms] of negativePatterns) {
+    if (rx.test(raw)) terms.forEach((t) => avoid.add(t));
+  }
+  return Array.from(avoid);
+}
+
+const FREE_TRIAL_LEAK_RX = /\b30\s*d[ií]as\s*gratis(?:\s*[·•\-–—]\s*iclesia\.ai)?\b/gi;
+
+const NEGATIVE_CLAUSE_STRIP_RX =
+  /\b(?:evitar|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b(?:[^\n.;]|\.\d){0,180}/gi;
+
+const NUMERIC_CLAIM_RX =
+  /(?:[+-]?\d{1,3}(?:[.,]\d{1,3})*\s*%|\$\s*\d{1,3}(?:[.,]\d{1,3})*(?:\s*[kKmM])?|\b\d(?:[.,]\d)?\s*★)/g;
+
+function normalizeNumericToken(raw: string): string {
+  return String(raw || '').replace(/\s+/g, '').toLowerCase();
+}
+
+export function extractApprovedNumericClaims(sources: Array<string | null | undefined>): string[] {
+  const claims = new Set<string>();
+  for (const src of sources || []) {
+    const positiveOnly = String(src || '').replace(NEGATIVE_CLAUSE_STRIP_RX, ' ');
+    const matches = positiveOnly.match(NUMERIC_CLAIM_RX) || [];
+    for (const m of matches) {
+      const normTok = normalizeNumericToken(m);
+      if (normTok) claims.add(normTok);
+    }
+  }
+  return Array.from(claims);
+}
+
+export function stripUnapprovedNumericClaims(text: string, approvedClaims: string[] = []): string {
+  const approvedSet = new Set((approvedClaims || []).map(normalizeNumericToken));
+  let out = String(text || '');
+  if (!out) return out;
+  let removedAny = false;
+  out = out.replace(
+    /(?:(?:hasta|m[aá]s\s+de|menos\s+de|en\s+un|con\s+un|un|del|de|al)\s+)?([+-]?\d{1,3}(?:[.,]\d{1,3})*\s*%|\$\s*\d{1,3}(?:[.,]\d{1,3})*(?:\s*[kKmM])?|\b\d(?:[.,]\d)?\s*★)/gi,
+    (fullMatch, token: string) => {
+      const normTok = normalizeNumericToken(token);
+      if (approvedSet.has(normTok)) return fullMatch;
+      removedAny = true;
+      return '';
+    },
+  );
+  if (!removedAny) return out;
+  return out
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([·•\-–—])\s*([·•\-–—])/g, '$1')
+    .replace(/^\s*[·•\-–—,:]+\s*/g, '')
+    .replace(/\s*[·•\-–—,]+\s*$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function splitBalancedHookLines(phrase: string, maxLineChars = 28): [string, string] {
+  const clean = String(phrase || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return ['', ''];
+  if (clean.length <= maxLineChars) return [clean, ''];
+  const words = clean.split(' ');
+  if (words.length <= 1) {
+    return [clean.slice(0, maxLineChars), clean.slice(maxLineChars, maxLineChars * 2)];
+  }
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const left = words.slice(0, i).join(' ');
+    const right = words.slice(i).join(' ');
+    const diff = Math.abs(left.length - right.length) + (left.length > maxLineChars ? 14 : 0) + (right.length > maxLineChars ? 14 : 0);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i;
+    }
+  }
+  return [
+    truncateWholeWords(words.slice(0, bestSplit).join(' '), maxLineChars + 6),
+    truncateWholeWords(words.slice(bestSplit).join(' '), maxLineChars + 6),
+  ];
+}
+
+export function extractOpeningHookFromBrief(params: {
+  topic?: string;
+  objective?: string;
+  extraNotes?: string;
+  brandName?: string | null;
+}): {
+  openingMessage: string;
+  openingContextLabel: string;
+  isExplicitQuoteOrQuestion: boolean;
+} {
+  const topic = String(params.topic || '').trim();
+  const objective = String(params.objective || '').trim();
+  const extraNotes = String(params.extraNotes || '').trim();
+  const combined = `${extraNotes}\n${topic}\n${objective}`;
+  const normAll = combined
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  // Derive situational context badge strictly from the brief's own real-world moment
+  let openingContextLabel = 'SITUACIÓN REAL';
+  if (/\b(siple|lotificadora|lotificacion|mapa de lotes|lote|lotes|cuotas vencidas|prima|amortizacion)\b/.test(normAll)) {
+    openingContextLabel = /\bcierre\b/.test(normAll) ? 'CIERRE DE LOTIFICACIÓN' : 'GESTIÓN DE LOTES';
+  } else if (/\bsabado\b/.test(normAll) && /\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+    openingContextLabel = 'SÁBADO · MENSAJE EN CELULAR';
+  } else if (/\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+    openingContextLabel = 'MENSAJE EN CELULAR';
+  } else if (/\b(punto de venta|caja|mostrador|vendio|vender|sin existencia|ya no tenia|tienda)\b/.test(normAll)) {
+    openingContextLabel = 'EN PUNTO DE VENTA';
+  } else if (/\b(bodega|inventario|stock|existencia|almacen|despacho)\b/.test(normAll)) {
+    openingContextLabel = 'EN INVENTARIO Y BODEGA';
+  } else if (/\b(clinica|paciente|cita|consultorio|doctor|dental|dentista)\b/.test(normAll)) {
+    openingContextLabel = 'EN CONSULTA Y AGENDA';
+  } else if (/\b(restaurante|cocina|mesa|pedido|comensal|menu)\b/.test(normAll)) {
+    openingContextLabel = 'EN SERVICIO Y COCINA';
+  } else if (/\b(iglesia|pastor|domingo|culto|voluntario|ministerio)\b/.test(normAll)) {
+    openingContextLabel = 'ANTES DEL DOMINGO';
+  }
+
+  // 1) Explicit opening quote in extraNotes / topic (e.g. «¿Quién puede servir mañana?», «¿Vendió un producto que ya no tenía?»)
+  const openingQuotePatterns = [
+    /(?:apertura|abrir|abre|empezar|iniciar|gancho|mensaje|pregunta|arranque)[^\n«"“']{0,52}[«"“']([^»"”'\n]{8,68})[»"”']/i,
+    /[«"“](¿[^»"”\n]{6,64}\?)[»"”]/i,
+  ];
+  for (const rx of openingQuotePatterns) {
+    const m = combined.match(rx);
+    if (m?.[1]) {
+      const cleaned = enforceExactBrandSpelling(m[1].replace(/\s+/g, ' ').trim(), params.brandName);
+      if (cleaned.length >= 8 && !/\b(?:escr[ií]banos|solicite|agende|30\s*d[ií]as)\b/i.test(cleaned)) {
+        return {
+          openingMessage: truncateWholeWords(cleaned, 66),
+          openingContextLabel,
+          isExplicitQuoteOrQuestion: true,
+        };
+      }
+    }
+  }
+
+  // 2) Direct Spanish question in topic
+  const topicQ = topic.match(/(¿[^?\n]{6,64}\?)/);
+  if (topicQ?.[1]) {
+    return {
+      openingMessage: truncateWholeWords(enforceExactBrandSpelling(topicQ[1].trim(), params.brandName), 66),
+      openingContextLabel,
+      isExplicitQuoteOrQuestion: true,
+    };
+  }
+
+  // 3) Direct Spanish question in extraNotes (outside avoid clauses)
+  const positiveNotes = extraNotes.replace(NEGATIVE_CLAUSE_STRIP_RX, ' ');
+  const notesQ = positiveNotes.match(/(¿[^?\n]{6,64}\?)/);
+  if (notesQ?.[1]) {
+    return {
+      openingMessage: truncateWholeWords(enforceExactBrandSpelling(notesQ[1].trim(), params.brandName), 66),
+      openingContextLabel,
+      isExplicitQuoteOrQuestion: true,
+    };
+  }
+
+  // 4) Fallback to clean topic
+  return {
+    openingMessage: truncateWholeWords(enforceExactBrandSpelling(topic || 'Resuelva su operación diaria', params.brandName), 58),
+    openingContextLabel,
+    isExplicitQuoteOrQuestion: false,
+  };
+}
+
+export type SceneActionIntent =
+  | 'checking_phone'
+  | 'team_planning'
+  | 'inventory_system_demo'
+  | 'customer_service_care'
+  | 'warm_outcome';
+
+export function inferSceneActionIntent(params: {
+  narration?: string;
+  visualCue?: string;
+  searchQuery?: string;
+  sceneIndex: number;
+  totalScenes: number;
+  industry: string;
+}): SceneActionIntent {
+  const hay = `${params.visualCue || ''} ${params.narration || ''} ${params.searchQuery || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (/\b(celular|telefono|smartphone|mobile|whatsapp|mensaje|texting|checking phone|sabado|noche|mirando su celular|revisando su celular)\b/.test(hay)) {
+    return 'checking_phone';
+  }
+  if (/\b(existencia|stock|inventario|dte|factura|facturacion|pos|punto de venta|caja|bodega|almacen|sistema|pantalla|erp|software|dashboard|tablero|laptop|computer|tablet|checkout|cashier|warehouse|inventory)\b/.test(hay)) {
+    return 'inventory_system_demo';
+  }
+  if (/\b(turno|turnos|voluntari|equipo|coordin|asignar|asignando|reunion|planific|servir|sirve|organiza|relevo|volunteer|team|meeting|planning|collaborat|schedule|shift)\b/.test(hay)) {
+    return 'team_planning';
+  }
+  if (/\b(cliente|clientes|paciente|pacientes|atencion|mostrador|tienda|consulta|doctor|dentista|comensal|cocina|chef|pedido|customer|patient|clinic|store|shop|retail)\b/.test(hay)) {
+    return 'customer_service_care';
+  }
+  if (params.sceneIndex >= params.totalScenes - 1) {
+    return 'warm_outcome';
+  }
+  if (params.industry === 'church') {
+    return params.sceneIndex === 0 ? 'checking_phone' : 'team_planning';
+  }
+  if (params.industry === 'accounting' || params.industry === 'warehouse' || params.industry === 'retail') {
+    return 'inventory_system_demo';
+  }
+  if (params.industry === 'health' || params.industry === 'restaurant') {
+    return 'customer_service_care';
+  }
+  return 'team_planning';
+}
+
+const UNIVERSAL_LOW_CLARITY_CLIPS_RX =
+  /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|time[\s-]?lapse|pedestrian|pedestrian[\s-]?zone|traffic[\s-]?jam|empty[\s-]?street|mental[\s-]?health|emotional[\s-]?distress|loneliness|sadness|hoodie)\b/i;
+
+export function evaluateClipActionFit(params: {
+  tags: string;
+  actionIntent: SceneActionIntent;
+  industry: string;
+}): { ok: boolean; bonus: number; reason: string | null } {
+  const tagsRaw = String(params.tags || '').trim();
+  const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!tagsNorm) return { ok: false, bonus: 0, reason: 'missing_tags' };
+
+  if (UNIVERSAL_LOW_CLARITY_CLIPS_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `low_action_or_blurry_clip (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|chef|customer|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids)\b/.test(tagsNorm);
+  if (!hasHuman) {
+    return { ok: false, bonus: 0, reason: `no_human_action (${tagsRaw.slice(0, 56)})` };
+  }
+
+  switch (params.actionIntent) {
+    case 'checking_phone': {
+      const hasPhoneAction = /\b(phone|smartphone|mobile|cellphone|texting|typing|screen|message|call)\b/.test(tagsNorm);
+      if (!hasPhoneAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:checking_phone (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'team_planning': {
+      const hasTeamAction =
+        /\b(team|teamwork|meeting|discussion|planning|collaborat|group|volunteer|volunteers|colleagues|coworkers|talking|laptop|tablet|notes|notebook|table|working|helping|organizing|fellowship|workshop|brainstorm)\b/.test(
+          tagsNorm,
+        );
+      const isSolemnPrayerNotPlanning = /\b(kneeling|church[\s-]?pew|crucifix|altar|candle|cemetery|funeral|devotion|contemplation)\b/.test(tagsNorm);
+      const isPassivePortraitOnly =
+        /\b(portrait|selfie|posing|looking at camera|close[\s-]?up face)\b/.test(tagsNorm) &&
+        !/\b(meeting|teamwork|planning|laptop|tablet|discussion|working|volunteer|group|helping)\b/.test(tagsNorm);
+      if (!hasTeamAction || isPassivePortraitOnly || isSolemnPrayerNotPlanning) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:team_planning (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'inventory_system_demo': {
+      const hasSystemOrInventoryAction =
+        /\b(laptop|computer|tablet|screen|typing|desk|office|warehouse|inventory|boxes|shelf|shelves|storage|logistics|cashier|checkout|register|pos|payment|counter|store|shop|barcode|scanner|accounting|dashboard|monitor|working)\b/.test(
+          tagsNorm,
+        );
+      const isJustWalking =
+        /\b(walking|corridor|hallway|stairs|lobby|commute|street)\b/.test(tagsNorm) &&
+        !/\b(laptop|tablet|boxes|inventory|warehouse|counter|checkout|working|desk|computer)\b/.test(tagsNorm);
+      if (!hasSystemOrInventoryAction || isJustWalking) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:inventory_system_demo (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'customer_service_care': {
+      const hasServiceAction =
+        /\b(customer|client|patient|doctor|dentist|clinic|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|helping|service|consultation|smiling|talking|handshake|tablet|care)\b/.test(
+          tagsNorm,
+        );
+      if (!hasServiceAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:customer_service_care (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 3, reason: null };
+    }
+    case 'warm_outcome':
+    default: {
+      const hasWarmth =
+        /\b(smiling|smile|happy|joy|team|teamwork|family|community|handshake|welcoming|together|success|celebrat|worship|fellowship|friendly)\b/.test(
+          tagsNorm,
+        );
+      if (!hasWarmth) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:warm_outcome (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 2, reason: null };
+    }
+  }
+}
+
+export function buildWorkflowDemoFromBrief(params: {
+  brandName: string;
+  industry: string;
+  topic: string;
+  objective: string;
+  extraNotes?: string;
+  bullets: string[];
+  rawWorkflowDemo?: Partial<ReelWorkflowDemo> | null;
+  approvedClaims: string[];
+  openingHook: { openingMessage: string; openingContextLabel: string };
+  realScreenUrl?: string | null;
+}): ReelWorkflowDemo {
+  const cleanBrand = enforceExactBrandSpelling(params.brandName || 'Arias CRM', params.brandName);
+  const sanitize = (s: string, maxLen: number) =>
+    truncateWholeWords(
+      enforceExactBrandSpelling(stripUnapprovedNumericClaims(String(s || ''), params.approvedClaims), params.brandName),
+      maxLen,
+    );
+
+  const briefHay = `${params.topic} ${params.objective} ${params.extraNotes || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  // Check if LLM supplied valid, concrete workflow steps (stripped of unbacked stats!)
+  const llmSteps: ReelWorkflowDemoStep[] = Array.isArray(params.rawWorkflowDemo?.steps)
+    ? params.rawWorkflowDemo!.steps
+        .map((st) => ({
+          label: sanitize(st?.label || '', 40),
+          detail: sanitize(st?.detail || '', 60),
+          status_badge: sanitize(st?.status_badge || 'Listo', 20) || 'Listo',
+        }))
+        .filter((st) => st.label.length >= 4 && st.detail.length >= 6)
+        .slice(0, 3)
+    : [];
+
+  let defaultTitle = `Así trabaja ${cleanBrand}`;
+  let defaultSteps: ReelWorkflowDemoStep[];
+  const isLotification =
+    /\b(siple|lotificadora|lotificacion|mapa de lotes|lote|lotes|cuotas|cobranza|prima|parcela)\b/.test(
+      `${cleanBrand.toLowerCase()} ${briefHay}`,
+    );
+
+  if (isLotification) {
+    defaultTitle = 'Mapa de lotes, ventas y administración';
+    defaultSteps = [
+      { label: 'Mapa de lotes en vivo', detail: 'Disponible, reservado y vendido sin errores', status_badge: 'Disponible' },
+      { label: 'Ventas conectadas', detail: 'Reservas, contratos y primas actualizados al instante', status_badge: 'Ventas' },
+      { label: 'Administración y cierre', detail: 'Cuotas, cartera y cierre mensual en una sola vista', status_badge: 'Al día' },
+    ];
+  } else if (params.industry === 'church' && /\b(turno|voluntari|servir|equipo|domingo|sabado|coordin)\b/.test(briefHay)) {
+    defaultTitle = 'Asignación de turnos para el domingo';
+    defaultSteps = [
+      { label: 'Turno · Alabanza y Sonido', detail: 'Asignado y confirmado desde el celular', status_badge: 'Confirmado' },
+      { label: 'Turno · Ujieres y Bienvenida', detail: 'Horario claro para todo el equipo', status_badge: 'Asignado' },
+      { label: 'Turno · Ministerio Infantil', detail: 'Relevo inmediato sin mensajes sueltos', status_badge: 'Cubierto' },
+    ];
+  } else if (params.industry === 'church') {
+    defaultTitle = 'Coordinación ministerial en un solo lugar';
+    defaultSteps = [
+      { label: 'Equipos y voluntarios', detail: 'Cada área sabe quién sirve cada domingo', status_badge: 'Al día' },
+      { label: 'Recordatorios automáticos', detail: 'Confirmación clara antes del servicio', status_badge: 'Enviado' },
+      { label: 'Seguimiento pastoral', detail: 'Familias y visitantes atendidos a tiempo', status_badge: 'Activo' },
+    ];
+  } else if (
+    /\b(existencia|stock|inventario|vendio|producto)\b/.test(briefHay) &&
+    /\b(dte|factura|facturacion|hacienda|tribut)\b/.test(briefHay)
+  ) {
+    defaultTitle = 'Consulta de existencia y emisión DTE';
+    defaultSteps = [
+      { label: '1. Consultar existencia real', detail: 'Disponibilidad por bodega y sucursal al instante', status_badge: 'Disponible' },
+      { label: '2. Registrar venta exacta', detail: 'Descuento automático de inventario en caja', status_badge: 'Verificado' },
+      { label: '3. Emitir factura DTE', detail: 'Documento tributario validado al momento', status_badge: 'DTE emitido' },
+    ];
+  } else if (params.industry === 'accounting' || params.industry === 'warehouse' || params.industry === 'retail') {
+    defaultTitle = 'Control de inventario, ventas y DTE';
+    defaultSteps = [
+      { label: 'Existencia en tiempo real', detail: 'Consulte stock disponible antes de vender', status_badge: 'En vivo' },
+      { label: 'Venta y caja conectados', detail: 'Sin vender productos agotados ni doble captura', status_badge: 'Sincronizado' },
+      { label: 'Facturación electrónica DTE', detail: 'Emisión directa al cerrar la venta', status_badge: 'Emitido' },
+    ];
+  } else if (params.industry === 'health') {
+    defaultTitle = 'Agenda clínica y atención ordenada';
+    defaultSteps = [
+      { label: 'Confirmación de citas', detail: 'Recordatorio claro antes de cada consulta', status_badge: 'Confirmada' },
+      { label: 'Expediente a la mano', detail: 'Historial del paciente listo en pantalla', status_badge: 'Al día' },
+      { label: 'Seguimiento oportuno', detail: 'Próxima cita programada sin pérdidas', status_badge: 'Agendada' },
+    ];
+  } else if (params.industry === 'restaurant') {
+    defaultTitle = 'Pedidos y cocina sincronizados';
+    defaultSteps = [
+      { label: 'Disponibilidad de platos', detail: 'Insumos verificados antes de tomar orden', status_badge: 'Disponible' },
+      { label: 'Comanda directa a cocina', detail: 'Sin errores ni demoras en horas pico', status_badge: 'En cocina' },
+      { label: 'Cobro claro al cierre', detail: 'Cuenta exacta lista para entregar', status_badge: 'Listo' },
+    ];
+  } else {
+    const cleanBullets = (params.bullets || [])
+      .map((b) => sanitize(b, 42))
+      .filter((b) => b.length >= 4);
+    defaultTitle = `Cómo ${cleanBrand} resuelve su operación`;
+    defaultSteps = [
+      {
+        label: cleanBullets[0] || 'Diagnóstico y orden inmediato',
+        detail: `Flujo claro adaptado a su equipo con ${cleanBrand}`,
+        status_badge: 'Activo',
+      },
+      {
+        label: cleanBullets[1] || 'Ejecución guiada sin errores',
+        detail: 'Cada responsable ve su tarea al instante',
+        status_badge: 'Verificado',
+      },
+      {
+        label: cleanBullets[2] || 'Control total antes del cierre',
+        detail: 'Seguimiento ordenado y atención a tiempo',
+        status_badge: 'Listo',
+      },
+    ];
+  }
+
+  // Only allow an approved_stat if backed by approvedClaims from brief or Brand Kit value_props!
+  let approvedStat: { label: string; value: string } | null = null;
+  if (
+    params.approvedClaims.length > 0 &&
+    params.rawWorkflowDemo?.approved_stat?.value &&
+    params.rawWorkflowDemo?.approved_stat?.label
+  ) {
+    const candidateVal = String(params.rawWorkflowDemo.approved_stat.value).trim();
+    const matchedClaim = (candidateVal.match(NUMERIC_CLAIM_RX) || []).some((tok) =>
+      params.approvedClaims.includes(normalizeNumericToken(tok)),
+    );
+    if (matchedClaim) {
+      approvedStat = {
+        label: sanitize(params.rawWorkflowDemo.approved_stat.label, 34),
+        value: truncateWholeWords(candidateVal, 18),
+      };
+    }
+  }
+
+  const demoTitle =
+    params.rawWorkflowDemo?.demo_title && sanitize(params.rawWorkflowDemo.demo_title, 50).length >= 8
+      ? sanitize(params.rawWorkflowDemo.demo_title, 50)
+      : defaultTitle;
+
+  // Always prefer our clean deterministic situational badge (zero parenthetical LLM filler or mid-word clips!)
+  const rawCtxLabel = String(params.rawWorkflowDemo?.opening_context_label || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const resolvedContextLabel =
+    params.openingHook.openingContextLabel !== 'SITUACIÓN REAL'
+      ? params.openingHook.openingContextLabel
+      : rawCtxLabel.length >= 6 && rawCtxLabel.length <= 30
+        ? rawCtxLabel.toUpperCase()
+        : params.openingHook.openingContextLabel;
+
+  return {
+    opening_context_label: sanitize(resolvedContextLabel, 32),
+    opening_message: sanitize(params.openingHook.openingMessage, 68),
+    demo_badge: sanitize(`ASÍ LO RESUELVE ${cleanBrand.toUpperCase()}`, 40),
+    demo_title: demoTitle,
+    steps: llmSteps.length === 3 ? llmSteps : defaultSteps,
+    approved_stat: approvedStat,
+    real_screen_url: params.realScreenUrl || params.rawWorkflowDemo?.real_screen_url || null,
+    ...(isLotification || params.rawWorkflowDemo?.lot_map_semantic
+      ? {
+          lot_map_semantic: true,
+          lot_map_items:
+            Array.isArray(params.rawWorkflowDemo?.lot_map_items) && params.rawWorkflowDemo!.lot_map_items.length > 0
+              ? params.rawWorkflowDemo!.lot_map_items.slice(0, 9)
+              : [
+                  { code: 'L-101', status: 'disponible', label: 'Disponible' },
+                  { code: 'L-102', status: 'reservado', label: 'Reservado' },
+                  { code: 'L-103', status: 'vendido', label: 'Vendido' },
+                  { code: 'L-104', status: 'disponible', label: 'Disponible' },
+                  { code: 'L-105', status: 'disponible', label: 'Disponible' },
+                  { code: 'L-106', status: 'reservado', label: 'Reservado' },
+                ],
+        }
+      : {}),
+  };
+}
+
+/**
+ * Universal Automatic Motion-Cue & Commercial SFX Director:
+ * Scans ANY brand's script scenes and automatically proposes synchronized visual entrances,
+ * word-anchored visual cues (e.g. Calendar on "cierre", sequential cards on "ventas" -> "administración"),
+ * and commercial SFX events — while ALWAYS preserving any manual user override per scene!
+ */
+export function buildAutomaticSceneDirectives(params: {
+  scenes: Array<{
+    index: number;
+    narration: string;
+    visual_cue: string;
+    video_search_query?: string;
+    visual_entrance?: SceneVisualEntrance;
+    sfx?: SceneSfxDirective;
+    motion_cues?: TimedMotionCue[];
+  }>;
+  creativeFinish?: CreativeFinish;
+  brandName?: string;
+  ctaSfx?: SceneSfxDirective;
+}): {
+  scenes: Array<{
+    index: number;
+    narration: string;
+    visual_cue: string;
+    video_search_query?: string;
+    visual_entrance: SceneVisualEntrance;
+    sfx: SceneSfxDirective;
+    motion_cues: TimedMotionCue[];
+  }>;
+  motionCues: TimedMotionCue[];
+  ctaSfx: SceneSfxDirective;
+} {
+  const finish = resolveCreativeFinish(params.creativeFinish);
+  const finishMeta = CREATIVE_FINISH_CONFIG[finish];
+  const allCues: TimedMotionCue[] = [];
+  const total = params.scenes.length;
+
+  const normAscii = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  const enrichedScenes = (params.scenes || []).map((sc, idx) => {
+    const sceneIdx1 = idx + 1;
+    const isLast = idx === total - 1 && total > 1;
+    const narrNorm = normAscii(sc.narration);
+
+    // 1. Visual entrance (preserve manual choice, else match finish & scene rhythm)
+    const defaultEntrance: SceneVisualEntrance =
+      finish === 'dinamico_comercial'
+        ? idx === 0
+          ? 'highlight'
+          : idx % 2 === 1
+            ? 'slide'
+            : 'highlight'
+        : finish === 'sobrio'
+          ? 'fade'
+          : idx === 0
+            ? 'fade'
+            : idx % 2 === 1
+              ? 'slide'
+              : finishMeta.defaultEntrance;
+    const visual_entrance: SceneVisualEntrance =
+      sc.visual_entrance && ['fade', 'slide', 'highlight'].includes(sc.visual_entrance)
+        ? sc.visual_entrance
+        : defaultEntrance;
+
+    // 2. Word-anchored visual motion cues (preserve manual cues if already supplied!)
+    const cues: TimedMotionCue[] = Array.isArray(sc.motion_cues) && sc.motion_cues.length > 0 ? [...sc.motion_cues] : [];
+
+    if (cues.length === 0 && !isLast) {
+      // A) Calendar cue whenever narration mentions closing / calendar / schedule / deadline
+      const calMatch = narrNorm.match(/\b(cierre|calendario|mensual|fecha|plazo|agenda|cita|citas|domingo|jornada)\b/);
+      if (calMatch?.[1]) {
+        const trigger = calMatch[1];
+        const isClosing = trigger === 'cierre' || trigger === 'mensual' || trigger === 'jornada';
+        cues.push({
+          id: `cue_cal_s${sceneIdx1}`,
+          kind: 'calendar',
+          title: isClosing ? 'Cierre del mes' : trigger === 'domingo' ? 'Agenda domingo' : 'Calendario al día',
+          subtitle: isClosing ? 'Sin atrasos ni cuadros manuales' : 'Fechas y turnos confirmados',
+          badge: isClosing ? 'CIERRE' : 'AGENDA',
+          trigger_word: trigger,
+          scene_index: sceneIdx1,
+          order: 1,
+          entrance: finish === 'sobrio' ? 'fade' : 'slide',
+          sfx_id: 'click',
+          accent_variant: 'brand',
+        });
+      }
+
+      // B) Ordered department / operational cards in EXACT spoken order! (e.g., Ventas -> Administración)
+      const roleCatalog: Array<{ rx: RegExp; trigger: string; title: string; subtitle: string; badge: string }> = [
+        { rx: /\bventas?\b/, trigger: 'ventas', title: 'Ventas', subtitle: 'Lotes, reservas y cotizaciones', badge: 'ÁREA 01' },
+        { rx: /\badministracion\b/, trigger: 'administracion', title: 'Administración', subtitle: 'Contratos, cuotas y cierre', badge: 'ÁREA 02' },
+        { rx: /\bcobranza\b|\bcuotas?\b|\bcobros?\b/, trigger: 'cobranza', title: 'Cobranza', subtitle: 'Seguimiento de cartera al día', badge: 'CARTERA' },
+        { rx: /\binventario\b|\bexistencias?\b|\bstock\b/, trigger: 'existencia', title: 'Inventario', subtitle: 'Existencia real en vivo', badge: 'STOCK' },
+        { rx: /\bdte\b|\bfactura(?:cion)?\b/, trigger: 'dte', title: 'Facturación DTE', subtitle: 'Emisión validada al instante', badge: 'DTE' },
+        { rx: /\bvoluntarios?\b|\bturnos?\b/, trigger: 'turnos', title: 'Turnos', subtitle: 'Voluntarios confirmados', badge: 'EQUIPO' },
+        { rx: /\bequipo\b/, trigger: 'equipo', title: 'Equipo', subtitle: 'Coordinación en un solo lugar', badge: 'EQUIPO' },
+      ];
+      const matchedRoles: Array<{ pos: number; trigger: string; title: string; subtitle: string; badge: string }> = [];
+      for (const rc of roleCatalog) {
+        const m = rc.rx.exec(narrNorm);
+        if (m && typeof m.index === 'number') {
+          matchedRoles.push({ pos: m.index, trigger: m[0], title: rc.title, subtitle: rc.subtitle, badge: rc.badge });
+        }
+      }
+      matchedRoles.sort((a, b) => a.pos - b.pos);
+      if (matchedRoles.length >= 2) {
+        matchedRoles.slice(0, 3).forEach((mr, rIdx) => {
+          cues.push({
+            id: `cue_role_s${sceneIdx1}_${rIdx + 1}`,
+            kind: 'role_card',
+            title: mr.title,
+            subtitle: mr.subtitle,
+            badge: `0${rIdx + 1} · ${mr.title.toUpperCase()}`,
+            trigger_word: mr.trigger,
+            scene_index: sceneIdx1,
+            order: rIdx + 1,
+            entrance: finish === 'sobrio' ? 'fade' : 'slide',
+            sfx_id: rIdx === 0 ? 'click' : 'notification',
+            accent_variant: 'brand',
+          });
+        });
+      } else if (matchedRoles.length === 1 && cues.length === 0 && /\b(lotes?|mapa|disponible|reservado|vendido)\b/.test(narrNorm)) {
+        cues.push({
+          id: `cue_lot_s${sceneIdx1}`,
+          kind: 'lot_map',
+          title: 'Mapa de lotes',
+          subtitle: 'Disponible · Reservado · Vendido',
+          badge: 'EN VIVO',
+          trigger_word: (narrNorm.match(/\b(lotes?|mapa|disponible|reservado|vendido)\b/) || ['lotes'])[0],
+          scene_index: sceneIdx1,
+          order: 1,
+          entrance: 'highlight',
+          sfx_id: 'click',
+          accent_variant: 'available',
+        });
+      }
+    }
+
+    // 3. Per-scene SFX directive (preserve manual override completely!)
+    let sfx: SceneSfxDirective;
+    if (sc.sfx && typeof sc.sfx === 'object' && sc.sfx.sfx_id) {
+      sfx = {
+        sfx_id: sc.sfx.sfx_id,
+        trigger_word: sc.sfx.trigger_word ?? null,
+        offset_ms: typeof sc.sfx.offset_ms === 'number' ? sc.sfx.offset_ms : 0,
+        volume: typeof sc.sfx.volume === 'number' ? sc.sfx.volume : 0.72,
+        enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
+      };
+    } else if (cues.length > 0 && cues[0].sfx_id && cues[0].sfx_id !== 'none') {
+      sfx = {
+        sfx_id: cues[0].sfx_id,
+        trigger_word: cues[0].trigger_word,
+        offset_ms: 0,
+        volume: cues[0].kind === 'calendar' ? 0.78 : 0.68,
+        enabled: true,
+      };
+    } else if (idx === 0) {
+      sfx = {
+        sfx_id: finish === 'sobrio' ? 'click' : 'transition',
+        trigger_word: null,
+        offset_ms: 80,
+        volume: 0.58,
+        enabled: true,
+      };
+    } else if (isLast) {
+      sfx = {
+        sfx_id: 'transition',
+        trigger_word: null,
+        offset_ms: -180,
+        volume: 0.62,
+        enabled: true,
+      };
+    } else {
+      sfx = {
+        sfx_id: finish === 'dinamico_comercial' ? 'notification' : 'click',
+        trigger_word: null,
+        offset_ms: 60,
+        volume: 0.56,
+        enabled: true,
+      };
+    }
+
+    allCues.push(...cues);
+    return {
+      ...sc,
+      index: sceneIdx1,
+      visual_entrance,
+      sfx,
+      motion_cues: cues,
+    };
+  });
+
+  const ctaSfx: SceneSfxDirective =
+    params.ctaSfx && typeof params.ctaSfx === 'object' && params.ctaSfx.sfx_id
+      ? {
+          sfx_id: params.ctaSfx.sfx_id,
+          offset_ms: typeof params.ctaSfx.offset_ms === 'number' ? params.ctaSfx.offset_ms : 0,
+          volume: typeof params.ctaSfx.volume === 'number' ? params.ctaSfx.volume : 0.74,
+          enabled: params.ctaSfx.enabled !== false && params.ctaSfx.sfx_id !== 'none',
+        }
+      : {
+          sfx_id: 'confirm',
+          offset_ms: 0,
+          volume: 0.74,
+          enabled: true,
+        };
+
+  return { scenes: enrichedScenes, motionCues: allCues, ctaSfx };
+}
+
+export function inferSceneSearchQueryFromText(params: {
+  narration?: string;
+  visualCue?: string;
+  sceneIndex: number;
+  totalScenes: number;
+  industry: string;
+  topic?: string;
+  extraNotes?: string;
+}): string {
+  const hay = `${params.visualCue || ''} ${params.narration || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const briefHay = `${params.topic || ''} ${params.extraNotes || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (params.industry === 'church') {
+    if (/\b(celular|telefono|whatsapp|mensaje|sabado|noche|preocup|revisando|mirando)\b/.test(hay)) {
+      return 'pastor checking phone';
+    }
+    if (/\b(voluntari|equipo|coordin|reunion|turno|servir|sirve|organiza|lideres|planific|asign)\b/.test(hay)) {
+      return 'church volunteer team meeting';
+    }
+    if (/\b(nino|ninos|infantil|padres|hijos|check|segur)\b/.test(hay)) {
+      return 'church family welcoming children smiling';
+    }
+    if (/\b(domingo|culto|congregacion|comunidad|bienvenida|alabanza|servicio)\b/.test(hay)) {
+      return 'church community welcoming people sunday';
+    }
+    if (params.sceneIndex === 0 && /\b(celular|sabado|pastor)\b/.test(briefHay)) {
+      return 'pastor checking phone';
+    }
+    if (params.sceneIndex >= params.totalScenes - 1) {
+      return 'church community smiling together';
+    }
+    return 'church volunteer team meeting';
+  }
+
+  if (/\b(existencia|stock|inventario|bodega|almacen|producto agotado|ya no tenia)\b/.test(hay)) {
+    return 'warehouse inventory worker checking tablet';
+  }
+  if (/\b(dte|factura|facturacion|hacienda|punto de venta|caja|mostrador|cobro)\b/.test(hay)) {
+    return 'store owner laptop cashier checkout billing';
+  }
+
+  if (params.industry === 'accounting') {
+    if (/\b(factura|dte|hacienda|impuesto|contab|reporte|indicador|tablero)\b/.test(hay)) {
+      return 'business executive laptop financial dashboard';
+    }
+    if (/\b(cobro|efectivo|liquidez|venta|ingreso|crecimiento)\b/.test(hay)) {
+      return 'business team meeting smiling office';
+    }
+    return 'business owner laptop modern office';
+  }
+
+  if (params.industry === 'warehouse') {
+    return 'warehouse manager tablet inventory checking';
+  }
+  if (params.industry === 'retail') {
+    return 'retail store owner customer tablet smiling';
+  }
+  if (params.industry === 'health') {
+    return 'doctor smiling patient modern clinic';
+  }
+  if (params.industry === 'restaurant') {
+    return 'smiling chef restaurant team service';
+  }
+
+  if (/\b(celular|whatsapp|mensaje|chat|movil)\b/.test(hay)) {
+    return 'business person checking smartphone office';
+  }
+  if (/\b(equipo|reunion|colabor|junta|coordin)\b/.test(hay)) {
+    return 'hispanic business team meeting smiling';
+  }
+  return 'business owner laptop modern office smiling';
+}
+
+export function enforceBriefCoherenceOnReel(params: {
+  brief: CreativeBriefPayload;
+  topic: string;
+  objective: string;
+  extraNotes?: string;
+  explicitCta?: string | null;
+  creativeFinish?: CreativeFinish;
+  brandKit: BrandKitLike;
+  durationSeconds?: ReelDurationSeconds;
+}): CreativeBriefPayload {
+  const { brief, topic, objective, extraNotes, brandKit } = params;
+  const dur: ReelDurationSeconds =
+    params.durationSeconds === 120
+      ? 120
+      : params.durationSeconds === 60
+        ? 60
+        : params.durationSeconds === 30
+          ? 30
+          : 15;
+
+  const ctaResolution = extractExplicitCtaFromBrief({
+    topic,
+    objective,
+    extraNotes,
+    explicitCta: params.explicitCta,
+    brandDefaultCta: brandKit.default_cta,
+    brandName: brandKit.name,
+  });
+  const avoidTerms = extractAvoidTermsFromBrief(extraNotes);
+  const resolvedCta = ctaResolution.cta;
+  const resolvedFinish = resolveCreativeFinish(params.creativeFinish || brief.creative_finish, brief.reel_style);
+  const cleanBrand =
+    brandKit.name && brandKit.name.trim().toLowerCase() !== 'general'
+      ? enforceExactBrandSpelling(brandKit.name.trim(), brandKit.name)
+      : 'Arias CRM';
+
+  // Approved numeric claims come STRICTLY from the positive user brief or Brand Kit value_props / tagline
+  const approvedClaims = extractApprovedNumericClaims([
+    topic,
+    objective,
+    extraNotes,
+    brandKit.tagline,
+    ...(Array.isArray(brandKit.value_props) ? brandKit.value_props : []),
+  ]);
+
+  const openingHook = extractOpeningHookFromBrief({
+    topic,
+    objective,
+    extraNotes,
+    brandName: brandKit.name,
+  });
+
+  const cleanText = (txt: string): string => {
+    let out = String(txt || '');
+    if (!ctaResolution.allowFreeTrial) {
+      out = out.replace(FREE_TRIAL_LEAK_RX, resolvedCta);
+    }
+    out = stripUnapprovedNumericClaims(out, approvedClaims);
+    return enforceExactBrandSpelling(out, brandKit.name).replace(/\s{2,}/g, ' ').trim();
+  };
+
+  // Detect industry strictly so per-scene search queries & workflow demo match the real story
+  const industryHay = `${cleanBrand} ${brandKit.tagline || ''} ${topic} ${objective} ${extraNotes || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const industry = /\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|congregacion)\b/.test(industryHay)
+    ? 'church'
+    : /\b(clinica|medico|doctor|dental|dentista|farmacia|salud|paciente|hospital)\b/.test(industryHay)
+      ? 'health'
+      : /\b(restaurante|cafe|cafeteria|cocina|chef|comida|barista)\b/.test(industryHay)
+        ? 'restaurant'
+        : /\b(bodega|ferreteria|inventario|almacen|despacho|stock|logistica)\b/.test(industryHay)
+          ? 'warehouse'
+          : /\b(tienda|pos|punto de venta|caja|comercio|retail|boutique)\b/.test(industryHay)
+            ? 'retail'
+            : /\b(contabilidad|contador|dte|hacienda|factura|impuesto|fiscal|finanzas|cobro|cobranza|liquidez|erp)\b/.test(industryHay)
+              ? 'accounting'
+              : 'business';
+
+  const nextBullets = (Array.isArray(brief.bullets) ? brief.bullets : []).map(cleanText).filter(Boolean);
+
+  // If user assigned a real product screenshot image to 'development' slot, wire it into workflow_demo!
+  const devScreenOverride = (Array.isArray(brief.scene_media_overrides) ? brief.scene_media_overrides : []).find(
+    (ov) => ov && ov.media_type === 'image' && (ov.slot === 'development' || ov.slot === 3 || ov.slot === 2),
+  );
+
+  const workflowDemo = buildWorkflowDemoFromBrief({
+    brandName: cleanBrand,
+    industry,
+    topic,
+    objective,
+    extraNotes,
+    bullets: nextBullets,
+    rawWorkflowDemo: brief.workflow_demo,
+    approvedClaims,
+    openingHook,
+    realScreenUrl: devScreenOverride?.url || null,
+  });
+
+  const nextBrief: CreativeBriefPayload = {
+    ...brief,
+    headline: openingHook.isExplicitQuoteOrQuestion
+      ? truncateWholeWords(openingHook.openingMessage, 54)
+      : cleanText(brief.headline || topic),
+    subheadline: cleanText(brief.subheadline || ''),
+    kicker: cleanText(brief.kicker || cleanBrand.toUpperCase()),
+    bullets: nextBullets,
+    cta:
+      ctaResolution.source === 'cta_field' || ctaResolution.source === 'brief_override'
+        ? resolvedCta
+        : cleanText(brief.cta || resolvedCta) || resolvedCta,
+    creative_finish: resolvedFinish,
+    social_caption: cleanText(brief.social_caption || ''),
+    meta_ad_headline: cleanText(brief.meta_ad_headline || brief.headline || topic),
+    meta_ad_primary_text: cleanText(brief.meta_ad_primary_text || brief.social_caption || ''),
+    workflow_demo: workflowDemo,
+    duration_seconds: dur,
+    resolved_cta_source: ctaResolution.source,
+    ...(extraNotes && extraNotes.trim() ? { creative_direction: extraNotes.trim().slice(0, 2000) } : {}),
+    ...(avoidTerms.length > 0 ? { avoid_terms: avoidTerms } : {}),
+  };
+
+  // Make sure social_caption & meta_ad_primary_text reflect the explicit CTA if overridden
+  if (ctaResolution.source === 'brief_override') {
+    const ctaLower = nextBrief.cta.toLowerCase();
+    if (nextBrief.social_caption && !nextBrief.social_caption.toLowerCase().includes(ctaLower)) {
+      nextBrief.social_caption = `${nextBrief.social_caption}\n\n${nextBrief.cta}.`;
+    }
+    if (nextBrief.meta_ad_primary_text && !nextBrief.meta_ad_primary_text.toLowerCase().includes(ctaLower)) {
+      nextBrief.meta_ad_primary_text = `${nextBrief.meta_ad_primary_text}\n\n${nextBrief.cta}.`;
+    }
+  }
+
+  if (nextBrief.reel_script && Array.isArray(nextBrief.reel_script.scenes) && nextBrief.reel_script.scenes.length > 0) {
+    const total = nextBrief.reel_script.scenes.length;
+    const syncedScenes = nextBrief.reel_script.scenes.map((sc, idx) => {
+      let narration = cleanText(sc.narration || '');
+      const visualCue = cleanText(sc.visual_cue || '');
+
+      // Scene 1 (0-3s): MUST immediately surface the brief's opening problem/question verbatim so the viewer understands the situation right away!
+      if (idx === 0 && openingHook.isExplicitQuoteOrQuestion) {
+        const openingNorm = openingHook.openingMessage
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[¿?¡!.,«»"']/g, '')
+          .trim();
+        const narrNorm = narration
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[¿?¡!.,«»"']/g, '')
+          .trim();
+        if (!narrNorm.includes(openingNorm)) {
+          const briefNormAll = `${topic} ${extraNotes || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          if (industry === 'church' && /\bsabado\b/.test(briefNormAll)) {
+            narration = `Sábado por la noche en su celular: ${openingHook.openingMessage}`;
+          } else {
+            narration = openingHook.openingMessage;
+          }
+        }
+      }
+
+      // Rule #5 CTA Fidelity:
+      // - The closing button ALWAYS renders exact nextBrief.cta (from CTA field / brief / Brand Kit).
+      // - The voice ONLY speaks the CTA if it is part of the approved script (or explicitly requested via
+      //   "Cierre: ..." in extraNotes when the LLM drifted away or leaked an unrequested free trial!).
+      // - When CTA came strictly from the CTA field (ctaResolution.source === 'cta_field'), NEVER overwrite
+      //   the approved closing narration!
+      if (idx === total - 1 && ctaResolution.source === 'brief_override') {
+        const hasExactCta = narration.toLowerCase().includes(nextBrief.cta.toLowerCase());
+        const hasExplicitKw = ctaResolution.explicitKeyword
+          ? narration.toUpperCase().includes(ctaResolution.explicitKeyword)
+          : true;
+        if (!hasExactCta || !hasExplicitKw) {
+          narration = `Coordine con claridad usando ${cleanBrand}. ${nextBrief.cta}.`;
+          if (industry !== 'church') {
+            narration = `Dé el siguiente paso con ${cleanBrand}. ${nextBrief.cta}.`;
+          }
+        }
+      }
+
+      const rawQuery = String(sc.video_search_query || '').trim();
+      const rawQueryNorm = rawQuery.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const rawWordCount = rawQueryNorm.split(/\s+/).filter(Boolean).length;
+      const queryHitsAvoid = avoidTerms.some((t) => t.length >= 3 && rawQueryNorm.includes(t));
+      const queryIsAmbiguousPastor = /\bpastor\b/.test(rawQueryNorm) && !/\b(phone|smartphone|church|sermon|bible|preach|community|volunteer|team)\b/.test(rawQueryNorm);
+      const queryIsOffTopicCoffee = industry !== 'restaurant' && /\b(coffee|cafe|barista|espresso|mug)\b/.test(rawQueryNorm);
+      const queryIsWeak =
+        !rawQuery ||
+        rawQuery.length < 6 ||
+        rawWordCount < 2 ||
+        queryHitsAvoid ||
+        queryIsAmbiguousPastor ||
+        queryIsOffTopicCoffee ||
+        /3-4 english words|real hd video clip|scene \d+/i.test(rawQuery);
+      const inferredQuery = inferSceneSearchQueryFromText({
+        narration,
+        visualCue,
+        sceneIndex: idx,
+        totalScenes: total,
+        industry,
+        topic,
+        extraNotes,
+      });
+
+      return {
+        ...sc,
+        index: idx + 1,
+        narration,
+        visual_cue: visualCue,
+        video_search_query: queryIsWeak ? inferredQuery : rawQuery,
+      };
+    });
+
+    const balancedOpening = openingHook.isExplicitQuoteOrQuestion
+      ? splitBalancedHookLines(openingHook.openingMessage, 24)
+      : [
+          cleanText(nextBrief.reel_script.hook_overlay?.[0] || truncateWholeWords(nextBrief.headline, 24)),
+          cleanText(nextBrief.reel_script.hook_overlay?.[1] || truncateWholeWords(cleanBrand.toUpperCase(), 24)),
+        ] as [string, string];
+
+    // Deduplicate identical consecutive scene narrations (prevents LLM echoing the same closing line twice!)
+    const dedupedSyncedScenes = syncedScenes
+      .filter((sc, idx, arr) => {
+        if (idx === 0) return true;
+        const curr = sc.narration.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const prev = arr[idx - 1].narration.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        return curr !== prev;
+      })
+      .map((sc, idx) => ({ ...sc, index: idx + 1 }));
+
+    const autoDirectives = buildAutomaticSceneDirectives({
+      scenes: dedupedSyncedScenes,
+      creativeFinish: resolvedFinish,
+      brandName: cleanBrand,
+      ctaSfx: brief.cta_sfx,
+    });
+
+    nextBrief.reel_script = {
+      ...nextBrief.reel_script,
+      estimated_duration_s: dur,
+      hook_overlay: balancedOpening,
+      scenes: autoDirectives.scenes,
+    };
+    nextBrief.motion_cues = autoDirectives.motionCues;
+    nextBrief.cta_sfx = autoDirectives.ctaSfx;
+  }
+
+  return nextBrief;
+}
+
 export function buildFallbackCreativeBrief(
   topic: string,
   objective: string,
   format: CreativeFormat,
   brandKit: BrandKitLike,
   durationSeconds: ReelDurationSeconds = 15,
+  extraNotes = '',
 ): CreativeBriefPayload {
   const rawBrand = String(brandKit.name || '').trim();
-  const brand = !rawBrand || rawBrand.toLowerCase() === 'general' ? 'Arias CRM' : rawBrand;
-  const cleanTopic = String(topic || 'Tome el control de su negocio').trim();
-  const cta = brandKit.default_cta || 'Solicite una demo';
+  const brand = !rawBrand || rawBrand.toLowerCase() === 'general' ? 'Arias CRM' : enforceExactBrandSpelling(rawBrand, rawBrand);
+  const cleanTopic = enforceExactBrandSpelling(String(topic || 'Tome el control de su negocio').trim(), brand);
+  const ctaRes = extractExplicitCtaFromBrief({
+    topic: cleanTopic,
+    objective,
+    extraNotes,
+    brandDefaultCta: brandKit.default_cta,
+    brandName: brand,
+  });
+  const cta = ctaRes.cta;
   const addr = brandKit.audience_address || 'usted';
   const pronoun = addr === 'tu' ? 'tu empresa' : addr === 'vos' ? 'tu negocio' : 'su empresa';
 
+  const contextHay = `${brand} ${brandKit.tagline || ''} ${cleanTopic} ${objective} ${extraNotes}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const isChurch = /\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|voluntario|voluntarios|domingo|congregacion)\b/.test(contextHay);
+
   const headline = truncateWholeWords(cleanTopic, 44);
-  const subheadline = `Centralice la operación de ${pronoun} con ${brand} y obtenga control real cada día.`;
-  const bullets = [
-    'Control en tiempo real',
-    'Menos errores manuales',
-    'Acompañamiento local',
-  ];
+  const subheadline = isChurch
+    ? `Organice equipos, voluntarios y turnos del domingo en minutos con ${brand}.`
+    : `Centralice la operación de ${pronoun} con ${brand} y obtenga control real cada día.`;
+  const bullets = isChurch
+    ? ['Turnos de voluntarios claros', 'Confirmaciones automáticas', 'Domingo sin improvisaciones']
+    : ['Control en tiempo real', 'Menos errores manuales', 'Acompañamiento local'];
 
   const social_caption =
     `${headline}\n\n` +
-    `Con ${brand}, transforme la operación diaria de ${pronoun}: procesos ordenados, cifras claras al instante y resultados medibles.\n\n` +
-    `${cta}. Imagen ilustrativa.\n\n` +
-    `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #EmpresasSV #ElSalvador #Crecimiento`;
+    (isChurch
+      ? `Con ${brand}, su equipo ministerial sabe exactamente quién sirve el domingo sin estrés ni mensajes perdidos el sábado por la noche.\n\n`
+      : `Con ${brand}, transforme la operación diaria de ${pronoun}: procesos ordenados, cifras claras al instante y resultados medibles.\n\n`) +
+    `${cta}.\n\n` +
+    (isChurch
+      ? `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #Iglesias #LiderazgoPastoral #Voluntarios`
+      : `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #EmpresasSV #ElSalvador #Productividad`);
 
   const base: CreativeBriefPayload = {
     headline,
@@ -782,10 +2221,14 @@ export function buildFallbackCreativeBrief(
     bullets,
     cta,
     social_caption,
-    hashtags: [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#EmpresasSV', '#ElSalvador', '#Productividad'],
+    hashtags: isChurch
+      ? [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#Iglesias', '#LiderazgoPastoral', '#Voluntarios']
+      : [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#EmpresasSV', '#ElSalvador', '#Productividad'],
     meta_ad_headline: truncateWholeWords(`${truncateWholeWords(headline, 26)} — ${brand}`, 40),
     meta_ad_primary_text: social_caption,
     layout_variant: format === 'carousel_4_5' ? 'editorial_cards' : 'hero_split',
+    resolved_cta_source: ctaRes.source,
+    ...(extraNotes.trim() ? { creative_direction: extraNotes.trim().slice(0, 2000) } : {}),
   };
 
   if (format === 'carousel_4_5') {
@@ -794,101 +2237,222 @@ export function buildFallbackCreativeBrief(
         slide_number: 1,
         kicker: brand.toUpperCase(),
         headline,
-        body: `Descubra cómo ${brand} elimina el desorden operativo desde el primer día.`,
+        body: isChurch
+          ? `Descubra cómo ${brand} elimina el estrés de coordinar voluntarios cada fin de semana.`
+          : `Descubra cómo ${brand} elimina el desorden operativo desde el primer día.`,
         highlight: 'Deslice para ver cómo funciona →',
       },
       {
         slide_number: 2,
         kicker: 'EL PROBLEMA ACTUAL',
-        headline: 'Procesos manuales frenan sus ventas',
-        body: 'Hojas sueltas, demoras y falta de visibilidad cuestan dinero cada semana.',
-        highlight: 'Recupere el control hoy',
+        headline: isChurch ? 'Mensajes sueltos el sábado por la noche' : 'Procesos manuales frenan sus ventas',
+        body: isChurch
+          ? 'Confirmar turnos uno por uno por chat genera desgaste y vacíos el domingo.'
+          : 'Hojas sueltas, demoras y falta de visibilidad cuestan dinero cada semana.',
+        highlight: isChurch ? 'Ordene su equipo hoy' : 'Recupere el control hoy',
       },
       {
         slide_number: 3,
         kicker: 'LA SOLUCIÓN INTEGRADA',
-        headline: 'Todo conectado en una sola plataforma',
-        body: 'Operación, reportes en vivo y seguimiento automatizado sin doble trabajo.',
-        highlight: 'Cifras claras en 1 clic',
+        headline: isChurch ? 'Todo su equipo confirmado antes del domingo' : 'Todo conectado en una sola plataforma',
+        body: isChurch
+          ? 'Roles claros, recordatorios automáticos y reemplazos rápidos en un solo lugar.'
+          : 'Operación, reportes en vivo y seguimiento automatizado sin doble trabajo.',
+        highlight: 'Todo claro en 1 clic',
       },
       {
         slide_number: 4,
         kicker: 'EMPIECE HOY',
         headline: `Dé el siguiente paso con ${brand}`,
-        body: `Implementación guiada y soporte real para el equipo de ${pronoun}.`,
+        body: isChurch
+          ? `Acompañamiento cercano para pastores y líderes de ministerio con ${brand}.`
+          : `Implementación guiada y soporte real para el equipo de ${pronoun}.`,
         highlight: cta,
       },
     ];
   }
 
   if (format === 'reel_9_16') {
-    const shortHook = truncateWholeWords(headline, 26);
-    const is30s = durationSeconds === 30;
-    base.duration_seconds = is30s ? 30 : 15;
+    const shortHook = truncateWholeWords(headline, 30);
+    const dur: ReelDurationSeconds =
+      durationSeconds === 120 ? 120 : durationSeconds === 60 ? 60 : durationSeconds === 30 ? 30 : 15;
+    base.duration_seconds = dur;
+
+    // 7 punchy commercial scenes (~56–60 words total => ~29–31 s real spoken MP4!)
+    const churchScenes7 = [
+      {
+        index: 1,
+        narration: `${shortHook}. Es sábado por la noche revisando su celular.`,
+        visual_cue: 'Pastor revisando su celular el sábado por la noche en ambiente cálido.',
+        video_search_query: 'pastor checking phone',
+      },
+      {
+        index: 2,
+        narration: `Mensajes dispersos y cambios de último minuto desgastan antes del domingo.`,
+        visual_cue: 'Líder revisando mensajes en el teléfono buscando confirmar voluntarios.',
+        video_search_query: 'man checking smartphone evening',
+      },
+      {
+        index: 3,
+        narration: `Con ${brand}, su equipo ordena turnos y voluntarios en minutos.`,
+        visual_cue: 'Equipo de voluntarios de iglesia coordinando en reunión con sonrisa.',
+        video_search_query: 'church volunteer team meeting',
+      },
+      {
+        index: 4,
+        narration: `Cada servidor confirma su turno desde el celular.`,
+        visual_cue: 'Voluntarios revisando horario y confirmando con alegría en equipo.',
+        video_search_query: 'church team planning together',
+      },
+      {
+        index: 5,
+        narration: `Si alguien falta, asigna relevo al instante.`,
+        visual_cue: 'Líderes ministeriales coordinando logística del domingo con tranquilidad.',
+        video_search_query: 'church volunteer team meeting',
+      },
+      {
+        index: 6,
+        narration: `Domingo en paz y un equipo listo para servir.`,
+        visual_cue: 'Comunidad y equipo de iglesia dando la bienvenida el domingo con alegría.',
+        video_search_query: 'church community welcoming sunday',
+      },
+      {
+        index: 7,
+        narration: `Ordene su iglesia con ${brand}. ${cta}.`,
+        visual_cue: 'Cierre luminoso con logo oficial de Iclesia y botón CTA.',
+        video_search_query: 'church community smiling together',
+      },
+    ];
+
+    const businessScenes7 = [
+      {
+        index: 1,
+        narration: `${shortHook}.`,
+        visual_cue: 'Apertura luminosa con equipo empresarial hispano en movimiento.',
+        video_search_query: 'business owner modern office smiling',
+      },
+      {
+        index: 2,
+        narration: `Deje atrás procesos sueltos que frenan sus ventas.`,
+        visual_cue: 'Toma dinámica de oficina moderna con luz natural.',
+        video_search_query: 'business executive laptop office',
+      },
+      {
+        index: 3,
+        narration: `Con ${brand}, centraliza ventas, inventario y DTE.`,
+        visual_cue: 'Transición brillante hacia tablero ejecutivo 3D.',
+        video_search_query: 'business team meeting modern office',
+      },
+      {
+        index: 4,
+        narration: `Revise indicadores reales al instante cada día.`,
+        visual_cue: 'Ejecutivo revisando indicadores clave en laptop.',
+        video_search_query: 'executive reviewing financial charts laptop',
+      },
+      {
+        index: 5,
+        narration: `Elimine errores manuales y conecte a su equipo.`,
+        visual_cue: 'Equipo empresarial colaborando en oficina moderna.',
+        video_search_query: 'hispanic business team collaboration',
+      },
+      {
+        index: 6,
+        narration: `Más orden, ahorro de tiempo y soporte local.`,
+        visual_cue: 'Profesionales hispanos sonriendo viendo crecimiento.',
+        video_search_query: 'happy business team smiling office',
+      },
+      {
+        index: 7,
+        narration: `Dé el siguiente paso con ${brand}. ${cta}.`,
+        visual_cue: 'Cierre comercial luminoso con logo oficial y botón CTA.',
+        video_search_query: 'business owner smiling office',
+      },
+    ];
+
+    const base7 = isChurch ? churchScenes7 : businessScenes7;
+    let scenes = base7;
+    if (dur === 15) {
+      scenes = [
+        base7[0],
+        base7[2],
+        base7[5],
+        { ...base7[6], narration: `${cta}.` },
+      ].map((s, i) => ({ ...s, index: i + 1 }));
+    } else if (dur === 60) {
+      const extraMid = [
+        {
+          index: 4,
+          narration: isChurch
+            ? `Vea en tiempo real qué áreas ya están cubiertas: bienvenida, niños, alabanza y multimedia.`
+            : `Conecte ventas, inventario, facturación y cobros sin depender de archivos duplicados.`,
+          visual_cue: isChurch ? 'Equipo ministerial revisando áreas de servicio en domingo.' : 'Equipo comercial revisando operación unificada.',
+          video_search_query: isChurch ? 'church volunteer team meeting' : 'business team reviewing tablet',
+        },
+        {
+          index: 5,
+          narration: isChurch
+            ? `Ahorre horas administrativas cada semana y dedique su energía al cuidado pastoral.`
+            : `Detecte fugas de efectivo y oportunidades de venta antes de que afecten su rentabilidad.`,
+          visual_cue: isChurch ? 'Pastor conversando tranquilo con líderes de la iglesia.' : 'Director financiero analizando resultados positivos.',
+          video_search_query: isChurch ? 'church community talking smiling' : 'business executive smiling laptop',
+        },
+        {
+          index: 6,
+          narration: isChurch
+            ? `Cada voluntario sabe su horario con anticipación y llega preparado con alegría.`
+            : `Implementación guiada con soporte cercano en El Salvador y capacitación para todo su equipo.`,
+          visual_cue: isChurch ? 'Voluntarios saludando a las familias al entrar el domingo.' : 'Equipo capacitado celebrando resultados en oficina.',
+          video_search_query: isChurch ? 'church welcoming families sunday' : 'office teamwork smiling celebration',
+        },
+      ];
+      scenes = [base7[0], base7[1], base7[2], ...extraMid, base7[3], base7[4], base7[5], base7[6]].map((s, i) => ({
+        ...s,
+        index: i + 1,
+      }));
+    } else if (dur === 120) {
+      const base10 = buildFallbackCreativeBrief(topic, objective, 'reel_9_16', brandKit, 60, extraNotes).reel_script!.scenes;
+      const ext4 = [
+        {
+          index: 10,
+          narration: isChurch
+            ? `Supervise múltiples ministerios y horarios de servicio con visibilidad completa desde su celular.`
+            : `Controle varias sucursales, bodegas y equipos comerciales desde un solo tablero ejecutivo.`,
+          visual_cue: isChurch ? 'Líder revisando agenda de ministerios desde su teléfono.' : 'Gerente revisando sucursales en laptop.',
+          video_search_query: isChurch ? 'church volunteer team meeting' : 'business manager office laptop',
+        },
+        {
+          index: 11,
+          narration: isChurch
+            ? `Mantenga historial de participación y cuide que ningún voluntario se sobrecargue.`
+            : `Genere reportes gerenciales claros en segundos para tomar decisiones con datos reales.`,
+          visual_cue: isChurch ? 'Comunidad ministerial compartiendo en armonía.' : 'Reunión ejecutiva revisando indicadores.',
+          video_search_query: isChurch ? 'church community smiling together' : 'business meeting presentation',
+        },
+        {
+          index: 12,
+          narration: isChurch
+            ? `Configure su iglesia en pocos días con acompañamiento directo de nuestro equipo.`
+            : `Acompañamiento paso a paso en migración, configuración y entrenamiento de usuarios.`,
+          visual_cue: isChurch ? 'Equipo de iglesia capacitado y sonriente.' : 'Capacitación empresarial en oficina luminosa.',
+          video_search_query: isChurch ? 'church team planning together' : 'office training smiling team',
+        },
+        {
+          index: 13,
+          narration: isChurch
+            ? `Viva cada domingo con orden, paz y excelencia al servicio de su congregación.`
+            : `Lleve su empresa al siguiente nivel con control financiero y comercial todos los días.`,
+          visual_cue: isChurch ? 'Congregación y voluntarios celebrando el domingo.' : 'Empresarios celebrando metas cumplidas.',
+          video_search_query: isChurch ? 'church welcoming families sunday' : 'business success team smiling',
+        },
+      ];
+      scenes = [...base10.slice(0, 9), ...ext4, base10[base10.length - 1]].map((s, i) => ({ ...s, index: i + 1 }));
+    }
+
     base.reel_script = {
-      voice_locale: 'es-GT-AndresNeural',
-      estimated_duration_s: is30s ? 30 : 19,
+      voice_locale: brandKit.voice_locale || 'es-GT-AndresNeural',
+      estimated_duration_s: dur,
       hook_overlay: [shortHook.toUpperCase(), brand.toUpperCase().slice(0, 22)],
-      scenes: is30s
-        ? [
-            {
-              index: 1,
-              narration: `${shortHook}.`,
-              visual_cue: 'Apertura luminosa con equipo hispano en movimiento.',
-            },
-            {
-              index: 2,
-              narration: `Hoy muchos negocios pierden horas y ventas por operar con procesos sueltos y sin visibilidad.`,
-              visual_cue: 'Toma dinámica de oficina moderna con luz natural.',
-            },
-            {
-              index: 3,
-              narration: `Con ${brand}, centraliza la operación diaria de ${pronoun} en una sola plataforma en vivo.`,
-              visual_cue: 'Transición brillante hacia tablero ejecutivo 3D.',
-            },
-            {
-              index: 4,
-              narration: `Revise indicadores clave al instante y tome decisiones claras sin esperar al cierre del mes.`,
-              visual_cue: 'Zoom con caja de enfoque sobre KPIs en tiempo real.',
-            },
-            {
-              index: 5,
-              narration: `Automatice tareas repetitivas, elimine errores manuales y mantenga a todo su equipo conectado.`,
-              visual_cue: 'Tarjetas de ventajas con íconos vectoriales y enfoque.',
-            },
-            {
-              index: 6,
-              narration: `Empresas en toda la región ya ahorran tiempo y hacen crecer sus resultados cada semana.`,
-              visual_cue: 'Profesionales hispanos sonriendo viendo crecimiento.',
-            },
-            {
-              index: 7,
-              narration: `Dé el siguiente paso con ${brand}. ${cta} hoy mismo.`,
-              visual_cue: 'Cierre comercial luminoso con logo oficial y botón CTA.',
-            },
-          ]
-        : [
-            {
-              index: 1,
-              narration: `${shortHook}.`,
-              visual_cue: 'Toma comercial vertical de persona real sonriendo en movimiento.',
-            },
-            {
-              index: 2,
-              narration: `¿Cómo llevar el control real de ${pronoun} sin perder tiempo en procesos manuales?`,
-              visual_cue: 'Tarjeta traslúcida sobre escena real de operación en movimiento.',
-            },
-            {
-              index: 3,
-              narration: `Con ${brand}, todo se integra en vivo con orden, rapidez y cero errores.`,
-              visual_cue: 'Tarjeta traslúcida sobre equipo trabajando con resultados claros.',
-            },
-            {
-              index: 4,
-              narration: `Descubre ${brand}. ${cta} hoy mismo.`,
-              visual_cue: 'Cierre en movimiento con logo oficial y botón CTA brillante.',
-            },
-          ],
+      scenes,
     };
   }
 
@@ -1157,6 +2721,10 @@ export interface CommercialVoiceProfile {
   musicMood: 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
   speed: number;
   edgeRate: string;
+  edgePitch: string;
+  voiceStyle: VoiceDeliveryStyle;
+  elevenStability: number;
+  elevenStyle: number;
 }
 
 // Verified Native Latin American Spanish ElevenLabs Commercial Voice IDs (9 voices — crisp neutral LATAM diction!)
@@ -1206,6 +2774,7 @@ export function resolveCommercialVoiceProfile(params: {
   explicitVoiceId?: string | null;
   explicitMusicMood?: string | null;
   explicitVoiceSpeed?: number | null;
+  explicitVoiceStyle?: string | null;
   topic?: string;
   brandName?: string;
   tagline?: string;
@@ -1283,6 +2852,8 @@ export function resolveCommercialVoiceProfile(params: {
     typeof params.explicitVoiceSpeed === 'number' && Number.isFinite(params.explicitVoiceSpeed)
       ? Math.max(0.85, Math.min(1.15, Number(params.explicitVoiceSpeed)))
       : 0.98;
+  const resolvedVoiceStyle = resolveVoiceDeliveryStyle(params.explicitVoiceStyle);
+  const styleCfg = VOICE_DELIVERY_STYLE_CONFIG[resolvedVoiceStyle];
   const edgePct = Math.round((resolvedSpeed - 1.0) * 100);
   const edgeRate = `${edgePct >= 0 ? '+' : ''}${edgePct}%`;
 
@@ -1297,6 +2868,10 @@ export function resolveCommercialVoiceProfile(params: {
     musicMood,
     speed: resolvedSpeed,
     edgeRate,
+    edgePitch: styleCfg.edgePitch,
+    voiceStyle: resolvedVoiceStyle,
+    elevenStability: styleCfg.elevenStability,
+    elevenStyle: styleCfg.elevenStyle,
   };
 }
 
@@ -1477,6 +3052,137 @@ export function isCleanRealStockPhotoHit(hit: {
   const tags = String(hit.tags || '');
   if (BANNED_SYNTHETIC_MEDIA_TAGS_RX.test(tags)) return false;
   return true;
+}
+
+const OFF_TOPIC_ANIMAL_TAGS_RX =
+  /\b(dog|dogs|puppy|puppies|german[\s-]?shepherd|shepherd[\s-]?dog|cat|cats|kitten|animal|animals|wildlife|sheep|lamb|flock|pasture|cow|cattle|horse|bird|birds|fish|insect|lion|tiger|wolf|bear|deer|pet|pets|zoo|livestock|farm[\s-]?animal|duck|swan|owl|eagle|butterfly|monkey|elephant)\b/i;
+
+const OFF_TOPIC_COFFEE_FOOD_TAGS_RX =
+  /\b(coffee|coffee[\s-]?cup|espresso|latte|cappuccino|mug|tea[\s-]?cup|barista|cafe|pouring[\s-]?coffee|food|pizza|burger|cake|dessert|cooking|breakfast|drink|beverage|wine|beer|cocktail)\b/i;
+
+const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
+  /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
+
+const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
+  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
+
+const OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX =
+  /\b(city[\s-]?street|traffic|sidewalk|pedestrian|sunglasses|man[\s-]?bun|shopping|beach|driving|nightclub|party|bar|alcohol)\b/i;
+
+const CHURCH_MINISTRY_ANCHOR_RX =
+  /\b(church|christian|worship|bible|pray|prayer|chapel|pastor|preacher|ministry|congregation|volunteer|volunteers|charity|fellowship|sunday|faith|choir|gospel|churchgoers)\b/i;
+
+const CHURCH_HUMAN_PRESENCE_RX =
+  /\b(people|person|man|woman|family|families|group|hands|smiling|children|kids|friends|team|congregation|volunteer|volunteers|pastor|worship|choir)\b/i;
+
+export function evaluatePixabayMediaRelevance(params: {
+  tags: string;
+  query: string;
+  industry: string;
+  avoidTerms?: string[];
+}): { accepted: boolean; score: number; rejectReason: string | null } {
+  const tagsRaw = String(params.tags || '').trim();
+  const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const queryNorm = String(params.query || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const ind = String(params.industry || 'business').toLowerCase();
+
+  if (!tagsNorm) {
+    return { accepted: false, score: 0, rejectReason: 'missing_tags' };
+  }
+  if (BANNED_SYNTHETIC_MEDIA_TAGS_RX.test(tagsRaw)) {
+    return { accepted: false, score: 0, rejectReason: `synthetic_or_non_camera (${tagsRaw.slice(0, 60)})` };
+  }
+
+  const allowsAnimals = ind === 'veterinary' || /\b(dog|cat|pet|vet|animal)\b/.test(queryNorm);
+  if (!allowsAnimals && OFF_TOPIC_ANIMAL_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_animal (${tagsRaw.slice(0, 60)})` };
+  }
+
+  const allowsCoffeeFood = ind === 'restaurant' || /\b(coffee|cafe|chef|barista|food|restaurant|kitchen)\b/.test(queryNorm);
+  if (!allowsCoffeeFood && OFF_TOPIC_COFFEE_FOOD_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_coffee_or_food (${tagsRaw.slice(0, 60)})` };
+  }
+
+  const allowsRomanceWeather = /\b(wedding|romance|couple|snow|winter|beach|baby)\b/.test(queryNorm);
+  if (!allowsRomanceWeather && OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_romance_or_weather (${tagsRaw.slice(0, 60)})` };
+  }
+
+  // Strict church-only scene-fit gate (never applied to business/accounting/ARIAS ERP)
+  if (ind === 'church') {
+    if (OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
+      return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 60)})` };
+    }
+    const isPhoneScene =
+      /\b(phone|smartphone|mobile|cellphone|pastor)\b/.test(queryNorm) &&
+      !/\b(volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
+    if (isPhoneScene) {
+      if (!/\b(phone|smartphone|mobile|cellphone|texting)\b/i.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_phone_scene_mismatch (${tagsRaw.slice(0, 60)})` };
+      }
+      if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 60)})` };
+      }
+    } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm) || !CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
+      return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 60)})` };
+    }
+  }
+
+  for (const av of params.avoidTerms || []) {
+    const cleanAv = String(av || '').toLowerCase().trim();
+    if (cleanAv.length >= 3) {
+      const escapedAv = cleanAv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escapedAv}\\b`, 'i').test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `avoid_term:${cleanAv} (${tagsRaw.slice(0, 60)})` };
+      }
+    }
+  }
+
+  // Positive semantic match against query tokens & visual synonyms (prevents unrelated nature/scenery filler!)
+  const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'real', 'modern', 'bright', 'checking', 'looking']);
+  const SYNONYMS: Record<string, string[]> = {
+    pastor: ['man', 'person', 'leader', 'preacher', 'church', 'minister', 'christian', 'people'],
+    phone: ['phone', 'smartphone', 'mobile', 'cellphone', 'texting', 'call', 'screen', 'message', 'hand'],
+    smartphone: ['phone', 'smartphone', 'mobile', 'cellphone', 'texting', 'screen'],
+    church: ['church', 'christian', 'worship', 'bible', 'pray', 'prayer', 'chapel', 'community', 'people', 'family', 'congregation'],
+    volunteer: ['volunteer', 'team', 'teamwork', 'group', 'community', 'people', 'meeting', 'friends', 'helping', 'planning'],
+    team: ['team', 'teamwork', 'meeting', 'group', 'people', 'office', 'colleagues', 'coworkers', 'discussion', 'planning'],
+    meeting: ['meeting', 'discussion', 'team', 'teamwork', 'office', 'conference', 'talking', 'people', 'planning'],
+    business: ['business', 'office', 'executive', 'manager', 'laptop', 'computer', 'work', 'team', 'meeting', 'corporate'],
+    office: ['office', 'desk', 'laptop', 'work', 'business', 'meeting', 'computer', 'corporate'],
+    laptop: ['laptop', 'computer', 'screen', 'work', 'desk', 'office', 'typing'],
+    warehouse: ['warehouse', 'logistics', 'boxes', 'inventory', 'storage', 'delivery', 'worker', 'shipping'],
+    retail: ['store', 'shop', 'shopping', 'customer', 'cashier', 'boutique', 'retail', 'payment'],
+    doctor: ['doctor', 'clinic', 'hospital', 'medical', 'dentist', 'health', 'patient', 'nurse'],
+  };
+
+  const qTokens = queryNorm
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !STOP.has(t));
+
+  let score = 0;
+  let matchedDistinctConcepts = 0;
+  for (const tok of qTokens) {
+    const expansions = SYNONYMS[tok] || [tok];
+    if (expansions.some((exp) => new RegExp(`\\b${exp}`, 'i').test(tagsNorm))) {
+      matchedDistinctConcepts += 1;
+      score += tagsNorm.includes(tok) ? 4 : 2;
+    }
+  }
+  if (/\b(people|person|man|woman|team|group|family|friends|smiling|human|hands)\b/.test(tagsNorm)) {
+    score += 1;
+  }
+
+  // Require at least 1 strong semantic concept match (score >= 3) so random landscapes/objects NEVER slip through
+  if (matchedDistinctConcepts === 0 || score < 3) {
+    return {
+      accepted: false,
+      score,
+      rejectReason: `low_relevance(score=${score}, query="${queryNorm}", tags="${tagsRaw.slice(0, 60)}")`,
+    };
+  }
+
+  return { accepted: true, score, rejectReason: null };
 }
 
 export function isCleanRealStockVideoHit(hit: {
@@ -1746,4 +3452,268 @@ export function buildWinningAngleChips(params: {
   }
 
   return chips.sort((a, b) => b.score - a.score).slice(0, 5);
+}
+
+// =============================================================================
+// SOCIAL PLANNING DRAFT & BRAND-SAFE ACCOUNT MATCHING (ZERO CROSS-BRAND LEAK)
+// =============================================================================
+
+export interface PlanningTargetAccountRef {
+  platform: string;
+  account_id: string;
+  account_name?: string | null;
+}
+
+export interface PlanningSocialAccountLike {
+  id?: string | null;
+  platform: string;
+  account_id?: string | null;
+  account_name?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  is_default?: boolean | null;
+  is_active?: boolean | null;
+}
+
+export interface ResolvedPlanningTargetsResult {
+  brandName: string;
+  editorialLine: string;
+  targetAccounts: PlanningTargetAccountRef[];
+  platforms: string[];
+  matchedBy: 'explicit' | 'brand_match' | 'none_for_brand';
+  hasOtherBrandAccounts: boolean;
+}
+
+const PLANNING_BRAND_STOPWORDS = new Set([
+  'the',
+  'and',
+  'del',
+  'los',
+  'las',
+  'para',
+  'con',
+  'inc',
+  'llc',
+  'sas',
+  'ltd',
+  'srl',
+  'de',
+  'el',
+  'la',
+  'por',
+  'com',
+  'sv',
+  'ai',
+  'erp',
+  'crm',
+  'app',
+  'saas',
+  'oficial',
+  'official',
+  'group',
+  'grupo',
+  'defense',
+]);
+
+const PLANNING_PLATFORM_ORDER: Record<string, number> = {
+  facebook: 1,
+  instagram: 2,
+  youtube: 3,
+  tiktok: 4,
+};
+
+function normalizePlanningBrandText(text?: string | null): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function tokenizePlanningBrandCore(text?: string | null): string[] {
+  const norm = normalizePlanningBrandText(text);
+  if (!norm) return [];
+  const rawTokens = norm.split(' ').filter((t) => t.length >= 2);
+  const core = rawTokens.filter((t) => t.length >= 3 && !PLANNING_BRAND_STOPWORDS.has(t));
+  return core.length > 0 ? core : rawTokens.filter((t) => t.length >= 3);
+}
+
+/**
+ * Brand matcher aligned with src/lib/socialBrandMatcher.ts plus core-stem matching
+ * so "iClesia AI" matches "Iclesia" / "Iclesia Oficial" and "ARIAS ERP" matches
+ * "Arias Defense" / "Arias CRM" while NEVER cross-matching unrelated brands.
+ */
+export function matchBrandNameForPlanning(brandName?: string | null, accountName?: string | null): boolean {
+  const aNorm = normalizePlanningBrandText(brandName);
+  const bNorm = normalizePlanningBrandText(accountName);
+  if (!aNorm || !bNorm) return false;
+
+  if (aNorm.length >= 4 && bNorm.length >= 4) {
+    if (aNorm === bNorm || bNorm.includes(aNorm) || aNorm.includes(bNorm)) {
+      return true;
+    }
+  }
+
+  const aCompact = aNorm.replace(/\s+/g, '');
+  const bCompact = bNorm.replace(/\s+/g, '');
+  if (aCompact.length >= 6 && bCompact.length >= 6) {
+    if (aCompact.includes(bCompact) || bCompact.includes(aCompact)) {
+      return true;
+    }
+  }
+
+  const aCore = tokenizePlanningBrandCore(brandName);
+  const bCore = tokenizePlanningBrandCore(accountName);
+  if (aCore.length === 0 || bCore.length === 0) return false;
+
+  const bSet = new Set(bCore);
+  const shared = aCore.filter((t) => bSet.has(t));
+  if (shared.length === 0) return false;
+
+  if (aCore.length === 1 || bCore.length === 1) {
+    return shared.some((t) => t.length >= 4);
+  }
+  return shared.length >= 2 || shared.some((t) => t.length >= 5);
+}
+
+export function resolvePlanningPostMode(input: {
+  mode?: string | null;
+  status?: string | null;
+  scheduledFor?: string | null;
+}): { ok: true; status: 'draft' | 'scheduled'; scheduledAt: string | null } | { ok: false; error: string } {
+  const rawMode = String(input.mode || input.status || '').trim().toLowerCase();
+  if (rawMode === 'publishing' || rawMode === 'publish_now' || rawMode === 'published' || rawMode === 'now') {
+    return {
+      ok: false,
+      error: 'Por seguridad, Creative Agent nunca publica de inmediato: guarda como borrador o programa fecha en Social Planning.',
+    };
+  }
+
+  const cleanSched = String(input.scheduledFor || '').trim();
+  if (rawMode === 'draft' || rawMode === 'borrador' || (!rawMode && !cleanSched)) {
+    return { ok: true, status: 'draft', scheduledAt: null };
+  }
+
+  if (rawMode === 'scheduled' || rawMode === 'schedule' || (!rawMode && Boolean(cleanSched))) {
+    if (!cleanSched) {
+      return {
+        ok: false,
+        error: 'Selecciona fecha y hora de programación o cambia a modo Borrador.',
+      };
+    }
+    return { ok: true, status: 'scheduled', scheduledAt: cleanSched };
+  }
+
+  return {
+    ok: false,
+    error: 'Modo de envío a Planning inválido. Usa «draft» (borrador) o «scheduled» (programado).',
+  };
+}
+
+export function resolvePlanningBrandTargets(params: {
+  brandName?: string | null;
+  activeAccounts: PlanningSocialAccountLike[];
+  explicitTargets?: Array<string | PlanningTargetAccountRef> | null;
+  requestedPlatforms?: string[] | null;
+}): ResolvedPlanningTargetsResult {
+  const brandName = String(params.brandName || '').trim();
+  const editorialLine = brandName && brandName.toLowerCase() !== 'general' ? brandName.slice(0, 60) : 'General';
+  const requestedPlatforms = Array.isArray(params.requestedPlatforms)
+    ? params.requestedPlatforms
+        .map((p) => String(p || '').trim().toLowerCase())
+        .filter((p) => p && p !== 'meta_ads')
+    : [];
+
+  const publishable = (params.activeAccounts || [])
+    .filter((a) => a && a.is_active !== false && String(a.platform || '').toLowerCase() !== 'meta_ads' && Boolean(a.account_id))
+    .sort((a, b) => {
+      const pa = PLANNING_PLATFORM_ORDER[String(a.platform || '').toLowerCase()] ?? 99;
+      const pb = PLANNING_PLATFORM_ORDER[String(b.platform || '').toLowerCase()] ?? 99;
+      if (pa !== pb) return pa - pb;
+      return Number(Boolean(b.is_default)) - Number(Boolean(a.is_default));
+    });
+
+  const toRef = (acc: PlanningSocialAccountLike): PlanningTargetAccountRef => ({
+    platform: String(acc.platform || '').toLowerCase().trim(),
+    account_id: String(acc.account_id || '').trim(),
+    account_name: String(acc.display_name || acc.account_name || acc.platform || '').trim() || null,
+  });
+
+  // 1. Explicit user-selected accounts (validated strictly against active company accounts)
+  if (Array.isArray(params.explicitTargets) && params.explicitTargets.length > 0) {
+    const picked: PlanningTargetAccountRef[] = [];
+    const seen = new Set<string>();
+    for (const item of params.explicitTargets) {
+      const targetId = typeof item === 'string' ? item.trim() : String(item?.account_id || '').trim();
+      const targetPlat = typeof item === 'string' ? '' : String(item?.platform || '').toLowerCase().trim();
+      if (!targetId) continue;
+      const match = publishable.find(
+        (acc) =>
+          (String(acc.account_id) === targetId || String(acc.id || '') === targetId) &&
+          (!targetPlat || String(acc.platform).toLowerCase() === targetPlat),
+      );
+      if (!match) continue;
+      const ref = toRef(match);
+      const key = `${ref.platform}:${ref.account_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      picked.push(ref);
+    }
+    if (picked.length > 0) {
+      const platforms = Array.from(new Set(picked.map((t) => t.platform)));
+      return {
+        brandName: brandName || 'General',
+        editorialLine,
+        targetAccounts: picked,
+        platforms,
+        matchedBy: 'explicit',
+        hasOtherBrandAccounts: publishable.length > picked.length,
+      };
+    }
+  }
+
+  // 2. Automatic brand-safe resolution: ONLY match accounts belonging to this exact brand
+  const brandMatched = brandName
+    ? publishable.filter((acc) => {
+        const label = String(acc.display_name || acc.account_name || '').trim();
+        return Boolean(label && matchBrandNameForPlanning(brandName, label));
+      })
+    : [];
+
+  if (brandMatched.length > 0) {
+    const platFiltered =
+      requestedPlatforms.length > 0
+        ? brandMatched.filter((acc) => requestedPlatforms.includes(String(acc.platform || '').toLowerCase()))
+        : brandMatched;
+    const chosen = platFiltered.length > 0 ? platFiltered : brandMatched;
+    const refs: PlanningTargetAccountRef[] = [];
+    const seen = new Set<string>();
+    for (const acc of chosen) {
+      const ref = toRef(acc);
+      const key = `${ref.platform}:${ref.account_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      refs.push(ref);
+    }
+    return {
+      brandName: brandName || 'General',
+      editorialLine,
+      targetAccounts: refs,
+      platforms: Array.from(new Set(refs.map((r) => r.platform))),
+      matchedBy: 'brand_match',
+      hasOtherBrandAccounts: publishable.length > brandMatched.length,
+    };
+  }
+
+  // 3. ZERO cross-brand fallback: if this brand has no connected social account yet,
+  // NEVER hijack another brand's accounts! Preserve clean brand editorial_line only.
+  return {
+    brandName: brandName || 'General',
+    editorialLine,
+    targetAccounts: [],
+    platforms: requestedPlatforms.length > 0 ? requestedPlatforms : ['facebook', 'instagram'],
+    matchedBy: 'none_for_brand',
+    hasOtherBrandAccounts: publishable.length > 0,
+  };
 }

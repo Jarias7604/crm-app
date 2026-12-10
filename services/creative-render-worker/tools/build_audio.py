@@ -30,6 +30,16 @@ STUDIO_MUSIC_MAP = {
     "clean_piano": "music_clean_piano.mp3",
 }
 
+COMMERCIAL_SFX_FILES = {
+    "click": "sfx_click.wav",
+    "notification": "sfx_notification.wav",
+    "transition": "sfx_transition.wav",
+    "confirm": "sfx_confirm.wav",
+}
+
+# Exact frame offset in LuminousBrandEndCard when the CTA pill springs onto screen (24f @ 30fps = 0.80s)
+CTA_BUTTON_ENTER_OFFSET_S = 24.0 / 30.0
+
 ALLOWED_VOICES = {
     "es-GT-AndresNeural",
     "es-SV-RodrigoNeural",
@@ -61,6 +71,7 @@ SPOKEN_MAP = [
     (re.compile(r"(\d+)\s*%"), r"\1 por ciento"),
     (re.compile(r"\biclesia\.ai\b", re.I), "Íklesia punto a i"),
     (re.compile(r"\biclesia\b", re.I), "Íklesia"),
+    (re.compile(r"\bSIPLE\b", re.I), "Siple"),
     (re.compile(r"\bariascrm\.com\b", re.I), "arias ce erre eme punto com"),
     (re.compile(r"\bCAPI\b"), "capi"),
 ]
@@ -157,7 +168,25 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
                 merged.append({"text": "DTE", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
                 j += 3
                 continue
-        merged.append(word_events[j])
+        if j + 1 < len(word_events):
+            w1 = word_events[j + 1]["text"].lower()
+            if w0 == "cu" and w1.startswith("erre"):
+                end_o = word_events[j + 1]["offset"] + word_events[j + 1]["duration"]
+                merged.append({"text": "QR", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
+                j += 2
+                continue
+        # Restore exact visual brand/product spelling (audio speaks phonetic "Íklesia"/"Guatsap", subtitles show "Iclesia"/"WhatsApp")
+        clean_tok = word_events[j]["text"]
+        w0_norm = norm(w0)
+        if w0_norm == "iklesia":
+            clean_tok = "Iclesia"
+        elif w0_norm == "guatsap":
+            clean_tok = "WhatsApp"
+        elif w0_norm == "sas":
+            clean_tok = "SaaS"
+        elif w0_norm == "siple":
+            clean_tok = "SIPLE"
+        merged.append({**word_events[j], "text": clean_tok})
         j += 1
 
     # Fallback if a voice doesn't emit WordBoundary events: distribute original words evenly
@@ -376,32 +405,136 @@ def make_iclesia_warm_music(dur: float, out_wav: str, t_build: float = 8.0, seed
         w.writeframes((np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2").tobytes())
 
 
-def make_sfx(timings: dict, dur: float, off: float, endt: float, out_wav: str, keywords: list[str]):
-    """Claude V4 Luminous Broadcast SFX engine (ALWAYS active on EVERY Reel):
-    1) Opening diagonal light-sweep whoosh + gentle spark
-    2) Silky stereo-panning whoosh on every scene cut (tools_build_sfx_v3.py exact!)
-    3) Crystalline harmonic 'tick' (1568 Hz + 2352 Hz) -0.05s before EVERY highlighted keyword
-    4) Signature Luminous Finale Bloom Sound: wide upward air whoosh + sparkling major-9th crystalline shimmer chime
-       right as the Luminous White Circular-Wipe End Card opens + soft glint sparkle when the CTA shine sweeps!
+def load_commercial_sfx_wav(sfx_id: str, target_sr: int = 48000):
+    """Load one of our 4 bundled commercial-safe stereo WAVs (click, notification, transition, confirm)."""
+    fname = COMMERCIAL_SFX_FILES.get(str(sfx_id or "").strip().lower())
+    if not fname:
+        return None
+    fpath = os.path.join(AUDIO_ASSETS_DIR, fname)
+    if not os.path.exists(fpath):
+        return None
+    try:
+        with wave.open(fpath, "rb") as w:
+            ch = w.getnchannels()
+            sr = w.getframerate()
+            raw = w.readframes(w.getnframes())
+        arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if ch == 2:
+            arr = arr.reshape(-1, 2)
+            L, R = arr[:, 0], arr[:, 1]
+        else:
+            L = R = arr
+        if sr != target_sr and len(L) > 8:
+            new_len = max(8, int(round(len(L) * (target_sr / float(sr)))))
+            xp = np.linspace(0.0, 1.0, len(L))
+            xnew = np.linspace(0.0, 1.0, new_len)
+            L = np.interp(xnew, xp, L).astype(np.float32)
+            R = np.interp(xnew, xp, R).astype(np.float32)
+        return L, R
+    except Exception:
+        return None
+
+
+def resolve_word_trigger_time(timings: dict, scene_idx_0: int, trigger_word: str, off: float, offset_ms: float = 0.0) -> float:
+    """Resolve exact millisecond timestamp of a spoken trigger word inside a scene (or scene start fallback)."""
+    words = timings.get("words") or []
+    sents = timings.get("sentences") or []
+    tw_norm = norm(trigger_word or "")
+    scene_words = [w for w in words if int(w.get("s", -1)) == int(scene_idx_0)]
+
+    if tw_norm and scene_words:
+        # 1) Exact normalized match inside this scene
+        for w in scene_words:
+            wn = norm(w.get("text") or "")
+            if wn == tw_norm:
+                return max(0.02, float(w["start"]) + off + (offset_ms / 1000.0))
+        # 2) Stem/prefix match (e.g. "lotes" <-> "lote", "administracion" <-> "administrativo")
+        stem = tw_norm[: min(len(tw_norm), 6)] if len(tw_norm) >= 5 else tw_norm
+        for w in scene_words:
+            wn = norm(w.get("text") or "")
+            if len(stem) >= 4 and (wn.startswith(stem) or stem.startswith(wn[:5])):
+                return max(0.02, float(w["start"]) + off + (offset_ms / 1000.0))
+
+    # Fallback: exact sentence start inside this scene
+    if 0 <= scene_idx_0 < len(sents):
+        return max(0.02, float(sents[scene_idx_0]["start"]) + off + (offset_ms / 1000.0))
+    return max(0.02, off + (offset_ms / 1000.0))
+
+
+def make_sfx(
+    timings: dict,
+    dur: float,
+    off: float,
+    endt: float,
+    out_wav: str,
+    keywords: list[str],
+    scene_directives: list[dict] | None = None,
+    motion_cues: list[dict] | None = None,
+    cta_sfx: dict | None = None,
+    creative_finish: str = "dinamico_comercial",
+) -> list[dict]:
+    """Commercial Broadcast SFX Engine v5.2:
+    - Uses bundled 48kHz stereo commercial-safe SFX library (click, notification, transition, confirm)
+    - Supports exact word-synchronized SFX cues (e.g. soft click on 'cierre' as calendar enters)
+    - Supports full per-scene user overrides (add, swap, move offset/trigger, adjust volume, or remove!)
+    - Synchronizes CTA button entry SFX to the exact CTA button appearance frame (+0.80s after outro start)
+    - Returns structured sfx_audit list for transparent verification.
     """
     SR = 48000
     n = int(SR * dur)
-    L = np.zeros(n)
-    R = np.zeros(n)
+    L = np.zeros(n, dtype=np.float64)
+    R = np.zeros(n, dtype=np.float64)
     rng = np.random.default_rng(5)
+    sfx_cache: dict[str, tuple | None] = {}
+    sfx_audit: list[dict] = []
 
-    def whoosh(t, gain=0.12, ln_s=0.50, pan_a=0.28, pan_b=0.72):
+    def mix_wav_clip(sfx_id: str, t_s: float, volume: float = 0.72, pan_bias: float = 0.5):
+        sid = str(sfx_id or "").strip().lower()
+        if not sid or sid == "none":
+            return False
+        if sid not in sfx_cache:
+            sfx_cache[sid] = load_commercial_sfx_wav(sid, SR)
+        clip = sfx_cache[sid]
+        gain = max(0.05, min(1.25, float(volume))) * 0.34
+        if clip is not None:
+            cL, cR = clip
+            j = int(max(0.0, t_s) * SR)
+            k = min(n, j + len(cL))
+            if 0 <= j < n and k > j:
+                ln = k - j
+                wL = 1.0 + (0.5 - pan_bias) * 0.25
+                wR = 1.0 + (pan_bias - 0.5) * 0.25
+                L[j:k] += cL[:ln] * gain * wL
+                R[j:k] += cR[:ln] * gain * wR
+                return True
+            return False
+        # Deterministic fallback if WAV asset missing
+        if sid == "transition":
+            whoosh(t_s, gain=gain * 0.42)
+            return True
+        if sid == "confirm":
+            tick(t_s, f=1046.5, gain=gain * 0.38, pan=0.45)
+            tick(t_s + 0.08, f=1568.0, gain=gain * 0.42, pan=0.55)
+            return True
+        if sid == "notification":
+            tick(t_s, f=880.0, gain=gain * 0.35, pan=0.45)
+            tick(t_s + 0.08, f=1318.5, gain=gain * 0.40, pan=0.55)
+            return True
+        tick(t_s, f=1180.0, gain=gain * 0.42, pan=pan_bias)
+        return True
+
+    def whoosh(t, gain=0.10, ln_s=0.46, pan_a=0.28, pan_b=0.72):
         ln = int(ln_s * SR)
         x = np.arange(ln) / SR
         noise = rng.standard_normal(ln)
         y = np.zeros(ln)
         a = 0.0
         for i in range(ln):
-            c = 0.02 + 0.25 * (np.sin(np.pi * i / ln) ** 2)
+            c = 0.02 + 0.22 * (np.sin(np.pi * i / ln) ** 2)
             a += c * (noise[i] - a)
             y[i] = a
         e = np.sin(np.pi * np.clip(x / ln_s, 0.0, 1.0)) ** 2
-        s = y * e * gain / (np.abs(y).max() + 1e-9) * 4.0
+        s = y * e * gain / (np.abs(y).max() + 1e-9) * 3.6
         j = int(t * SR)
         k = min(n, j + ln)
         if 0 <= j < n and k > j:
@@ -409,12 +542,12 @@ def make_sfx(timings: dict, dur: float, off: float, endt: float, out_wav: str, k
             L[j:k] += s[:k - j] * (1.0 - pan)
             R[j:k] += s[:k - j] * pan
 
-    def tick(t, f=1568.0, gain=0.095, pan=0.5):
-        ln = int(0.14 * SR)
+    def tick(t, f=1568.0, gain=0.075, pan=0.5):
+        ln = int(0.13 * SR)
         x = np.arange(ln) / SR
         s = (
-            np.sin(2 * np.pi * f * x) * np.exp(-x * 42.0) * gain
-            + np.sin(2 * np.pi * f * 1.5 * x) * np.exp(-x * 58.0) * gain * 0.42
+            np.sin(2 * np.pi * f * x) * np.exp(-x * 46.0) * gain
+            + np.sin(2 * np.pi * f * 1.5 * x) * np.exp(-x * 62.0) * gain * 0.38
         )
         j = int(t * SR)
         k = min(n, j + ln)
@@ -422,72 +555,145 @@ def make_sfx(timings: dict, dur: float, off: float, endt: float, out_wav: str, k
             L[j:k] += s[:k - j] * (1.0 - pan) * 1.4
             R[j:k] += s[:k - j] * pan * 1.4
 
-    def focus_pop(t, gain=0.085):
-        ln = int(0.11 * SR)
-        x = np.arange(ln) / SR
-        freq = 540.0 + 480.0 * (1.0 - np.exp(-x * 45.0))
-        phase = 2 * np.pi * np.cumsum(freq) / SR
-        s = np.sin(phase) * np.minimum(1.0, x / 0.004) * np.exp(-x * 34.0) * gain
-        j = int(t * SR)
-        k = min(n, j + ln)
-        if 0 <= j < n and k > j:
-            L[j:k] += s[:k - j]
-            R[j:k] += s[:k - j]
-
-    def luminous_finale_shimmer(t_open):
-        """Signature warm luminous chime arpeggio + airy bloom right when the white luminous End Card reveals!"""
-        # 1) Silky wide whoosh swelling right into the circular wipe
-        whoosh(max(0.0, t_open - 0.36), gain=0.14, ln_s=0.62, pan_a=0.2, pan_b=0.8)
-        # 2) Sparkling ascending major-9th crystal bells (D5, F#5, A5, C#6, D6, F#6)
-        notes = [
-            (587.33, 0.00, 0.075, 0.34),
-            (739.99, 0.055, 0.070, 0.66),
-            (880.00, 0.110, 0.072, 0.38),
-            (1108.73, 0.165, 0.064, 0.62),
-            (1174.66, 0.220, 0.082, 0.50),
-            (1479.98, 0.280, 0.048, 0.52),
-        ]
-        for freq, dt, gain, pan in notes:
-            ln = int(1.35 * SR)
-            x = np.arange(ln) / SR
-            env = np.minimum(1.0, x / 0.006) * np.exp(-x * 3.1)
-            bell = (
-                np.sin(2 * np.pi * freq * x)
-                + 0.38 * np.sin(2 * np.pi * freq * 2.0 * x) * np.exp(-x * 3.5)
-                + 0.14 * np.sin(2 * np.pi * freq * 3.0 * x) * np.exp(-x * 6.0)
-            ) * env * gain
-            j = int((t_open + dt) * SR)
-            k = min(n, j + ln)
-            if 0 <= j < n and k > j:
-                L[j:k] += bell[:k - j] * (1.0 - pan) * 1.4
-                R[j:k] += bell[:k - j] * pan * 1.4
-        # 3) Delicate CTA button glint sparkle 0.72s later when CTA pill pops in
-        tick(t_open + 0.72, f=1760.0, gain=0.075, pan=0.5)
-
-    # 1) Opening light-sweep whoosh + gentle spark
-    whoosh(0.03, gain=0.10, ln_s=0.44, pan_a=0.22, pan_b=0.78)
-    tick(0.24, f=1318.5, gain=0.065, pan=0.5)
-
-    # 2) Scene cut stereo whooshes + mid-scene focus pops
     sents = timings.get("sentences") or []
-    for idx, s in enumerate(sents[1:], start=1):
-        t_cut = max(0.05, float(s["start"]) + off - 0.40)
-        if idx < len(sents) - 1:
-            whoosh(t_cut, gain=0.115, ln_s=0.48, pan_a=0.30 if idx % 2 else 0.70, pan_b=0.70 if idx % 2 else 0.30)
-            focus_pop(float(s["start"]) + off + 0.08, gain=0.065)
+    directives = list(scene_directives or [])
+    cues_all = list(motion_cues or [])
+    outro_start_s = min(max(1.0, dur - 3.0), max(4.0, float(endt)))
+    cta_appear_s = min(max(0.5, dur - 0.6), outro_start_s + CTA_BUTTON_ENTER_OFFSET_S)
 
-    # 3) Signature Luminous Finale Bloom Sound (ALWAYS plays on the closing reveal!)
-    luminous_finale_shimmer(endt)
+    has_structured_directives = len(directives) > 0
 
-    # 4) Crystalline keyword 'tick' pings synced -0.05s before EVERY keyword (exact Claude V3!)
-    used = set()
-    kw_list = list(keywords or [])
-    for idx_kw, kw in enumerate(kw_list):
-        for wd in timings.get("words") or []:
-            if norm(wd["text"]) == norm(kw) and (wd["start"], kw) not in used:
-                used.add((wd["start"], kw))
-                tick(float(wd["start"]) + off - 0.05, f=1568.0, gain=0.095, pan=0.42 if idx_kw % 2 else 0.58)
-                break
+    if has_structured_directives:
+        # Per-scene precision mode (supports BOTH Automático and manual user overrides!)
+        placed_keys: set[tuple] = set()
+        for idx, s in enumerate(sents):
+            d = directives[idx] if idx < len(directives) and isinstance(directives[idx], dict) else {}
+            sfx_cfg = d.get("sfx") if isinstance(d.get("sfx"), dict) else None
+            if sfx_cfg is not None:
+                sid = str(sfx_cfg.get("sfx_id") or "none").strip().lower()
+                enabled = sfx_cfg.get("enabled", True) is not False and sid != "none"
+                if enabled:
+                    tw = str(sfx_cfg.get("trigger_word") or "").strip()
+                    off_ms = float(sfx_cfg.get("offset_ms") or 0.0)
+                    vol = max(0.1, min(1.0, float(sfx_cfg.get("volume", 0.72))))
+                    t_s = resolve_word_trigger_time(timings, idx, tw, off, off_ms)
+                    if mix_wav_clip(sid, t_s, volume=vol, pan_bias=0.45 if idx % 2 == 0 else 0.55):
+                        placed_keys.add((idx, round(t_s, 1)))
+                        sfx_audit.append({
+                            "target": "scene",
+                            "scene_index": idx + 1,
+                            "sfx_id": sid,
+                            "trigger_word": tw or None,
+                            "resolved_s": round(t_s, 3),
+                            "volume": round(vol, 2),
+                            "source": "user_override" if sfx_cfg.get("user_edited") else "auto",
+                        })
+
+            # Secondary synchronized motion cues within this scene (e.g. 'ventas' then 'administración' cards!)
+            sc_cues = d.get("motion_cues") if isinstance(d.get("motion_cues"), list) else []
+            scene_sfx_disabled = isinstance(sfx_cfg, dict) and (sfx_cfg.get("enabled") is False or str(sfx_cfg.get("sfx_id") or "").lower() == "none")
+            if not scene_sfx_disabled:
+                for c_idx, cue in enumerate(sc_cues):
+                    if not isinstance(cue, dict):
+                        continue
+                    c_sid = str(cue.get("sfx_id") or "").strip().lower()
+                    if not c_sid or c_sid == "none":
+                        continue
+                    c_tw = str(cue.get("trigger_word") or "").strip()
+                    t_c = resolve_word_trigger_time(timings, idx, c_tw, off, 0.0)
+                    # Avoid double-triggering the exact same timestamp already covered by scene's primary SFX
+                    if (idx, round(t_c, 1)) in placed_keys:
+                        continue
+                    placed_keys.add((idx, round(t_c, 1)))
+                    c_vol = 0.64 if c_idx == 0 else 0.58
+                    if mix_wav_clip(c_sid, t_c, volume=c_vol, pan_bias=0.44 if c_idx % 2 == 0 else 0.56):
+                        sfx_audit.append({
+                            "target": "motion_cue",
+                            "scene_index": idx + 1,
+                            "sfx_id": c_sid,
+                            "trigger_word": c_tw or None,
+                            "resolved_s": round(t_c, 3),
+                            "volume": round(c_vol, 2),
+                            "source": "auto",
+                        })
+
+        # Also process any top-level motion_cues not already attached inside scene_directives
+        for cue in cues_all:
+            if not isinstance(cue, dict):
+                continue
+            sc_i = max(0, int(cue.get("scene_index") or 1) - 1)
+            d = directives[sc_i] if sc_i < len(directives) and isinstance(directives[sc_i], dict) else {}
+            sfx_cfg = d.get("sfx") if isinstance(d.get("sfx"), dict) else None
+            if isinstance(sfx_cfg, dict) and (sfx_cfg.get("enabled") is False or str(sfx_cfg.get("sfx_id") or "").lower() == "none"):
+                continue
+            c_sid = str(cue.get("sfx_id") or "").strip().lower()
+            if not c_sid or c_sid == "none":
+                continue
+            c_tw = str(cue.get("trigger_word") or "").strip()
+            t_c = resolve_word_trigger_time(timings, sc_i, c_tw, off, 0.0)
+            if (sc_i, round(t_c, 1)) in placed_keys:
+                continue
+            placed_keys.add((sc_i, round(t_c, 1)))
+            if mix_wav_clip(c_sid, t_c, volume=0.62, pan_bias=0.5):
+                sfx_audit.append({
+                    "target": "motion_cue",
+                    "scene_index": sc_i + 1,
+                    "sfx_id": c_sid,
+                    "trigger_word": c_tw or None,
+                    "resolved_s": round(t_c, 3),
+                    "volume": 0.62,
+                    "source": "auto",
+                })
+
+        # Subtle luminous End Card iris shimmer right as the closing finale opens (when not Sobrio & CTA audio active)
+        def luminous_finale_shimmer(t_start: float, gain: float = 0.065) -> None:
+            for note_i, freq in enumerate((523.25, 659.25, 783.99, 1046.5)):
+                t_n = t_start + note_i * 0.055
+                d_n = 0.42
+                i0 = int(t_n * SR)
+                n_s = int(d_n * SR)
+                if 0 <= i0 < n and n_s > 0:
+                    t_arr = np.arange(min(n_s, n - i0)) / SR
+                    env = np.minimum(1.0, t_arr / 0.012) * np.exp(-t_arr * 6.5)
+                    tone = (np.sin(2 * np.pi * freq * t_arr) + 0.25 * np.sin(2 * np.pi * freq * 2.0 * t_arr)) * env * gain
+                    L[i0 : i0 + len(t_arr)] += tone * (0.85 if note_i % 2 == 0 else 1.0)
+                    R[i0 : i0 + len(t_arr)] += tone * (1.0 if note_i % 2 == 0 else 0.85)
+
+        # CTA Button entry SFX synchronized to EXACT button appearance frame!
+        cta_cfg = cta_sfx if isinstance(cta_sfx, dict) else {"sfx_id": "confirm", "offset_ms": 0, "volume": 0.74, "enabled": True}
+        cta_sid = str(cta_cfg.get("sfx_id") or "confirm").strip().lower()
+        cta_enabled = cta_cfg.get("enabled", True) is not False and cta_sid != "none"
+        if cta_enabled:
+            if creative_finish != "sobrio":
+                luminous_finale_shimmer(max(0.1, endt + 0.06), gain=0.055)
+            cta_off_ms = float(cta_cfg.get("offset_ms") or 0.0)
+            cta_vol = max(0.1, min(1.0, float(cta_cfg.get("volume", 0.74))))
+            t_cta = max(0.1, min(dur - 0.15, cta_appear_s + (cta_off_ms / 1000.0)))
+            if mix_wav_clip(cta_sid, t_cta, volume=cta_vol, pan_bias=0.5):
+                sfx_audit.append({
+                    "target": "cta",
+                    "sfx_id": cta_sid,
+                    "trigger_word": None,
+                    "resolved_s": round(t_cta, 3),
+                    "volume": round(cta_vol, 2),
+                    "source": "user_override" if cta_cfg.get("user_edited") else "auto",
+                })
+    else:
+        # Legacy fallback mode (if older callers omit scene_directives)
+        mix_wav_clip("transition", 0.04, volume=0.58, pan_bias=0.5)
+        for idx, s in enumerate(sents[1:], start=1):
+            t_cut = max(0.05, float(s["start"]) + off - 0.24)
+            if idx < len(sents) - 1:
+                mix_wav_clip("transition" if creative_finish != "sobrio" else "click", t_cut, volume=0.52)
+        mix_wav_clip("confirm", cta_appear_s, volume=0.72, pan_bias=0.5)
+        sfx_audit.append({
+            "target": "cta",
+            "sfx_id": "confirm",
+            "trigger_word": None,
+            "resolved_s": round(cta_appear_s, 3),
+            "volume": 0.72,
+            "source": "auto",
+        })
 
     data = (np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2")
     with wave.open(out_wav, "wb") as w:
@@ -495,6 +701,7 @@ def make_sfx(timings: dict, dur: float, off: float, endt: float, out_wav: str, k
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(data.tobytes())
+    return sfx_audit
 
 
 def prepare_studio_music(dur: float, out_wav: str, mood: str = "corporate_pop", seed: int = 7) -> bool:
@@ -599,8 +806,8 @@ async def main():
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
     music_mood = str(cfg.get("music_mood") or "corporate_pop").strip().lower()
     off = 0.25
-    tail = 2.30
-    gap_cycle = [0.24, 0.22, 0.26, 0.22, 0.24]
+    tail = 2.80
+    gap_cycle = [0.20, 0.18, 0.20, 0.18, 0.20]
 
     voz_wav = os.path.join(out_dir, "voz.wav")
     sentences_out = []
@@ -656,21 +863,27 @@ async def main():
                     step = seg_dur / max(1, len(tokens))
                     bw = [{"text": tok, "offset": wi * step, "duration": step * 0.9} for wi, tok in enumerate(tokens)]
             else:
-                # Claude expressive broadcast prosody curve + optional user-chosen Edge-TTS base speed offset
+                # Voice Delivery Style prosody curve (conversacional | comercial | sobria) + user base speed offset
                 base_rate_str = str(cfg.get("native_edge_rate") or "+0%").strip()
                 m_rate = re.match(r"^([+-]?\d+)%$", base_rate_str)
                 base_rate_num = max(-15, min(15, int(m_rate.group(1)))) if m_rate else 0
+                voice_style = str(cfg.get("voice_style") or "comercial").strip().lower()
                 total_sc = len(source_items)
-                if idx == 0:
-                    delta_r, pitch = 0, "+3Hz"
-                elif idx == 1:
-                    delta_r, pitch = -3, "-1Hz"
-                elif idx == total_sc - 1:
-                    delta_r, pitch = -1, "+4Hz"
-                elif idx == total_sc - 2:
-                    delta_r, pitch = -2, "+1Hz"
+                if voice_style == "sobria":
+                    delta_r = -4 if idx == 0 else (-5 if idx == 1 else -3)
+                    pitch = "+0Hz" if idx == total_sc - 1 else "-1Hz"
+                elif voice_style == "conversacional":
+                    delta_r = -1 if idx == 1 else (1 if idx == 0 else 0)
+                    pitch = "+1Hz" if idx % 2 == 0 else "+0Hz"
                 else:
-                    delta_r, pitch = (2, "+3Hz") if idx % 2 == 0 else (0, "+2Hz")
+                    if idx == 0:
+                        delta_r, pitch = 1, "+3Hz"
+                    elif idx == 1:
+                        delta_r, pitch = -2, "+0Hz"
+                    elif idx == total_sc - 1:
+                        delta_r, pitch = 0, "+3Hz"
+                    else:
+                        delta_r, pitch = (2, "+2Hz") if idx % 2 == 0 else (0, "+2Hz")
                 final_r = max(-18, min(18, base_rate_num + delta_r))
                 rate = f"{'+' if final_r >= 0 else ''}{final_r}%"
                 bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
@@ -755,14 +968,38 @@ async def main():
         # Claude V3 upbeat commercial engine (exact ARIAS_ERP_R01 / commercial standard: pump + pluck + bass + reverb!)
         make_upbeat_music(total_dur + 1.0, music_wav, seed=m_seed, bpm=118.0, transp=(m_seed % 5) - 2, prog_idx=m_seed % 3)
 
-    # ALWAYS run Claude Luminous Broadcast SFX (stereo scene whooshes + keyword crystalline ticks + luminous closing chime + CTA sparkle!)
-    make_sfx(timings, total_dur, off, end_s, sfx_wav, keywords)
+    # Commercial SFX Engine v5.2: word-synced motion cues + per-scene overrides + exact CTA sync!
+    scene_directives = cfg.get("scene_directives") if isinstance(cfg.get("scene_directives"), list) else scenes
+    motion_cues = cfg.get("motion_cues") if isinstance(cfg.get("motion_cues"), list) else []
+    cta_sfx_cfg = cfg.get("cta_sfx") if isinstance(cfg.get("cta_sfx"), dict) else None
+    creative_finish = str(cfg.get("creative_finish") or "dinamico_comercial").strip().lower()
+
+    sfx_audit = make_sfx(
+        timings,
+        total_dur,
+        off,
+        end_s,
+        sfx_wav,
+        keywords,
+        scene_directives=scene_directives,
+        motion_cues=motion_cues,
+        cta_sfx=cta_sfx_cfg,
+        creative_finish=creative_finish,
+    )
+    timings["sfx_audit"] = sfx_audit
+    with open(timings_path, "w", encoding="utf-8") as tf:
+        json.dump(timings, tf, ensure_ascii=False, indent=2)
     used_studio_sfx = True
 
     delay_ms = int(off * 1000)
     fade_st = max(0.5, total_dur - 1.6)
-    music_db = -14.5 if music_mood in ("warm_inspiring", "clean_piano") else -15.5
-    # Claude Golden Broadcast Mix (-14 LUFS, crisp warm vocal EQ, true sidechain music ducking, zero harshness)
+    raw_mix_vol = cfg.get("music_mix_volume")
+    if isinstance(raw_mix_vol, (int, float)) and 0.05 <= float(raw_mix_vol) <= 0.55:
+        # Map 0.05..0.55 slider smoothly to -23dB..-11dB (default 0.22 -> -16.2dB)
+        music_db = round(-24.0 + (float(raw_mix_vol) / 0.55) * 13.0, 1)
+    else:
+        music_db = -16.0 if music_mood in ("warm_inspiring", "clean_piano") else -16.8
+    # Broadcast Mix (-14 LUFS, warm crisp vocal EQ, responsive sidechain music ducking whenever narrator speaks!)
     fc = (
         f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=70,"
         f"equalizer=f=150:t=q:w=1.2:g=1.8,"
@@ -770,7 +1007,7 @@ async def main():
         f"acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,"
         f"adelay={delay_ms}|{delay_ms},apad,atrim=0:{total_dur},asplit=2[v][vsc];"
         f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={music_db}dB,apad,atrim=0:{total_dur},afade=t=out:st={fade_st}:d=1.6[m];"
-        f"[m][vsc]sidechaincompress=threshold=0.03:ratio=4.5:attack=25:release=450[md];"
+        f"[m][vsc]sidechaincompress=threshold=0.022:ratio=6.0:attack=18:release=360[md];"
         f"[2:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{total_dur}[fx];"
         f"[v][md][fx]amix=inputs=3:duration=first:normalize=0[mix];"
         f"[mix]loudnorm=I=-14:TP=-1.8:LRA=8:linear=true,aresample=48000,alimiter=limit=0.80:level=false:attack=2:release=50[out]"

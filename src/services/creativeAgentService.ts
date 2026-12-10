@@ -44,6 +44,43 @@ export interface CreativeRules {
   default_meta_ad_status: 'PAUSED' | 'ACTIVE';
 }
 
+export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
+export type VoiceDeliveryStyle = 'conversacional' | 'comercial' | 'sobria';
+export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
+export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+
+export interface SceneSfxDirective {
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  offset_ms?: number;
+  volume?: number;
+  enabled?: boolean;
+}
+
+export interface TimedMotionCue {
+  id: string;
+  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  trigger_word: string;
+  scene_index: number;
+  order?: number;
+  entrance?: SceneVisualEntrance;
+  sfx_id?: CommercialSfxId;
+  accent_variant?: 'brand' | 'available' | 'reserved' | 'sold';
+}
+
+export interface SfxAuditEntry {
+  target: 'scene' | 'motion_cue' | 'cta' | 'opening' | 'transition';
+  scene_index?: number;
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  resolved_s: number;
+  volume: number;
+  source: 'auto' | 'user_override';
+}
+
 export interface CreativeBriefPayload {
   headline: string;
   subheadline: string;
@@ -56,6 +93,7 @@ export interface CreativeBriefPayload {
   meta_ad_primary_text: string;
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
   visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
+  creative_finish?: CreativeFinish;
   photo_art_direction?: string;
   photo_search_query?: string;
   stock_photo_source?: 'pixabay_live' | 'pexels_live' | 'custom_upload' | 'curated_bank' | null;
@@ -83,6 +121,9 @@ export interface CreativeBriefPayload {
       narration: string;
       visual_cue: string;
       video_search_query?: string;
+      visual_entrance?: SceneVisualEntrance;
+      sfx?: SceneSfxDirective;
+      motion_cues?: TimedMotionCue[];
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -93,7 +134,73 @@ export interface CreativeBriefPayload {
   voice_engine?: 'edge_tts' | 'elevenlabs';
   voice_id?: string;
   voice_speed?: number;
+  voice_style?: VoiceDeliveryStyle;
   music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+  music_mix_volume?: number;
+  cta_sfx?: SceneSfxDirective;
+  motion_cues?: TimedMotionCue[];
+  sfx_audit?: SfxAuditEntry[];
+  creative_direction?: string;
+  resolved_cta_source?: 'cta_field' | 'brief_override' | 'brand_kit' | 'default';
+  avoid_terms?: string[];
+  scene_media_overrides?: SceneMediaOverride[];
+  scene_media_audit?: SceneMediaAuditEntry[];
+  workflow_demo?: ReelWorkflowDemo;
+  video_metadata?: VideoMetadataProbe;
+  brand_name?: string | null;
+}
+
+export interface ReelWorkflowDemoStep {
+  label: string;
+  detail: string;
+  status_badge: string;
+}
+
+export interface ReelWorkflowDemo {
+  opening_context_label: string;
+  opening_message: string;
+  demo_badge: string;
+  demo_title: string;
+  steps: ReelWorkflowDemoStep[];
+  approved_stat?: { label: string; value: string } | null;
+  real_screen_url?: string | null;
+  lot_map_semantic?: boolean;
+  lot_map_items?: Array<{ code: string; status: 'disponible' | 'reservado' | 'vendido'; label?: string }>;
+}
+
+export type MediaAssignmentSlot = 'opening' | 'cover' | 'development' | 'closing' | number;
+
+export interface SceneMediaOverride {
+  slot: MediaAssignmentSlot;
+  media_type: 'image' | 'video';
+  url: string;
+  label?: string;
+}
+
+export interface SceneMediaAuditEntry {
+  scene_index: number;
+  scene_role: 'opening' | 'development' | 'closing';
+  scene_action_intent?: string;
+  action_match_verified?: boolean;
+  needs_user_media_review?: boolean;
+  narration_excerpt: string;
+  search_query: string;
+  fallback_queries_tried: string[];
+  pixabay_hits_total: number;
+  pixabay_rejected_reasons: string[];
+  selected_source: 'user_assigned_media' | 'pixabay_live' | 'audited_catalog' | 'approved_brand_media';
+  selected_candidate: string;
+  final_mp4_clip: string;
+  fallback_reason?: string | null;
+}
+
+export interface VideoMetadataProbe {
+  width: number;
+  height: number;
+  duration_s: number;
+  aspect_ratio: string;
+  codec?: string;
+  audio_codec?: string;
 }
 
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -133,6 +240,7 @@ export interface CreativeJob {
   render_worker_job_id?: string | null;
   error_message?: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface CreativeRadarItem {
@@ -229,6 +337,17 @@ export interface SuperAdminCloudBudget {
   };
 }
 
+export interface CreativePlanningAccount {
+  id: string;
+  platform: string;
+  account_id: string;
+  account_name?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  is_default?: boolean | null;
+  is_active?: boolean | null;
+}
+
 export interface CreativeOverviewResponse {
   ok: boolean;
   company: { id: string; name: string; logo_url?: string | null; primary_color?: string | null };
@@ -270,6 +389,7 @@ export interface CreativeOverviewResponse {
     created_at: string;
   }>;
   team_members: CreativeTeamMember[];
+  social_accounts?: CreativePlanningAccount[];
   products: Array<{ id: string; name: string; description?: string | null }>;
   winning_angles?: CreativeWinningAngleChip[];
   custom_photos?: CreativeCustomPhotoItem[];
@@ -311,6 +431,18 @@ export interface CreativeLiveStockPhotoItem {
   large_url: string;
   tags: string;
   photographer: string;
+  width: number;
+  height: number;
+}
+
+export interface CreativeLiveStockVideoItem {
+  id: string;
+  provider: 'pixabay' | 'audited_catalog';
+  preview_url: string;
+  video_url: string;
+  tags: string;
+  photographer: string;
+  duration: number;
   width: number;
   height: number;
 }
@@ -375,14 +507,20 @@ export const creativeAgentService = {
     topic: string;
     objective: string;
     extraNotes?: string;
+    explicitCta?: string | null;
+    creativeFinish?: CreativeFinish;
     customPhotoUrl?: string | null;
+    sceneMediaOverrides?: SceneMediaOverride[];
     generateAiBackground?: boolean;
     visualStyle?: string;
     voiceEngine?: 'edge_tts' | 'elevenlabs';
     voiceId?: string;
     voiceSpeed?: number;
+    voiceStyle?: VoiceDeliveryStyle;
     reelStyle?: 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
     musicMood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+    musicMixVolume?: number;
+    ctaSfx?: SceneSfxDirective;
     durationSeconds?: ReelDurationSeconds;
     talentRegion?: TalentRegion;
     logoPosition?: LogoPosition;
@@ -408,14 +546,22 @@ export const creativeAgentService = {
       topic: params.topic,
       objective: params.objective,
       extra_notes: params.extraNotes || '',
+      ...(params.explicitCta && params.explicitCta.trim() ? { explicit_cta: params.explicitCta.trim() } : {}),
+      ...(params.creativeFinish ? { creative_finish: params.creativeFinish } : {}),
       custom_photo_url: params.customPhotoUrl || null,
+      ...(Array.isArray(params.sceneMediaOverrides) && params.sceneMediaOverrides.length > 0
+        ? { scene_media_overrides: params.sceneMediaOverrides }
+        : {}),
       generate_ai_background: params.generateAiBackground === true,
       visual_style: params.visualStyle || 'bright_wave',
       voice_engine: params.voiceEngine || 'edge_tts',
       voice_id: params.voiceId || '',
       ...(typeof params.voiceSpeed === 'number' ? { voice_speed: params.voiceSpeed } : {}),
+      ...(params.voiceStyle ? { voice_style: params.voiceStyle } : {}),
       reel_style: params.reelStyle || 'executive_focus_reel',
       music_mood: params.musicMood || 'auto',
+      ...(typeof params.musicMixVolume === 'number' ? { music_mix_volume: params.musicMixVolume } : {}),
+      ...(params.ctaSfx ? { cta_sfx: params.ctaSfx } : {}),
       duration_seconds: dur,
       talent_region: params.talentRegion || 'latam',
       ...(params.logoPosition ? { logo_position: params.logoPosition } : {}),
@@ -436,6 +582,19 @@ export const creativeAgentService = {
     headline?: string;
     subheadline?: string;
     bullets?: string[];
+    creativeFinish?: CreativeFinish;
+    voiceStyle?: VoiceDeliveryStyle;
+    musicMixVolume?: number;
+    sceneOverrides?: Array<{
+      index: number;
+      narration?: string;
+      visual_cue?: string;
+      visual_entrance?: SceneVisualEntrance;
+      sfx?: SceneSfxDirective;
+      motion_cues?: TimedMotionCue[];
+    }>;
+    sceneMediaOverrides?: SceneMediaOverride[];
+    ctaSfx?: SceneSfxDirective;
   }): Promise<{ job: CreativeJob }> {
     return invokeCreativeEngine({
       action: 'rerender_reel_logo',
@@ -447,6 +606,16 @@ export const creativeAgentService = {
       ...(params.headline ? { headline: params.headline } : {}),
       ...(params.subheadline ? { subheadline: params.subheadline } : {}),
       ...(Array.isArray(params.bullets) ? { bullets: params.bullets } : {}),
+      ...(params.creativeFinish ? { creative_finish: params.creativeFinish } : {}),
+      ...(params.voiceStyle ? { voice_style: params.voiceStyle } : {}),
+      ...(typeof params.musicMixVolume === 'number' ? { music_mix_volume: params.musicMixVolume } : {}),
+      ...(Array.isArray(params.sceneOverrides) && params.sceneOverrides.length > 0
+        ? { scene_overrides: params.sceneOverrides }
+        : {}),
+      ...(Array.isArray(params.sceneMediaOverrides) && params.sceneMediaOverrides.length > 0
+        ? { scene_media_overrides: params.sceneMediaOverrides }
+        : {}),
+      ...(params.ctaSfx ? { cta_sfx: params.ctaSfx } : {}),
     });
   },
 
@@ -566,6 +735,30 @@ export const creativeAgentService = {
     });
   },
 
+  async searchRealMedia(params: {
+    companyId: string;
+    query: string;
+    brandName?: string;
+    tagline?: string;
+    avoidTerms?: string[];
+    limit?: number;
+  }): Promise<{
+    query: string;
+    live_stock_configured: boolean;
+    photos: CreativeLiveStockPhotoItem[];
+    videos: CreativeLiveStockVideoItem[];
+  }> {
+    return invokeCreativeEngine({
+      action: 'search_real_media',
+      company_id: params.companyId,
+      query: params.query,
+      brand_name: params.brandName || '',
+      tagline: params.tagline || '',
+      avoid_terms: params.avoidTerms || [],
+      limit: params.limit || 12,
+    });
+  },
+
   async mirrorStockPhoto(companyId: string, remoteUrl: string, photoId: string): Promise<string> {
     const res = await invokeCreativeEngine<{ ok: boolean; url: string }>({
       action: 'mirror_stock_photo',
@@ -581,13 +774,17 @@ export const creativeAgentService = {
     voiceEngine: 'edge_tts' | 'elevenlabs';
     voiceId: string;
     voiceSpeed: number;
-  }): Promise<{ audio_url: string; cached: boolean; label: string; speed: number }> {
+    voiceStyle?: VoiceDeliveryStyle;
+    sampleText?: string;
+  }): Promise<{ audio_url: string; cached: boolean; label: string; speed: number; voice_style?: VoiceDeliveryStyle }> {
     return invokeCreativeEngine({
       action: 'preview_voice',
       company_id: params.companyId,
       voice_engine: params.voiceEngine,
       voice_id: params.voiceId,
       voice_speed: params.voiceSpeed,
+      ...(params.voiceStyle ? { voice_style: params.voiceStyle } : {}),
+      ...(params.sampleText && params.sampleText.trim() ? { sample_text: params.sampleText.trim().slice(0, 220) } : {}),
     });
   },
 
@@ -619,17 +816,37 @@ export const creativeAgentService = {
   async sendToPlanning(params: {
     companyId: string;
     jobId: string;
-    scheduledFor: string;
+    mode?: 'draft' | 'scheduled';
+    scheduledFor?: string | null;
     caption?: string;
     platforms?: string[];
-  }): Promise<{ planning_post: { id: string; scheduled_for: string; status: string } }> {
+    targetAccounts?: Array<{ platform: string; account_id: string; account_name?: string | null }>;
+    brandName?: string;
+  }): Promise<{
+    planning_post: {
+      id: string;
+      scheduled_at: string | null;
+      status: string;
+      content_url?: string | null;
+      thumbnail_url?: string | null;
+      platforms?: string[];
+      target_account_ids?: Array<{ platform: string; account_id: string; account_name?: string | null }>;
+      editorial_line?: string | null;
+    };
+    matched_brand?: string;
+    matched_by?: 'explicit' | 'brand_match' | 'none_for_brand';
+    matched_accounts_count?: number;
+  }> {
     return invokeCreativeEngine({
       action: 'send_to_planning',
       company_id: params.companyId,
       job_id: params.jobId,
-      scheduled_for: params.scheduledFor,
+      mode: params.mode || 'draft',
+      scheduled_for: params.mode === 'scheduled' ? params.scheduledFor || null : null,
       caption: params.caption,
       platforms: params.platforms || ['facebook', 'instagram'],
+      target_accounts: params.targetAccounts,
+      brand_name: params.brandName,
     });
   },
 

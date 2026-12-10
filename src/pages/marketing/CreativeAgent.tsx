@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Bot,
   Calendar,
   Check,
@@ -16,12 +17,17 @@ import {
   Layers,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
+  Music,
   Palette,
+  Play,
   Plus,
   Radar,
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -42,7 +48,21 @@ import {
   FormatVectorBadge,
 } from '../../components/creative-agent/CreativeIllustrations';
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
+import {
+  MediaPickerModal,
+  formatMediaSlotLabel,
+  isVideoUrl,
+  type SelectedStudioMedia,
+} from '../../components/creative-agent/MediaPickerModal';
 import { ModernSelect } from '../../components/creative-agent/ModernSelect';
+import {
+  COMMERCIAL_SFX_LIBRARY,
+  ReelAudioPreviewController,
+  buildVoicePreviewCacheKey,
+  clampMusicMixVolume,
+  resolveMusicPreviewTrack,
+  type AudioPreviewMode,
+} from '../../components/creative-agent/reelAudioPreview';
 import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAccessTab';
 import {
   CREATIVE_VISUAL_STYLES,
@@ -54,18 +74,25 @@ import {
 } from '../../components/creative-agent/creativeCompositor';
 import {
   creativeAgentService,
+  type CommercialSfxId,
   type CreativeBrandKit,
   type CreativeCustomPhotoItem,
+  type CreativeFinish,
   type CreativeFormat,
   type CreativeJob,
   type CreativeLiveStockPhotoItem,
+  type CreativeLiveStockVideoItem,
   type CreativeOverviewResponse,
   type CreativeRadarItem,
   type CreativeRules,
   type CreativeWinningAngleChip,
   type LogoPosition,
   type ReelDurationSeconds,
+  type SceneMediaOverride,
+  type SceneSfxDirective,
+  type SceneVisualEntrance,
   type TalentRegion,
+  type VoiceDeliveryStyle,
 } from '../../services/creativeAgentService';
 import {
   buildCreativeMetaHandoffFromJob,
@@ -134,16 +161,27 @@ export default function CreativeAgent() {
   const [format, setFormat] = useState<CreativeFormat>('flyer_4_5');
   const [topic, setTopic] = useState('');
   const [objective, setObjective] = useState('Captar clientes potenciales calificados');
+  const [studioCta, setStudioCta] = useState('');
   const [extraNotes, setExtraNotes] = useState('');
   const [selectedStockPhoto, setSelectedStockPhoto] = useState<string>('');
+  const [creativeFinish, setCreativeFinish] = useState<CreativeFinish>('dinamico_comercial');
   const [visualStyle, setVisualStyle] = useState<CreativeVisualStyle>('auto');
   const [reelVoiceEngine, setReelVoiceEngine] = useState<'edge_tts' | 'elevenlabs'>('edge_tts');
   const [reelEdgeVoice, setReelEdgeVoice] = useState<string>('es-GT-AndresNeural');
   const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('alberto_latam');
   const [reelVoiceSpeed, setReelVoiceSpeed] = useState<number>(0.98);
+  const [reelVoiceStyle, setReelVoiceStyle] = useState<VoiceDeliveryStyle>('comercial');
   const [previewingVoice, setPreviewingVoice] = useState(false);
-  const [playingPreview, setPlayingPreview] = useState(false);
-  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [previewingOpening, setPreviewingOpening] = useState(false);
+  const [previewingMix, setPreviewingMix] = useState(false);
+  const [audioPreviewMode, setAudioPreviewMode] = useState<AudioPreviewMode>('idle');
+  const [musicMixVolume, setMusicMixVolume] = useState<number>(0.22);
+  const audioPreviewCtrlRef = useRef<ReelAudioPreviewController | null>(null);
+  if (!audioPreviewCtrlRef.current) {
+    audioPreviewCtrlRef.current = new ReelAudioPreviewController({
+      onStateChange: (mode) => setAudioPreviewMode(mode),
+    });
+  }
   const [reelStyle, setReelStyle] = useState<'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
   const [reelMusicMood, setReelMusicMood] = useState<'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano'>('auto');
   const [reelDuration, setReelDuration] = useState<ReelDurationSeconds>(15);
@@ -162,9 +200,33 @@ export default function CreativeAgent() {
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
   const [liveSearchLoading, setLiveSearchLoading] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<CreativeLiveStockPhotoItem[]>([]);
+  const [liveVideoResults, setLiveVideoResults] = useState<CreativeLiveStockVideoItem[]>([]);
   const [mirroringPhotoId, setMirroringPhotoId] = useState<string | null>(null);
-  // Studio Agency v4.3: 100% REAL human photography / REAL HD videos via live Pixabay API + persistent custom photos (ZERO plastic AI faces!)
-  const [showQuickBank, setShowQuickBank] = useState(true);
+  // Studio Agency v5.0: Full-width multi-line brief + wide MediaPickerModal (photos & HD clips with slot assignment)
+  const [creativeDirExpanded, setCreativeDirExpanded] = useState(false);
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const [scenePickerTargetIndex, setScenePickerTargetIndex] = useState<number | null>(null);
+  const [selectedStudioMedia, setSelectedStudioMedia] = useState<SelectedStudioMedia | null>(null);
+  const [confirmingMedia, setConfirmingMedia] = useState(false);
+  // Studio Agency v5.2: Automático vs per-scene manual editor (clip, text, entrance, SFX add/move/volume/remove)
+  const [sceneEditMode, setSceneEditMode] = useState<'auto' | 'custom'>('auto');
+  const [sceneDrafts, setSceneDrafts] = useState<
+    Array<{
+      index: number;
+      narration: string;
+      visual_cue: string;
+      visual_entrance: SceneVisualEntrance;
+      sfx: SceneSfxDirective;
+    }>
+  >([]);
+  const [ctaSfxDraft, setCtaSfxDraft] = useState<SceneSfxDirective>({
+    sfx_id: 'confirm',
+    offset_ms: 0,
+    volume: 0.74,
+    enabled: true,
+  });
+  const [sceneMediaOverridesDraft, setSceneMediaOverridesDraft] = useState<SceneMediaOverride[]>([]);
+  const [applyingSceneOverrides, setApplyingSceneOverrides] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [repairingJobId, setRepairingJobId] = useState<string | null>(null);
   const [batchRepairProgress, setBatchRepairProgress] = useState<{ current: number; total: number } | null>(null);
@@ -188,13 +250,70 @@ export default function CreativeAgent() {
   const [rulesDraft, setRulesDraft] = useState<CreativeRules | null>(null);
   const [savingRules, setSavingRules] = useState(false);
 
-  // Schedule to Planning Modal (ONLY when capabilities.hasPlanning)
+  // Send to Planning Modal (Draft or Scheduled under exact Brand — NEVER Publish Now)
   const [planningJob, setPlanningJob] = useState<CreativeJob | null>(null);
+  const [planningMode, setPlanningMode] = useState<'draft' | 'scheduled'>('draft');
+  const [planningCaption, setPlanningCaption] = useState('');
+  const [planningSelectedAccountKeys, setPlanningSelectedAccountKeys] = useState<string[]>([]);
   const [scheduleDatetime, setScheduleDatetime] = useState(() => {
     const d = new Date(Date.now() + 24 * 3600_000);
     return `${d.toISOString().slice(0, 10)}T10:00`;
   });
   const [schedulingPlanning, setSchedulingPlanning] = useState(false);
+
+  const resolveJobBrandName = useCallback(
+    (job: CreativeJob | null): string => {
+      if (!job) return '';
+      const kit = overview?.brand_kits?.find((k) => k.id === job.brand_kit_id);
+      return String(kit?.name || job.brief_payload?.brand_name || overview?.company?.name || '').trim();
+    },
+    [overview],
+  );
+
+  const matchBrandAccountLabel = useCallback((brandName: string, accountLabel: string): boolean => {
+    const norm = (s: string) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    const stop = new Set(['the', 'and', 'del', 'los', 'las', 'para', 'con', 'inc', 'llc', 'de', 'el', 'la', 'sv', 'ai', 'erp', 'crm', 'app', 'saas', 'oficial', 'official', 'group', 'grupo', 'defense']);
+    const a = norm(brandName);
+    const b = norm(accountLabel);
+    if (!a || !b) return false;
+    if (a.length >= 4 && b.length >= 4 && (a === b || a.includes(b) || b.includes(a))) return true;
+    const core = (s: string) => {
+      const tokens = s.split(' ').filter((t) => t.length >= 2);
+      const filtered = tokens.filter((t) => t.length >= 3 && !stop.has(t));
+      return filtered.length > 0 ? filtered : tokens.filter((t) => t.length >= 3);
+    };
+    const ac = core(a);
+    const bc = core(b);
+    if (!ac.length || !bc.length) return false;
+    const bSet = new Set(bc);
+    const shared = ac.filter((t) => bSet.has(t));
+    if (!shared.length) return false;
+    if (ac.length === 1 || bc.length === 1) return shared.some((t) => t.length >= 4);
+    return shared.length >= 2 || shared.some((t) => t.length >= 5);
+  }, []);
+
+  const openPlanningModalForJob = useCallback(
+    (job: CreativeJob) => {
+      const brandLabel = resolveJobBrandName(job);
+      const allAccounts = (overview?.social_accounts || []).filter(
+        (a) => a && a.is_active !== false && a.platform !== 'meta_ads' && Boolean(a.account_id),
+      );
+      const matchedKeys = allAccounts
+        .filter((acc) => matchBrandAccountLabel(brandLabel, String(acc.display_name || acc.account_name || '')))
+        .map((acc) => `${acc.platform}:${acc.account_id}`);
+      setPlanningJob(job);
+      setPlanningMode('draft');
+      setPlanningCaption(String(job.brief_payload?.social_caption || job.title || ''));
+      setPlanningSelectedAccountKeys(matchedKeys);
+    },
+    [overview, resolveJobBrandName, matchBrandAccountLabel],
+  );
 
   const loadOverview = useCallback(
     async (silent = false) => {
@@ -264,6 +383,76 @@ export default function CreativeAgent() {
     [overview?.brand_kits, selectedBrandKitId],
   );
 
+  // Sync CTA field automatically whenever user switches Brand Kit (each brand keeps its own CTA!)
+  useEffect(() => {
+    if (!activeBrandKit) return;
+    setStudioCta(String(activeBrandKit.default_cta || 'Solicite una demo').slice(0, 46));
+  }, [activeBrandKit?.id, activeBrandKit?.default_cta]);
+
+  // Sync per-scene editor drafts whenever active preview job updates
+  useEffect(() => {
+    const scenes = selectedJob?.brief_payload?.reel_script?.scenes;
+    if (Array.isArray(scenes) && scenes.length > 0) {
+      setSceneDrafts(
+        scenes.map((sc, idx) => ({
+          index: Number(sc.index) || idx + 1,
+          narration: String(sc.narration || ''),
+          visual_cue: String(sc.visual_cue || ''),
+          visual_entrance: (sc.visual_entrance as SceneVisualEntrance) || (idx === 0 ? 'highlight' : 'slide'),
+          sfx: sc.sfx
+            ? {
+                sfx_id: sc.sfx.sfx_id || 'click',
+                trigger_word: sc.sfx.trigger_word ?? null,
+                offset_ms: typeof sc.sfx.offset_ms === 'number' ? sc.sfx.offset_ms : 0,
+                volume: typeof sc.sfx.volume === 'number' ? sc.sfx.volume : 0.72,
+                enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
+              }
+            : {
+                sfx_id: idx === 0 ? 'transition' : 'click',
+                trigger_word: null,
+                offset_ms: 0,
+                volume: 0.68,
+                enabled: true,
+              },
+        })),
+      );
+      const rawCtaSfx = selectedJob?.brief_payload?.cta_sfx;
+      setCtaSfxDraft(
+        rawCtaSfx
+          ? {
+              sfx_id: rawCtaSfx.sfx_id || 'confirm',
+              offset_ms: typeof rawCtaSfx.offset_ms === 'number' ? rawCtaSfx.offset_ms : 0,
+              volume: typeof rawCtaSfx.volume === 'number' ? rawCtaSfx.volume : 0.74,
+              enabled: rawCtaSfx.enabled !== false && rawCtaSfx.sfx_id !== 'none',
+            }
+          : { sfx_id: 'confirm', offset_ms: 0, volume: 0.74, enabled: true },
+      );
+      setSceneMediaOverridesDraft(
+        Array.isArray(selectedJob?.brief_payload?.scene_media_overrides)
+          ? selectedJob.brief_payload.scene_media_overrides
+          : [],
+      );
+    } else {
+      setSceneDrafts([]);
+      setSceneMediaOverridesDraft([]);
+    }
+    setSceneEditMode('auto');
+  }, [selectedJob?.id, selectedJob?.updated_at]);
+
+  const handleSelectCreativeFinish = (nextFinish: CreativeFinish) => {
+    setCreativeFinish(nextFinish);
+    if (nextFinish === 'limpio') {
+      setReelStyle('editorial_clean_reel');
+      setVisualStyle('bright_wave');
+    } else if (nextFinish === 'sobrio') {
+      setReelStyle('glass_cards_reel');
+      setVisualStyle('editorial_pro');
+    } else {
+      setReelStyle('executive_focus_reel');
+      setVisualStyle('glass_cards');
+    }
+  };
+
   const handleLaunchFromRadar = (rec: CreativeRadarItem) => {
     setSourceRec(rec);
     setFormat(rec.recommendedFormat);
@@ -294,6 +483,21 @@ export default function CreativeAgent() {
     const resolvedStyleForRun: Exclude<CreativeVisualStyle, 'auto'> =
       visualStyle === 'auto' ? styleCycle[variationSeed % styleCycle.length] : visualStyle;
 
+    const resolvedOverrides: SceneMediaOverride[] = selectedStudioMedia
+      ? [
+          {
+            slot: selectedStudioMedia.slot,
+            media_type: selectedStudioMedia.mediaType,
+            url: selectedStudioMedia.url,
+            label: selectedStudioMedia.label,
+          },
+        ]
+      : [];
+    const resolvedPhotoUrl =
+      selectedStudioMedia?.mediaType === 'image'
+        ? selectedStudioMedia.url
+        : selectedStockPhoto || null;
+
     try {
       const res = await creativeAgentService.generateCreative({
         companyId: overview.company.id,
@@ -302,14 +506,19 @@ export default function CreativeAgent() {
         topic: topic.trim(),
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
-        customPhotoUrl: selectedStockPhoto || null,
+        explicitCta: studioCta.trim() || activeBrandKit.default_cta || null,
+        customPhotoUrl: resolvedPhotoUrl,
+        sceneMediaOverrides: resolvedOverrides,
         generateAiBackground: false,
         visualStyle: resolvedStyleForRun,
+        creativeFinish,
         voiceEngine: format === 'reel_9_16' ? reelVoiceEngine : 'edge_tts',
         voiceId: format === 'reel_9_16' ? (reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice) : undefined,
         voiceSpeed: format === 'reel_9_16' ? reelVoiceSpeed : undefined,
+        voiceStyle: format === 'reel_9_16' ? reelVoiceStyle : undefined,
         reelStyle: format === 'reel_9_16' ? reelStyle : undefined,
         musicMood: format === 'reel_9_16' ? reelMusicMood : undefined,
+        musicMixVolume: format === 'reel_9_16' ? musicMixVolume : undefined,
         durationSeconds: format === 'reel_9_16' ? reelDuration : 15,
         talentRegion,
         logoPosition: logoPosDraft,
@@ -335,6 +544,7 @@ export default function CreativeAgent() {
             objective: objective.trim(),
             customPhotoUrl: selectedStockPhoto || null,
             visualStyle: resolvedStyleForRun,
+            creativeFinish,
             variationSeed,
             logoPosition: logoPosDraft,
             logoScale: logoScaleDraft,
@@ -519,19 +729,38 @@ export default function CreativeAgent() {
     if (!overview || !planningJob) return;
     setSchedulingPlanning(true);
     try {
-      const isoSv = `${scheduleDatetime}:00-06:00`;
-      await creativeAgentService.sendToPlanning({
+      const brandName = resolveJobBrandName(planningJob);
+      const allAccounts = (overview.social_accounts || []).filter(
+        (a) => a && a.is_active !== false && a.platform !== 'meta_ads' && Boolean(a.account_id),
+      );
+      const chosenTargets = allAccounts
+        .filter((acc) => planningSelectedAccountKeys.includes(`${acc.platform}:${acc.account_id}`))
+        .map((acc) => ({
+          platform: acc.platform,
+          account_id: acc.account_id,
+          account_name: acc.display_name || acc.account_name || acc.platform,
+        }));
+      const isoSv = planningMode === 'scheduled' ? `${scheduleDatetime}:00-06:00` : null;
+      const res = await creativeAgentService.sendToPlanning({
         companyId: overview.company.id,
         jobId: planningJob.id,
+        mode: planningMode,
         scheduledFor: isoSv,
-        caption: planningJob.brief_payload?.social_caption || planningJob.title,
-        platforms: ['facebook', 'instagram'],
+        caption: planningCaption.trim() || planningJob.brief_payload?.social_caption || planningJob.title,
+        platforms: chosenTargets.length > 0 ? Array.from(new Set(chosenTargets.map((t) => t.platform))) : ['facebook', 'instagram'],
+        targetAccounts: chosenTargets.length > 0 ? chosenTargets : undefined,
+        brandName,
       });
-      toast.success('Programado en Social Planning (FB + IG, Schedule date)');
+      const brandText = res.matched_brand || brandName || 'la marca';
+      if (planningMode === 'draft') {
+        toast.success(`Guardado como borrador en Planning bajo ${brandText}`);
+      } else {
+        toast.success(`Programado en Social Planning bajo ${brandText} (hora SV)`);
+      }
       setPlanningJob(null);
       await loadOverview(true);
     } catch (e: any) {
-      toast.error(e?.message || 'Error programando en Planning');
+      toast.error(e?.message || 'Error enviando a Social Planning');
     } finally {
       setSchedulingPlanning(false);
     }
@@ -559,9 +788,12 @@ export default function CreativeAgent() {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0 || !overview) return;
-    const valid = files.filter((f) => f.size <= 8 * 1024 * 1024);
+    const valid = files.filter((f) => {
+      const isVid = f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
+      return f.size <= (isVid ? 25 * 1024 * 1024 : 8 * 1024 * 1024);
+    });
     if (valid.length === 0) {
-      toast.error('Cada fotografía debe pesar máximo 8 MB');
+      toast.error('Cada foto debe pesar máximo 8 MB y cada clip máximo 25 MB');
       return;
     }
     setUploadingCustomPhoto(true);
@@ -579,17 +811,26 @@ export default function CreativeAgent() {
         if (target === 'cover') {
           setCoverPhotoDraft(uploaded[0].url);
         } else {
-          setSelectedStockPhoto(uploaded[0].url);
-          setShowQuickBank(true);
+          const first = uploaded[0];
+          const isVid = isVideoUrl(first.url);
+          if (!isVid) setSelectedStockPhoto(first.url);
+          setSelectedStudioMedia({
+            url: first.url,
+            previewUrl: first.url,
+            mediaType: isVid ? 'video' : 'image',
+            slot: selectedStudioMedia?.slot || 'opening',
+            label: first.name,
+            source: 'custom',
+          });
         }
         toast.success(
           uploaded.length === 1
-            ? 'Foto propia guardada en tu galería y seleccionada'
-            : `${uploaded.length} fotos propias guardadas en tu galería`,
+            ? 'Archivo propio guardado en tu galería y seleccionado'
+            : `${uploaded.length} archivos propios guardados en tu galería`,
         );
       }
     } catch (err: any) {
-      toast.error(err?.message || 'No se pudo subir la fotografía');
+      toast.error(err?.message || 'No se pudo subir el archivo');
     } finally {
       setUploadingCustomPhoto(false);
     }
@@ -601,10 +842,11 @@ export default function CreativeAgent() {
       const remaining = await creativeAgentService.deleteCustomPhoto(overview.company.id, photo.path);
       setCustomPhotos(remaining);
       if (selectedStockPhoto === photo.url) setSelectedStockPhoto('');
+      if (selectedStudioMedia?.url === photo.url) setSelectedStudioMedia(null);
       if (coverPhotoDraft === photo.url) setCoverPhotoDraft('');
-      toast.success('Foto eliminada de tu galería');
+      toast.success('Archivo eliminado de tu galería');
     } catch (err: any) {
-      toast.error(err?.message || 'No se pudo eliminar la foto');
+      toast.error(err?.message || 'No se pudo eliminar el archivo');
     }
   };
 
@@ -612,28 +854,165 @@ export default function CreativeAgent() {
     if (!overview) return;
     const q = String(overrideQuery ?? liveSearchQuery).trim() || topic.trim() || activeBrandKit?.name || '';
     if (!q) {
-      toast.error('Escribe una palabra clave (ej. dentista, iglesia, ferretería, restaurante)');
+      toast.error('Escribe una palabra clave (ej. pastor checking phone, iglesia, oficina, clínica)');
       return;
     }
     setLiveSearchLoading(true);
-    setShowQuickBank(true);
     try {
-      const res = await creativeAgentService.searchRealPhotos({
-        companyId: overview.company.id,
-        query: q,
-        brandName: activeBrandKit?.name || '',
-        tagline: activeBrandKit?.tagline || '',
-        limit: 12,
-      });
-      setLiveSearchResults(res.photos || []);
-      if (!res.photos || res.photos.length === 0) {
-        toast('Sin coincidencias exactas en Pixabay; prueba con 2–3 palabras más simples', { icon: '🔎' });
+      try {
+        const res = await creativeAgentService.searchRealMedia({
+          companyId: overview.company.id,
+          query: q,
+          brandName: activeBrandKit?.name || '',
+          tagline: activeBrandKit?.tagline || '',
+          limit: 12,
+        });
+        setLiveSearchResults(res.photos || []);
+        setLiveVideoResults(res.videos || []);
+        if ((res.photos?.length || 0) === 0 && (res.videos?.length || 0) === 0) {
+          toast('Sin coincidencias pertinentes en Pixabay; usa el catálogo aprobado o sube tu propio recurso', { icon: '🔎' });
+        }
+      } catch {
+        const res = await creativeAgentService.searchRealPhotos({
+          companyId: overview.company.id,
+          query: q,
+          brandName: activeBrandKit?.name || '',
+          tagline: activeBrandKit?.tagline || '',
+          limit: 12,
+        });
+        setLiveSearchResults(res.photos || []);
+        setLiveVideoResults([]);
       }
     } catch (err: any) {
       toast.error(err?.message || 'No se pudo consultar el banco en vivo');
     } finally {
       setLiveSearchLoading(false);
     }
+  };
+
+  const handleApplySceneOverrides = async () => {
+    if (!overview || !selectedJob || selectedJob.format !== 'reel_9_16') return;
+    setApplyingSceneOverrides(true);
+    try {
+      const res = await creativeAgentService.rerenderReelLogo({
+        companyId: overview.company.id,
+        jobId: selectedJob.id,
+        logoPosition: selectedJob.brief_payload?.logo_position || logoPosDraft,
+        logoScale: selectedJob.brief_payload?.logo_scale || logoScaleDraft,
+        creativeFinish: selectedJob.brief_payload?.creative_finish || creativeFinish,
+        voiceStyle: reelVoiceStyle,
+        musicMixVolume,
+        cta: selectedJob.brief_payload?.cta || studioCta.trim() || undefined,
+        ctaSfx: ctaSfxDraft,
+        sceneMediaOverrides: sceneMediaOverridesDraft,
+        sceneOverrides: sceneDrafts.map((sc) => ({
+          index: sc.index,
+          narration: sc.narration.trim(),
+          visual_cue: sc.visual_cue.trim(),
+          visual_entrance: sc.visual_entrance,
+          sfx: {
+            sfx_id: sc.sfx.enabled === false ? 'none' : sc.sfx.sfx_id,
+            trigger_word: sc.sfx.trigger_word || null,
+            offset_ms: sc.sfx.offset_ms ?? 0,
+            volume: sc.sfx.volume ?? 0.72,
+            enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
+          },
+        })),
+      });
+      setSelectedJob(res.job);
+      setSceneEditMode('auto');
+      toast.success('Aplicando tus ajustes de escena, entradas y efectos al MP4 (0 cr. extra)…');
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudieron aplicar los ajustes de escena');
+    } finally {
+      setApplyingSceneOverrides(false);
+    }
+  };
+
+  const handleConfirmStudioMedia = async (selection: SelectedStudioMedia | null) => {
+    // If modal was opened from a specific scene in the Preview Scene Editor, bind directly to that scene slot!
+    if (scenePickerTargetIndex !== null) {
+      const targetSlot = scenePickerTargetIndex;
+      if (!selection) {
+        setSceneMediaOverridesDraft((prev) => prev.filter((o) => Number(o.slot) !== targetSlot));
+        setScenePickerTargetIndex(null);
+        setMediaPickerOpen(false);
+        toast.success(`Escena ${targetSlot} restaurada a Automático`);
+        return;
+      }
+      let finalUrl = selection.url;
+      if (selection.source === 'pixabay_photo' && selection.liveLargeUrl && selection.livePhotoId && overview) {
+        setConfirmingMedia(true);
+        try {
+          finalUrl = await creativeAgentService.mirrorStockPhoto(
+            overview.company.id,
+            selection.liveLargeUrl,
+            selection.livePhotoId,
+          );
+        } catch (err: any) {
+          toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
+          setConfirmingMedia(false);
+          return;
+        } finally {
+          setConfirmingMedia(false);
+        }
+      }
+      setSceneMediaOverridesDraft((prev) => [
+        ...prev.filter((o) => Number(o.slot) !== targetSlot),
+        {
+          slot: targetSlot,
+          media_type: selection.mediaType,
+          url: finalUrl,
+          label: selection.label,
+        },
+      ]);
+      setScenePickerTargetIndex(null);
+      setMediaPickerOpen(false);
+      toast.success(`Escena ${targetSlot} actualizada con: ${selection.label}`);
+      return;
+    }
+
+    if (!selection) {
+      setSelectedStudioMedia(null);
+      setSelectedStockPhoto('');
+      setMediaPickerOpen(false);
+      toast.success('Modo Auto Real activado');
+      return;
+    }
+    if (selection.source === 'pixabay_photo' && selection.liveLargeUrl && selection.livePhotoId && overview) {
+      setConfirmingMedia(true);
+      try {
+        const mirroredUrl = await creativeAgentService.mirrorStockPhoto(
+          overview.company.id,
+          selection.liveLargeUrl,
+          selection.livePhotoId,
+        );
+        const committed: SelectedStudioMedia = {
+          ...selection,
+          url: mirroredUrl,
+          previewUrl: selection.previewUrl || mirroredUrl,
+        };
+        setSelectedStudioMedia(committed);
+        setSelectedStockPhoto(mirroredUrl);
+        setMediaPickerOpen(false);
+        toast.success(`Foto asignada a: ${formatMediaSlotLabel(committed.slot)}`);
+      } catch (err: any) {
+        toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
+      } finally {
+        setConfirmingMedia(false);
+      }
+      return;
+    }
+    setSelectedStudioMedia(selection);
+    if (selection.mediaType === 'image') {
+      setSelectedStockPhoto(selection.url);
+    } else {
+      setSelectedStockPhoto('');
+    }
+    setMediaPickerOpen(false);
+    toast.success(
+      `${selection.mediaType === 'video' ? 'Clip' : 'Foto'} asignado a: ${formatMediaSlotLabel(selection.slot)}`,
+    );
   };
 
   const handleSelectLivePhoto = async (
@@ -666,39 +1045,161 @@ export default function CreativeAgent() {
     toast.success(`Ángulo ganador cargado (${chip.badge})`);
   };
 
-  const handlePreviewVoice = async () => {
-    if (!overview) return;
-    if (playingPreview && voiceAudioRef.current) {
-      voiceAudioRef.current.pause();
-      voiceAudioRef.current.currentTime = 0;
-      setPlayingPreview(false);
-      return;
+  // Stop any audio sample cleanly on unmount or when switching tabs
+  useEffect(() => {
+    return () => {
+      audioPreviewCtrlRef.current?.stopAll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'studio') {
+      audioPreviewCtrlRef.current?.stopAll();
     }
-    const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
-    setPreviewingVoice(true);
-    try {
+  }, [activeTab]);
+
+  useEffect(() => {
+    audioPreviewCtrlRef.current?.stopAll();
+  }, [reelVoiceEngine, reelEdgeVoice, reelElevenLabsVoice, reelVoiceSpeed, reelVoiceStyle, reelMusicMood]);
+
+  const resolvedMusicTrack = useMemo(
+    () =>
+      resolveMusicPreviewTrack(
+        reelMusicMood,
+        `${activeBrandKit?.name || ''} ${activeBrandKit?.tagline || ''} ${topic}`,
+      ),
+    [reelMusicMood, activeBrandKit?.name, activeBrandKit?.tagline, topic],
+  );
+
+  const scriptOpeningPreviewText = useMemo(() => {
+    const sc0 = selectedJob?.brief_payload?.reel_script?.scenes?.[0]?.narration;
+    if (sc0 && sc0.trim().length >= 6) return sc0.trim().slice(0, 170);
+    if (topic.trim().length >= 6) return topic.trim().slice(0, 170);
+    return '';
+  }, [selectedJob?.brief_payload?.reel_script?.scenes, topic]);
+
+  const getOrFetchVoicePreviewUrl = useCallback(
+    async (customSampleText?: string): Promise<string> => {
+      if (!overview) throw new Error('Espere a que cargue el Estudio');
+      const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
+      const cleanSample = String(customSampleText || '').trim().slice(0, 170);
+      const cacheKey = buildVoicePreviewCacheKey(
+        reelVoiceEngine,
+        voiceId,
+        reelVoiceSpeed,
+        reelVoiceStyle,
+        cleanSample || undefined,
+      );
+      const cached = audioPreviewCtrlRef.current?.getCachedVoiceUrl(cacheKey);
+      if (cached) return cached;
       const res = await creativeAgentService.previewVoice({
         companyId: overview.company.id,
         voiceEngine: reelVoiceEngine,
         voiceId,
         voiceSpeed: reelVoiceSpeed,
+        voiceStyle: reelVoiceStyle,
+        ...(cleanSample.length >= 6 ? { sampleText: cleanSample } : {}),
       });
       if (!res.audio_url) throw new Error('Sin audio de muestra');
-      if (voiceAudioRef.current) {
-        voiceAudioRef.current.pause();
-      }
-      const audio = new Audio(res.audio_url);
-      voiceAudioRef.current = audio;
-      audio.onended = () => setPlayingPreview(false);
-      audio.onerror = () => setPlayingPreview(false);
-      setPlayingPreview(true);
-      await audio.play();
+      audioPreviewCtrlRef.current?.setCachedVoiceUrl(cacheKey, res.audio_url);
+      return res.audio_url;
+    },
+    [overview, reelVoiceEngine, reelElevenLabsVoice, reelEdgeVoice, reelVoiceSpeed, reelVoiceStyle],
+  );
+
+  const handlePreviewScriptOpening = async () => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!overview || !ctrl) return;
+    if (!scriptOpeningPreviewText) {
+      toast('Escribe el tema o genera un guion primero para escuchar su apertura.');
+      return;
+    }
+    if (audioPreviewMode === 'voice') {
+      ctrl.stopAll();
+      return;
+    }
+    ctrl.stopAll();
+    setPreviewingOpening(true);
+    try {
+      const voiceUrl = await getOrFetchVoicePreviewUrl(scriptOpeningPreviewText);
+      await ctrl.playVoice(voiceUrl);
     } catch (err: any) {
-      setPlayingPreview(false);
+      ctrl.stopAll();
+      toast.error(err?.message || 'No se pudo reproducir la apertura del guion');
+    } finally {
+      setPreviewingOpening(false);
+    }
+  };
+
+  const handlePreviewSfx = async (sfxId: CommercialSfxId, volume = 0.78) => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!ctrl || sfxId === 'none') return;
+    try {
+      await ctrl.playSfx(sfxId, volume);
+    } catch {
+      toast.error('No se pudo reproducir el efecto');
+    }
+  };
+
+  const handlePreviewVoice = async () => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!overview || !ctrl) return;
+    if (audioPreviewMode === 'voice') {
+      ctrl.stopAll();
+      return;
+    }
+    ctrl.stopAll();
+    setPreviewingVoice(true);
+    try {
+      const voiceUrl = await getOrFetchVoicePreviewUrl();
+      await ctrl.playVoice(voiceUrl);
+    } catch (err: any) {
+      ctrl.stopAll();
       toast.error(err?.message || 'No se pudo reproducir la muestra de voz');
     } finally {
       setPreviewingVoice(false);
     }
+  };
+
+  const handlePreviewMusic = async () => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!ctrl) return;
+    if (audioPreviewMode === 'music') {
+      ctrl.stopAll();
+      return;
+    }
+    try {
+      await ctrl.playMusic(resolvedMusicTrack.url, 9000);
+    } catch (err: any) {
+      ctrl.stopAll();
+      toast.error(err?.message || 'No se pudo reproducir la muestra musical');
+    }
+  };
+
+  const handlePreviewVoiceWithMusic = async () => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!overview || !ctrl) return;
+    if (audioPreviewMode === 'mix') {
+      ctrl.stopAll();
+      return;
+    }
+    ctrl.stopAll();
+    setPreviewingMix(true);
+    try {
+      const voiceUrl = await getOrFetchVoicePreviewUrl();
+      await ctrl.playMix(voiceUrl, resolvedMusicTrack.url, musicMixVolume, 11000);
+    } catch (err: any) {
+      ctrl.stopAll();
+      toast.error(err?.message || 'No se pudo reproducir la mezcla de voz con música');
+    } finally {
+      setPreviewingMix(false);
+    }
+  };
+
+  const handleMusicMixVolumeChange = (pct: number) => {
+    const nextVol = clampMusicMixVolume(pct / 100);
+    setMusicMixVolume(nextVol);
+    audioPreviewCtrlRef.current?.setMixVolume(nextVol);
   };
 
   const handleArchiveJob = async (jobId: string) => {
@@ -1407,11 +1908,11 @@ export default function CreativeAgent() {
 
         {/* ══════════════════════════ TAB 2: ESTUDIO CREATIVO ══════════════════════════ */}
         {activeTab === 'studio' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left Builder Column — compact executive rhythm so Voice & Generate stay above the fold */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start" data-testid="studio-two-col-layout">
+            {/* Left Builder Column — Laptop 2-col (config left, vertical preview right); Mobile 1-col */}
             <form
               onSubmit={handleGenerate}
-              className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/90 p-4 space-y-3 h-fit"
+              className="lg:col-span-6 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-4 h-fit shadow-xs"
             >
               {/* Brand Kit Picker */}
               <div className="space-y-1.5">
@@ -1498,7 +1999,11 @@ export default function CreativeAgent() {
                         <FormatVectorBadge format={fmt} active={active} />
                         <div className="min-w-0">
                           <p className="text-[11px] font-bold text-[#032D60] truncate">
-                            {isPhase1Reel ? 'Reel 9:16 (Portada + Guión)' : spec.label}
+                            {isPhase1Reel
+                              ? 'Reel 9:16 (Portada + Guión)'
+                              : fmt === 'reel_9_16'
+                                ? `Reel 9:16 Full HD (${reelDuration} s)`
+                                : spec.label}
                           </p>
                           <p className="text-[10px] text-slate-500 truncate">
                             {isPhase1Reel
@@ -1565,61 +2070,118 @@ export default function CreativeAgent() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Full-width Brief: Objetivo comercial + Dirección creativa / Qué evitar (6+ lines with expand & line breaks) */}
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">Objetivo comercial</label>
+                  <label className="block text-[11px] font-bold text-[#032D60] mb-1">
+                    Objetivo comercial
+                  </label>
                   <input
+                    data-testid="studio-objective-input"
                     value={objective}
                     onChange={(e) => setObjective(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
+                    placeholder="Ej. Generar solicitudes de demo de Iclesia para pastores y líderes de ministerio"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/20 focus:border-[#0176D3]"
                   />
                 </div>
+
+                {/* Exact Closing CTA Field (respected verbatim on button; voice speaks it ONLY if in approved script) */}
                 <div>
-                  <div className="flex items-center gap-1 mb-1">
-                    <label className="block text-[10.5px] font-semibold text-slate-600">
-                      Dirección creativa / Qué evitar
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-[11px] font-bold text-[#032D60]">
+                      Llamado a la acción (CTA del botón de cierre)
                     </label>
-                    <SecurityHelpTip
-                      align="right"
-                      title="Instrucciones visuales para la IA"
-                      text="Indica qué sí quieres y qué evitar (ej. 'Sin Excel ni calculadoras, solo empresarios hispanos en tiendas o reuniones modernas, tono ejecutivo'). También puedes tocar los accesos rápidos de abajo."
-                    />
+                    <span className="text-[10px] font-medium text-slate-400">
+                      {studioCta.length} / 46
+                    </span>
                   </div>
                   <input
+                    data-testid="studio-cta-input"
+                    value={studioCta}
+                    onChange={(e) => setStudioCta(e.target.value)}
+                    maxLength={46}
+                    placeholder={activeBrandKit?.default_cta || 'Ej. Solicite una demo'}
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/20 focus:border-[#0176D3]"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    El botón de cierre muestra este texto exacto; la voz solo lo dice si forma parte del guion aprobado.
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center gap-1.5">
+                      <label className="block text-[11px] font-bold text-[#032D60]">
+                        Dirección creativa / Qué evitar
+                      </label>
+                      <SecurityHelpTip
+                        align="left"
+                        title="Brief visual completo escena por escena"
+                        text="Escribe aquí la historia completa: qué debe verse en la apertura, desarrollo, cierre exacto (ej. 'Escríbanos EQUIPO para una demo') y qué evitar (ej. animales, café, '30 días gratis'). Se conservan todos tus saltos de línea."
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-medium text-slate-400">
+                        {extraNotes.length} / 2000
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="btn-toggle-creative-direction"
+                        onClick={() => setCreativeDirExpanded((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[10px] font-bold text-[#032D60] cursor-pointer"
+                      >
+                        {creativeDirExpanded ? (
+                          <>
+                            <Minimize2 className="w-3 h-3" /> Contraer
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-3 h-3" /> Ampliar
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={creativeDirExpanded ? 11 : 6}
+                    maxLength={2000}
+                    data-testid="creative-direction-textarea"
                     value={extraNotes}
                     onChange={(e) => setExtraNotes(e.target.value)}
-                    placeholder="Ej. Sin Excel, solo personas hispanas, enfoque en ahorro"
-                    className="w-full h-8 px-2.5 rounded-xl border border-slate-200 text-xs text-slate-800"
+                    placeholder={
+                      'Apertura: pastor mirando su celular un sábado por la noche.\nDesarrollo: equipo de voluntarios coordinando el domingo con orden.\nCierre: Escríbanos EQUIPO para una demo.\nEvitar: animales, tazas de café, ofertas de 30 días gratis.'
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap resize-y focus:outline-none focus:ring-2 focus:ring-[#0176D3]/20 focus:border-[#0176D3]"
                   />
+                  <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                    {[
+                      'Solo personas hispanas',
+                      'Sin Excel ni hojas',
+                      'Enfoque WhatsApp y Meta Ads',
+                      'Tono ejecutivo directo',
+                    ].map((chip) => {
+                      const alreadyIn = extraNotes.toLowerCase().includes(chip.toLowerCase());
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => {
+                            if (alreadyIn) return;
+                            setExtraNotes((prev) => (prev.trim() ? `${prev.trim()}\n${chip}` : chip));
+                          }}
+                          className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition ${
+                            alreadyIn
+                              ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
+                              : 'border-slate-200 bg-white hover:border-[#0176D3] text-slate-500'
+                          }`}
+                        >
+                          {alreadyIn ? '✓ ' : '+ '}
+                          {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1 -mt-1">
-                {[
-                  'Solo personas hispanas',
-                  'Sin Excel ni hojas',
-                  'Enfoque WhatsApp y Meta Ads',
-                  'Tono ejecutivo directo',
-                ].map((chip) => {
-                  const alreadyIn = extraNotes.toLowerCase().includes(chip.toLowerCase());
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => {
-                        if (alreadyIn) return;
-                        setExtraNotes((prev) => (prev.trim() ? `${prev.trim()}. ${chip}` : chip));
-                      }}
-                      className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition ${
-                        alreadyIn
-                          ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
-                          : 'border-slate-200 bg-white hover:border-[#0176D3] text-slate-500'
-                      }`}
-                    >
-                      {alreadyIn ? '✓ ' : '+ '}
-                      {chip}
-                    </button>
-                  );
-                })}
               </div>
 
               {format !== 'brief_copy' && (
@@ -1692,34 +2254,7 @@ export default function CreativeAgent() {
                     </div>
                   )}
 
-                  {/* Show selected uploaded or live-searched photo preview badge */}
-                  {selectedStockPhoto && !selectedStockPhoto.startsWith('/creative-stock/') && (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <img
-                          src={selectedStockPhoto}
-                          alt="Foto seleccionada"
-                          className="w-8 h-8 rounded-lg object-cover border border-emerald-200 shrink-0"
-                        />
-                        <span className="text-[10.5px] font-bold text-emerald-800 truncate">
-                          {selectedStockPhoto.includes('/stock-cache/')
-                            ? 'Foto real de Pixabay fija para esta pieza'
-                            : 'Foto propia activa para esta pieza'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedStockPhoto('');
-                        }}
-                        className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
-                      >
-                        Volver a Auto Real
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Compact Talent Region Selector + Live Real Photo Search bar */}
+                  {/* Clean Media Picker Trigger + Selected Resource Card (replaces cramped thumbnail strip!) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div className="inline-flex items-center gap-1.5">
                       <span className="text-[10.5px] font-bold text-[#032D60]">Personas:</span>
@@ -1748,175 +2283,130 @@ export default function CreativeAgent() {
                         </button>
                       </div>
                     </div>
+
                     <button
                       type="button"
-                      onClick={() => setShowQuickBank((v) => !v)}
-                      className="text-[10px] font-semibold text-slate-600 hover:text-[#0176D3] cursor-pointer"
+                      data-testid="btn-open-media-picker"
+                      onClick={() => {
+                        setScenePickerTargetIndex(null);
+                        setMediaPickerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-[#032D60] hover:bg-[#0176D3] text-white text-[11px] font-bold cursor-pointer shadow-xs transition"
                     >
-                      {showQuickBank
-                        ? `▾ Ocultar galería (${customPhotos.length} propias · ${liveSearchResults.length > 0 ? `${liveSearchResults.length} en vivo` : '16 base'})`
-                        : `▸ Ver galería / Buscar reales (${customPhotos.length} propias)`}
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      Elegir foto o clip
                     </button>
                   </div>
 
-                  {showQuickBank && (
-                    <div className="space-y-1.5 pt-0.5">
-                      {liveStockConfigured && (
-                        <div className="flex items-center gap-1.5">
-                          <div className="relative flex-1">
-                            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <input
-                              type="text"
-                              data-testid="live-photo-search-input"
-                              value={liveSearchQuery}
-                              onChange={(e) => setLiveSearchQuery(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleLivePhotoSearch();
-                                }
-                              }}
-                              placeholder="Buscar fotos reales de cualquier rubro (ej. dentista, inmobiliaria, iglesia, café...)"
-                              className="w-full h-7 pl-7 pr-2.5 rounded-lg border border-slate-200 bg-white text-[10.5px] text-slate-800 focus:outline-none focus:border-[#0176D3]"
+                  {selectedStudioMedia ? (
+                    <div
+                      data-testid="selected-media-summary-card"
+                      className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] p-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="relative w-14 h-12 rounded-lg overflow-hidden border border-[#C6DEF7] bg-slate-900 shrink-0">
+                          {selectedStudioMedia.mediaType === 'video' && !selectedStudioMedia.previewUrl ? (
+                            <video src={selectedStudioMedia.url} muted playsInline className="w-full h-full object-cover" />
+                          ) : (
+                            <img
+                              src={selectedStudioMedia.previewUrl || selectedStudioMedia.url}
+                              alt={selectedStudioMedia.label}
+                              className="w-full h-full object-cover"
                             />
-                          </div>
-                          <button
-                            type="button"
-                            disabled={liveSearchLoading}
-                            onClick={() => handleLivePhotoSearch()}
-                            data-testid="live-photo-search-btn"
-                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#032D60] hover:bg-[#0176D3] text-white text-[10px] font-bold cursor-pointer disabled:opacity-55 shrink-0"
-                          >
-                            {liveSearchLoading ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Search className="w-3 h-3" />
-                            )}
-                            Buscar
-                          </button>
+                          )}
+                          {selectedStudioMedia.mediaType === 'video' && (
+                            <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-950/80 text-white flex items-center justify-center">
+                              <Play className="w-2.5 h-2.5 fill-current" />
+                            </span>
+                          )}
                         </div>
-                      )}
-
-                      <div className="flex items-center gap-2 overflow-x-auto pt-0.5 pb-1" data-testid="real-photo-strip">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold text-[#032D60] truncate">
+                            {selectedStudioMedia.label}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className="px-2 py-0.5 rounded-full bg-[#0176D3] text-white text-[9.5px] font-bold">
+                              Se usará en: {formatMediaSlotLabel(selectedStudioMedia.slot)}
+                            </span>
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              {selectedStudioMedia.mediaType === 'video' ? 'Clip HD' : 'Foto real'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setMediaPickerOpen(true)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#0176D3] text-[10.5px] font-bold text-[#032D60] cursor-pointer"
+                        >
+                          Cambiar
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
+                            setSelectedStudioMedia(null);
                             setSelectedStockPhoto('');
                           }}
-                          className={`shrink-0 w-16 h-14 rounded-xl border text-[9px] font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition px-1 text-center ${
-                            !selectedStockPhoto
-                              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/30'
-                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                          }`}
+                          className="px-2 py-1 rounded-lg text-[10.5px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
                           Auto Real
                         </button>
-
-                        {/* Persistent Company Custom Photos ("Mis fotos propias") ALWAYS shown first! */}
-                        {customPhotos.map((cp) => {
-                          const active = selectedStockPhoto === cp.url;
-                          return (
-                            <div
-                              key={cp.path}
-                              className={`relative group shrink-0 w-16 h-14 rounded-xl overflow-hidden border transition ${
-                                active
-                                  ? 'border-[#0176D3] ring-2 ring-[#0176D3]/45'
-                                  : 'border-sky-300 opacity-95 hover:opacity-100'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                title={`Foto propia: ${cp.name}`}
-                                onClick={() => setSelectedStockPhoto(cp.url)}
-                                className="w-full h-full cursor-pointer block"
-                              >
-                                <img src={cp.url} alt={cp.name} className="w-full h-full object-cover" />
-                                <span className="absolute top-0.5 left-0.5 bg-[#0176D3] text-white text-[7.5px] font-extrabold px-1 rounded">
-                                  Propia
-                                </span>
-                                <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                                  {cp.name}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                title="Eliminar foto propia"
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  handleDeleteCustomPhoto(cp);
-                                }}
-                                className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                              >
-                                <X className="w-2.5 h-2.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
-
-                        {/* Live Pixabay Search Results (ANY industry on demand!) */}
-                        {liveSearchResults.map((item) => {
-                          const busy = mirroringPhotoId === item.id;
-                          return (
-                            <button
-                              key={`live-${item.id}`}
-                              type="button"
-                              disabled={busy}
-                              title={`Pixabay · ${item.tags} (${item.photographer})`}
-                              onClick={() => handleSelectLivePhoto(item, 'studio')}
-                              className="relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border border-emerald-300 hover:border-emerald-600 cursor-pointer transition"
-                            >
-                              <img src={item.preview_url} alt={item.tags} className="w-full h-full object-cover" />
-                              {busy && (
-                                <span className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
-                                  <Loader2 className="w-4 h-4 text-white animate-spin" />
-                                </span>
-                              )}
-                              <span className="absolute top-0.5 left-0.5 bg-emerald-600/90 text-white text-[7.5px] font-extrabold px-1 rounded">
-                                En vivo
-                              </span>
-                              <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                                {item.tags.split(',')[0]?.trim() || 'Real'}
-                              </span>
-                            </button>
-                          );
-                        })}
-
-                        {[...CURATED_STOCK_BANK]
-                          .sort((a, b) => {
-                            const isChurchBrand = /iglesia|iclesia|church|ministerio/i.test(
-                              `${activeBrandKit?.name || ''} ${topic}`,
-                            );
-                            const aMatch = isChurchBrand ? a.category === 'church' : a.category !== 'church';
-                            const bMatch = isChurchBrand ? b.category === 'church' : b.category !== 'church';
-                            return Number(bMatch) - Number(aMatch);
-                          })
-                          .map((st) => {
-                            const active = selectedStockPhoto === st.src;
-                            return (
-                              <button
-                                key={st.id}
-                                type="button"
-                                title={st.label}
-                                onClick={() => {
-                                  setSelectedStockPhoto(st.src);
-                                }}
-                                className={`relative shrink-0 w-16 h-14 rounded-xl overflow-hidden border cursor-pointer transition ${
-                                  active
-                                    ? 'border-[#0176D3] ring-2 ring-[#0176D3]/40'
-                                    : 'border-slate-200 opacity-90 hover:opacity-100'
-                                }`}
-                              >
-                                <img src={st.src} alt={st.label} className="w-full h-full object-cover" />
-                                <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
-                                  {st.label.replace(/^Iglesia · /, '').split(' / ')[0]}
-                                </span>
-                              </button>
-                            );
-                          })}
                       </div>
                     </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] text-slate-600">
+                        Selección actual: <strong className="text-emerald-700">Auto Real por escena</strong> (0 clips irrelevantes · {customPhotos.length} archivos propios guardados).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMediaPickerOpen(true)}
+                        className="text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer shrink-0"
+                      >
+                        Abrir galería →
+                      </button>
+                    </div>
                   )}
+
+                  {/* Universal Commercial Finish Selector (Limpio · Dinámico comercial · Sobrio) for Reels, Flyers & Carousels */}
+                  <div className="space-y-1.5 pt-1" data-testid="creative-finish-selector">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <label className="text-xs font-bold text-[#032D60]">
+                        Acabado profesional (cualquier marca)
+                      </label>
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        Conserva paleta y logo de {activeBrandKit?.name || 'tu marca'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'limpio', label: 'Limpio', desc: 'Metraje nítido y entradas suaves' },
+                          { id: 'dinamico_comercial', label: 'Dinámico comercial', desc: 'Ritmo ágil y realces de marca' },
+                          { id: 'sobrio', label: 'Sobrio', desc: 'Editorial sereno y ejecutivo' },
+                        ] as Array<{ id: CreativeFinish; label: string; desc: string }>
+                      ).map((fin) => {
+                        const active = creativeFinish === fin.id;
+                        return (
+                          <button
+                            key={fin.id}
+                            type="button"
+                            data-testid={`btn-finish-${fin.id}`}
+                            onClick={() => handleSelectCreativeFinish(fin.id)}
+                            className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer ${
+                              active
+                                ? 'border-[#0176D3] bg-[#EEF5FC] ring-1 ring-[#0176D3]/25'
+                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <p className="text-[11px] font-bold text-[#032D60] leading-tight">{fin.label}</p>
+                            <p className="text-[9.5px] text-slate-500 leading-tight mt-0.5">{fin.desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   {(format === 'flyer_4_5' || format === 'carousel_4_5') && (
                     <div className="space-y-1.5 pt-0.5">
@@ -2048,22 +2538,73 @@ export default function CreativeAgent() {
                             disabled={previewingVoice}
                             onClick={handlePreviewVoice}
                             data-testid="btn-preview-voice"
-                            title="Escuchar 3 segundos de esta voz y velocidad antes de generar (0 créditos)"
+                            title="Escuchar muestra de esta voz y velocidad antes de generar (0 créditos)"
                             className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition shrink-0 ${
-                              playingPreview
+                              audioPreviewMode === 'voice'
                                 ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
                                 : 'border-[#0176D3]/30 bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFB]'
                             }`}
                           >
                             {previewingVoice ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : playingPreview ? (
+                            ) : audioPreviewMode === 'voice' ? (
                               <Square className="w-3 h-3 fill-current" />
                             ) : (
                               <Volume2 className="w-3.5 h-3.5" />
                             )}
-                            {playingPreview ? 'Parar' : 'Escuchar'}
+                            {audioPreviewMode === 'voice' ? 'Parar voz' : 'Escuchar voz'}
                           </button>
+                        </div>
+
+                        {/* Voice Delivery Style (Conversacional · Comercial · Sobria) + Audition Script Opening */}
+                        <div className="space-y-1.5" data-testid="voice-delivery-style-selector">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <label className="text-[10.5px] font-bold text-[#032D60]">
+                              Estilo de locución
+                            </label>
+                            <button
+                              type="button"
+                              disabled={previewingOpening || previewingVoice || !scriptOpeningPreviewText}
+                              onClick={handlePreviewScriptOpening}
+                              data-testid="btn-preview-script-opening"
+                              title="Escuchar la apertura de tu propio guion o tema con esta voz y estilo (0 créditos)"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[#0176D3]/30 bg-[#EEF5FC] hover:bg-[#DCEBFB] text-[#0176D3] text-[10px] font-bold cursor-pointer disabled:opacity-45 transition"
+                            >
+                              {previewingOpening ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Volume2 className="w-3 h-3" />
+                              )}
+                              Escuchar apertura del guion
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'conversacional', label: 'Conversacional', sub: 'Natural y cercana' },
+                                { id: 'comercial', label: 'Comercial', sub: 'Segura y nítida' },
+                                { id: 'sobria', label: 'Sobria', sub: 'Pausada ejecutiva' },
+                              ] as Array<{ id: VoiceDeliveryStyle; label: string; sub: string }>
+                            ).map((vs) => {
+                              const active = reelVoiceStyle === vs.id;
+                              return (
+                                <button
+                                  key={vs.id}
+                                  type="button"
+                                  data-testid={`btn-voice-style-${vs.id}`}
+                                  onClick={() => setReelVoiceStyle(vs.id)}
+                                  className={`px-2 py-1.5 rounded-xl border text-left transition cursor-pointer ${
+                                    active
+                                      ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60] ring-1 ring-[#0176D3]/20'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <p className="text-[10.5px] font-bold leading-tight">{vs.label}</p>
+                                  <p className="text-[9px] text-slate-500 leading-tight mt-0.5">{vs.sub}</p>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
 
                         {/* Voice Diction Speed Selector with sky-blue "Recomendada" pill */}
@@ -2091,8 +2632,8 @@ export default function CreativeAgent() {
                         </div>
                       </div>
 
-                      {/* 6. Reel Style + Duration (15s Recomendada / 30s / 60s / 120s) + Commercial Music */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {/* 6. Reel Style + Duration (15s Recomendada / 30s / 60s / 120s) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
                             6. Estilo de Reel
@@ -2143,37 +2684,170 @@ export default function CreativeAgent() {
                             ]}
                           />
                         </div>
-                        <div>
-                          <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
-                            Música
+                      </div>
+
+                      {/* 7. Background Music + Instant 0-Credit Music Preview + Voice+Music Mix with Volume Control */}
+                      <div className="space-y-2 pt-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <label className="text-[10.5px] font-bold text-[#032D60]">
+                            Música de fondo
                           </label>
+                          {reelMusicMood === 'auto' && (
+                            <span className="text-[9.5px] font-semibold text-slate-500 truncate">
+                              Auto → {resolvedMusicTrack.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
                           <ModernSelect
+                            className="flex-1"
                             size="sm"
                             dropUp
                             hideTriggerBadge
-                            menuAlignRight
-                            menuMinWidthClass="min-w-[225px]"
+                            menuMinWidthClass="min-w-[240px]"
                             testId="select-reel-music"
                             value={reelMusicMood}
-                            onChange={(val) =>
+                            onChange={(val) => {
+                              audioPreviewCtrlRef.current?.stopAll();
                               setReelMusicMood(
                                 val as 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano',
-                              )
-                            }
+                              );
+                            }}
                             options={[
-                              { value: 'auto', label: 'Auto (rubro)', subtitle: 'Elige según tu marca', recommended: true },
+                              { value: 'auto', label: 'Auto (rubro)', subtitle: `Resuelve a ${resolvedMusicTrack.label}`, recommended: true },
                               { value: 'corporate_pop', label: 'Pop Corporativo', subtitle: '118 BPM moderno' },
                               { value: 'upbeat_acoustic', label: 'Acústico', subtitle: 'Cercano comercial' },
                               { value: 'warm_inspiring', label: 'Inspirador', subtitle: 'Piano + cuerdas cálidas' },
                               { value: 'clean_piano', label: 'Piano Pro', subtitle: 'Limpio institucional' },
                             ]}
                           />
+                          <button
+                            type="button"
+                            onClick={handlePreviewMusic}
+                            data-testid="btn-preview-music"
+                            title={`Escuchar muestra de ${resolvedMusicTrack.label} antes de generar (0 créditos)`}
+                            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition shrink-0 ${
+                              audioPreviewMode === 'music'
+                                ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'border-[#0176D3]/30 bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFB]'
+                            }`}
+                          >
+                            {audioPreviewMode === 'music' ? (
+                              <Square className="w-3 h-3 fill-current" />
+                            ) : (
+                              <Music className="w-3.5 h-3.5" />
+                            )}
+                            {audioPreviewMode === 'music' ? 'Parar música' : 'Escuchar música'}
+                          </button>
+                        </div>
+
+                        {/* Mixed Voice + Background Music Preview Bar with Volume Balance Slider (0 credits!) */}
+                        <div
+                          data-testid="audio-mix-preview-bar"
+                          className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={previewingMix || previewingVoice}
+                              onClick={handlePreviewVoiceWithMusic}
+                              data-testid="btn-preview-mix"
+                              title="Escuchar voz locutada con la música de fondo antes de generar (0 créditos, no exporta)"
+                              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer transition shadow-xs disabled:opacity-55 ${
+                                audioPreviewMode === 'mix'
+                                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                  : 'bg-[#032D60] hover:bg-[#0176D3] text-white'
+                              }`}
+                            >
+                              {previewingMix ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : audioPreviewMode === 'mix' ? (
+                                <Square className="w-3 h-3 fill-current" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              )}
+                              {audioPreviewMode === 'mix' ? 'Parar mezcla' : 'Escuchar voz + música'}
+                            </button>
+                            <span className="text-[10px] font-semibold text-emerald-700">
+                              0 cr. · Sin exportar
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 min-w-[165px] flex-1 sm:flex-initial justify-end">
+                            <SlidersHorizontal className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
+                            <label
+                              htmlFor="slider-music-mix-volume"
+                              className="text-[10px] font-bold text-[#032D60] shrink-0"
+                            >
+                              Música
+                            </label>
+                            <input
+                              id="slider-music-mix-volume"
+                              data-testid="slider-music-mix-volume"
+                              type="range"
+                              min={5}
+                              max={55}
+                              step={1}
+                              value={Math.round(musicMixVolume * 100)}
+                              onChange={(e) => handleMusicMixVolumeChange(Number(e.target.value))}
+                              className="w-24 accent-[#0176D3] cursor-pointer"
+                            />
+                            <span className="text-[10px] font-extrabold text-[#0176D3] w-8 text-right tabular-nums">
+                              {Math.round(musicMixVolume * 100)}%
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
                   )}
                 </div>
               )}
+
+              {/* Commercial Summary Strip right above Generate CTA: Brand · Format · Duration · Credits */}
+              <div
+                data-testid="generate-summary-bar"
+                className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+              >
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-[#032D60]">
+                    {activeBrandKit?.logo_url || activeBrandKit?.logo_white_url ? (
+                      <img
+                        src={activeBrandKit.logo_url || activeBrandKit.logo_white_url || ''}
+                        alt={activeBrandKit.name}
+                        className="h-4 max-w-[68px] object-contain shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: activeBrandKit?.primary_color || '#0176D3' }}
+                      />
+                    )}
+                    {activeBrandKit?.name || overview.company.name}
+                  </span>
+                  {activeBrandKit && !activeBrandKit.logo_url && !activeBrandKit.logo_white_url && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                      Sin logo
+                    </span>
+                  )}
+                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-slate-700">
+                    {format === 'reel_9_16'
+                      ? 'Reel 9:16 (1080 × 1920 Full HD)'
+                      : `${overview.credit_costs[format].label} (${overview.credit_costs[format].dimensions})`}
+                  </span>
+                  {format === 'reel_9_16' && (
+                    <>
+                      <span className="text-slate-300">·</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] font-bold">
+                        {reelDuration} s
+                      </span>
+                    </>
+                  )}
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#032D60] text-white font-extrabold shrink-0">
+                  {effectiveCreditCost(format)} créditos
+                </span>
+              </div>
 
               <button
                 type="submit"
@@ -2185,18 +2859,17 @@ export default function CreativeAgent() {
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
                     {format === 'reel_9_16'
-                      ? 'Creando guión y despachando Reel HD con gente real en movimiento…'
+                      ? 'Creando guión y despachando Reel Full HD 1080×1920…'
                       : 'Componiendo arte luminoso con fotografía real y pasando QA…'}
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4" /> Generar{' '}
+                    <Sparkles className="w-4 h-4" />{' '}
                     {format === 'reel_9_16' && !overview.worker_configured
-                      ? 'Portada + Guión Reel 9:16'
+                      ? 'Generar Portada + Guión Reel 9:16'
                       : format === 'reel_9_16'
-                        ? `Reel 9:16 HD (${reelDuration} s)`
-                        : overview.credit_costs[format].label}{' '}
-                    ({effectiveCreditCost(format)} cr.)
+                        ? `Generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
+                        : `Generar ${overview.credit_costs[format].label} (${effectiveCreditCost(format)} cr.)`}
                   </>
                 )}
               </button>
@@ -2208,8 +2881,36 @@ export default function CreativeAgent() {
               )}
             </form>
 
-            {/* Right Live Preview & Actions Stage — wide & proportional, zero black pillarbox bars */}
-            <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 flex flex-col gap-3.5">
+            {/* Right Live Preview & Actions Stage — Sticky vertical 9:16 preview + structured script on laptop */}
+            <div className="lg:col-span-6 lg:sticky lg:top-4 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 flex flex-col gap-3.5 shadow-xs">
+              {activeBrandKit && !activeBrandKit.logo_url && !activeBrandKit.logo_white_url && (
+                <div
+                  data-testid="missing-brand-logo-alert"
+                  className="rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-amber-950"
+                >
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-amber-950">
+                        {activeBrandKit.name} todavía no tiene logo oficial cargado
+                      </p>
+                      <p className="text-[10.5px] text-amber-800 leading-snug mt-0.5">
+                        Agrégalo antes de exportar para mostrar tu logo oficial en la apertura y la tarjeta final (si exportas sin logo, se mostrará solo el nombre de la marca).
+                      </p>
+                    </div>
+                  </div>
+                  {viewer.can_admin && (
+                    <button
+                      type="button"
+                      data-testid="btn-add-missing-brand-logo"
+                      onClick={() => setEditingKit(activeBrandKit)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0 shadow-xs"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Agregar logo
+                    </button>
+                  )}
+                </div>
+              )}
               {!selectedJob ? (
                 <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
                   <FormatVectorBadge format={format} active />
@@ -2308,10 +3009,11 @@ export default function CreativeAgent() {
                       {capabilities.hasPlanning && viewer.can_publish && (
                         <button
                           type="button"
-                          onClick={() => setPlanningJob(selectedJob)}
+                          data-testid="btn-send-creative-to-planning"
+                          onClick={() => openPlanningModalForJob(selectedJob)}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer"
                         >
-                          <Calendar className="w-3.5 h-3.5" /> Programar en Planning
+                          <Calendar className="w-3.5 h-3.5" /> Enviar a Planning
                         </button>
                       )}
                       {capabilities.hasMetaAds && viewer.can_publish && (
@@ -2447,6 +3149,7 @@ export default function CreativeAgent() {
                           <div className="flex items-center gap-1.5">
                             <input
                               type="text"
+                              data-testid="live-photo-search-input"
                               value={liveSearchQuery}
                               onChange={(e) => setLiveSearchQuery(e.target.value)}
                               onKeyDown={(e) => {
@@ -2610,7 +3313,7 @@ export default function CreativeAgent() {
                           <input
                             value={ctaDraft}
                             onChange={(e) => setCtaDraft(e.target.value)}
-                            maxLength={40}
+                            maxLength={46}
                             placeholder="Ej. Solicite una demo"
                             className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                           />
@@ -2936,37 +3639,423 @@ export default function CreativeAgent() {
                         </p>
                       </div>
 
+                      {selectedJob.brief_payload?.video_metadata && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                            {selectedJob.brief_payload.video_metadata.width} × {selectedJob.brief_payload.video_metadata.height} Full HD · {selectedJob.brief_payload.video_metadata.aspect_ratio}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                            Duración real: {selectedJob.brief_payload.video_metadata.duration_s} s
+                          </span>
+                        </div>
+                      )}
+
                       {selectedJob.brief_payload?.reel_script?.scenes && (
-                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3 space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-[#032D60]">
-                              Guión comercial ({selectedJob.brief_payload.reel_script.estimated_duration_s}s)
+                        <div
+                          data-testid="reel-storyboard-preview"
+                          className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] font-bold text-[#032D60]">
+                                Guión y escenas ({selectedJob.brief_payload.reel_script.estimated_duration_s}s)
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[9px] font-bold text-slate-600">
+                                {sceneEditMode === 'auto' ? 'Automático' : 'Ajuste por escena'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {selectedJob.format === 'reel_9_16' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
+                                <button
+                                  type="button"
+                                  data-testid="btn-toggle-scene-editor"
+                                  onClick={() => setSceneEditMode((m) => (m === 'auto' ? 'custom' : 'auto'))}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                                    sceneEditMode === 'custom'
+                                      ? 'border-[#0176D3] bg-[#0176D3] text-white'
+                                      : 'border-slate-200 bg-white text-[#032D60] hover:border-[#0176D3]'
+                                  }`}
+                                >
+                                  <SlidersHorizontal className="w-3 h-3" />
+                                  {sceneEditMode === 'custom' ? 'Ver resumen' : 'Ajustar escenas'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyText(
+                                    selectedJob.brief_payload.reel_script!.scenes
+                                      .map((s) => `${s.index}. ${s.narration}`)
+                                      .join('\n'),
+                                    'Guión',
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" /> Copiar
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Word-synced Motion Cues summary strip (e.g., Calendario -> "cierre", Ventas -> Administración) */}
+                          {Array.isArray(selectedJob.brief_payload.motion_cues) &&
+                            selectedJob.brief_payload.motion_cues.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
+                                <span className="font-bold text-[#032D60]">Sincronizado a voz:</span>
+                                {selectedJob.brief_payload.motion_cues.map((cue) => (
+                                  <span
+                                    key={cue.id}
+                                    className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold"
+                                  >
+                                    {cue.title} → «{cue.trigger_word}»
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                          {/* Apertura / Hook */}
+                          <div className="rounded-lg bg-[#EEF5FC]/80 border border-[#C6DEF7] p-2 space-y-0.5">
+                            <span className="text-[9.5px] font-extrabold uppercase tracking-wide text-[#0176D3]">
+                              Apertura / Gancho
                             </span>
+                            <p className="text-[11px] font-black text-[#032D60]">
+                              {selectedJob.brief_payload.reel_script.hook_overlay?.[0] || selectedJob.brief_payload.headline}
+                            </p>
+                          </div>
+
+                          {/* Escenas: Qué se verá, Qué se dirá + Per-Scene Controls in 'custom' mode */}
+                          <div
+                            className={`space-y-2 overflow-y-auto pr-1 ${
+                              sceneEditMode === 'custom' ? 'max-h-[420px]' : 'max-h-60'
+                            }`}
+                          >
+                            {selectedJob.brief_payload.reel_script.scenes.map((sc, sIdx) => {
+                              const auditRow = selectedJob.brief_payload.scene_media_audit?.[sIdx];
+                              const draft = sceneDrafts[sIdx];
+                              const sceneOverrideMedia = sceneMediaOverridesDraft.find(
+                                (o) => Number(o.slot) === Number(sc.index),
+                              );
+                              const entranceLabel =
+                                sc.visual_entrance === 'fade'
+                                  ? 'Aparición suave'
+                                  : sc.visual_entrance === 'highlight'
+                                    ? 'Realce'
+                                    : 'Deslizamiento';
+                              const sfxId = (draft?.sfx?.sfx_id || sc.sfx?.sfx_id || 'click') as CommercialSfxId;
+                              const sfxEnabled = draft ? draft.sfx.enabled !== false && sfxId !== 'none' : sc.sfx?.enabled !== false;
+
+                              return (
+                                <div
+                                  key={sc.index}
+                                  data-testid={`scene-card-${sc.index}`}
+                                  className="bg-white rounded-lg border border-slate-200/80 p-2 space-y-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-1">
+                                    <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                      <span className="text-[9.5px] font-extrabold text-[#032D60] uppercase shrink-0">
+                                        Escena {sc.index}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[8.5px] font-bold">
+                                        {entranceLabel}
+                                      </span>
+                                      {sfxEnabled && sfxId !== 'none' && (
+                                        <button
+                                          type="button"
+                                          title="Escuchar efecto asignado (0 cr.)"
+                                          onClick={() => handlePreviewSfx(sfxId, draft?.sfx?.volume ?? sc.sfx?.volume ?? 0.72)}
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFB] text-[8.5px] font-bold cursor-pointer"
+                                        >
+                                          <Volume2 className="w-2.5 h-2.5" />
+                                          {COMMERCIAL_SFX_LIBRARY[sfxId]?.label || sfxId}
+                                        </button>
+                                      )}
+                                    </div>
+                                    {sceneOverrideMedia ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold truncate max-w-[140px]">
+                                        Clip elegido
+                                      </span>
+                                    ) : auditRow ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-semibold truncate max-w-[145px]">
+                                        {auditRow.selected_source === 'user_assigned_media'
+                                          ? 'Recurso elegido'
+                                          : auditRow.selected_source === 'pixabay_live'
+                                            ? 'Pixabay HD'
+                                            : auditRow.selected_source === 'approved_brand_media'
+                                              ? 'Recurso de marca'
+                                              : 'Catálogo verificado'}
+                                      </span>
+                                    ) : null}
+                                  </div>
+
+                                  {sceneEditMode === 'custom' && draft ? (
+                                    <div className="space-y-2 pt-1 border-t border-slate-100">
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <span className="text-[9.5px] font-bold text-slate-500">
+                                          Clip o foto de esta escena
+                                        </span>
+                                        <button
+                                          type="button"
+                                          data-testid={`btn-scene-media-${sc.index}`}
+                                          onClick={() => {
+                                            setScenePickerTargetIndex(sc.index);
+                                            setMediaPickerOpen(true);
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[9.5px] font-bold text-[#032D60] cursor-pointer"
+                                        >
+                                          <ImageIcon className="w-2.5 h-2.5" />
+                                          {sceneOverrideMedia ? 'Cambiar clip' : 'Elegir clip/foto'}
+                                        </button>
+                                      </div>
+
+                                      <textarea
+                                        rows={2}
+                                        value={draft.narration}
+                                        onChange={(e) =>
+                                          setSceneDrafts((prev) =>
+                                            prev.map((row, rIdx) =>
+                                              rIdx === sIdx ? { ...row, narration: e.target.value } : row,
+                                            ),
+                                          )
+                                        }
+                                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-[10.5px] text-slate-800 leading-snug focus:outline-none focus:border-[#0176D3]"
+                                      />
+
+                                      {/* Entrance selector pills */}
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        <span className="text-[9.5px] font-bold text-slate-500 mr-0.5">Entrada:</span>
+                                        {(
+                                          [
+                                            { id: 'fade', label: 'Aparición suave' },
+                                            { id: 'slide', label: 'Deslizamiento' },
+                                            { id: 'highlight', label: 'Realce' },
+                                          ] as Array<{ id: SceneVisualEntrance; label: string }>
+                                        ).map((en) => (
+                                          <button
+                                            key={en.id}
+                                            type="button"
+                                            onClick={() =>
+                                              setSceneDrafts((prev) =>
+                                                prev.map((row, rIdx) =>
+                                                  rIdx === sIdx ? { ...row, visual_entrance: en.id } : row,
+                                                ),
+                                              )
+                                            }
+                                            className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold cursor-pointer ${
+                                              draft.visual_entrance === en.id
+                                                ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
+                                                : 'border-slate-200 bg-white text-slate-600'
+                                            }`}
+                                          >
+                                            {en.label}
+                                          </button>
+                                        ))}
+                                      </div>
+
+                                      {/* Per-Scene SFX Selector + Audition + Timing Shift + Volume */}
+                                      <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-2 space-y-1.5">
+                                        <div className="flex items-center gap-1 min-w-0">
+                                          <ModernSelect
+                                            className="flex-1 min-w-0"
+                                            size="sm"
+                                            hideTriggerBadge
+                                            testId={`select-scene-sfx-${sc.index}`}
+                                            value={draft.sfx.enabled === false ? 'none' : draft.sfx.sfx_id}
+                                            onChange={(val) => {
+                                              const nextId = val as CommercialSfxId;
+                                              setSceneDrafts((prev) =>
+                                                prev.map((row, rIdx) =>
+                                                  rIdx === sIdx
+                                                    ? {
+                                                        ...row,
+                                                        sfx: {
+                                                          ...row.sfx,
+                                                          sfx_id: nextId,
+                                                          enabled: nextId !== 'none',
+                                                        },
+                                                      }
+                                                    : row,
+                                                ),
+                                              );
+                                            }}
+                                            options={[
+                                              { value: 'none', label: 'Sin efecto', subtitle: 'Quitar sonido de esta escena' },
+                                              { value: 'click', label: 'Clic suave', subtitle: 'Calendario / acción UI' },
+                                              { value: 'notification', label: 'Notificación', subtitle: 'Entrada de tarjeta' },
+                                              { value: 'transition', label: 'Transición', subtitle: 'Cambio de escena' },
+                                              { value: 'confirm', label: 'Confirmación', subtitle: 'Acento positivo / cierre' },
+                                            ]}
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={!sfxEnabled || sfxId === 'none'}
+                                            onClick={() => handlePreviewSfx(sfxId, draft.sfx.volume ?? 0.72)}
+                                            title="Escuchar efecto (0 cr.)"
+                                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[#0176D3]/30 bg-white text-[#0176D3] hover:bg-[#EEF5FC] disabled:opacity-40 cursor-pointer shrink-0"
+                                          >
+                                            <Play className="w-3 h-3 fill-current" />
+                                          </button>
+                                        </div>
+
+                                        {sfxEnabled && sfxId !== 'none' && (
+                                          <div className="space-y-1.5">
+                                            <div>
+                                              <label className="block text-[9px] font-bold text-slate-500">
+                                                Palabra disparadora · desfase (ms)
+                                              </label>
+                                              <div className="flex items-center gap-1 mt-0.5">
+                                                <input
+                                                  type="text"
+                                                  placeholder="ej. cierre"
+                                                  value={draft.sfx.trigger_word || ''}
+                                                  onChange={(e) =>
+                                                    setSceneDrafts((prev) =>
+                                                      prev.map((row, rIdx) =>
+                                                        rIdx === sIdx
+                                                          ? { ...row, sfx: { ...row.sfx, trigger_word: e.target.value || null } }
+                                                          : row,
+                                                      ),
+                                                    )
+                                                  }
+                                                  className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-200 bg-white text-[10px] text-slate-800"
+                                                />
+                                                <input
+                                                  type="number"
+                                                  step={50}
+                                                  min={-400}
+                                                  max={800}
+                                                  value={draft.sfx.offset_ms ?? 0}
+                                                  onChange={(e) =>
+                                                    setSceneDrafts((prev) =>
+                                                      prev.map((row, rIdx) =>
+                                                        rIdx === sIdx
+                                                          ? { ...row, sfx: { ...row.sfx, offset_ms: Number(e.target.value) || 0 } }
+                                                          : row,
+                                                      ),
+                                                    )
+                                                  }
+                                                  className="w-14 shrink-0 h-6 px-1 rounded border border-slate-200 bg-white text-[10px] text-center text-slate-800"
+                                                />
+                                              </div>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                              <span className="text-[9px] font-bold text-slate-500 shrink-0">Volumen</span>
+                                              <input
+                                                type="range"
+                                                min={10}
+                                                max={100}
+                                                step={5}
+                                                value={Math.round((draft.sfx.volume ?? 0.72) * 100)}
+                                                onChange={(e) =>
+                                                  setSceneDrafts((prev) =>
+                                                    prev.map((row, rIdx) =>
+                                                      rIdx === sIdx
+                                                        ? {
+                                                            ...row,
+                                                            sfx: { ...row.sfx, volume: Number(e.target.value) / 100 },
+                                                          }
+                                                        : row,
+                                                    ),
+                                                  )
+                                                }
+                                                className="flex-1 min-w-0 accent-[#0176D3] cursor-pointer"
+                                              />
+                                              <span className="text-[9px] font-bold text-[#0176D3] w-7 text-right tabular-nums shrink-0">
+                                                {Math.round((draft.sfx.volume ?? 0.72) * 100)}%
+                                              </span>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <p className="text-[10.5px] text-slate-500 leading-snug">
+                                        <strong className="text-slate-700">Se verá:</strong> {sc.visual_cue}
+                                      </p>
+                                      <p className="text-[11px] font-semibold text-slate-800 leading-snug">
+                                        <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
+                                      </p>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* CTA Closing Card + Optional CTA Button SFX Override */}
+                          <div className="rounded-lg bg-[#032D60] text-white p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[9px] font-bold uppercase tracking-wide text-sky-300">
+                                Cierre / Llamado a la acción
+                              </span>
+                              {ctaSfxDraft.enabled !== false && ctaSfxDraft.sfx_id !== 'none' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewSfx(ctaSfxDraft.sfx_id, ctaSfxDraft.volume ?? 0.74)}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[9px] font-bold text-white cursor-pointer"
+                                >
+                                  <Volume2 className="w-2.5 h-2.5" />
+                                  {COMMERCIAL_SFX_LIBRARY[ctaSfxDraft.sfx_id]?.label || 'Confirmación'}
+                                </button>
+                              )}
+                            </div>
+                            <p className="text-xs font-extrabold">
+                              {selectedJob.brief_payload.cta || activeBrandKit?.default_cta || 'Solicite una demo'}
+                            </p>
+                            {sceneEditMode === 'custom' && (
+                              <div className="pt-1.5 border-t border-white/15 space-y-1.5">
+                                <span className="block text-[9px] font-bold text-sky-200">
+                                  Efecto sincronizado al aparecer el botón CTA:
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  {(
+                                    [
+                                      { id: 'confirm', label: 'Confirmación' },
+                                      { id: 'click', label: 'Clic suave' },
+                                      { id: 'notification', label: 'Notificación' },
+                                      { id: 'none', label: 'Sin efecto' },
+                                    ] as Array<{ id: CommercialSfxId; label: string }>
+                                  ).map((opt) => (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setCtaSfxDraft((prev) => ({
+                                          ...prev,
+                                          sfx_id: opt.id,
+                                          enabled: opt.id !== 'none',
+                                        }))
+                                      }
+                                      className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold cursor-pointer ${
+                                        (ctaSfxDraft.enabled === false ? 'none' : ctaSfxDraft.sfx_id) === opt.id
+                                          ? 'bg-white text-[#032D60]'
+                                          : 'bg-white/10 text-white/85 hover:bg-white/20'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {sceneEditMode === 'custom' && (
                             <button
                               type="button"
-                              onClick={() =>
-                                handleCopyText(
-                                  selectedJob.brief_payload.reel_script!.scenes
-                                    .map((s) => `${s.index}. ${s.narration}`)
-                                    .join('\n'),
-                                  'Guión',
-                                )
-                              }
-                              className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0176D3] hover:underline cursor-pointer"
+                              disabled={applyingSceneOverrides}
+                              data-testid="btn-apply-scene-overrides"
+                              onClick={handleApplySceneOverrides}
+                              className="w-full h-9 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55 shadow-xs"
                             >
-                              <Copy className="w-3 h-3" /> Copiar
+                              {applyingSceneOverrides ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                              Aplicar ajustes al MP4 (0 cr.)
                             </button>
-                          </div>
-                          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                            {selectedJob.brief_payload.reel_script.scenes.map((sc) => (
-                              <div key={sc.index} className="bg-white rounded-lg border border-slate-200/70 p-2">
-                                <p className="text-[11px] font-semibold text-slate-800">
-                                  {sc.index}. {sc.narration}
-                                </p>
-                                <p className="text-[10px] text-slate-400 mt-0.5">{sc.visual_cue}</p>
-                              </div>
-                            ))}
-                          </div>
+                          )}
                         </div>
                       )}
 
@@ -3181,57 +4270,229 @@ export default function CreativeAgent() {
         onSave={handleSaveBrandKit}
       />
 
-      {/* Schedule to Social Planning Modal (strictly Schedule Date, NEVER Publish Now) */}
-      {planningJob && capabilities.hasPlanning && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#032D60]">Programar en Social Planning</h3>
-              <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] text-[10px] font-bold">
-                FB + IG · Schedule date
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              Se guardará como publicación <strong>Programada</strong> en hora de El Salvador (-06:00), nunca como publicación inmediata.
-            </p>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
-              <input
-                type="datetime-local"
-                value={scheduleDatetime}
-                onChange={(e) => setScheduleDatetime(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
-              />
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-              <Link
-                to="/marketing/planning"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:underline"
-              >
-                Abrir Planning <ExternalLink className="w-3 h-3" />
-              </Link>
-              <div className="flex items-center gap-2">
+      {/* Send to Social Planning Modal (Draft or Scheduled under exact Brand — NEVER Publish Now) */}
+      {planningJob && capabilities.hasPlanning && (() => {
+        const jobBrand = resolveJobBrandName(planningJob) || 'Marca activa';
+        const publishableAccounts = (overview?.social_accounts || []).filter(
+          (a) => a && a.is_active !== false && a.platform !== 'meta_ads' && Boolean(a.account_id),
+        );
+        const matchingBrandAccounts = publishableAccounts.filter((acc) =>
+          matchBrandAccountLabel(jobBrand, String(acc.display_name || acc.account_name || '')),
+        );
+        const otherBrandAccounts = publishableAccounts.filter(
+          (acc) => !matchBrandAccountLabel(jobBrand, String(acc.display_name || acc.account_name || '')),
+        );
+        const toggleAccountKey = (key: string) => {
+          setPlanningSelectedAccountKeys((prev) =>
+            prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+          );
+        };
+        const selectedOtherBrand = otherBrandAccounts.some((acc) =>
+          planningSelectedAccountKeys.includes(`${acc.platform}:${acc.account_id}`),
+        );
+
+        return (
+          <div className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-lg rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#032D60]">Enviar a Social Planning</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Marca de la pieza: <strong className="text-[#032D60]">{jobBrand}</strong>
+                  </p>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                  {planningMode === 'draft' ? 'Borrador seguro' : 'Programado (SV)'}
+                </span>
+              </div>
+
+              {/* Mode selector: Draft (recommended) vs Scheduled — NEVER Publish Now */}
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setPlanningJob(null)}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                  data-testid="planning-mode-draft"
+                  onClick={() => setPlanningMode('draft')}
+                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    planningMode === 'draft'
+                      ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
                 >
-                  Cancelar
+                  <div className="font-bold text-[11px] flex items-center justify-between">
+                    <span>Guardar como borrador</span>
+                    <span className="px-1.5 py-0.5 rounded bg-white text-[#0176D3] text-[9px] font-bold">Rec.</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-0.5">Queda en Planning para revisión antes de publicar.</p>
                 </button>
                 <button
                   type="button"
-                  disabled={schedulingPlanning}
-                  onClick={handleSchedulePlanning}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white font-bold cursor-pointer disabled:opacity-60"
+                  data-testid="planning-mode-scheduled"
+                  onClick={() => setPlanningMode('scheduled')}
+                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    planningMode === 'scheduled'
+                      ? 'border-[#0176D3] bg-[#EEF5FC] text-[#032D60]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
                 >
-                  {schedulingPlanning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Guardar programación
+                  <div className="font-bold text-[11px]">Programar fecha</div>
+                  <p className="text-[10px] text-slate-500 mt-0.5">Reserva fecha y hora SV (-06:00), sin publicar ya.</p>
                 </button>
+              </div>
+
+              {/* Brand-matched Social Accounts */}
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#032D60] text-[11px]">
+                    Cuentas conectadas para {jobBrand}
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    {planningSelectedAccountKeys.length} seleccionada(s)
+                  </span>
+                </div>
+
+                {matchingBrandAccounts.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {matchingBrandAccounts.map((acc) => {
+                      const key = `${acc.platform}:${acc.account_id}`;
+                      const checked = planningSelectedAccountKeys.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => toggleAccountKey(key)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                            checked
+                              ? 'border-[#0176D3] bg-white text-[#032D60] shadow-2xs'
+                              : 'border-slate-200 bg-white/60 text-slate-500'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                          <span className="uppercase text-[9px] font-black text-slate-400">{acc.platform}</span>
+                          <span>{acc.display_name || acc.account_name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    No hay cuentas sociales conectadas con el nombre <strong>{jobBrand}</strong>. El borrador se guardará etiquetado bajo <strong>{jobBrand}</strong> sin mezclarse con cuentas de otra marca.
+                  </p>
+                )}
+
+                {otherBrandAccounts.length > 0 && (
+                  <details className="pt-1">
+                    <summary className="text-[10px] font-semibold text-slate-500 cursor-pointer hover:text-slate-700">
+                      Otras marcas conectadas ({otherBrandAccounts.length}) — solo si deseas asignarlas manualmente
+                    </summary>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {otherBrandAccounts.map((acc) => {
+                        const key = `${acc.platform}:${acc.account_id}`;
+                        const checked = planningSelectedAccountKeys.includes(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => toggleAccountKey(key)}
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                              checked
+                                ? 'border-amber-500 bg-amber-50 text-amber-900'
+                                : 'border-slate-200 bg-white text-slate-500'
+                            }`}
+                          >
+                            <span className="uppercase text-[9px] font-bold">{acc.platform}</span>
+                            <span>{acc.display_name || acc.account_name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
+
+                {selectedOtherBrand && (
+                  <p className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                    Aviso: seleccionaste una cuenta que no coincide con el nombre «{jobBrand}». Confirma que sea la marca correcta antes de guardar.
+                  </p>
+                )}
+              </div>
+
+              {planningMode === 'scheduled' && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
+                  <input
+                    type="datetime-local"
+                    value={scheduleDatetime}
+                    onChange={(e) => setScheduleDatetime(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Copy para Social Planning</label>
+                <textarea
+                  rows={3}
+                  value={planningCaption}
+                  onChange={(e) => setPlanningCaption(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 resize-y"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                <Link
+                  to="/marketing/planning"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0176D3] hover:underline"
+                >
+                  Abrir Planning <ExternalLink className="w-3 h-3" />
+                </Link>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPlanningJob(null)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-confirm-send-planning"
+                    disabled={schedulingPlanning}
+                    onClick={handleSchedulePlanning}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {schedulingPlanning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {planningMode === 'draft' ? 'Guardar borrador en Planning' : 'Guardar programación'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        format={format}
+        brandName={activeBrandKit?.name || overview?.company?.name || ''}
+        topicHint={topic}
+        liveStockConfigured={liveStockConfigured}
+        currentSelection={selectedStudioMedia}
+        customMedia={customPhotos}
+        livePhotos={liveSearchResults}
+        liveVideos={liveVideoResults}
+        liveSearchQuery={liveSearchQuery}
+        liveSearchLoading={liveSearchLoading}
+        uploadingCustom={uploadingCustomPhoto}
+        confirming={confirmingMedia}
+        sceneCount={selectedJob?.brief_payload?.reel_script?.scenes?.length || 0}
+        onChangeSearchQuery={setLiveSearchQuery}
+        onRunLiveSearch={handleLivePhotoSearch}
+        onUploadCustomFile={(ev) => handleUploadCustomPhoto(ev, 'studio')}
+        onDeleteCustomFile={handleDeleteCustomPhoto}
+        onConfirm={handleConfirmStudioMedia}
+        onCancel={() => {
+          setScenePickerTargetIndex(null);
+          setMediaPickerOpen(false);
+        }}
+      />
     </div>
   );
 }

@@ -9,34 +9,47 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   CREATIVE_CREDIT_COSTS,
   CREATIVE_EXTRA_REFILL_PACK,
+  CREATIVE_FINISH_CONFIG,
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
   EST_REAL_COST_PER_CLOUD_REEL_USD,
   NATIVE_LATAM_ELEVENLABS_VOICES,
   REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
+  buildAutomaticSceneDirectives,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
   buildStockPhotoSearchQuery,
   buildWinningAngleChips,
   detectCreativeOpportunities,
+  enforceBriefCoherenceOnReel,
   enforceExactBrandSpelling,
   evaluateCreativeAgentAccess,
+  evaluatePixabayMediaRelevance,
   evaluatePlatformCloudBudget,
   evaluateQuotaStatus,
+  extractAvoidTermsFromBrief,
+  extractExplicitCtaFromBrief,
   formatScriptForSpanishTts,
   inferDefaultVideoTags,
   isCleanRealStockPhotoHit,
+  isCleanRealStockVideoHit,
   isValidWorkerSecret,
   resolveCommercialVoiceProfile,
+  resolveCreativeFinish,
   resolveEffectiveJobCredits,
+  resolvePlanningBrandTargets,
+  resolvePlanningPostMode,
   resolveTenantCapabilities,
+  resolveVoiceDeliveryStyle,
   sanitizeAndScoreCreativeBrief,
   stripSensitivePii,
   summarizeMetaWinningSignals,
   truncateWholeWords,
   unwrapCreativeBriefJson,
+  type CommercialSfxId,
+  type CreativeFinish,
   type CreativeFormat,
   type CreativePermissionKey,
   type LogoPosition,
@@ -44,7 +57,10 @@ import {
   type PlatformCloudBudgetRow,
   type ReelDurationSeconds,
   type ReelVoiceEngine,
+  type SceneSfxDirective,
+  type SceneVisualEntrance,
   type TalentRegion,
+  type VoiceDeliveryStyle,
 } from './helpers.ts';
 
 const corsHeaders = {
@@ -73,10 +89,28 @@ interface LiveStockPhotoItem {
   height: number;
 }
 
+interface LiveStockVideoItem {
+  id: string;
+  provider: 'pixabay';
+  preview_image_url: string;
+  video_url: string;
+  large_video_url: string;
+  tags: string;
+  photographer: string;
+  duration: number;
+  width: number;
+  height: number;
+}
+
 const PIXABAY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const pixabayPhotoCache = new Map<string, { ts: number; items: LiveStockPhotoItem[] }>();
+const pixabayVideoEdgeCache = new Map<string, { ts: number; items: LiveStockVideoItem[] }>();
 
-async function searchPixabayPhotosLive(rawQuery: string, limit = 12): Promise<LiveStockPhotoItem[]> {
+async function searchPixabayPhotosLive(
+  rawQuery: string,
+  limit = 12,
+  opts?: { industry?: string; avoidTerms?: string[] },
+): Promise<LiveStockPhotoItem[]> {
   const apiKey = (Deno.env.get('PIXABAY_API_KEY') || '').trim();
   if (!apiKey) return [];
 
@@ -87,7 +121,9 @@ async function searchPixabayPhotosLive(rawQuery: string, limit = 12): Promise<Li
     .slice(0, 95);
   if (!cleanQ) return [];
 
-  const cacheKey = cleanQ.toLowerCase();
+  const indKey = String(opts?.industry || 'business').toLowerCase();
+  const avoidKey = (opts?.avoidTerms || []).join(',');
+  const cacheKey = `${cleanQ.toLowerCase()}|${indKey}|${avoidKey}`;
   const cached = pixabayPhotoCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
     return cached.items.slice(0, limit);
@@ -98,7 +134,7 @@ async function searchPixabayPhotosLive(rawQuery: string, limit = 12): Promise<Li
       const url =
         `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}` +
         `&q=${encodeURIComponent(q)}` +
-        `&image_type=photo&orientation=horizontal&safesearch=true&min_width=1000&per_page=24`;
+        `&image_type=photo&safesearch=true&min_width=1000&per_page=28`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
       const res = await fetch(url, { signal: controller.signal });
@@ -109,6 +145,17 @@ async function searchPixabayPhotosLive(rawQuery: string, limit = 12): Promise<Li
       return hits
         .filter((h: any) => isCleanRealStockPhotoHit(h))
         .map((h: any) => ({
+          hit: h,
+          rel: evaluatePixabayMediaRelevance({
+            tags: String(h.tags || ''),
+            query: q,
+            industry: indKey,
+            avoidTerms: opts?.avoidTerms,
+          }),
+        }))
+        .filter((x: any) => x.rel.accepted)
+        .sort((a: any, b: any) => b.rel.score - a.rel.score)
+        .map(({ hit: h }: any) => ({
           id: String(h.id),
           provider: 'pixabay' as const,
           preview_url: String(h.webformatURL || h.previewURL || h.largeImageURL),
@@ -146,6 +193,80 @@ async function searchPixabayPhotosLive(rawQuery: string, limit = 12): Promise<Li
     }
   }
   return items.slice(0, limit);
+}
+
+async function searchPixabayVideosLiveEdge(
+  rawQuery: string,
+  limit = 10,
+  opts?: { industry?: string; avoidTerms?: string[] },
+): Promise<LiveStockVideoItem[]> {
+  const apiKey = (Deno.env.get('PIXABAY_API_KEY') || '').trim();
+  if (!apiKey) return [];
+
+  const cleanQ = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 95);
+  if (!cleanQ) return [];
+
+  const indKey = String(opts?.industry || 'business').toLowerCase();
+  const avoidKey = (opts?.avoidTerms || []).join(',');
+  const cacheKey = `vid|${cleanQ.toLowerCase()}|${indKey}|${avoidKey}`;
+  const cached = pixabayVideoEdgeCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
+    return cached.items.slice(0, limit);
+  }
+
+  try {
+    const url =
+      `https://pixabay.com/api/videos/?key=${encodeURIComponent(apiKey)}` +
+      `&q=${encodeURIComponent(cleanQ)}&video_type=film&safesearch=true&per_page=20`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7500);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const hits = Array.isArray(data?.hits) ? data.hits : [];
+    const items: LiveStockVideoItem[] = hits
+      .filter((h: any) => isCleanRealStockVideoHit(h))
+      .map((h: any) => ({
+        hit: h,
+        rel: evaluatePixabayMediaRelevance({
+          tags: String(h.tags || ''),
+          query: cleanQ,
+          industry: indKey,
+          avoidTerms: opts?.avoidTerms,
+        }),
+      }))
+      .filter((x: any) => x.rel.accepted)
+      .sort((a: any, b: any) => b.rel.score - a.rel.score)
+      .map(({ hit: h }: any) => {
+        const med = h.videos?.medium || h.videos?.small || h.videos?.large || {};
+        const lg = h.videos?.large || h.videos?.medium || {};
+        return {
+          id: String(h.id),
+          provider: 'pixabay' as const,
+          preview_image_url: String(med.thumbnail || lg.thumbnail || ''),
+          video_url: String(med.url || lg.url || ''),
+          large_video_url: String(lg.url || med.url || ''),
+          tags: String(h.tags || ''),
+          photographer: String(h.user || 'Pixabay'),
+          duration: Number(h.duration || 8),
+          width: Number(lg.width || med.width || 1920),
+          height: Number(lg.height || med.height || 1080),
+        };
+      })
+      .filter((it: LiveStockVideoItem) => it.video_url.startsWith('https://'));
+
+    if (items.length > 0) {
+      pixabayVideoEdgeCache.set(cacheKey, { ts: Date.now(), items });
+    }
+    return items.slice(0, limit);
+  } catch {
+    return [];
+  }
 }
 
 async function mirrorStockPhotoToStorage(
@@ -468,6 +589,8 @@ async function generateAiBriefAndOptionalPhoto(params: {
   format: CreativeFormat;
   brandKit: Record<string, any>;
   extraNotes?: string;
+  explicitCta?: string | null;
+  creativeFinish?: CreativeFinish;
   generateAiBackground?: boolean;
   visualStyle?: string;
   metaSignals?: string;
@@ -493,7 +616,22 @@ async function generateAiBriefAndOptionalPhoto(params: {
           : 15;
   const targetRegion: TalentRegion = params.talentRegion === 'international' ? 'international' : 'latam';
 
-  let brief = buildFallbackCreativeBrief(params.topic, params.objective, params.format, safeKit, targetDur);
+  let brief = buildFallbackCreativeBrief(
+    params.topic,
+    params.objective,
+    params.format,
+    safeKit,
+    targetDur,
+    params.extraNotes || '',
+  );
+  const ctaDirective = extractExplicitCtaFromBrief({
+    topic: params.topic,
+    objective: params.objective,
+    extraNotes: params.extraNotes,
+    explicitCta: params.explicitCta,
+    brandDefaultCta: safeKit.default_cta,
+    brandName: safeBrandName,
+  });
   let llmTokens = 0;
   let estUsd = CREATIVE_CREDIT_COSTS[params.format].estUsd;
   let aiPowered = false;
@@ -501,34 +639,51 @@ async function generateAiBriefAndOptionalPhoto(params: {
   const addr = safeKit.audience_address || 'usted';
   const reelDurationInstruction =
     targetDur === 120
-      ? `Para Video/Reel 9:16 de 120 SEGUNDOS (2 minutos · Historia / Demo profunda) escribe EXACTAMENTE 14 escenas narradas con claridad (18 a 22 palabras por escena, ~270 a 295 palabras totales = 112 a 124 segundos): 1. Gancho de apertura, 2-3. Problema cotidiano real con ejemplos, 4-5. Costo oculto de no resolverlo, 6. Presentación de la marca y propuesta, 7-10. Explicación paso a paso de 4 pilares o funciones clave, 11-12. Casos de impacto y resultados medibles, 13. Seguridad/implementación fácil, 14. Cierre comercial memorable + CTA claro.`
+      ? `Para Video/Reel 9:16 de 120 SEGUNDOS (2 minutos · Historia / Demo profunda) escribe EXACTAMENTE 14 escenas narradas con claridad (18 a 22 palabras por escena, ~270 a 295 palabras totales = 112 a 124 segundos): 1. Gancho de apertura fiel al brief, 2-3. Problema cotidiano real con ejemplos del brief, 4-5. Costo oculto de no resolverlo, 6. Presentación de la marca y propuesta, 7-10. Explicación paso a paso de 4 pilares o funciones clave, 11-12. Casos de impacto y resultados medibles, 13. Seguridad/implementación fácil, 14. Cierre comercial memorable + CTA EXACTO del brief.`
       : targetDur === 60
-        ? `Para Video/Reel 9:16 de 60 SEGUNDOS (1 minuto · Explicativo Pro) escribe EXACTAMENTE 10 escenas comerciales fluidas (14 a 17 palabras por escena, ~150 a 168 palabras totales = 56 a 63 segundos): 1. Gancho de apertura, 2. Dolor diario, 3. Consecuencia real, 4. Presentación de marca, 5-7. Tres beneficios clave bien explicados, 8. Prueba social / resultado real, 9. Facilidad de arranque, 10. Cierre comercial + CTA.`
+        ? `Para Video/Reel 9:16 de 60 SEGUNDOS (1 minuto · Explicativo Pro) escribe EXACTAMENTE 10 escenas comerciales fluidas (14 a 17 palabras por escena, ~150 a 168 palabras totales = 56 a 63 segundos): 1. Gancho de apertura fiel al brief, 2. Dolor diario, 3. Consecuencia real, 4. Presentación de marca, 5-7. Tres beneficios clave bien explicados, 8. Prueba social / resultado real, 9. Facilidad de arranque, 10. Cierre comercial + CTA EXACTO del brief.`
         : targetDur === 30
-          ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fuerte, 2. Dolor diario, 3. Presentación de marca, 4. Beneficio clave #1 con métrica, 5. Beneficio clave #2, 6. Prueba de resultado real, 7. Cierre comercial memorable + CTA.`
-          : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos).`;
+          ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fiel al brief, 2. Dolor diario exacto del brief, 3. Presentación de marca, 4. Beneficio clave #1, 5. Beneficio clave #2, 6. Resultado/escena positiva del brief, 7. Cierre comercial memorable + CTA EXACTO del brief.`
+          : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos), terminando con el CTA EXACTO del brief.`;
 
   const sysPrompt =
     `Eres director creativo senior multi-industria para Centroamérica (El Salvador). ` +
     `Responde ÚNICAMENTE con un objeto JSON PLANO (sin envolverlo en ninguna clave padre como "esquema_requerido", "brief" o "data") y sin markdown. ` +
-    `Las claves de primer nivel DEBEN ser exactamente: headline, subheadline, kicker, bullets, cta, social_caption, hashtags, meta_ad_headline, meta_ad_primary_text, layout_variant, photo_art_direction, video_tags` +
+    `Las claves de primer nivel DEBEN ser exactamente: headline, subheadline, kicker, bullets, cta, social_caption, hashtags, meta_ad_headline, meta_ad_primary_text, layout_variant, photo_art_direction, photo_search_query, video_tags` +
     `${params.format === 'carousel_4_5' ? ', slides' : ''}` +
-    `${params.format === 'reel_9_16' ? ', reel_script' : ''}. ` +
-    `Adapta 100% el vocabulario, la escena fotográfica y las escenas de video a la marca y rubro exacto del cliente. ` +
+    `${params.format === 'reel_9_16' ? ', reel_script, workflow_demo' : ''}. ` +
+    `ESTRUCTURA OBLIGATORIA DE 3 ACTOS PARA CUALQUIER RUBRO: ` +
+    `1) PRIMEROS 3 SEGUNDOS (Escena 1 + hook_overlay): abre DIRECTAMENTE con la situación o pregunta real que vive el cliente según el brief (si el brief incluye una frase entre comillas como "¿Quién puede servir mañana?" o "¿Vendió un producto que ya no tenía?", úsala TEXTUALMENTE en Escena 1 y hook_overlay; NUNCA abras con frases genéricas corporativas). ` +
+    `2) ANTES DEL CIERRE (Escenas centrales + workflow_demo): muestra CÓMO la marca resuelve el problema paso a paso en la práctica (3 pasos operativos concretos alineados al brief). ` +
+    `3) CIERRE LIMPIO (Última escena + cta): usa TEXTUALMENTE el cierre/CTA solicitado en el brief. ` +
+    `REGLA CERO DATOS INVENTADOS: PROHIBIDO inventar porcentajes, cifras de dinero, calificaciones o métricas (como 96%, +34%, -60%, $12,480, 4.9 estrellas) que NO estén explícitamente aprobados en el brief o en los beneficios verificados de la marca. ` +
+    `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
+    `Para cada escena de video escribe un video_search_query en inglés literal sobre la ACCIÓN concreta de personas reales (ej. "pastor checking phone", "church volunteer team meeting", "warehouse worker checking tablet inventory", "store cashier laptop billing") — NUNCA palabras ambiguas, animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
     `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
+
+  const approvedValueProps = Array.isArray((safeKit as any).value_props)
+    ? (safeKit as any).value_props.map((v: any) => String(v || '').trim()).filter(Boolean)
+    : [];
 
   const userPrompt =
     `Contexto del cliente:\n` +
     `- Marca: ${safeBrandName}\n` +
     `- Tagline: ${safeKit.tagline || 'N/A'}\n` +
     `- Tono: ${safeKit.tone || 'corporativo'}\n` +
-    `- CTA preferido: ${safeKit.default_cta || 'Solicite su demostración'}\n` +
+    `${approvedValueProps.length > 0 ? `- Beneficios / datos aprobados por la marca (ÚNICOS datos permitidos si incluyes cifras): ${approvedValueProps.join(' | ')}\n` : `- Datos numéricos aprobados por la marca: NINGUNO (NO inventes porcentajes ni montos).\n`}` +
+    `- ${
+      ctaDirective.source === 'cta_field'
+        ? 'TEXTO DEL BOTÓN CTA DE CIERRE (usar textualmente en el campo JSON "cta"; NO obligues a la locución hablada a repetirlo salvo que el brief pida decirlo en voz alta)'
+        : ctaDirective.source === 'brief_override'
+          ? 'CTA OBLIGATORIO DEL BRIEF (USAR TEXTUALMENTE EN CIERRE Y ÚLTIMA ESCENA)'
+          : 'CTA preferido'
+    }: ${ctaDirective.cta}\n` +
     `- Formato: ${params.format}\n` +
     `- Tema / Oferta: ${params.topic}\n` +
-    `- Objetivo: ${params.objective}\n` +
-    `${params.extraNotes ? `- Notas extra: ${params.extraNotes}\n` : ''}` +
+    `- Objetivo comercial: ${params.objective}\n` +
+    `${params.extraNotes ? `- Dirección creativa / Historia completa / Qué evitar (OBLIGATORIO SEGUIR):\n${params.extraNotes}\n` : ''}` +
     `${params.metaSignals ? `- Señales ganadoras Meta Ads: ${params.metaSignals}\n` : ''}\n` +
     `Devuelve un JSON plano con estas claves exactas:\n` +
     JSON.stringify({
@@ -536,7 +691,10 @@ async function generateAiBriefAndOptionalPhoto(params: {
       subheadline: 'máx 110 chars, beneficio concreto',
       kicker: 'máx 34 chars EN MAYÚSCULAS',
       bullets: ['Beneficio 1 (≤34 chars)', 'Beneficio 2 (≤34 chars)', 'Beneficio 3 (≤34 chars)'],
-      cta: 'máx 28 chars',
+      cta:
+        ctaDirective.source === 'cta_field' || ctaDirective.source === 'brief_override'
+          ? ctaDirective.cta
+          : 'máx 42 chars, coherente con el objetivo del brief',
       social_caption: 'copy persuasivo listo para Facebook e Instagram',
       hashtags: ['#Marca', '#ElSalvador', '#EmpresasSV', '#Productividad'],
       meta_ad_headline: 'máx 38 chars',
@@ -587,12 +745,24 @@ async function generateAiBriefAndOptionalPhoto(params: {
                       { index: 7, narration: 'Cierre memorable con marca y llamado a la acción (10 a 14 palabras)', visual_cue: 'Cierre luminoso con logo y botón CTA', video_search_query: '3-4 English words for real HD video clip scene 7' },
                     ]
                   : [
-                      { index: 1, narration: 'Gancho comercial muy corto (5 a 8 palabras)', visual_cue: 'Persona real en movimiento', video_search_query: '3-4 English words for real HD video clip scene 1' },
-                      { index: 2, narration: 'Pregunta o dolor directo #1 (7 a 12 palabras)', visual_cue: 'Tarjeta cristal sobre video', video_search_query: '3-4 English words for real HD video clip scene 2' },
-                      { index: 3, narration: 'Pregunta o beneficio #2 (7 a 12 palabras)', visual_cue: 'B-roll dinámico del rubro', video_search_query: '3-4 English words for real HD video clip scene 3' },
-                      { index: 4, narration: 'Pregunta o ventaja #3 (7 a 12 palabras)', visual_cue: 'Equipo sonriendo en vivo', video_search_query: '3-4 English words for real HD video clip scene 4' },
-                      { index: 5, narration: 'Cierre con nombre de marca y CTA (8 a 12 palabras)', visual_cue: 'Botón CTA brillante', video_search_query: '3-4 English words for real HD video clip scene 5' },
+                      { index: 1, narration: 'Abre con la situación o pregunta EXACTA del brief en los primeros 3 segundos (6 a 12 palabras)', visual_cue: 'Acción real de apertura pedida por el brief', video_search_query: '3-4 English words for real HD video clip scene 1' },
+                      { index: 2, narration: 'Consecuencia concreta que frena al cliente hoy (7 a 12 palabras)', visual_cue: 'Acción real que muestra el problema cotidiano', video_search_query: '3-4 English words for real HD video clip scene 2' },
+                      { index: 3, narration: 'Cómo la marca lo resuelve en pantalla paso a paso (8 a 13 palabras)', visual_cue: 'Demostración real de la solución en acción', video_search_query: '3-4 English words for real HD video clip scene 3' },
+                      { index: 4, narration: 'Resultado ordenado y tranquilidad para el equipo o negocio (7 a 12 palabras)', visual_cue: 'Equipo o cliente viendo la solución en marcha', video_search_query: '3-4 English words for real HD video clip scene 4' },
+                      { index: 5, narration: 'Cierre con nombre de marca y CTA EXACTO del brief (8 a 12 palabras)', visual_cue: 'Cierre limpio con logo oficial y llamado a la acción', video_search_query: '3-4 English words for real HD video clip scene 5' },
                     ],
+            },
+            workflow_demo: {
+              opening_context_label: 'EJ: SÁBADO · MENSAJE EN CELULAR o EN PUNTO DE VENTA (≤32 chars)',
+              opening_message: 'Frase o pregunta exacta de apertura del brief (≤64 chars)',
+              demo_badge: `ASÍ LO RESUELVE ${safeBrandName.toUpperCase()}`,
+              demo_title: 'Título claro de lo que se demuestra en pantalla (≤48 chars, SIN cifras inventadas)',
+              steps: [
+                { label: 'Paso operativo 1 (≤38 chars)', detail: 'Acción concreta que resuelve el problema (≤56 chars)', status_badge: 'Estado cualitativo (ej. Disponible / Confirmado)' },
+                { label: 'Paso operativo 2 (≤38 chars)', detail: 'Acción concreta paso 2 (≤56 chars)', status_badge: 'Estado cualitativo (ej. Asignado / Verificado)' },
+                { label: 'Paso operativo 3 (≤38 chars)', detail: 'Resultado concreto antes del cierre (≤56 chars)', status_badge: 'Estado cualitativo (ej. Listo / DTE emitido)' },
+              ],
+              approved_stat: null,
             },
           }
         : {}),
@@ -867,6 +1037,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   explicitVoiceId?: string;
   explicitMusicMood?: string;
   explicitVoiceSpeed?: number;
+  explicitVoiceStyle?: VoiceDeliveryStyle;
   topic: string;
   brandName: string;
   tagline?: string;
@@ -889,12 +1060,15 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   voiceProvider: string;
   nativeEdgeVoice: string;
   edgeRate: string;
+  edgePitch: string;
+  voiceStyle: VoiceDeliveryStyle;
 }> {
   const profile = resolveCommercialVoiceProfile({
     voiceLocale: params.voiceLocale,
     explicitVoiceId: params.explicitVoiceId,
     explicitMusicMood: params.explicitMusicMood,
     explicitVoiceSpeed: params.explicitVoiceSpeed,
+    explicitVoiceStyle: params.explicitVoiceStyle,
     topic: params.topic,
     brandName: params.brandName,
     tagline: params.tagline,
@@ -915,6 +1089,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
       voiceProvider: `edge_tts:${profile.nativeEdgeVoice}`,
       nativeEdgeVoice: profile.nativeEdgeVoice,
       edgeRate: profile.edgeRate,
+      edgePitch: profile.edgePitch,
+      voiceStyle: profile.voiceStyle,
     };
   }
 
@@ -952,9 +1128,9 @@ async function synthesizeCommercialReelVoiceScenes(params: {
           body: JSON.stringify({
             text: spokenForElevenLabs,
             voice: voiceId,
-            stability: 0.65,
+            stability: profile.elevenStability,
             similarity_boost: 0.80,
-            style: 0.16,
+            style: profile.elevenStyle,
             apply_text_normalization: 'on',
             speed: profile.speed,
           }),
@@ -988,7 +1164,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
               text: spokenForElevenLabs,
               voice: profile.elevenLabsFallbackPreset,
               language_code: 'es',
-              stability: 0.64,
+              stability: 0.65,
               similarity_boost: 0.78,
               speed: profile.speed,
             }),
@@ -1056,6 +1232,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
               voiceProvider: `elevenlabs_fal:${usedVoice}`,
               nativeEdgeVoice: profile.nativeEdgeVoice,
               edgeRate: profile.edgeRate,
+              edgePitch: profile.edgePitch,
+              voiceStyle: profile.voiceStyle,
             };
           }
         }
@@ -1073,6 +1251,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     voiceProvider: `edge_tts_fallback:${profile.nativeEdgeVoice}`,
     nativeEdgeVoice: profile.nativeEdgeVoice,
     edgeRate: profile.edgeRate,
+    edgePitch: profile.edgePitch,
+    voiceStyle: profile.voiceStyle,
   };
 }
 
@@ -1122,6 +1302,27 @@ Deno.serve(async (req) => {
     if (body.thumbnail_url) patch.thumbnail_url = String(body.thumbnail_url);
     if (typeof body.qa_score === 'number') patch.qa_score = Math.max(0, Math.min(100, Math.round(body.qa_score)));
     if (body.error_message) patch.error_message = String(body.error_message).slice(0, 400);
+
+    if (
+      Array.isArray(body.scene_media_audit) ||
+      Array.isArray(body.sfx_audit) ||
+      (body.video_metadata && typeof body.video_metadata === 'object')
+    ) {
+      const { data: existingJob } = await adminClient
+        .from('creative_agent_jobs')
+        .select('brief_payload')
+        .eq('id', jobId)
+        .maybeSingle();
+      const prevBrief = (existingJob?.brief_payload && typeof existingJob.brief_payload === 'object')
+        ? existingJob.brief_payload
+        : {};
+      patch.brief_payload = {
+        ...prevBrief,
+        ...(Array.isArray(body.scene_media_audit) ? { scene_media_audit: body.scene_media_audit.slice(0, 16) } : {}),
+        ...(Array.isArray(body.sfx_audit) ? { sfx_audit: body.sfx_audit.slice(0, 24) } : {}),
+        ...(body.video_metadata && typeof body.video_metadata === 'object' ? { video_metadata: body.video_metadata } : {}),
+      };
+    }
 
     const { data: updated, error } = await adminClient
       .from('creative_agent_jobs')
@@ -1211,6 +1412,7 @@ Deno.serve(async (req) => {
     get_overview: 'creative_agent.view',
     list_jobs: 'creative_agent.view',
     search_real_photos: 'creative_agent.view',
+    search_real_media: 'creative_agent.view',
     preview_voice: 'creative_agent.view',
     mirror_stock_photo: 'creative_agent.generate',
     list_custom_photos: 'creative_agent.view',
@@ -1286,6 +1488,7 @@ Deno.serve(async (req) => {
       jobsRes,
       ledgerRes,
       metaAcctRes,
+      socialAcctRes,
       metaRecCacheRes,
       planningCountRes,
       membersRes,
@@ -1328,6 +1531,13 @@ Deno.serve(async (req) => {
         .eq('company_id', targetCompanyId)
         .eq('platform', 'meta_ads')
         .limit(5),
+      adminClient
+        .from('social_accounts')
+        .select('id, platform, account_id, account_name, display_name, avatar_url, is_default, is_active')
+        .eq('company_id', targetCompanyId)
+        .neq('platform', 'meta_ads')
+        .eq('is_active', true)
+        .limit(50),
       adminClient
         .from('meta_ads_insights_cache')
         .select('payload, expires_at')
@@ -1540,6 +1750,7 @@ Deno.serve(async (req) => {
         ...(isSuperAdmin ? {} : { llm_tokens: undefined, estimated_cost_usd: undefined }),
       })),
       team_members: canAdmin ? (membersRes.data || []) : [],
+      social_accounts: Array.isArray(socialAcctRes?.data) ? socialAcctRes.data : [],
       products: productsRes.data || [],
       winning_angles: winningAngles,
       custom_photos: customPhotosList || [],
@@ -1549,18 +1760,32 @@ Deno.serve(async (req) => {
     });
   }
 
-  // ── ACTION: preview_voice (0-credit cached 3-second commercial voice preview!) ──────────
+  // ── ACTION: preview_voice (0-credit cached 3-second commercial voice preview or script opening audition!) ──
   if (action === 'preview_voice') {
     const engine: ReelVoiceEngine = body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
     const voiceId = String(body.voice_id || '').trim() || (engine === 'elevenlabs' ? 'alberto_latam' : 'es-GT-AndresNeural');
     const rawSpd = Number(body.voice_speed);
     const speed = Number.isFinite(rawSpd) && rawSpd >= 0.85 && rawSpd <= 1.15 ? Number(rawSpd.toFixed(2)) : 0.98;
+    const voiceStyle = resolveVoiceDeliveryStyle(body.voice_style);
+    const rawCustomSample = typeof body.sample_text === 'string'
+      ? stripSensitivePii(body.sample_text.replace(/\s+/g, ' ').trim()).clean.slice(0, 180)
+      : '';
     const prof = resolveCommercialVoiceProfile({
       voiceLocale: engine === 'edge_tts' ? voiceId : undefined,
       explicitVoiceId: voiceId,
       explicitVoiceSpeed: speed,
+      explicitVoiceStyle: voiceStyle,
     });
-    const cacheKey = `v44_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${Math.round(speed * 100)}.mp3`;
+    const hashStr = (s: string): string => {
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(36);
+    };
+    const sampleHash = rawCustomSample.length >= 6 ? `_txt${hashStr(rawCustomSample.toLowerCase())}` : '';
+    const cacheKey = `v52_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${voiceStyle}_${Math.round(speed * 100)}${sampleHash}.mp3`;
     const storagePath = `shared/creative-voice-previews/${cacheKey}`;
 
     try {
@@ -1570,7 +1795,15 @@ Deno.serve(async (req) => {
       if (Array.isArray(existingList) && existingList.some((f: any) => f.name === cacheKey)) {
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
         if (pub?.publicUrl) {
-          return json({ ok: true, audio_url: pub.publicUrl, cached: true, label: prof.elevenLabsLabel, speed });
+          return json({
+            ok: true,
+            audio_url: pub.publicUrl,
+            cached: true,
+            label: prof.elevenLabsLabel,
+            speed,
+            voice_style: voiceStyle,
+            used_custom_opening: Boolean(sampleHash),
+          });
         }
       }
     } catch {
@@ -1578,7 +1811,9 @@ Deno.serve(async (req) => {
     }
 
     const sampleText = formatScriptForSpanishTts(
-      'Hola, con Arias ERP e Iclesia controle sus ventas, su inventario y su operación en tiempo real. Solicite su demostración hoy mismo.',
+      rawCustomSample.length >= 6
+        ? rawCustomSample
+        : 'Hola, con Arias ERP e Iclesia controle sus ventas, su inventario y su operación en tiempo real. Solicite su demostración hoy mismo.',
     );
 
     if (engine === 'elevenlabs') {
@@ -1591,9 +1826,9 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             text: sampleText,
             voice: prof.elevenLabsVoice,
-            stability: 0.65,
+            stability: prof.elevenStability,
             similarity_boost: 0.80,
-            style: 0.16,
+            style: prof.elevenStyle,
             apply_text_normalization: 'on',
             speed: prof.speed,
           }),
@@ -1610,7 +1845,15 @@ Deno.serve(async (req) => {
           .from('marketing_assets')
           .upload(storagePath, mp3Bytes, { contentType: 'audio/mpeg', upsert: true });
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
-        return json({ ok: true, audio_url: pub?.publicUrl || remoteUrl, cached: false, label: prof.elevenLabsLabel, speed });
+        return json({
+          ok: true,
+          audio_url: pub?.publicUrl || remoteUrl,
+          cached: false,
+          label: prof.elevenLabsLabel,
+          speed,
+          voice_style: voiceStyle,
+          used_custom_opening: Boolean(sampleHash),
+        });
       } catch (e: any) {
         return json({ ok: false, error: e?.message || 'Error al generar muestra de voz' }, 500);
       }
@@ -1626,6 +1869,7 @@ Deno.serve(async (req) => {
             text: sampleText,
             voice: prof.nativeEdgeVoice,
             rate: prof.edgeRate,
+            pitch: prof.edgePitch,
           }),
         });
         if (!wRes.ok) {
@@ -1636,25 +1880,48 @@ Deno.serve(async (req) => {
           .from('marketing_assets')
           .upload(storagePath, mp3Bytes, { contentType: 'audio/mpeg', upsert: true });
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
-        return json({ ok: true, audio_url: pub?.publicUrl || '', cached: false, label: prof.nativeEdgeVoice, speed });
+        return json({
+          ok: true,
+          audio_url: pub?.publicUrl || '',
+          cached: false,
+          label: prof.nativeEdgeVoice,
+          speed,
+          voice_style: voiceStyle,
+          used_custom_opening: Boolean(sampleHash),
+        });
       } catch (e: any) {
         return json({ ok: false, error: e?.message || 'Error generando muestra Edge-TTS' }, 500);
       }
     }
   }
 
-  // ── ACTION: search_real_photos (Fase 4.3 Live Pixabay Real Photography Search for ANY industry) ──
-  if (action === 'search_real_photos') {
+  // ── ACTION: search_real_photos / search_real_media (Live Pixabay Real Photos + Videos with strict relevance filter) ──
+  if (action === 'search_real_photos' || action === 'search_real_media') {
     const rawQ = String(body.query || '').trim();
     const brandName = String(body.brand_name || '').trim();
     const tagline = String(body.tagline || '').trim();
+    const includeVideos = action === 'search_real_media' || body.include_videos === true;
     const searchQuery = buildStockPhotoSearchQuery(rawQ, brandName, tagline, body.english_query || null);
-    const items = await searchPixabayPhotosLive(searchQuery, Math.min(18, Math.max(4, Number(body.limit) || 12)));
+    const hayInd = `${rawQ} ${brandName} ${tagline}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const industry = /\b(iglesia|iclesia|church|pastor|ministerio|culto|congregacion)\b/.test(hayInd)
+      ? 'church'
+      : /\b(restaurante|cafe|cafeteria|cocina|chef|comida|barista)\b/.test(hayInd)
+        ? 'restaurant'
+        : /\b(veterinaria|mascota|perro|gato)\b/.test(hayInd)
+          ? 'veterinary'
+          : 'business';
+    const avoidTerms = extractAvoidTermsFromBrief(String(body.extra_notes || ''));
+    const limit = Math.min(18, Math.max(4, Number(body.limit) || 12));
+    const [photos, videos] = await Promise.all([
+      searchPixabayPhotosLive(searchQuery, limit, { industry, avoidTerms }),
+      includeVideos ? searchPixabayVideosLiveEdge(searchQuery, Math.min(12, limit), { industry, avoidTerms }) : Promise.resolve([]),
+    ]);
     return json({
       ok: true,
       query: searchQuery,
       live_stock_configured: Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim()),
-      photos: items,
+      photos,
+      ...(includeVideos ? { videos } : {}),
     });
   }
 
@@ -1836,11 +2103,26 @@ Deno.serve(async (req) => {
       body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
     const requestedVoiceId = typeof body.voice_id === 'string' ? body.voice_id.trim() : '';
     const requestedMusicMood = typeof body.music_mood === 'string' ? body.music_mood.trim() : 'auto';
+    const hasExplicitFinish =
+      typeof body.creative_finish === 'string' &&
+      ['limpio', 'dinamico_comercial', 'sobrio'].includes(body.creative_finish.trim().toLowerCase());
+    const requestedCreativeFinish = resolveCreativeFinish(body.creative_finish, body.reel_style);
+    const finishCfg = CREATIVE_FINISH_CONFIG[requestedCreativeFinish];
+    const requestedVoiceStyle = resolveVoiceDeliveryStyle(body.voice_style);
+    const rawMusicMixVol = Number(body.music_mix_volume);
+    const requestedMusicMixVolume =
+      Number.isFinite(rawMusicMixVol) && rawMusicMixVol >= 0.05 && rawMusicMixVol <= 0.5
+        ? Number(rawMusicMixVol.toFixed(2))
+        : 0.16;
+    const requestedExplicitCta =
+      typeof body.explicit_cta === 'string' && body.explicit_cta.trim().length > 0
+        ? truncateWholeWords(stripSensitivePii(body.explicit_cta.replace(/\s+/g, ' ').trim()).clean, 46)
+        : null;
     const requestedReelStyle =
       typeof body.reel_style === 'string' &&
       ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
         ? body.reel_style
-        : 'executive_focus_reel';
+        : finishCfg.reelStyle;
     const rawDurNum = Number(body.duration_seconds);
     const requestedDuration: ReelDurationSeconds =
       rawDurNum === 120 ? 120 : rawDurNum === 60 ? 60 : rawDurNum === 30 ? 30 : 15;
@@ -1944,9 +2226,22 @@ Deno.serve(async (req) => {
         typeof body.visual_style === 'string' &&
         ['cinema_ribbon', 'bright_wave', 'glass_cards', 'editorial_pro'].includes(body.visual_style)
           ? body.visual_style
-          : 'bright_wave';
+          : hasExplicitFinish
+            ? finishCfg.visualStyle
+            : 'bright_wave';
 
-      const extraNotes = body.extra_notes ? String(body.extra_notes).trim() : '';
+      const extraNotes = body.extra_notes ? String(body.extra_notes).trim().slice(0, 2000) : '';
+      const sceneMediaOverrides = Array.isArray(body.scene_media_overrides)
+        ? body.scene_media_overrides
+            .filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+            .slice(0, 14)
+            .map((m: any) => ({
+              slot: m.slot ?? 'opening',
+              url: String(m.url).trim(),
+              media_type: m.media_type === 'video' ? 'video' as const : 'image' as const,
+              ...(m.label ? { label: String(m.label).trim().slice(0, 80) } : {}),
+            }))
+        : [];
 
       const { brief: rawBrief, llmTokens, estUsd, aiPowered } = await generateAiBriefAndOptionalPhoto({
         adminClient,
@@ -1956,6 +2251,8 @@ Deno.serve(async (req) => {
         format,
         brandKit,
         extraNotes,
+        explicitCta: requestedExplicitCta,
+        creativeFinish: requestedCreativeFinish,
         generateAiBackground: shouldGenerateAiPhoto,
         visualStyle: requestedVisualStyle,
         metaSignals,
@@ -1963,23 +2260,39 @@ Deno.serve(async (req) => {
         talentRegion: requestedTalentRegion,
       });
 
-      const { brief: cleanBrief, qa } = sanitizeAndScoreCreativeBrief(
-        {
+      const coherentRaw = enforceBriefCoherenceOnReel({
+        brief: {
           ...rawBrief,
           duration_seconds: requestedDuration,
           talent_region: requestedTalentRegion,
           ...(requestedLogoPosition ? { logo_position: requestedLogoPosition } : {}),
           logo_scale: requestedLogoScale,
           reel_style: requestedReelStyle as any,
+          creative_finish: requestedCreativeFinish,
           voice_engine: requestedVoiceEngine,
           ...(requestedVoiceId ? { voice_id: requestedVoiceId } : {}),
           voice_speed: requestedVoiceSpeed,
+          voice_style: requestedVoiceStyle,
           music_mood: requestedMusicMood as any,
+          music_mix_volume: requestedMusicMixVolume,
+          ...(body.cta_sfx && typeof body.cta_sfx === 'object' ? { cta_sfx: body.cta_sfx } : {}),
+          ...(sceneMediaOverrides.length > 0 ? { scene_media_overrides: sceneMediaOverrides } : {}),
         },
+        topic,
+        objective,
+        extraNotes,
+        explicitCta: requestedExplicitCta,
+        creativeFinish: requestedCreativeFinish,
+        brandKit,
+        durationSeconds: requestedDuration,
+      });
+
+      const { brief: cleanBrief, qa } = sanitizeAndScoreCreativeBrief(
+        coherentRaw,
         brandKit,
         format,
       );
-      const brief = extraNotes ? { ...cleanBrief, creative_direction: extraNotes.slice(0, 280) } : cleanBrief;
+      const brief = extraNotes ? { ...cleanBrief, creative_direction: extraNotes } : cleanBrief;
 
       // ── Fase 4.3: Automatic Universal Live Real Photography via Pixabay API (ANY industry, coherent with text!) ──
       if (
@@ -2002,6 +2315,22 @@ Deno.serve(async (req) => {
             if (m?.[1]) recentIds.add(m[1]);
           }
 
+          const flyerHay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${topic} ${extraNotes || ''}`
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          const flyerIndustry = /\b(iglesia|iclesia|church|pastor|ministerio|culto|congregacion|voluntari)\b/.test(flyerHay)
+            ? 'church'
+            : /\b(restaurante|cafe|cafeteria|cocina|chef|barista)\b/.test(flyerHay)
+              ? 'restaurant'
+              : /\b(veterinaria|mascota|perro|gato)\b/.test(flyerHay)
+                ? 'veterinary'
+                : 'business';
+          const flyerSearchOpts = {
+            industry: flyerIndustry,
+            avoidTerms: Array.isArray(brief.avoid_terms) ? brief.avoid_terms : extractAvoidTermsFromBrief(extraNotes),
+          };
+
           if (format === 'carousel_4_5' && Array.isArray(brief.slides) && brief.slides.length > 0) {
             const usedSlideIds = new Set<string>(recentIds);
             for (const sl of brief.slides) {
@@ -2011,7 +2340,7 @@ Deno.serve(async (req) => {
                 brandKit.tagline || '',
                 sl.photo_search_query || brief.photo_search_query || null,
               );
-              const hits = await searchPixabayPhotosLive(sq, 10);
+              const hits = await searchPixabayPhotosLive(sq, 10, flyerSearchOpts);
               const picked = hits.find((h) => !usedSlideIds.has(h.id)) || hits[0];
               if (picked) {
                 usedSlideIds.add(picked.id);
@@ -2035,7 +2364,7 @@ Deno.serve(async (req) => {
               brandKit.tagline || '',
               brief.photo_search_query || null,
             );
-            const hits = await searchPixabayPhotosLive(fq, 12);
+            const hits = await searchPixabayPhotosLive(fq, 12, flyerSearchOpts);
             const picked = hits.find((h) => !recentIds.has(h.id)) || hits[0];
             if (picked) {
               const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, picked.large_url, picked.id);
@@ -2125,6 +2454,7 @@ Deno.serve(async (req) => {
                 explicitVoiceId: requestedVoiceId || undefined,
                 explicitMusicMood: requestedMusicMood,
                 explicitVoiceSpeed: requestedVoiceSpeed,
+                explicitVoiceStyle: requestedVoiceStyle,
                 topic,
                 brandName: brandKit.name || 'Arias CRM',
                 tagline: brandKit.tagline || '',
@@ -2146,12 +2476,18 @@ Deno.serve(async (req) => {
                 job_id: insertedJob.id,
                 company_id: targetCompanyId,
                 topic,
+                objective,
                 extra_notes: extraNotes || '',
                 custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : brief.background_image_url || null,
+                scene_media_overrides: sceneMediaOverrides,
+                avoid_terms: brief.avoid_terms || extractAvoidTermsFromBrief(extraNotes),
                 video_tags: brief.video_tags || inferDefaultVideoTags(topic, brandKit.name, brandKit.tagline),
                 meta_signals: metaSignals || '',
                 music_mood: voiceSynth.musicMood,
+                music_mix_volume: requestedMusicMixVolume,
                 reel_style: reelStyle,
+                creative_finish: requestedCreativeFinish,
+                voice_style: voiceSynth.voiceStyle,
                 duration_seconds: requestedDuration,
                 talent_region: requestedTalentRegion,
                 logo_position: requestedLogoPosition || null,
@@ -2160,6 +2496,10 @@ Deno.serve(async (req) => {
                 pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
                 native_edge_voice: voiceSynth.nativeEdgeVoice,
                 native_edge_rate: voiceSynth.edgeRate,
+                native_edge_pitch: voiceSynth.edgePitch,
+                scene_directives: Array.isArray(brief?.reel_script?.scenes) ? brief.reel_script.scenes : [],
+                motion_cues: Array.isArray(brief?.motion_cues) ? brief.motion_cues : [],
+                cta_sfx: brief?.cta_sfx || null,
                 brand_kit: brandKit,
                 brief,
                 callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
@@ -2309,7 +2649,7 @@ Deno.serve(async (req) => {
       if (!trimmed) return undefined;
       return truncateWholeWords(stripSensitivePii(trimmed).clean, maxLen);
     };
-    const nextCta = sanitizeField(body.cta, 40);
+    const nextCta = sanitizeField(body.cta, 46);
     const nextHeadline = sanitizeField(body.headline, 54);
     const nextSubheadline = sanitizeField(body.subheadline, 120);
     const nextBullets = Array.isArray(body.bullets)
@@ -2319,22 +2659,116 @@ Deno.serve(async (req) => {
           .slice(0, 3)
       : undefined;
 
-    // If user edited the CTA, also sync the closing scene narration so spoken voice & button match 100%!
+    // Rule #5 Strict CTA Field Fidelity:
+    // Updating `body.cta` updates ONLY the closing button text — NEVER forcibly rewrites the spoken closing narration!
+    // Spoken narration only changes when the user explicitly submits `scene_overrides` editing that scene's narration.
+    const validEntrances: SceneVisualEntrance[] = ['fade', 'slide', 'highlight'];
+    const validSfxIds: CommercialSfxId[] = ['none', 'click', 'notification', 'transition', 'confirm'];
+    const nextCreativeFinish = body.creative_finish
+      ? resolveCreativeFinish(body.creative_finish, prevBrief.reel_style)
+      : resolveCreativeFinish(prevBrief.creative_finish, prevBrief.reel_style);
+    const nextReelStyle =
+      typeof body.reel_style === 'string' &&
+      ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
+        ? body.reel_style
+        : body.creative_finish
+          ? CREATIVE_FINISH_CONFIG[nextCreativeFinish].reelStyle
+          : prevBrief.reel_style || 'executive_focus_reel';
+    const nextVoiceStyle = body.voice_style
+      ? resolveVoiceDeliveryStyle(body.voice_style)
+      : resolveVoiceDeliveryStyle(prevBrief.voice_style);
+    const rawRerenderMixVol = Number(body.music_mix_volume);
+    const nextMusicMixVolume =
+      Number.isFinite(rawRerenderMixVol) && rawRerenderMixVol >= 0.05 && rawRerenderMixVol <= 0.5
+        ? Number(rawRerenderMixVol.toFixed(2))
+        : typeof prevBrief.music_mix_volume === 'number'
+          ? prevBrief.music_mix_volume
+          : 0.16;
+
+    const sanitizeSfxDirective = (raw: any, markUserEdited = true): SceneSfxDirective | undefined => {
+      if (!raw || typeof raw !== 'object') return undefined;
+      const rawId = String(raw.sfx_id || '').trim().toLowerCase() as CommercialSfxId;
+      if (!validSfxIds.includes(rawId)) return undefined;
+      const offsetMs = Number(raw.offset_ms);
+      const vol = Number(raw.volume);
+      return {
+        sfx_id: rawId,
+        trigger_word: typeof raw.trigger_word === 'string' && raw.trigger_word.trim() ? raw.trigger_word.trim().slice(0, 32) : null,
+        offset_ms: Number.isFinite(offsetMs) ? Math.max(-600, Math.min(1200, Math.round(offsetMs))) : 0,
+        volume: Number.isFinite(vol) ? Math.max(0.05, Math.min(1.0, Number(vol.toFixed(2)))) : 0.72,
+        enabled: raw.enabled !== false && rawId !== 'none',
+        ...(markUserEdited ? { user_edited: true } : {}),
+      } as SceneSfxDirective & { user_edited?: boolean };
+    };
+
+    const nextCtaSfx = body.cta_sfx
+      ? sanitizeSfxDirective(body.cta_sfx, true)
+      : prevBrief.cta_sfx || undefined;
+
     let nextReelScript = prevBrief.reel_script;
-    if (nextCta && nextReelScript && Array.isArray(nextReelScript.scenes) && nextReelScript.scenes.length > 0) {
-      const oldCta = String(prevBrief.cta || brandKit.default_cta || 'Solicite su demostración').trim();
-      const brandLabel = String(brandKit.name || 'Arias CRM').trim();
-      const updatedScenes = nextReelScript.scenes.map((sc: any, idx: number) => {
-        if (idx !== nextReelScript.scenes.length - 1) return sc;
-        const rawNarr = String(sc?.narration || '');
-        if (oldCta && rawNarr.toLowerCase().includes(oldCta.toLowerCase())) {
-          const escaped = oldCta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          return { ...sc, narration: rawNarr.replace(new RegExp(escaped, 'i'), nextCta) };
-        }
-        return { ...sc, narration: `${nextCta} hoy mismo con ${brandLabel}.` };
+    let nextMotionCues = Array.isArray(prevBrief.motion_cues) ? prevBrief.motion_cues : [];
+    const rawSceneOverrides = Array.isArray(body.scene_overrides) ? body.scene_overrides : [];
+
+    if (nextReelScript && Array.isArray(nextReelScript.scenes) && nextReelScript.scenes.length > 0) {
+      const ovByIndex = new Map<number, any>();
+      for (const ov of rawSceneOverrides) {
+        const idxNum = Number(ov?.index);
+        if (Number.isFinite(idxNum) && idxNum >= 1) ovByIndex.set(idxNum, ov);
+      }
+      const patchedScenes = nextReelScript.scenes.map((sc: any, arrIdx: number) => {
+        const scIdx = Number(sc?.index) || arrIdx + 1;
+        const ov = ovByIndex.get(scIdx);
+        if (!ov) return sc;
+        const nextNarr = typeof ov.narration === 'string' ? sanitizeField(ov.narration, 220) : undefined;
+        const nextCue = typeof ov.visual_cue === 'string' ? sanitizeField(ov.visual_cue, 120) : undefined;
+        const nextEntrance =
+          typeof ov.visual_entrance === 'string' && validEntrances.includes(ov.visual_entrance as SceneVisualEntrance)
+            ? (ov.visual_entrance as SceneVisualEntrance)
+            : sc.visual_entrance;
+        const nextSfx = ov.sfx ? sanitizeSfxDirective(ov.sfx, true) : sc.sfx;
+        const nextSceneCues = Array.isArray(ov.motion_cues) ? ov.motion_cues.slice(0, 4) : sc.motion_cues;
+        return {
+          ...sc,
+          index: scIdx,
+          ...(nextNarr ? { narration: nextNarr } : {}),
+          ...(nextCue ? { visual_cue: nextCue } : {}),
+          ...(nextEntrance ? { visual_entrance: nextEntrance } : {}),
+          ...(nextSfx ? { sfx: nextSfx } : {}),
+          ...(nextSceneCues ? { motion_cues: nextSceneCues } : {}),
+        };
       });
-      nextReelScript = { ...nextReelScript, scenes: updatedScenes };
+
+      const rebuiltDirectives = buildAutomaticSceneDirectives({
+        scenes: patchedScenes,
+        creativeFinish: nextCreativeFinish,
+        brandName: brandKit.name,
+        ctaSfx: nextCtaSfx,
+      });
+      // Re-attach user_edited flag on explicitly overridden scenes so build_audio logs source: 'user_override'
+      const finalScenes = rebuiltDirectives.scenes.map((sc: any) => {
+        const ov = ovByIndex.get(sc.index);
+        if (ov?.sfx && sc.sfx) {
+          return { ...sc, sfx: { ...sc.sfx, user_edited: true } };
+        }
+        return sc;
+      });
+      nextReelScript = { ...nextReelScript, scenes: finalScenes };
+      nextMotionCues = rebuiltDirectives.motionCues;
     }
+
+    const nextSceneMediaOverrides = Array.isArray(body.scene_media_overrides)
+      ? body.scene_media_overrides
+          .filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+          .slice(0, 14)
+          .map((m: any) => ({
+            slot: m.slot ?? 'opening',
+            url: String(m.url).trim(),
+            media_type: m.media_type === 'video' ? ('video' as const) : ('image' as const),
+            ...(m.label ? { label: String(m.label).trim().slice(0, 80) } : {}),
+          }))
+      : Array.isArray(prevBrief.scene_media_overrides)
+        ? prevBrief.scene_media_overrides
+        : [];
 
     const legacyBg = String(prevBrief.background_image_url || '');
     const safePrevBg = legacyBg && !legacyBg.includes('/creative-agent/portraits/') ? legacyBg : null;
@@ -2342,8 +2776,15 @@ Deno.serve(async (req) => {
       ...prevBrief,
       logo_position: logoPos,
       logo_scale: logoScale,
+      creative_finish: nextCreativeFinish,
+      reel_style: nextReelStyle,
+      voice_style: nextVoiceStyle,
+      music_mix_volume: nextMusicMixVolume,
       background_image_url: safePrevBg,
       ai_photo_provider: null,
+      scene_media_overrides: nextSceneMediaOverrides,
+      motion_cues: nextMotionCues,
+      ...(nextCtaSfx ? { cta_sfx: nextCtaSfx } : {}),
       ...(nextCta ? { cta: nextCta } : {}),
       ...(nextHeadline ? { headline: nextHeadline } : {}),
       ...(nextSubheadline ? { subheadline: nextSubheadline } : {}),
@@ -2388,6 +2829,8 @@ Deno.serve(async (req) => {
             voiceLocale: brandKit.voice_locale || updatedBrief?.reel_script?.voice_locale,
             explicitVoiceId: updatedBrief.voice_id || undefined,
             explicitMusicMood: updatedBrief.music_mood || 'auto',
+            explicitVoiceSpeed: typeof updatedBrief.voice_speed === 'number' ? updatedBrief.voice_speed : 0.98,
+            explicitVoiceStyle: nextVoiceStyle,
             topic: jobRow.title || '',
             brandName: brandKit.name || 'Arias CRM',
             tagline: brandKit.tagline || '',
@@ -2410,9 +2853,14 @@ Deno.serve(async (req) => {
             topic: jobRow.title || '',
             extra_notes: String(updatedBrief.creative_direction || ''),
             custom_photo_url: safePrevBg,
+            scene_media_overrides: Array.isArray(updatedBrief.scene_media_overrides) ? updatedBrief.scene_media_overrides : [],
+            avoid_terms: Array.isArray(updatedBrief.avoid_terms) ? updatedBrief.avoid_terms : [],
             video_tags: updatedBrief.video_tags || inferDefaultVideoTags(jobRow.title || '', brandKit.name, brandKit.tagline),
             music_mood: voiceSynth.musicMood,
+            music_mix_volume: nextMusicMixVolume,
             reel_style: updatedBrief.reel_style || 'executive_focus_reel',
+            creative_finish: nextCreativeFinish,
+            voice_style: voiceSynth.voiceStyle,
             duration_seconds: updatedBrief.duration_seconds || 15,
             talent_region: updatedBrief.talent_region || 'latam',
             logo_position: logoPos,
@@ -2420,6 +2868,11 @@ Deno.serve(async (req) => {
             continuous_voice: voiceSynth.continuousVoice,
             pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
             native_edge_voice: voiceSynth.nativeEdgeVoice,
+            native_edge_rate: voiceSynth.edgeRate,
+            native_edge_pitch: voiceSynth.edgePitch,
+            scene_directives: Array.isArray(updatedBrief?.reel_script?.scenes) ? updatedBrief.reel_script.scenes : [],
+            motion_cues: Array.isArray(updatedBrief?.motion_cues) ? updatedBrief.motion_cues : [],
+            cta_sfx: updatedBrief?.cta_sfx || null,
             brand_kit: brandKit,
             brief: updatedBrief,
             callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
@@ -2723,7 +3176,7 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
-  // ── ACTION: send_to_planning (STRICTLY scheduled, NEVER Publish Now!) ──────────────────
+  // ── ACTION: send_to_planning (Draft or Scheduled under exact Brand — NEVER Publish Now!) ──
   if (action === 'send_to_planning') {
     const allowed = Array.isArray(company.allowed_permissions) ? company.allowed_permissions : [];
     if (!isSuperAdmin && !allowed.includes('social_planning')) {
@@ -2731,9 +3184,17 @@ Deno.serve(async (req) => {
     }
 
     const jobId = String(body.job_id || '').trim();
-    const scheduledFor = String(body.scheduled_for || '').trim();
-    if (!jobId || !scheduledFor) {
-      return json({ ok: false, error: 'Selecciona fecha y hora de programación (nunca publicación inmediata sin revisar).' }, 400);
+    if (!jobId) {
+      return json({ ok: false, error: 'Falta el identificador de la pieza creativa (job_id).' }, 400);
+    }
+
+    const modeRes = resolvePlanningPostMode({
+      mode: body.mode,
+      status: body.status,
+      scheduledFor: body.scheduled_for,
+    });
+    if (!modeRes.ok) {
+      return json({ ok: false, error: modeRes.error }, 400);
     }
 
     const { data: job, error: jobErr } = await adminClient
@@ -2747,16 +3208,42 @@ Deno.serve(async (req) => {
 
     const mediaUrl = (Array.isArray(job.output_urls) && job.output_urls[0]) || job.thumbnail_url || null;
     if (!mediaUrl) {
-      return json({ ok: false, error: 'Primero renderiza o adjunta el archivo visual antes de programar en Planning.' }, 400);
+      return json({ ok: false, error: 'Primero renderiza o adjunta el archivo visual antes de enviar a Planning.' }, 400);
     }
 
-    const caption = String(body.caption || job.brief_payload?.social_caption || job.title || '').trim();
-    const platforms = Array.isArray(body.platforms) && body.platforms.length > 0 ? body.platforms : ['facebook', 'instagram'];
-    const targetAccounts = Array.isArray(body.target_accounts) ? body.target_accounts : [];
-    const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl);
+    // Resolve exact Brand name from job's Brand Kit (never leaking another brand's accounts!)
+    let jobBrandName = String(body.brand_name || job.brief_payload?.brand_name || '').trim();
+    if (job.brand_kit_id) {
+      const { data: kitRow } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('id, name')
+        .eq('id', job.brand_kit_id)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      if (kitRow?.name) jobBrandName = String(kitRow.name).trim();
+    }
+    if (!jobBrandName) jobBrandName = String(company.name || '').trim();
 
-    const captionsObj: Record<string, string> = {};
-    for (const plat of platforms) captionsObj[String(plat)] = caption;
+    const { data: companySocialAccounts } = await adminClient
+      .from('social_accounts')
+      .select('id, platform, account_id, account_name, display_name, avatar_url, is_default, is_active')
+      .eq('company_id', targetCompanyId)
+      .neq('platform', 'meta_ads')
+      .eq('is_active', true)
+      .limit(50);
+
+    const resolvedBrand = resolvePlanningBrandTargets({
+      brandName: jobBrandName,
+      activeAccounts: Array.isArray(companySocialAccounts) ? companySocialAccounts : [],
+      explicitTargets: Array.isArray(body.target_accounts) ? body.target_accounts : null,
+      requestedPlatforms: Array.isArray(body.platforms) ? body.platforms : ['facebook', 'instagram'],
+    });
+
+    const caption = String(body.caption || job.brief_payload?.social_caption || job.title || '').trim();
+    const isVideo = job.format === 'reel_9_16' || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl);
+
+    const captionsObj: Record<string, string> = { default: caption };
+    for (const plat of resolvedBrand.platforms) captionsObj[String(plat)] = caption;
 
     const { data: post, error: postErr } = await adminClient
       .from('social_posts')
@@ -2767,20 +3254,20 @@ Deno.serve(async (req) => {
         thumbnail_url: job.thumbnail_url || (!isVideo ? mediaUrl : null),
         content_type: isVideo ? 'reel' : 'image',
         captions: captionsObj,
-        platforms,
-        target_account_ids: targetAccounts,
-        editorial_line: 'General',
+        platforms: resolvedBrand.platforms,
+        target_account_ids: resolvedBrand.targetAccounts,
+        editorial_line: resolvedBrand.editorialLine,
         episode_label: `CREATIVE ${job.format === 'reel_9_16' ? 'REEL' : job.format === 'carousel_4_5' ? 'CARRUSEL' : 'FLYER'}`,
         topic: String(job.title || '').slice(0, 60),
         source: 'crm',
-        status: 'scheduled',
-        scheduled_at: scheduledFor,
+        status: modeRes.status,
+        scheduled_at: modeRes.scheduledAt,
       })
-      .select('id, scheduled_at, status')
+      .select('id, scheduled_at, status, content_url, thumbnail_url, content_type, platforms, target_account_ids, editorial_line')
       .single();
 
     if (postErr || !post) {
-      return json({ ok: false, error: postErr?.message || 'No se pudo programar en Social Planning' }, 400);
+      return json({ ok: false, error: postErr?.message || 'No se pudo enviar a Social Planning' }, 400);
     }
 
     await adminClient
@@ -2792,7 +3279,13 @@ Deno.serve(async (req) => {
       })
       .eq('id', job.id);
 
-    return json({ ok: true, planning_post: post });
+    return json({
+      ok: true,
+      planning_post: post,
+      matched_brand: resolvedBrand.brandName,
+      matched_by: resolvedBrand.matchedBy,
+      matched_accounts_count: resolvedBrand.targetAccounts.length,
+    });
   }
 
   // ── ACTION: toggle_member_access (1-click Patricia / Grecia RBAC honoring PROTECTION_PROTOCOL.md) ──
