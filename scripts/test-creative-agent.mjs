@@ -1488,3 +1488,52 @@ test('32. Entrega 1 · Brief coherence (Iclesia EQUIPO CTA, zero "30 días grati
   const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
   assert.equal(compSrc.includes("'30 DÍAS GRATIS'"), false, 'creativeCompositor.ts must NOT hardcode 30 DÍAS GRATIS fallback');
 });
+
+test('33. Entrega 2 · Professional Studio Form (2-col laptop / 1-col mobile, full-width 6-line brief, wide MediaPickerModal, summary strip & structured storyboard)', async () => {
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/MediaPickerModal.tsx'), 'utf8');
+  const svcSrc = fs.readFileSync(path.resolve('src/services/creativeAgentService.ts'), 'utf8');
+
+  // 1. Responsive 2-column laptop / 1-column mobile Studio layout
+  assert.equal(uiSrc.includes('studio-two-col-layout'), true);
+  assert.equal(uiSrc.includes('grid-cols-1 lg:grid-cols-12'), true);
+  assert.equal(uiSrc.includes('lg:sticky lg:top-4'), true, 'Vertical preview must remain sticky on laptop');
+
+  // 2. Full-width Brief with >= 6 visible lines for Dirección creativa, expand toggle & line breaks preserved
+  assert.equal(uiSrc.includes('studio-objective-input'), true);
+  assert.equal(uiSrc.includes('creative-direction-textarea'), true);
+  assert.equal(uiSrc.includes('rows={creativeDirExpanded ? 11 : 6}'), true, 'Dirección creativa must show 6 lines by default and expand');
+  assert.equal(uiSrc.includes('whitespace-pre-wrap resize-y'), true, 'Dirección creativa must preserve line breaks and allow resize');
+  assert.equal(uiSrc.includes('btn-toggle-creative-direction'), true);
+
+  // 3. Cramped horizontal thumbnail strip replaced with wide "Elegir foto o clip" modal
+  assert.equal(uiSrc.includes('data-testid="real-photo-strip"'), false, 'Cramped thumbnail strip must be replaced by modal');
+  assert.equal(uiSrc.includes('btn-open-media-picker'), true);
+  assert.equal(uiSrc.includes('Elegir foto o clip'), true);
+  assert.equal(uiSrc.includes('selected-media-summary-card'), true);
+  assert.equal(uiSrc.includes('Se usará en:'), true);
+
+  // 4. MediaPickerModal capabilities: search, catalog, uploads, enlarge photo, play clip, slot assignment, Cancel preserves draft
+  assert.equal(modalSrc.includes('media-picker-modal'), true);
+  assert.equal(modalSrc.includes('media-picker-search-input'), true);
+  assert.equal(modalSrc.includes('media-tab-catalog'), true);
+  assert.equal(modalSrc.includes('media-tab-uploads'), true);
+  assert.equal(modalSrc.includes('media-picker-lightbox'), true, 'Modal must allow enlarging photos');
+  assert.equal(modalSrc.includes('media-picker-video-player'), true, 'Modal must allow playing HD video clips');
+  assert.equal(modalSrc.includes('media-picker-cancel'), true);
+  assert.equal(modalSrc.includes('media-picker-confirm'), true);
+  assert.equal(modalSrc.includes('<select'), false, 'MediaPickerModal must NEVER use native <select>');
+
+  // 5. Summary strip near "Generar reel" & structured storyboard (Apertura / Escenas / Cierre)
+  assert.equal(uiSrc.includes('generate-summary-bar'), true);
+  assert.equal(uiSrc.includes('Generar reel'), true);
+  assert.equal(uiSrc.includes('reel-storyboard-preview'), true);
+  assert.equal(uiSrc.includes('Apertura / Gancho'), true);
+  assert.equal(uiSrc.includes('Cierre / Llamado a la acción'), true);
+  assert.equal(uiSrc.includes('Se verá:'), true);
+  assert.equal(uiSrc.includes('Se dirá:'), true);
+
+  // 6. Service wires searchRealMedia & scene_media_overrides
+  assert.equal(svcSrc.includes('search_real_media'), true);
+  assert.equal(svcSrc.includes('scene_media_overrides'), true);
+});
