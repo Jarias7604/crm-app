@@ -7,9 +7,10 @@ const WORKSPACE = process.cwd();
 const SHOTS_V44_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/ffdaa383-adef-4878-abdf-12e9e3e536cf/scratch/shots_v44';
 const SHOTS_V5_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v5';
 const SHOTS_V52_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v52';
+const SHOTS_V53_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v53';
 const SCRATCH_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_CRM_Creative_Agent_SaaS_Arias_CRM.pdf');
-const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v52.html');
+const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v53.html');
 
 function resolveChromePath() {
   const candidates = [
@@ -34,11 +35,12 @@ const sV5Studio = loadShot(SHOTS_V5_DIR, 'shot_v5_01_studio_brief_preview.png');
 const sV5Modal = loadShot(SHOTS_V5_DIR, 'shot_v5_02_gallery_modal.png');
 const sV52Audio = loadShot(SHOTS_V52_DIR, 'shot_v52_02_voice_styles_opening_audio.png');
 const sV52SceneEditor = loadShot(SHOTS_V52_DIR, 'shot_v52_03_per_scene_sfx_editor.png');
+const sV53FocusEditor = loadShot(SHOTS_V53_DIR, 'shot_v53_focus_border_scene_editor.png');
 const s4 = loadShot(SHOTS_V44_DIR, 'shot_04_piloto_automatico.png');
 const s5 = loadShot(SHOTS_V44_DIR, 'shot_05_consumo_accesos_rbac.png');
 const s6 = loadShot(SHOTS_V44_DIR, 'shot_06_super_admin_saas_console.png');
 
-const TOTAL_PAGES = 10;
+const TOTAL_PAGES = 11;
 const DOC_CODE = 'SOP-COM-2026-20 | Uso interno';
 
 const hdr = () => `
@@ -49,7 +51,7 @@ const hdr = () => `
 
 const ftr = (page) => `
   <div class="footer-rule">
-    <span>Arias CRM SaaS / Versión 5.2 · CRM Creative Agent (Acabados Comerciales · Voz/Movimiento/SFX Sincronizados · Editor por Escena · CTA Exacto)</span>
+    <span>Arias CRM SaaS / Versión 5.3 · CRM Creative Agent (Realce Secuencial con Borde Animado · Captura Real Copia Única + Zoom · Editor por Escena)</span>
     <span>${String(page).padStart(2, '0')} / ${String(TOTAL_PAGES).padStart(2, '0')}</span>
   </div>`;
 
@@ -57,7 +59,7 @@ const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<title>SOP Operativo — CRM Creative Agent SaaS v5.2 (Arias CRM)</title>
+<title>SOP Operativo — CRM Creative Agent SaaS v5.3 (Arias CRM)</title>
 <style>
   @page { size: letter; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -202,17 +204,17 @@ const html = `<!DOCTYPE html>
   <div>
     ${hdr()}
     <div class="kicker">Procedimiento Operativo Estándar · Módulo SaaS Independiente</div>
-    <div class="cover-title">CRM Creative Agent v5.2<br/>Acabados Comerciales, Sincronización Voz-SFX y Control por Escena</div>
+    <div class="cover-title">CRM Creative Agent v5.3<br/>Realce Secuencial con Borde Animado, Captura Real y Control por Escena</div>
     <div class="cover-sub">
-      Manual institucional de operación para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350) con acabados universales
-      (Limpio, Dinámico comercial y Sobrio), sincronización palabra-a-movimiento-y-SFX, estilos de locución, editor por escena a 0 créditos y fidelidad estricta de CTA.
+      Manual institucional de operación para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350) con realce secuencial con borde animado
+      reutilizable sobre capturas reales (copia única con zoom/paneo legible en celular) y paneles ilustrados, acabados comerciales, sincronización voz-SFX y fidelidad estricta de CTA.
     </div>
 
     <table class="kv-table">
       <tr><td class="kv-key">Código documental</td><td class="kv-val">SOP-COM-2026-20</td></tr>
-      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.2 (Acabados Limpio / Dinámico comercial / Sobrio para cualquier marca conservando paleta, logo oficial y colores semánticos de mapa de lotes SIPLE · Sincronización palabra-a-movimiento y biblioteca SFX comercial con sidechain ducking · Estilos de locución Conversacional / Comercial / Sobria + escucha de apertura del propio guion a 0 cr. · Modo Automático + editor por escena para clip, texto, entrada y SFX a 0 cr. · Fidelidad estricta del campo CTA en Reels y Flyers sin truncar ni forzar la narración) · 10 dic 2026</td></tr>
+      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.3 (Realce secuencial reutilizable con borde animado en color del Brand Kit sobre capturas reales y paneles ilustrados · Escenario de captura real en copia única con zoom/paneo automático y ajuste exacto al borde de tarjetas/botones · Controles Automático / Manual / Apagado integrados en el editor por escena a 0 cr. · Acabados Limpio / Dinámico comercial / Sobrio, estilos vocales, SFX con ducking y fidelidad de CTA) · 10 dic 2026</td></tr>
       <tr><td class="kv-key">Propietario del proceso</td><td class="kv-val">Jimmy Arias · Super Admin (Arias Group)</td></tr>
-      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.6.0 / Studio v5.2 (us-central1 · Full HD 1080×1920 · SFX Comercial + Cues Sincronizados a Voz)</td></tr>
+      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.7.2 / Studio v5.3 (us-central1 · Full HD 1080×1920 · Borde Animado Secuencial + Snap UI al Píxel)</td></tr>
       <tr><td class="kv-key">Ruta en Arias CRM</td><td class="kv-val">Sidebar independiente → Creative Agent (/creative-agent)</td></tr>
       <tr><td class="kv-key">Alcance de seguridad</td><td class="kv-val">Apagado por defecto para todas las empresas y colaboradores (solo Super Admin)</td></tr>
       <tr><td class="kv-key">Compatibilidad modular</td><td class="kv-val">Opera 100% independiente (sin Planning), con Planning, con Meta Ads ($0 extra) o Suite Completa</td></tr>
@@ -220,7 +222,7 @@ const html = `<!DOCTYPE html>
 
     <h3 class="sub-h">Propósito y Alcance Operativo</h3>
     <p class="body-p">
-      El módulo <strong>CRM Creative Agent v5.2</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> con acabado comercial adaptable a cualquier empresa del SaaS (<strong>SIPLE</strong>, <strong>Iclesia</strong>, <strong>ARIAS ERP</strong> y clientes externos): cada marca conserva su logo oficial, su paleta, sus recursos y su texto exacto de CTA, con sincronización automática de voz, movimiento y efectos sonoros comerciales y ajuste manual por escena a <strong>0 créditos</strong>.
+      El módulo <strong>CRM Creative Agent v5.3</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> adaptables a cualquier marca del SaaS (<strong>SIPLE</strong>, <strong>Iclesia</strong>, <strong>ARIAS ERP</strong> y clientes externos): cada empresa conserva su logo oficial, su paleta, sus recursos, su CTA exacto y puede aplicar <strong>realce secuencial con borde animado y acercamiento móvil</strong> tanto sobre capturas reales subidas como sobre paneles ilustrados en modo <strong>Automático</strong> o <strong>Manual (0 créditos)</strong>.
     </p>
 
     <table class="inst">
@@ -262,10 +264,10 @@ const html = `<!DOCTYPE html>
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.2</div>
-    <h1 class="sec-h1">Flujo de Seguridad, Acabados Comerciales y Sincronización Voz-SFX</h1>
+    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.3</div>
+    <h1 class="sec-h1">Flujo de Seguridad, Acabados y Realce Secuencial con Borde Animado</h1>
     <p class="lead-p">
-      Cada pieza recorre una cadena determinista multimarca: validación RBAC/cuota, selección de acabado (<strong>Limpio</strong>, <strong>Dinámico comercial</strong> o <strong>Sobrio</strong>), fidelidad del campo CTA, sincronización palabra-a-movimiento-y-SFX, render nativo <code>1080 × 1920</code> / <code>1080 × 1350</code> y auditoría final <code>ffprobe</code> + <code>sfx_audit</code>.
+      Cada pieza recorre una cadena determinista multimarca: validación RBAC/cuota, selección de acabado, detección visual + ajuste al píxel de zonas UI para el <strong>borde animado secuencial</strong>, sincronización voz-movimiento-SFX, render nativo <code>1080 × 1920</code> / <code>1080 × 1350</code> y auditoría final <code>ffprobe</code> + <code>sfx_audit</code>.
     </p>
 
     <div class="svg-wrap">
@@ -292,11 +294,11 @@ const html = `<!DOCTYPE html>
         <!-- Layer 3 / Core Engine -->
         <rect x="176" y="28" width="164" height="130" rx="8" fill="#ffffff" stroke="#142136" stroke-width="1.8" />
         <rect x="176" y="28" width="164" height="24" rx="7" fill="#991B2B" />
-        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.2</text>
+        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.3</text>
         <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">1. Acabado + CTA + Paleta Marca</text>
-        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">2. Slot Usuario / Auto Real Acción</text>
-        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">3. Voz Pro + Cues + SFX Ducking</text>
-        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">4. Remotion Full HD / Flyers 4:5</text>
+        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.1" font-weight="700" font-family="Segoe UI">2. Vision Grid + Snap UI al Píxel</text>
+        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">3. Borde Animado + Voz + SFX</text>
+        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.8" font-family="Segoe UI">4. Copia Única Zoom + 1080×1920</text>
         <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.8" font-weight="700" font-family="Segoe UI">5. Auditoría ffprobe + sfx_audit</text>
         <text x="258" y="148" text-anchor="middle" fill="#475569" font-size="7.3" font-family="Segoe UI">Reembolso auto si falla render</text>
 
@@ -339,7 +341,7 @@ const html = `<!DOCTYPE html>
       </svg>
     </div>
 
-    <h3 class="sub-h">Mejoras Comerciales Incorporadas hasta Versión 5.2</h3>
+    <h3 class="sub-h">Mejoras Comerciales Incorporadas hasta Versión 5.3</h3>
     <table class="inst tight">
       <thead>
         <tr>
@@ -362,13 +364,18 @@ const html = `<!DOCTYPE html>
         <tr>
           <td><strong>v5.2 · Acabados + SFX</strong></td>
           <td>Metraje apagado, elementos visuales sin sincronía con la voz, sin ajuste manual por escena ni control de estilo vocal.</td>
-          <td>3 acabados (<strong>Limpio</strong>, <strong>Dinámico comercial</strong>, <strong>Sobrio</strong>) en Reels y Flyers, calendario/tarjetas sincronizados a palabras clave (ej. <em>«cierre»</em>, <em>«ventas»</em> → <em>«administración»</em>), 4 SFX comerciales con sidechain ducking, 3 estilos vocales + escucha de apertura del propio guion (0 cr.), editor por escena y fidelidad exacta del campo CTA.</td>
+          <td>3 acabados (<strong>Limpio</strong>, <strong>Dinámico comercial</strong>, <strong>Sobrio</strong>) en Reels y Flyers, calendario/tarjetas sincronizados, 4 SFX comerciales con ducking, 3 estilos vocales y fidelidad del campo CTA.</td>
+        </tr>
+        <tr>
+          <td><strong>v5.3 · Borde Animado</strong></td>
+          <td>Capturas reales duplicadas en fondo y tableta, tarjetas ilegibles en celular y sin marco secuencial reutilizable.</td>
+          <td><strong>Realce secuencial con borde animado</strong> en color del Brand Kit sobre <strong>capturas reales (copia única con zoom/paneo móvil)</strong> y paneles ilustrados; detección Vision + cuadrícula + ajuste al píxel (<code>/snap-ui-zones</code>) en <em>Automático</em> y selector visual/coordenadas/zoom en <em>Manual</em> (0 cr.).</td>
         </tr>
       </tbody>
     </table>
 
     <div class="alert-sample">
-      <strong>Aislamiento Multimarca Verificado:</strong> Cada empresa conserva su logo, paleta, recursos, CTA y borrador en Planning: <strong>SIPLE</strong> (esmeralda/pizarra, mapa de lotes <em>Disponible</em> verde / <em>Reservado</em> ámbar / <em>Vendido</em> rojo, <em>«Escríbenos LOTES»</em>), <strong>Iclesia</strong> (cian/azul/violeta, <em>«Escríbanos EQUIPO para una demo»</em>) y <strong>ARIAS ERP</strong> (carmesí oficial, <em>«Solicite su demostración»</em>).
+      <strong>Aislamiento Multimarca Verificado:</strong> Cada empresa conserva su logo, paleta, recursos, CTA y borrador en Planning: <strong>SIPLE</strong> (carmesí <code>#BE0429</code>, mapa de lotes conservando <em>Disponible</em> verde / <em>Reservado</em> ámbar / <em>Vendido</em> rojo, <em>«Escríbenos LOTES»</em>), <strong>Iclesia</strong> (cian/azul/violeta, <em>«Escríbanos EQUIPO para una demo»</em>) y <strong>ARIAS ERP</strong> (carmesí <code>#BE0429</code> oficial, <em>«Solicite su demostración»</em>).
     </div>
   </div>
   ${ftr(2)}
@@ -620,7 +627,58 @@ const html = `<!DOCTYPE html>
   ${ftr(7)}
 </section>
 
-<!-- ════════════════════ PAGE 8: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
+<!-- ════════════════════ PAGE 8: PASO 2E — REALCE SECUENCIAL CON BORDE ANIMADO & CAPTURA REAL (v5.3) ════════════════════ -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v5.3</div>
+    <h1 class="sec-h1">Paso 2E — Realce Secuencial con Borde Animado y Captura Real (0 cr.)</h1>
+    <p class="lead-p">
+      Cualquier Reel puede resaltar zonas clave con un <strong>borde animado en el color del Brand Kit seleccionado</strong> sobre <strong>capturas reales subidas</strong> (mostrando <strong>una sola copia</strong> del tablero con acercamiento legible en celular) o sobre los <strong>paneles ilustrados</strong>, controlable desde el mismo editor por escena.
+    </p>
+
+    <div class="shot-frame">
+      <img src="${sV53FocusEditor}" alt="Editor por escena v5.3 con Realce con borde animado (Automático / Manual / Apagado), selector visual sobre captura real y Zoom/desplazamiento" />
+      <div class="callout-box" style="left:60.8%; top:0.6%; width:17.8%; height:40.4%;">
+        <span class="callout-tag" style="top:14px; right:calc(100% + 6px); left:auto;">1. Vista previa 1080×1920 · Captura única</span>
+      </div>
+      <div class="callout-box" style="left:80.5%; top:41.5%; width:12.6%; height:31.8%;">
+        <span class="callout-tag" style="top:34px; right:calc(100% + 6px); left:auto;">2. Auto / Manual / Apagado + zonas 1-2-3</span>
+      </div>
+      <div class="callout-box" style="left:80.5%; top:74.4%; width:12.6%; height:24.6%;">
+        <span class="callout-tag" style="top:18px; right:calc(100% + 6px); left:auto;">3. CTA exacto + Aplicar al MP4 (0 cr.)</span>
+      </div>
+    </div>
+    <div class="fig-cap">
+      <strong>Figura 6.</strong> Captura real 1440×900 del editor v5.3 mostrando el bloque <strong>Realce con borde animado</strong> dentro de <code>Ajuste por escena</code>: selector de modo (<code>Automático</code> · <code>Manual</code> · <code>Apagado</code>), vista previa clickeable de la captura real de <strong>SIPLE</strong> con los marcos <code>1</code>, <code>2</code> y <code>3</code> en carmesí <code>#BE0429</code>, palabra disparadora / desfase <code>ms</code>, coordenadas <code>X% / Y% / An% / Al%</code> y opción <strong>Zoom y desplazamiento</strong>.
+    </div>
+
+    <table class="inst tight">
+      <thead>
+        <tr>
+          <th style="width:20%">Modo / Caso</th>
+          <th style="width:40%">Comportamiento Técnico Verificado</th>
+          <th style="width:40%">Ejemplos por Rubro (100% Reutilizable)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Automático</strong></td>
+          <td>Detecta elementos visibles en la captura real (cuadrícula 5%/10% + Vision + <code>/snap-ui-zones</code> al píxel), dispara el borde y un clic suave exactamente al decir la palabra/frase (ej. <em>«por cobrar»</em>) y acerca cada tarjeta para lectura nítida en móvil.</td>
+          <td><strong>SIPLE:</strong> recorre <em>Cobrado</em> → <em>Por Cobrar</em> → <em>Vencido</em> en carmesí <code>#BE0429</code>.<br/><strong>ARIAS ERP:</strong> marca existencia o botón de facturación DTE.<br/><strong>Iclesia:</strong> resalta un turno confirmado en azul/cian.</td>
+        </tr>
+        <tr>
+          <td><strong>Manual (0 cr.)</strong></td>
+          <td>Permite hacer clic directo sobre la captura o elegir presets (<code>T1–T4</code>, <code>Centro</code>), ajustar <code>X%/Y%/An%/Al%</code>, definir <strong>palabra disparadora</strong> o tiempo manual en <strong>ms</strong>, y activar o desactivar <strong>Zoom y desplazamiento</strong> (escala <code>1.2×–3.8×</code>).</td>
+          <td>Preserva exactamente las coordenadas manuales sin sobreescribirlas; aplica los cambios al MP4 descargado mediante <code>Aplicar ajustes al MP4 (0 cr.)</code> y mantiene el borrador en Planning bajo la marca correcta.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(8)}
+</section>
+
+<!-- ════════════════════ PAGE 9: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -643,7 +701,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 6.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
+      <strong>Figura 7.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
     </div>
 
     <div class="step-hdr"><span class="num">03.</span> Reglas obligatorias de operación autónoma</div>
@@ -653,10 +711,10 @@ const html = `<!DOCTYPE html>
       <li><strong>Freno por cuota y QA:</strong> Si la empresa alcanza el <strong>90%</strong> de su cuota o un puntaje QA menor a <strong>80/100</strong>, la automatización se detiene y exige revisión humana.</li>
     </ul>
   </div>
-  ${ftr(8)}
+  ${ftr(9)}
 </section>
 
-<!-- ════════════════════ PAGE 9: PASO 4 — RBAC EQUIPO ════════════════════ -->
+<!-- ════════════════════ PAGE 10: PASO 4 — RBAC EQUIPO ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -679,7 +737,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 7.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
+      <strong>Figura 8.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
     </div>
 
     <table class="inst">
@@ -714,10 +772,10 @@ const html = `<!DOCTYPE html>
       </tbody>
     </table>
   </div>
-  ${ftr(9)}
+  ${ftr(10)}
 </section>
 
-<!-- ════════════════════ PAGE 10: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
+<!-- ════════════════════ PAGE 11: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -740,7 +798,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 8.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
+      <strong>Figura 9.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
     </div>
 
     <table class="inst tight">
@@ -762,10 +820,10 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v5.2):</strong> Todas las reglas de Fase 1 a v5.2 — <strong>exportación Full HD 1080×1920 y Flyers 1080×1350</strong>, <strong>3 acabados comerciales universales</strong>, <strong>sincronización palabra-a-movimiento y 4 SFX comerciales con sidechain ducking</strong>, <strong>colores semánticos de mapa de lotes SIPLE</strong>, <strong>estilos de locución + escucha de apertura del guion (0 cr.)</strong>, <strong>editor manual por escena (0 cr.)</strong>, <strong>fidelidad estricta del campo CTA</strong> y <strong>borradores en Planning por marca</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (40 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>388 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v5.3):</strong> Todas las reglas de Fase 1 a v5.3 — <strong>exportación Full HD 1080×1920 y Flyers 1080×1350</strong>, <strong>realce secuencial con borde animado en color del Brand Kit sobre capturas reales (copia única con zoom/paneo móvil) y paneles ilustrados</strong>, <strong>detección Vision + cuadrícula + snap al píxel (<code>/snap-ui-zones</code>)</strong>, <strong>controles Automático/Manual/Apagado en el editor por escena (0 cr.)</strong>, <strong>3 acabados comerciales</strong>, <strong>SFX con ducking</strong> y <strong>fidelidad de CTA</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (43 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>391 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
-  ${ftr(10)}
+  ${ftr(11)}
 </section>
 
 </body>

@@ -4026,9 +4026,9 @@ export default function CreativeAgent() {
                                         return (
                                           <div
                                             data-testid={`scene-focus-controls-${sc.index}`}
-                                            className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-2 space-y-1.5"
+                                            className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-2 space-y-1.5 overflow-x-hidden"
                                           >
-                                            <div className="flex flex-wrap items-center justify-between gap-1">
+                                            <div className="space-y-1">
                                               <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold text-[#032D60]">
                                                 <span
                                                   className="w-2 h-2 rounded-full shrink-0"
@@ -4036,7 +4036,7 @@ export default function CreativeAgent() {
                                                 />
                                                 Realce con borde animado
                                               </span>
-                                              <div className="flex items-center gap-0.5">
+                                              <div className="grid grid-cols-3 gap-0.5 w-full">
                                                 {(
                                                   [
                                                     { id: 'auto', label: 'Automático' },
@@ -4069,7 +4069,7 @@ export default function CreativeAgent() {
                                                           : focusList;
                                                       updateSceneFocus(m.id, m.id === 'off' ? [] : seedList);
                                                     }}
-                                                    className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold border cursor-pointer ${
+                                                    className={`px-1 py-0.5 rounded text-[8px] font-bold border text-center truncate cursor-pointer ${
                                                       focusMode === m.id
                                                         ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
                                                         : 'border-slate-200 bg-white text-slate-600'
@@ -4256,7 +4256,7 @@ export default function CreativeAgent() {
                                                       ))}
                                                     </div>
 
-                                                    <div className="grid grid-cols-4 gap-1">
+                                                    <div className="grid grid-cols-2 gap-1">
                                                       {(
                                                         [
                                                           { k: 'x', lbl: 'X%' },
@@ -4265,7 +4265,7 @@ export default function CreativeAgent() {
                                                           { k: 'h', lbl: 'Al%' },
                                                         ] as const
                                                       ).map((axis) => (
-                                                        <label key={axis.k} className="block">
+                                                        <label key={axis.k} className="block min-w-0">
                                                           <span className="block text-[8px] font-bold text-slate-400">{axis.lbl}</span>
                                                           <input
                                                             type="number"
@@ -4286,7 +4286,7 @@ export default function CreativeAgent() {
                                                               );
                                                               updateSceneFocus('manual', nextList);
                                                             }}
-                                                            className="w-full h-5 px-1 rounded border border-slate-200 text-[9px] text-center text-slate-800"
+                                                            className="w-full min-w-0 h-5 px-1 rounded border border-slate-200 text-[9px] text-center text-slate-800"
                                                           />
                                                         </label>
                                                       ))}
