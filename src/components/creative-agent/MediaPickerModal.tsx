@@ -354,13 +354,12 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
             </div>
             <button
               type="button"
-              disabled={liveSearchLoading}
               onClick={() => {
                 setActiveTab('search');
                 onRunLiveSearch();
               }}
               data-testid="media-picker-search-btn"
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[#032D60] hover:bg-[#0176D3] text-white text-xs font-bold cursor-pointer disabled:opacity-55 shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[#032D60] hover:bg-[#0176D3] text-white text-xs font-bold cursor-pointer shrink-0"
             >
               {liveSearchLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
               Buscar en vivo

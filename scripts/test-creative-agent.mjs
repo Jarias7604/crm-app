@@ -2418,6 +2418,8 @@ test('44. v5.4 Manual Gallery Search Isolation + Out-of-Order Race Guard ("almac
   const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/MediaPickerModal.tsx'), 'utf8');
   assert.equal(modalSrc.includes('No se encontraron resultados pertinentes para'), true, 'MediaPickerModal must explicitly inform user when no pertinent manual results exist');
   assert.equal(modalSrc.includes('Resultados manuales para'), true, 'MediaPickerModal must show which exact query the visible results belong to');
+  const searchBtnBlock = modalSrc.slice(Math.max(0, modalSrc.indexOf('media-picker-search-btn') - 260), modalSrc.indexOf('media-picker-search-btn') + 80);
+  assert.equal(searchBtnBlock.includes('disabled={liveSearchLoading}'), false, 'Buscar en vivo button MUST NOT be disabled during loading so a newer query ("contadores") can always supersede an in-flight search ("almacén")');
 
   const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
   assert.equal(engineSrc.includes('buildManualMediaSearchQuery(rawQ'), true, 'Edge search_real_media must use buildManualMediaSearchQuery decoupled from Brand Kit tagline');
