@@ -650,8 +650,8 @@ def make_sfx(
                 d_n = 0.42
                 i0 = int(t_n * SR)
                 n_s = int(d_n * SR)
-                if 0 <= i0 < N and n_s > 0:
-                    t_arr = np.arange(min(n_s, N - i0)) / SR
+                if 0 <= i0 < n and n_s > 0:
+                    t_arr = np.arange(min(n_s, n - i0)) / SR
                     env = np.minimum(1.0, t_arr / 0.012) * np.exp(-t_arr * 6.5)
                     tone = (np.sin(2 * np.pi * freq * t_arr) + 0.25 * np.sin(2 * np.pi * freq * 2.0 * t_arr)) * env * gain
                     L[i0 : i0 + len(t_arr)] += tone * (0.85 if note_i % 2 == 0 else 1.0)
@@ -663,7 +663,7 @@ def make_sfx(
         cta_enabled = cta_cfg.get("enabled", True) is not False and cta_sid != "none"
         if cta_enabled:
             if creative_finish != "sobrio":
-                luminous_finale_shimmer(max(0.1, end_from_s + 0.06), gain=0.055)
+                luminous_finale_shimmer(max(0.1, endt + 0.06), gain=0.055)
             cta_off_ms = float(cta_cfg.get("offset_ms") or 0.0)
             cta_vol = max(0.1, min(1.0, float(cta_cfg.get("volume", 0.74))))
             t_cta = max(0.1, min(dur - 0.15, cta_appear_s + (cta_off_ms / 1000.0)))
