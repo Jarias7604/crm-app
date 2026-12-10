@@ -1721,3 +1721,73 @@ test('35. Preview Planning Draft · Brand-safe social account matching (Iclesia 
   assert.equal(uiSrc.includes('planning-mode-draft'), true);
   assert.equal(uiSrc.includes('Guardar borrador en Planning'), true);
 });
+
+test('36. Auto Real Church-Only Strict Filter · rejects conferences, podcasts & payroll office clips for Iclesia while preserving ARIAS ERP business clips', async () => {
+  const { evaluatePixabayMediaRelevance } = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+
+  // 1. Church industry MUST reject the exact 3 real-world off-topic Pixabay hits observed in Preview
+  const confHit = evaluatePixabayMediaRelevance({
+    tags: 'conference, congress, meeting, attendee, audience, business, event, seminar, convention, lanyard, name-badge, presentation',
+    query: 'church volunteers meeting',
+    industry: 'church',
+  });
+  assert.equal(confHit.accepted, false, 'Conference hall MUST be rejected for church');
+  assert.match(String(confHit.rejectReason), /off_topic_corporate_for_church/);
+
+  const podcastHit = evaluatePixabayMediaRelevance({
+    tags: 'team, people, podcast',
+    query: 'team using app church',
+    industry: 'church',
+  });
+  assert.equal(podcastHit.accepted, false, 'Podcast MUST be rejected for church');
+  assert.match(String(podcastHit.rejectReason), /off_topic_corporate_for_church/);
+
+  const payrollHit = evaluatePixabayMediaRelevance({
+    tags: 'man, office work, business, payroll, payroll management, working late night, computer, digital, tired',
+    query: 'happy volunteers working together',
+    industry: 'church',
+  });
+  assert.equal(payrollHit.accepted, false, 'Payroll office worker MUST be rejected for church');
+  assert.match(String(payrollHit.rejectReason), /off_topic_corporate_for_church/);
+
+  // 2. Generic people clip without church/ministry/volunteer/community anchor MUST be rejected for church
+  const genericPeople = evaluatePixabayMediaRelevance({
+    tags: 'people, group, walking, talking, modern, city',
+    query: 'church volunteers coordinating',
+    industry: 'church',
+  });
+  assert.equal(genericPeople.accepted, false);
+  assert.match(String(genericPeople.rejectReason), /church_scene_mismatch/);
+
+  // 3. Authentic church/volunteer/community and pastor-smartphone clips ARE accepted for church
+  const phoneHit = evaluatePixabayMediaRelevance({
+    tags: 'man, phone, smartphone, mobile',
+    query: 'pastor checking phone',
+    industry: 'church',
+  });
+  assert.equal(phoneHit.accepted, true, 'Clean smartphone close-up should be accepted for opening pastor phone scene');
+
+  const ministryHit = evaluatePixabayMediaRelevance({
+    tags: 'church, volunteers, community, helping, smiling, fellowship',
+    query: 'church volunteer team meeting',
+    industry: 'church',
+  });
+  assert.equal(ministryHit.accepted, true, 'Authentic church volunteer clip should be accepted');
+
+  // 4. Rule applies ONLY to church: ARIAS ERP (business/accounting) MUST still accept corporate office/meeting clips!
+  const erpOfficeHit = evaluatePixabayMediaRelevance({
+    tags: 'business, office, computer, laptop, meeting, team, accounting, finance, modern',
+    query: 'business team meeting modern office',
+    industry: 'accounting',
+  });
+  assert.equal(erpOfficeHit.accepted, true, 'ARIAS ERP business/accounting clips must remain accepted');
+
+  // 5. Render worker server.ts enforces exact parity (church-only corporate/podcast/conference block + ministry anchor + user override priority #1)
+  assert.equal(srvSrc.includes('OFF_TOPIC_CORPORATE_FOR_CHURCH_RX'), true);
+  assert.equal(srvSrc.includes('CHURCH_MINISTRY_ANCHOR_RX'), true);
+  assert.equal(srvSrc.includes('church_scene_mismatch'), true);
+  assert.equal(srvSrc.includes('podcast|microphone|radio|payroll'), true);
+  const resolveBody = srvSrc.slice(srvSrc.indexOf('export async function resolveMovingVideoClips'));
+  assert.equal(resolveBody.indexOf('matchOverrideForSceneSlot') < resolveBody.indexOf('searchPixabayVideosLive'), true, 'User manual slot assignment MUST remain Priority #1 before Pixabay Auto Real');
+});

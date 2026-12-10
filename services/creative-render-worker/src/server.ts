@@ -240,14 +240,14 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   {
     url: 'https://assets.mixkit.co/videos/36046/36046-720.mp4',
     industries: ['church'],
-    semantics: ['ninos', 'infantil', 'registro', 'registrar', 'maestra', 'escuela', 'seguridad', 'ministerio', 'organizar', 'digitalice', 'cuidado', 'iglesia', 'iclesia'],
+    semantics: ['ninos', 'infantil', 'registro', 'registrar', 'maestra', 'escuela', 'seguridad', 'ministerio', 'organizar', 'digitalice', 'cuidado', 'voluntarios', 'turnos', 'servir', 'coordinacion', 'iglesia', 'iclesia'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/23095/23095-720.mp4',
     industries: ['church'],
-    semantics: ['familias', 'comunidad', 'reunidos', 'alegres', 'congregacion', 'visitantes', 'bienvenida', 'eventos', 'domingo', 'iglesia', 'iclesia'],
+    semantics: ['familias', 'comunidad', 'reunidos', 'alegres', 'congregacion', 'visitantes', 'bienvenida', 'eventos', 'domingo', 'equipo', 'voluntarios', 'servir', 'iglesia', 'iclesia'],
     latam: true,
     heroOpener: true,
   },
@@ -461,7 +461,13 @@ const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
   /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
 
 const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
-  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building)\b/i;
+  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job)\b/i;
+
+const OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX =
+  /\b(city[\s-]?street|traffic|sidewalk|pedestrian|sunglasses|man[\s-]?bun|shopping|beach|driving|nightclub|party|bar|alcohol)\b/i;
+
+const CHURCH_MINISTRY_ANCHOR_RX =
+  /\b(church|christian|worship|bible|pray|prayer|chapel|pastor|preacher|ministry|congregation|volunteer|volunteers|charity|fellowship|community|family|families|sunday|faith|choir|gospel|helping|churchgoers)\b/i;
 
 export interface SceneMediaOverride {
   slot: 'cover' | 'opening' | 'development' | 'closing' | number;
@@ -522,6 +528,23 @@ export function evaluatePixabayVideoHit(params: {
   }
   if (ind === 'church' && OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
+  }
+  // Strict scene-fit gate applied ONLY to church industry so conferences, podcasts & generic office people
+  // never sneak into Iclesia Auto Real — falling back cleanly to the approved ministerial bank instead.
+  if (ind === 'church') {
+    const isPhoneScene =
+      /\b(phone|smartphone|mobile|cellphone|pastor)\b/.test(queryNorm) &&
+      !/\b(volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
+    if (isPhoneScene) {
+      if (!/\b(phone|smartphone|mobile|cellphone|texting)\b/i.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_phone_scene_mismatch (${tagsRaw.slice(0, 56)})` };
+      }
+      if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 56)})` };
+      }
+    } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm)) {
+      return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 56)})` };
+    }
   }
   for (const av of params.avoidTerms || []) {
     const cleanAv = String(av || '').toLowerCase().trim();

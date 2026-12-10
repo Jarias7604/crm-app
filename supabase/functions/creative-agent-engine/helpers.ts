@@ -2025,6 +2025,18 @@ const OFF_TOPIC_ANIMAL_TAGS_RX =
 const OFF_TOPIC_COFFEE_FOOD_TAGS_RX =
   /\b(coffee|coffee[\s-]?cup|espresso|latte|cappuccino|mug|tea[\s-]?cup|barista|cafe|pouring[\s-]?coffee|food|pizza|burger|cake|dessert|cooking|breakfast|drink|beverage|wine|beer|cocktail)\b/i;
 
+const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
+  /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
+
+const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
+  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job)\b/i;
+
+const OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX =
+  /\b(city[\s-]?street|traffic|sidewalk|pedestrian|sunglasses|man[\s-]?bun|shopping|beach|driving|nightclub|party|bar|alcohol)\b/i;
+
+const CHURCH_MINISTRY_ANCHOR_RX =
+  /\b(church|christian|worship|bible|pray|prayer|chapel|pastor|preacher|ministry|congregation|volunteer|volunteers|charity|fellowship|community|family|families|sunday|faith|choir|gospel|helping|churchgoers)\b/i;
+
 export function evaluatePixabayMediaRelevance(params: {
   tags: string;
   query: string;
@@ -2051,6 +2063,31 @@ export function evaluatePixabayMediaRelevance(params: {
   const allowsCoffeeFood = ind === 'restaurant' || /\b(coffee|cafe|chef|barista|food|restaurant|kitchen)\b/.test(queryNorm);
   if (!allowsCoffeeFood && OFF_TOPIC_COFFEE_FOOD_TAGS_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_coffee_or_food (${tagsRaw.slice(0, 60)})` };
+  }
+
+  const allowsRomanceWeather = /\b(wedding|romance|couple|snow|winter|beach|baby)\b/.test(queryNorm);
+  if (!allowsRomanceWeather && OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_romance_or_weather (${tagsRaw.slice(0, 60)})` };
+  }
+
+  // Strict church-only scene-fit gate (never applied to business/accounting/ARIAS ERP)
+  if (ind === 'church') {
+    if (OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
+      return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 60)})` };
+    }
+    const isPhoneScene =
+      /\b(phone|smartphone|mobile|cellphone|pastor)\b/.test(queryNorm) &&
+      !/\b(volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
+    if (isPhoneScene) {
+      if (!/\b(phone|smartphone|mobile|cellphone|texting)\b/i.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_phone_scene_mismatch (${tagsRaw.slice(0, 60)})` };
+      }
+      if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 60)})` };
+      }
+    } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm)) {
+      return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 60)})` };
+    }
   }
 
   for (const av of params.avoidTerms || []) {
