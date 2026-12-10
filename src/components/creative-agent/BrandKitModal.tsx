@@ -30,6 +30,13 @@ const PRESET_PALETTES = [
     defaultLogo: '/images/marketing/iclesia-brand-logo.png',
     defaultCta: 'Escríbanos EQUIPO para una demo',
   },
+  {
+    name: 'SIPLE (Esmeralda · Lotes)',
+    primary: '#0F766E',
+    secondary: '#0F172A',
+    accent: '#10B981',
+    defaultCta: 'Escríbenos LOTES',
+  },
   { name: 'AI + LEAN™ (Azul Eléctrico)', primary: '#2563EB', secondary: '#060D28', accent: '#38BDF8' },
   { name: 'Ejecutivo Esmeralda', primary: '#059669', secondary: '#064E3B', accent: '#ECFDF5' },
   { name: 'Tech Índigo', primary: '#4449AA', secondary: '#1E1B4B', accent: '#EEF2FF' },

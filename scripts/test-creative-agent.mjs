@@ -2018,3 +2018,185 @@ test('38. Official Brand Logos & Missing-Logo Preview Alert · proportional open
   assert.equal(uiSrc.includes('btn-add-missing-brand-logo'), true, 'Studio preview alert must offer 1-click button to add logo');
   assert.equal(uiSrc.includes('todavía no tiene logo oficial cargado'), true);
 });
+
+test('39. Creative Agent v5.2 Commercial Quality · 3 finishes, voice styles, SIPLE word-synced calendar/ventas->administracion cues, lot-map colors & strict CTA field fidelity', async () => {
+  const {
+    CREATIVE_FINISH_CONFIG,
+    VOICE_DELIVERY_STYLE_CONFIG,
+    buildAutomaticSceneDirectives,
+    enforceBriefCoherenceOnReel,
+    extractExplicitCtaFromBrief,
+    resolveCommercialVoiceProfile,
+    resolveCreativeFinish,
+    resolveVoiceDeliveryStyle,
+  } = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+
+  // 1. 3 Universal commercial finishes & 3 voice delivery styles
+  assert.equal(resolveCreativeFinish('limpio'), 'limpio');
+  assert.equal(resolveCreativeFinish('dinamico_comercial'), 'dinamico_comercial');
+  assert.equal(resolveCreativeFinish('sobrio'), 'sobrio');
+  assert.equal(CREATIVE_FINISH_CONFIG.limpio.label, 'Limpio');
+  assert.equal(CREATIVE_FINISH_CONFIG.dinamico_comercial.label, 'Dinámico comercial');
+  assert.equal(CREATIVE_FINISH_CONFIG.sobrio.label, 'Sobrio');
+
+  assert.equal(resolveVoiceDeliveryStyle('conversacional'), 'conversacional');
+  assert.equal(resolveVoiceDeliveryStyle('comercial'), 'comercial');
+  assert.equal(resolveVoiceDeliveryStyle('sobria'), 'sobria');
+  assert.equal(VOICE_DELIVERY_STYLE_CONFIG.sobria.edgePitch, '-1Hz');
+
+  const convProf = resolveCommercialVoiceProfile({ explicitVoiceStyle: 'conversacional', explicitVoiceSpeed: 0.98 });
+  const sobriaProf = resolveCommercialVoiceProfile({ explicitVoiceStyle: 'sobria', explicitVoiceSpeed: 0.98 });
+  assert.notEqual(convProf.edgePitch, sobriaProf.edgePitch, 'Voice styles must apply distinct prosody profiles');
+
+  // 2. SIPLE Automatic Motion Cues: "cierre" -> calendar + soft click; "ventas" -> "administración" ordered cards; semantic lot-map colors
+  const sipleRes = enforceBriefCoherenceOnReel({
+    brief: {
+      headline: 'Ordene el cierre de su lotificadora',
+      subheadline: 'Mapa de lotes y cobranza en tiempo real',
+      kicker: 'SIPLE LOTIFICADORAS',
+      bullets: ['Mapa de lotes al día', 'Ventas conectadas', 'Cierre sin atrasos'],
+      cta: 'Solicite una demo',
+      social_caption: 'SIPLE conecta ventas y administración en su lotificadora.',
+      hashtags: ['#SIPLE'],
+      meta_ad_headline: 'SIPLE Lotificadoras',
+      meta_ad_primary_text: 'Ordene su lotificadora hoy.',
+      layout_variant: 'hero_split',
+      reel_script: {
+        voice_locale: 'es-GT-AndresNeural',
+        estimated_duration_s: 15,
+        hook_overlay: ['¿SU CIERRE SE ATRASA?', 'ORDENE SUS LOTES'],
+        scenes: [
+          { index: 1, narration: 'Cuando llega el cierre del mes, ¿sabe qué lotes siguen al día?', visual_cue: 'Calendario de cierre mensual' },
+          { index: 2, narration: 'Con SIPLE, ventas y administración trabajan sobre el mismo mapa de lotes.', visual_cue: 'Equipo ventas y administración' },
+          { index: 3, narration: 'Conozca SIPLE hoy y lleve su lotificadora con total claridad.', visual_cue: 'Cierre limpio de marca' },
+        ],
+      },
+    },
+    topic: 'Control de lotes, ventas, administración y cierre mensual para lotificadoras',
+    objective: 'Generar demostraciones de SIPLE',
+    extraNotes: 'Cuando mencione cierre entra calendario con clic suave; luego ventas y administración en orden; respetar colores del mapa de lotes.',
+    explicitCta: 'Escríbenos LOTES',
+    creativeFinish: 'dinamico_comercial',
+    brandKit: { name: 'SIPLE', default_cta: 'Escríbenos LOTES', primary_color: '#0F766E', secondary_color: '#0F172A' },
+    durationSeconds: 15,
+  });
+
+  // Rule #5 STRICT CTA FIELD FIDELITY: closing button MUST equal exact CTA field, voice MUST NOT be forcibly overwritten!
+  assert.equal(sipleRes.cta, 'Escríbenos LOTES', 'Closing button MUST show exact CTA field text');
+  const closingNarr = sipleRes.reel_script.scenes[sipleRes.reel_script.scenes.length - 1].narration;
+  assert.equal(
+    closingNarr.includes('Conozca SIPLE hoy'),
+    true,
+    'Approved closing narration MUST NOT be forcibly replaced when CTA comes from the CTA field alone',
+  );
+  assert.equal(closingNarr.includes('Escríbenos LOTES'), false, 'Voice only speaks CTA if part of the approved script');
+
+  const ctaFieldMeta = extractExplicitCtaFromBrief({
+    topic: 'SIPLE lotificadoras',
+    explicitCta: 'Escríbenos LOTES',
+    brandDefaultCta: 'Solicite una demo',
+  });
+  assert.equal(ctaFieldMeta.source, 'cta_field');
+  assert.equal(ctaFieldMeta.cta, 'Escríbenos LOTES');
+
+  // Word-synced motion cues: calendar on "cierre" + click SFX, and ventas -> administración strictly ordered!
+  const cues = sipleRes.motion_cues || [];
+  const calCue = cues.find((c) => c.kind === 'calendar');
+  assert.ok(calCue, 'SIPLE brief mentioning "cierre" MUST generate calendar cue');
+  assert.equal(calCue.trigger_word, 'cierre');
+  assert.equal(calCue.sfx_id, 'click');
+
+  const roleCues = cues.filter((c) => c.kind === 'role_card');
+  assert.equal(roleCues.length >= 2, true, 'Must generate ordered role cards for ventas & administración');
+  assert.equal(roleCues[0].title, 'Ventas');
+  assert.equal(roleCues[1].title, 'Administración');
+  assert.equal((roleCues[0].order ?? 0) < (roleCues[1].order ?? 1), true, 'Ventas card MUST appear before Administración');
+
+  // SIPLE lot-map semantics enabled
+  assert.equal(sipleRes.workflow_demo?.lot_map_semantic, true, 'SIPLE workflow demo must enable semantic lot-map');
+  const statuses = (sipleRes.workflow_demo?.lot_map_items || []).map((i) => i.status);
+  assert.equal(statuses.includes('disponible') && statuses.includes('reservado') && statuses.includes('vendido'), true);
+
+  // Manual SFX override MUST be preserved by buildAutomaticSceneDirectives
+  const overrideRes = buildAutomaticSceneDirectives({
+    scenes: [
+      {
+        index: 1,
+        narration: 'Cuando llega el cierre del mes todo está claro.',
+        visual_cue: 'Calendario cierre',
+        sfx: { sfx_id: 'confirm', trigger_word: 'cierre', offset_ms: 120, volume: 0.92, enabled: true },
+      },
+    ],
+    brandName: 'SIPLE',
+    creativeFinish: 'limpio',
+  });
+  assert.equal(overrideRes.scenes[0].sfx?.sfx_id, 'confirm', 'Manual SFX swap MUST be preserved');
+  assert.equal(overrideRes.scenes[0].sfx?.offset_ms, 120, 'Manual SFX offset MUST be preserved');
+  assert.equal(overrideRes.scenes[0].sfx?.volume, 0.92, 'Manual SFX volume MUST be preserved');
+});
+
+test('40. Creative Agent v5.2 Assets, Audio Engine, Flyers Full CTA & Studio Per-Scene Editor (zero native <select>)', async () => {
+  const audioMod = await loadTsModule('src/components/creative-agent/reelAudioPreview.ts');
+  const { COMMERCIAL_SFX_LIBRARY, ReelAudioPreviewController } = audioMod;
+
+  // 1. All 4 commercial-licensed studio SFX WAVs exist in BOTH worker & public/creative-audio/ ($0 external cost!)
+  for (const sfxId of ['click', 'notification', 'transition', 'confirm']) {
+    const pubPath = path.resolve('public', COMMERCIAL_SFX_LIBRARY[sfxId].url.replace(/^\//, ''));
+    const workerPath = path.resolve('services/creative-render-worker/assets/audio', `sfx_${sfxId}.wav`);
+    assert.equal(fs.existsSync(pubPath), true, `Missing Studio SFX WAV: ${pubPath}`);
+    assert.equal(fs.existsSync(workerPath), true, `Missing Worker SFX WAV: ${workerPath}`);
+    assert.equal(fs.statSync(workerPath).size > 5000, true);
+  }
+
+  // 2. Mutual exclusion holds when auditioning SFX
+  const played = [];
+  const ctrl = new ReelAudioPreviewController({
+    createAudio: (src) => {
+      const a = { src, volume: 1, currentTime: 0, onended: null, onerror: null, playing: false, play() { this.playing = true; }, pause() { this.playing = false; } };
+      played.push(a);
+      return a;
+    },
+  });
+  await ctrl.playMusic('/creative-audio/music_corporate_pop.mp3', 0);
+  assert.equal(played[0].playing, true);
+  await ctrl.playSfx('click', 0.8);
+  assert.equal(played[0].playing, false, 'Playing SFX MUST pause prior music preview');
+  assert.equal(played[1].playing, true);
+  assert.equal(ctrl.getMode(), 'sfx');
+  ctrl.stopAll();
+
+  // 3. Worker Python audio engine & Remotion renderer wire finishes, CTA sync & sfx_audit
+  const pySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
+  assert.equal(pySrc.includes('CTA_BUTTON_ENTER_OFFSET_S'), true);
+  assert.equal(pySrc.includes('sfx_audit'), true);
+  assert.equal(pySrc.includes('COMMERCIAL_SFX_FILES'), true);
+  assert.equal(pySrc.includes('sidechaincompress'), true);
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('TimedSceneCueLayer'), true);
+  assert.equal(reelSrc.includes('LOT_STATUS_PALETTE'), true);
+  assert.equal(reelSrc.includes('#16A34A'), true, 'Available lot green must be preserved');
+  assert.equal(reelSrc.includes('#D97706'), true, 'Reserved lot amber must be preserved');
+  assert.equal(reelSrc.includes('#DC2626'), true, 'Sold lot red must be preserved');
+
+  // 4. Flyers & Carousels support full un-truncated CTA (up to 46 chars), finishes, lot-map colors & zero initial circles
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+  assert.equal(compSrc.includes('.slice(0, 26)'), false, 'Flyer footer MUST NOT truncate CTAs at 26 characters');
+  assert.equal(compSrc.includes('pal.cleanName[0].toUpperCase()'), false, 'Flyer white_pill MUST NOT draw generic single-letter initial circle');
+  assert.equal(compSrc.includes('LOT_MAP_SEMANTIC_COLORS'), true, 'Flyers must preserve SIPLE semantic lot-map colors');
+  assert.equal(compSrc.includes('creativeFinish'), true, 'Flyers/Carousels must support creativeFinish');
+
+  // 5. Studio UI exposes finishes, voice styles, script-opening audition, CTA field, per-scene editor & ZERO native <select>
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('<select'), false, 'CreativeAgent.tsx MUST NEVER contain native <select>');
+  assert.equal(uiSrc.includes('creative-finish-selector'), true);
+  assert.equal(uiSrc.includes('studio-cta-input'), true);
+  assert.equal(uiSrc.includes('voice-delivery-style-selector'), true);
+  assert.equal(uiSrc.includes('btn-preview-script-opening'), true);
+  assert.equal(uiSrc.includes('btn-toggle-scene-editor'), true);
+  assert.equal(uiSrc.includes('btn-apply-scene-overrides'), true);
+
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
+  assert.equal(modalSrc.includes('<select'), false, 'BrandKitModal.tsx MUST NEVER contain native <select>');
+  assert.equal(modalSrc.includes('SIPLE'), true, 'BrandKitModal should include SIPLE preset');
+});

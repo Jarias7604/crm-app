@@ -1,6 +1,47 @@
 export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
 export type ConcreteMusicMood = Exclude<ReelMusicMood, 'auto'>;
-export type AudioPreviewMode = 'idle' | 'voice' | 'music' | 'mix';
+export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+export type AudioPreviewMode = 'idle' | 'voice' | 'music' | 'mix' | 'sfx';
+
+export interface SfxPreviewItem {
+  id: CommercialSfxId;
+  label: string;
+  subtitle: string;
+  url: string | null;
+}
+
+export const COMMERCIAL_SFX_LIBRARY: Record<CommercialSfxId, SfxPreviewItem> = {
+  none: {
+    id: 'none',
+    label: 'Sin efecto',
+    subtitle: 'Solo voz y música',
+    url: null,
+  },
+  click: {
+    id: 'click',
+    label: 'Clic suave',
+    subtitle: 'Entrada de calendario o selección UI',
+    url: '/creative-audio/sfx_click.wav',
+  },
+  notification: {
+    id: 'notification',
+    label: 'Notificación',
+    subtitle: 'Aparición de tarjetas o aviso',
+    url: '/creative-audio/sfx_notification.wav',
+  },
+  transition: {
+    id: 'transition',
+    label: 'Transición',
+    subtitle: 'Cambio limpio entre escenas',
+    url: '/creative-audio/sfx_transition.wav',
+  },
+  confirm: {
+    id: 'confirm',
+    label: 'Confirmación',
+    subtitle: 'Cierre comercial o botón CTA',
+    url: '/creative-audio/sfx_confirm.wav',
+  },
+};
 
 export interface MusicPreviewTrack {
   mood: ConcreteMusicMood;
@@ -61,9 +102,14 @@ export function buildVoicePreviewCacheKey(
   voiceEngine: 'edge_tts' | 'elevenlabs',
   voiceId: string,
   voiceSpeed: number,
+  voiceStyle?: string,
+  sampleText?: string,
 ): string {
   const speedNorm = Number.isFinite(voiceSpeed) ? Number(voiceSpeed).toFixed(2) : '0.98';
-  return `${voiceEngine}:${String(voiceId || '').trim()}:${speedNorm}`;
+  const stylePart = voiceStyle ? `:${String(voiceStyle).trim().toLowerCase()}` : '';
+  const cleanSample = String(sampleText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const samplePart = cleanSample.length >= 6 ? `:${cleanSample.slice(0, 80)}` : '';
+  return `${voiceEngine}:${String(voiceId || '').trim()}:${speedNorm}${stylePart}${samplePart}`;
 }
 
 export function clampMusicMixVolume(volume: number): number {
@@ -181,6 +227,20 @@ export class ReelAudioPreviewController {
     if (maxDurationMs > 0) {
       this.stopTimer = setTimeout(() => this.stopAll(), maxDurationMs);
     }
+  }
+
+  async playSfx(sfxId: CommercialSfxId, volume = 0.78): Promise<void> {
+    this.stopAll();
+    const entry = COMMERCIAL_SFX_LIBRARY[sfxId];
+    if (!entry?.url) return;
+    const audio = this.createAudio(entry.url);
+    audio.volume = Math.max(0.05, Math.min(1, Number(volume) || 0.78));
+    audio.onended = () => this.stopAll();
+    audio.onerror = () => this.stopAll();
+    this.voiceAudio = audio;
+    this.mode = 'sfx';
+    this.onStateChange?.('sfx');
+    await audio.play();
   }
 
   async playMix(voiceUrl: string, musicUrl: string, volume?: number, maxDurationMs = 11000): Promise<void> {

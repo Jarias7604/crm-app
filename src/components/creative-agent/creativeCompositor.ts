@@ -1,6 +1,7 @@
 import type {
   CreativeBrandKit,
   CreativeBriefPayload,
+  CreativeFinish,
   CreativeFormat,
   LogoPosition,
 } from '../../services/creativeAgentService';
@@ -55,7 +56,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'business',
     src: '/creative-stock/executive.jpg',
     subjectSide: 'right',
-    keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa', 'negocio', 'sistema', 'metricas', 'graficas'],
+    keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa', 'negocio', 'sistema', 'metricas', 'graficas', 'siple', 'lotificadora', 'inmobiliaria', 'cierre', 'administracion'],
   },
   {
     id: 'pos_retail',
@@ -111,7 +112,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'business',
     src: '/creative-stock/sales_team.jpg',
     subjectSide: 'left',
-    keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'cliente', 'abono', 'leads', 'whatsapp', 'ventas'],
+    keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'cliente', 'abono', 'leads', 'whatsapp', 'ventas', 'siple', 'cobranza', 'cuotas', 'lotificadora', 'terreno'],
   },
   {
     id: 'marketing_agency',
@@ -293,13 +294,40 @@ function normalizeDisplayBrandCopy(text: string): string {
     .replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, p: string) => `${p}Iclesia`);
 }
 
-function resolveBrandPalette(brandKit: CreativeBrandKit) {
+function isLotificationContext(text: string): boolean {
+  const hay = String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(siple|lotificadora|lotificacion|lotificaciones|lote|lotes|parcela|terreno|terrenos|inmobiliaria|cuotas de lote|mapa de lotes)\b/.test(
+    hay,
+  );
+}
+
+const LOT_MAP_SEMANTIC_COLORS = {
+  available: { fill: '#DCFCE7', stroke: '#16A34A', text: '#166534', label: 'Disponible' },
+  reserved: { fill: '#FEF3C7', stroke: '#D97706', text: '#92400E', label: 'Reservado' },
+  sold: { fill: '#FEE2E2', stroke: '#DC2626', text: '#991B1B', label: 'Vendido' },
+} as const;
+
+function resolveBrandPalette(brandKit: CreativeBrandKit, creativeFinish: CreativeFinish = 'dinamico_comercial') {
   const rawName = normalizeDisplayBrandCopy(brandKit.name || 'Arias CRM');
   const cleanName = rawName.toLowerCase() === 'general' ? 'Arias CRM' : rawName;
   const lower = cleanName.toLowerCase();
   const primary = brandKit.primary_color || '#0176D3';
   const secondary = brandKit.secondary_color || '#071640';
   const accent = brandKit.accent_color || '';
+  const customSurface = /^#[0-9a-f]{6}$/i.test(String(brandKit.surface_color || ''))
+    ? String(brandKit.surface_color)
+    : null;
+  const finishCanvas =
+    creativeFinish === 'sobrio'
+      ? '#FAF9F6'
+      : creativeFinish === 'limpio'
+        ? '#F8FAFC'
+        : customSurface && customSurface.toLowerCase() !== '#ffffff'
+          ? customSurface
+          : '#F7F8FC';
 
   if (lower.includes('iclesia') || accent.toLowerCase() === '#06c7d9' || primary.toLowerCase() === '#06c7d9') {
     return {
@@ -311,7 +339,7 @@ function resolveBrandPalette(brandKit: CreativeBrandKit) {
       orbLeft: '#06C7D9',
       orbRight: '#6D4AFF',
       tintBg: '#EEF4FF',
-      canvasBg: '#F7F8FC',
+      canvasBg: creativeFinish === 'sobrio' ? '#FAF9F6' : '#F7F8FC',
       darkInk: '#071640',
     };
   }
@@ -325,21 +353,26 @@ function resolveBrandPalette(brandKit: CreativeBrandKit) {
       orbLeft: '#38BDF8',
       orbRight: '#2563EB',
       tintBg: '#EFF6FF',
-      canvasBg: '#F7F9FC',
+      canvasBg: finishCanvas,
       darkInk: '#071640',
     };
   }
-  const vivid = lightenHex(primary, 0.16);
+  const hasVividAccent =
+    /^#[0-9a-f]{6}$/i.test(accent) &&
+    accent.toLowerCase() !== '#eef5fc' &&
+    accent.toLowerCase() !== '#fdf2f3' &&
+    accent.toLowerCase() !== '#ffffff';
+  const vivid = hasVividAccent ? accent : lightenHex(primary, 0.16);
   return {
     cleanName,
-    domainLabel: lower.includes('erp') ? 'Escriba «ERP»' : cleanName,
+    domainLabel: cleanName,
     gradStops: [vivid, primary, secondary] as [string, string, string],
     primary,
     secondary,
     orbLeft: vivid,
     orbRight: primary,
     tintBg: rgba(primary, 0.11),
-    canvasBg: '#FAF8F8',
+    canvasBg: finishCanvas,
     darkInk: '#0F172A',
   };
 }
@@ -684,19 +717,15 @@ function drawBrandLockup(
       const dh = logoImg.height * ratio;
       ctx.drawImage(logoImg, (pillW - dw) / 2, (pillH - dh) / 2, dw, dh);
     } else {
-      ctx.beginPath();
-      ctx.arc(38, pillH / 2, 20, 0, Math.PI * 2);
-      ctx.fillStyle = makeBrandLinearGradient(ctx, 18, 17, 58, 57, pal.gradStops);
-      ctx.fill();
-      ctx.font = '900 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = '#FFFFFF';
-      ctx.textAlign = 'center';
-      ctx.fillText(pal.cleanName[0].toUpperCase(), 38, pillH / 2 + 8);
-      ctx.textAlign = 'left';
-
+      // Clean wordmark fallback (ZERO single-letter initial circles!)
       ctx.font = '900 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = pal.darkInk;
-      ctx.fillText(pal.cleanName.slice(0, 14), 70, pillH / 2 + 10);
+      ctx.textAlign = 'center';
+      ctx.fillText(pal.cleanName.slice(0, 18), pillW / 2, pillH / 2 + 8, pillW - 36);
+      drawRoundedRect(ctx, pillW / 2 - 36, pillH - 12, 72, 4, 2);
+      ctx.fillStyle = makeBrandLinearGradient(ctx, pillW / 2 - 36, pillH - 12, pillW / 2 + 36, pillH - 8, pal.gradStops);
+      ctx.fill();
+      ctx.textAlign = 'left';
     }
     ctx.restore();
     return;
@@ -780,11 +809,12 @@ function drawCleanFooterBar(
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Gradient pill CTA button on left (exact Claude FLY01–FLY10 footer!)
-  const cleanCta = normalizeDisplayBrandCopy(ctaLabel || 'Solicite una demo').toUpperCase().slice(0, 26);
-  ctx.font = '800 25px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  // Gradient pill CTA button on left — NEVER truncate user CTA at 26 chars! Auto-scales crisply up to 46 chars.
+  const cleanCta = normalizeDisplayBrandCopy(ctaLabel || 'Solicite una demo').trim().slice(0, 46).toUpperCase();
+  const ctaFontSize = cleanCta.length > 34 ? 19 : cleanCta.length > 26 ? 21 : 25;
+  ctx.font = `800 ${ctaFontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
   const measuredW = ctx.measureText(cleanCta).width;
-  const btnW = Math.min(520, Math.max(290, measuredW + 76));
+  const btnW = Math.min(620, Math.max(290, measuredW + 68));
   const btnH = 66;
   const btnX = barX + 22;
   const btnY = barY + (barH - btnH) / 2;
@@ -800,7 +830,7 @@ function drawCleanFooterBar(
 
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
-  ctx.fillText(cleanCta, btnX + btnW / 2, btnY + 42, btnW - 32);
+  ctx.fillText(cleanCta, btnX + btnW / 2, btnY + Math.round(btnH / 2 + ctaFontSize * 0.34), btnW - 28);
 
   // Clean brand/domain + subtle caption on right
   ctx.textAlign = 'right';
@@ -869,9 +899,10 @@ function drawSoftwareTabletMockup(
 ) {
   const pal = resolveBrandPalette(brandKit);
   const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
-  const isChurch = isChurchContext(hay);
-  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
-  const isErpOrCommerce = /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
+  const isLotification = isLotificationContext(hay);
+  const isChurch = !isLotification && isChurchContext(hay);
+  const isHealth = !isLotification && /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+  const isErpOrCommerce = !isLotification && /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
 
   const baseW = 540;
   const baseH = 360;
@@ -925,7 +956,9 @@ function drawSoftwareTabletMockup(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText('Panel en vivo', sx + 18, sy + 59);
 
-  const menuItems = isChurch
+  const menuItems = isLotification
+    ? ['Mapa de Lotes', 'Ventas', 'Administración', 'Cobranza', 'Cierre Mensual']
+    : isChurch
     ? ['Radar Pastoral', 'Familias', 'Niños Check-in', 'Eventos', 'Ofrendas']
     : isHealth
       ? ['Citas hoy', 'Pacientes', 'Expedientes', 'Recetas', 'Seguimiento']
@@ -942,7 +975,17 @@ function drawSoftwareTabletMockup(
   const mw = sw - sideW - 32;
   ctx.font = '800 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#0F172A';
-  ctx.fillText(isChurch ? 'Panel Pastoral en Vivo' : isHealth ? 'Agenda Clínica' : 'Resumen Ejecutivo', mx, sy + 30);
+  ctx.fillText(
+    isLotification
+      ? 'Mapa de Lotes en Vivo'
+      : isChurch
+        ? 'Panel Pastoral en Vivo'
+        : isHealth
+          ? 'Agenda Clínica'
+          : 'Resumen Ejecutivo',
+    mx,
+    sy + 30,
+  );
 
   drawRoundedRect(ctx, mx + mw - 92, sy + 14, 92, 22, 11);
   ctx.fillStyle = '#DCFCE7';
@@ -956,7 +999,12 @@ function drawSoftwareTabletMockup(
   const kpiW = (mw - 12) / 2;
   const kpiH = 62;
   // Qualitative operational cards only — ZERO fabricated percentages or unapproved currency figures!
-  const kpis = isChurch
+  const kpis = isLotification
+    ? [
+        { label: 'Ventas', value: 'Lotes al día', delta: 'En vivo', accent: '#16A34A' },
+        { label: 'Administración', value: 'Cierre en orden', delta: 'Verificado', accent: pal.primary },
+      ]
+    : isChurch
     ? [
         { label: 'Turnos del domingo', value: 'Asignados', delta: 'Al día', accent: pal.primary },
         { label: 'Voluntarios', value: 'Confirmados', delta: 'En orden', accent: '#059669' },
@@ -1010,22 +1058,83 @@ function drawSoftwareTabletMockup(
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    const bars = [0.40, 0.56, 0.50, 0.72, 0.66, 0.86, 0.96];
-    const barGap = 10;
-    const barAreaW = mw - 28;
-    const barW = (barAreaW - barGap * (bars.length - 1)) / bars.length;
-    const maxBarH = chartH - 34;
-    bars.forEach((ratio, idx) => {
-      const bh = Math.max(12, Math.round(maxBarH * ratio));
-      const bx = mx + 14 + idx * (barW + barGap);
-      const by = chartY + chartH - 14 - bh;
-      drawRoundedRect(ctx, bx, by, barW, bh, 6);
-      ctx.fillStyle =
-        idx >= bars.length - 2
-          ? makeBrandLinearGradient(ctx, bx, by, bx, by + bh, pal.gradStops)
-          : rgba(pal.primary, 0.30);
-      ctx.fill();
-    });
+    if (isLotification) {
+      // SIPLE Semantic Lot Map Grid: Disponible (#16A34A green), Reservado (#D97706 amber), Vendido (#DC2626 red)
+      const lots: Array<{ code: string; status: 'available' | 'reserved' | 'sold' }> = [
+        { code: 'A-01', status: 'available' },
+        { code: 'A-02', status: 'reserved' },
+        { code: 'A-03', status: 'sold' },
+        { code: 'A-04', status: 'available' },
+        { code: 'B-01', status: 'available' },
+        { code: 'B-02', status: 'sold' },
+        { code: 'B-03', status: 'reserved' },
+        { code: 'B-04', status: 'available' },
+      ];
+      const legendItems: Array<{ status: 'available' | 'reserved' | 'sold' }> = [
+        { status: 'available' },
+        { status: 'reserved' },
+        { status: 'sold' },
+      ];
+      let legX = mx + 12;
+      legendItems.forEach((lg) => {
+        const c = LOT_MAP_SEMANTIC_COLORS[lg.status];
+        ctx.beginPath();
+        ctx.arc(legX + 5, chartY + 18, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = c.stroke;
+        ctx.fill();
+        ctx.font = '700 9.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = '#334155';
+        ctx.fillText(c.label, legX + 13, chartY + 21);
+        legX += ctx.measureText(c.label).width + 26;
+      });
+
+      const cols = 4;
+      const rows = 2;
+      const padX = 12;
+      const gapX = 8;
+      const gapY = 8;
+      const gridTop = chartY + 32;
+      const cellW = (mw - padX * 2 - gapX * (cols - 1)) / cols;
+      const cellH = Math.max(24, (chartH - 44 - gapY * (rows - 1)) / rows);
+      lots.forEach((lt, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = mx + padX + col * (cellW + gapX);
+        const cy = gridTop + row * (cellH + gapY);
+        const c = LOT_MAP_SEMANTIC_COLORS[lt.status];
+        drawRoundedRect(ctx, cx, cy, cellW, cellH, 8);
+        ctx.fillStyle = c.fill;
+        ctx.fill();
+        ctx.strokeStyle = c.stroke;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.font = '800 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = c.text;
+        ctx.textAlign = 'center';
+        ctx.fillText(lt.code, cx + cellW / 2, cy + cellH * 0.48);
+        ctx.font = '700 8.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(c.label, cx + cellW / 2, cy + cellH * 0.78);
+        ctx.textAlign = 'left';
+      });
+    } else {
+      const bars = [0.40, 0.56, 0.50, 0.72, 0.66, 0.86, 0.96];
+      const barGap = 10;
+      const barAreaW = mw - 28;
+      const barW = (barAreaW - barGap * (bars.length - 1)) / bars.length;
+      const maxBarH = chartH - 34;
+      bars.forEach((ratio, idx) => {
+        const bh = Math.max(12, Math.round(maxBarH * ratio));
+        const bx = mx + 14 + idx * (barW + barGap);
+        const by = chartY + chartH - 14 - bh;
+        drawRoundedRect(ctx, bx, by, barW, bh, 6);
+        ctx.fillStyle =
+          idx >= bars.length - 2
+            ? makeBrandLinearGradient(ctx, bx, by, bx, by + bh, pal.gradStops)
+            : rgba(pal.primary, 0.30);
+        ctx.fill();
+      });
+    }
   }
 
   ctx.restore();
@@ -1048,8 +1157,9 @@ function drawMobileAppPhoneMockup(
 ) {
   const pal = resolveBrandPalette(brandKit);
   const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
-  const isChurch = isChurchContext(hay);
-  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+  const isLotification = isLotificationContext(hay);
+  const isChurch = !isLotification && isChurchContext(hay);
+  const isHealth = !isLotification && /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
 
   const bw = 320;
   const bh = 620;
@@ -1099,7 +1209,17 @@ function drawMobileAppPhoneMockup(
   ctx.fillText(pal.cleanName, pad + 20, pad + 56);
   ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#64748B';
-  ctx.fillText(isChurch ? 'Gestión ministerial en vivo' : isHealth ? 'Agenda clínica en vivo' : 'Control total en vivo', pad + 20, pad + 76);
+  ctx.fillText(
+    isLotification
+      ? 'Mapa de lotes y cobranza'
+      : isChurch
+        ? 'Gestión ministerial en vivo'
+        : isHealth
+          ? 'Agenda clínica en vivo'
+          : 'Control total en vivo',
+    pad + 20,
+    pad + 76,
+  );
 
   // Active status chip
   drawRoundedRect(ctx, pad + iw - 74, pad + 42, 56, 22, 11);
@@ -1117,34 +1237,59 @@ function drawMobileAppPhoneMockup(
   ctx.fill();
   ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  ctx.fillText(isChurch ? 'Coordinación Ministerial' : isHealth ? 'Agenda Clínica' : 'Flujo en Vivo', pad + 34, pad + 138);
+  ctx.fillText(
+    isLotification ? 'Lotificación en Vivo' : isChurch ? 'Coordinación Ministerial' : isHealth ? 'Agenda Clínica' : 'Flujo en Vivo',
+    pad + 34,
+    pad + 138,
+  );
   ctx.font = '900 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(isChurch ? 'Turnos en orden' : isHealth ? 'Citas confirmadas' : 'Stock y DTE al día', pad + 34, pad + 178);
+  ctx.fillText(
+    isLotification ? 'Cierre en orden' : isChurch ? 'Turnos en orden' : isHealth ? 'Citas confirmadas' : 'Stock y DTE al día',
+    pad + 34,
+    pad + 178,
+  );
   ctx.font = '600 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillText(isChurch ? 'Equipos listos antes del domingo' : isHealth ? 'Pacientes atendidos a tiempo' : 'Existencia verificada en tiempo real', pad + 34, pad + 206);
+  ctx.fillText(
+    isLotification
+      ? 'Ventas y administración conectados'
+      : isChurch
+        ? 'Equipos listos antes del domingo'
+        : isHealth
+          ? 'Pacientes atendidos a tiempo'
+          : 'Existencia verificada en tiempo real',
+    pad + 34,
+    pad + 206,
+  );
 
   // 2x2 clean operational workflow tiles inside app (ZERO fake percentages or dollar amounts!)
-  const tiles = isChurch
+  const tiles = isLotification
     ? [
-        { t: 'Turnos Domingo', v: 'Confirmados ✓' },
-        { t: 'Voluntarios', v: 'Asignados' },
-        { t: 'Recordatorios', v: 'Automáticos' },
-        { t: 'Equipos', v: 'Al día ✓' },
+        { t: 'Lote A-01', v: 'Disponible', color: '#16A34A' },
+        { t: 'Lote A-02', v: 'Reservado', color: '#D97706' },
+        { t: 'Lote A-03', v: 'Vendido', color: '#DC2626' },
+        { t: 'Cobranza', v: 'Al día ✓', color: pal.primary },
+      ]
+    : isChurch
+    ? [
+        { t: 'Turnos Domingo', v: 'Confirmados ✓', color: pal.primary },
+        { t: 'Voluntarios', v: 'Asignados', color: pal.primary },
+        { t: 'Recordatorios', v: 'Automáticos', color: pal.primary },
+        { t: 'Equipos', v: 'Al día ✓', color: pal.primary },
       ]
     : isHealth
       ? [
-          { t: 'Citas Hoy', v: 'Confirmadas ✓' },
-          { t: 'Expedientes', v: 'En pantalla' },
-          { t: 'Recordatorios', v: 'Automáticos' },
-          { t: 'Seguimiento', v: 'Al día' },
+          { t: 'Citas Hoy', v: 'Confirmadas ✓', color: pal.primary },
+          { t: 'Expedientes', v: 'En pantalla', color: pal.primary },
+          { t: 'Recordatorios', v: 'Automáticos', color: pal.primary },
+          { t: 'Seguimiento', v: 'Al día', color: pal.primary },
         ]
       : [
-          { t: 'Existencia', v: 'Verificada ✓' },
-          { t: 'Ventas POS', v: 'Conectado' },
-          { t: 'Factura DTE', v: 'Emitida ✓' },
-          { t: 'Reportes', v: 'En vivo' },
+          { t: 'Existencia', v: 'Verificada ✓', color: pal.primary },
+          { t: 'Ventas POS', v: 'Conectado', color: pal.primary },
+          { t: 'Factura DTE', v: 'Emitida ✓', color: pal.primary },
+          { t: 'Reportes', v: 'En vivo', color: pal.primary },
         ];
   const tileW = (iw - 48) / 2;
   tiles.forEach((tl, idx) => {
@@ -1152,27 +1297,28 @@ function drawMobileAppPhoneMockup(
     const row = Math.floor(idx / 2);
     const tx = pad + 18 + col * (tileW + 12);
     const ty = pad + 244 + row * 102;
+    const dotCol = tl.color || pal.primary;
     drawRoundedRect(ctx, tx, ty, tileW, 88, 16);
     ctx.fillStyle = '#F8FAFC';
     ctx.fill();
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = isLotification ? rgba(dotCol, 0.45) : '#E2E8F0';
+    ctx.lineWidth = isLotification ? 1.8 : 1.4;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(tx + 24, ty + 28, 11, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(pal.primary, 0.14);
+    ctx.fillStyle = rgba(dotCol, 0.16);
     ctx.fill();
     ctx.beginPath();
     ctx.arc(tx + 24, ty + 28, 5, 0, Math.PI * 2);
-    ctx.fillStyle = pal.primary;
+    ctx.fillStyle = dotCol;
     ctx.fill();
 
     ctx.font = '800 13px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#0F172A';
     ctx.fillText(tl.t, tx + 14, ty + 58, tileW - 22);
     ctx.font = '700 11.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = pal.primary;
+    ctx.fillStyle = dotCol;
     ctx.fillText(tl.v, tx + 14, ty + 76, tileW - 22);
   });
 
@@ -1220,6 +1366,7 @@ interface FlyerRenderParams {
   logoWhiteImg: HTMLImageElement | null;
   slideBadge?: string;
   style: ConcreteVisualStyle;
+  creativeFinish?: CreativeFinish;
   logoPosition?: LogoPosition;
   logoScale?: number;
 }
@@ -1230,39 +1377,45 @@ interface FlyerRenderParams {
  * 3 white glassmorphism benefit cards + tilted 3D software tablet bottom-right + clean white CTA footer bar.
  */
 function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const pal = resolveBrandPalette(p.brandKit);
+  const finish = p.creativeFinish || 'limpio';
+  const pal = resolveBrandPalette(p.brandKit, finish);
   const headline = normalizeDisplayBrandCopy(p.headline);
   const subheadline = normalizeDisplayBrandCopy(p.subheadline);
   const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 34);
   const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
 
-  // 1. Bright pearl-white base
+  // 1. Bright pearl-white / warm-Swiss base
   ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Real human photo framed cleanly on RIGHT 76% fading smoothly into luminous pearl-white on left & bottom (ZERO text over faces!)
+  // 2. Real human photo framed cleanly on RIGHT 76% with lighter fade so footage stays crisp & bright
   if (p.photoImg) {
     drawCoverPhoto(ctx, p.photoImg, 260, 0, width - 260, Math.round(height * 0.78), 0.36, 0.2);
 
-    const leftMelt = ctx.createLinearGradient(0, 0, width * 0.68, 0);
+    const leftMelt = ctx.createLinearGradient(0, 0, width * 0.64, 0);
     leftMelt.addColorStop(0, pal.canvasBg);
-    leftMelt.addColorStop(0.42, pal.canvasBg);
-    leftMelt.addColorStop(0.68, rgba(pal.canvasBg, 0.84));
-    leftMelt.addColorStop(0.88, rgba(pal.canvasBg, 0.18));
+    leftMelt.addColorStop(0.40, pal.canvasBg);
+    leftMelt.addColorStop(0.66, rgba(pal.canvasBg, finish === 'sobrio' ? 0.88 : 0.74));
+    leftMelt.addColorStop(0.86, rgba(pal.canvasBg, 0.12));
     leftMelt.addColorStop(1, rgba(pal.canvasBg, 0));
     ctx.fillStyle = leftMelt;
-    ctx.fillRect(0, 0, width * 0.72, Math.round(height * 0.8));
+    ctx.fillRect(0, 0, width * 0.68, Math.round(height * 0.8));
 
-    const bottomMelt = ctx.createLinearGradient(0, height * 0.48, 0, height * 0.82);
+    const bottomMelt = ctx.createLinearGradient(0, height * 0.54, 0, height * 0.82);
     bottomMelt.addColorStop(0, rgba(pal.canvasBg, 0));
-    bottomMelt.addColorStop(0.66, rgba(pal.canvasBg, 0.90));
+    bottomMelt.addColorStop(0.68, rgba(pal.canvasBg, 0.86));
     bottomMelt.addColorStop(1, pal.canvasBg);
     ctx.fillStyle = bottomMelt;
-    ctx.fillRect(0, height * 0.48, width, height * 0.38);
+    ctx.fillRect(0, height * 0.54, width, height * 0.34);
   }
 
-  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
-  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+  if (finish === 'sobrio') {
+    ctx.fillStyle = pal.primary;
+    ctx.fillRect(0, 0, width, 8);
+  } else {
+    drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+    drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+  }
 
   // 3. Crisp Logo top-left
   drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 54, 48, 'light_clean', {
@@ -1349,7 +1502,8 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
  * Bottom 48% pure luminous pearl-white typography block + crisp white CTA footer bar.
  */
 function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const pal = resolveBrandPalette(p.brandKit);
+  const finish = p.creativeFinish || 'dinamico_comercial';
+  const pal = resolveBrandPalette(p.brandKit, finish);
   const headline = normalizeDisplayBrandCopy(p.headline);
   const subheadline = normalizeDisplayBrandCopy(p.subheadline);
   const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 34);
@@ -1358,21 +1512,26 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
   ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 1. Bright crisp REAL human photograph in top 52%
+  // 1. Bright crisp REAL human photograph in top 52% (lighter top veil for maximum footage clarity!)
   const photoH = 710;
   if (p.photoImg) {
     drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, 0.38, 0.2);
     const fade = ctx.createLinearGradient(0, 0, 0, photoH);
-    fade.addColorStop(0, 'rgba(7, 22, 64, 0.22)');
-    fade.addColorStop(0.45, 'rgba(7, 22, 64, 0.02)');
-    fade.addColorStop(0.80, rgba(pal.canvasBg, 0.65));
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.10)');
+    fade.addColorStop(0.48, 'rgba(7, 22, 64, 0)');
+    fade.addColorStop(0.84, rgba(pal.canvasBg, 0.52));
     fade.addColorStop(1, pal.canvasBg);
     ctx.fillStyle = fade;
     ctx.fillRect(0, 0, width, photoH);
   }
 
-  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
-  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+  if (finish === 'sobrio') {
+    ctx.fillStyle = pal.primary;
+    ctx.fillRect(0, 0, width, 8);
+  } else {
+    drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+    drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+  }
 
   // 2. White floating Logo pill top-left
   drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 48, 46, 'white_pill', {
@@ -1451,7 +1610,8 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
  * large razor-sharp 3D Software Tablet centered + 3 horizontal white benefit pills + clean white CTA footer bar.
  */
 function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const pal = resolveBrandPalette(p.brandKit);
+  const finish = p.creativeFinish || 'sobrio';
+  const pal = resolveBrandPalette(p.brandKit, finish);
   const headline = normalizeDisplayBrandCopy(p.headline);
   const subheadline = normalizeDisplayBrandCopy(p.subheadline);
   const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 34);
@@ -1459,8 +1619,13 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
 
   ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
-  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
-  drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+  if (finish === 'sobrio') {
+    ctx.fillStyle = pal.primary;
+    ctx.fillRect(0, 0, width, 8);
+  } else {
+    drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+    drawCurvedBrandRibbon(ctx, width, height, pal.gradStops);
+  }
 
   // 1. Crisp official Logo top-left
   drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 54, 46, 'light_clean', {
@@ -1566,7 +1731,8 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
  * floating white logo pill + icon badge chip + huge uppercase navy & gradient headline + glowing CTA pill + domain!
  */
 function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
-  const pal = resolveBrandPalette(p.brandKit);
+  const finish = p.creativeFinish || 'dinamico_comercial';
+  const pal = resolveBrandPalette(p.brandKit, finish);
   const headline = normalizeDisplayBrandCopy(p.headline).toUpperCase();
   const subheadline = normalizeDisplayBrandCopy(p.subheadline);
   const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 28);
@@ -1575,20 +1741,25 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
   ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 1. Top 56% crisp REAL candid human photo fading cleanly into pearl-white
+  // 1. Top 56% crisp REAL candid human photo fading cleanly into canvas (reduced dulling scrim!)
   const photoH = 770;
   if (p.photoImg) {
     drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, 0.35, 0.2);
     const fade = ctx.createLinearGradient(0, 0, 0, photoH);
-    fade.addColorStop(0, 'rgba(7, 22, 64, 0.24)');
-    fade.addColorStop(0.32, 'rgba(7, 22, 64, 0)');
-    fade.addColorStop(0.68, rgba(pal.canvasBg, 0.15));
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.12)');
+    fade.addColorStop(0.35, 'rgba(7, 22, 64, 0)');
+    fade.addColorStop(0.74, rgba(pal.canvasBg, 0.16));
     fade.addColorStop(1, pal.canvasBg);
     ctx.fillStyle = fade;
     ctx.fillRect(0, 0, width, photoH);
   }
 
-  drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+  if (finish === 'sobrio') {
+    ctx.fillStyle = pal.primary;
+    ctx.fillRect(0, 0, width, 8);
+  } else {
+    drawLuminousOrbs(ctx, width, height, pal.orbLeft, pal.orbRight);
+  }
 
   // 2. White pill official logo top-left
   drawBrandLockup(ctx, p.brandKit, p.logoImg, p.logoWhiteImg, 54, 52, 'white_pill', {
@@ -1921,6 +2092,7 @@ export async function renderCreativeAssetsLocally(
     objective?: string;
     customPhotoUrl?: string | null;
     visualStyle?: CreativeVisualStyle;
+    creativeFinish?: CreativeFinish;
     variationSeed?: number;
     logoPosition?: LogoPosition;
     logoScale?: number;
@@ -1954,6 +2126,8 @@ export async function renderCreativeAssetsLocally(
       reader.onloadend = () => resolve(String(reader.result || ''));
       reader.readAsDataURL(blob);
     });
+
+  const resolvedFinish: CreativeFinish = options?.creativeFinish || brief.creative_finish || 'dinamico_comercial';
 
   if (format === 'carousel_4_5' && Array.isArray(brief.slides) && brief.slides.length > 0) {
     const assets: RenderedCreativeAsset[] = [];
@@ -1990,6 +2164,7 @@ export async function renderCreativeAssetsLocally(
         logoWhiteImg,
         slideBadge: `${slide.slide_number} / ${total}`,
         style: slideStyle,
+        creativeFinish: resolvedFinish,
         logoPosition: options?.logoPosition || brief.logo_position,
         logoScale: options?.logoScale ?? brief.logo_scale,
       });
@@ -2040,6 +2215,7 @@ export async function renderCreativeAssetsLocally(
     logoImg,
     logoWhiteImg,
     style: chosenStyle,
+    creativeFinish: resolvedFinish,
     logoPosition: options?.logoPosition || brief.logo_position,
     logoScale: options?.logoScale ?? brief.logo_scale,
   });
