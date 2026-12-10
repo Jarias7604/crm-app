@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { leadsService } from '../services/leads';
 import { localToUtcISO } from '../utils/timezone';
+import { getLocalDayKey } from '../utils/followUpStatus';
 import { CustomDatePicker } from './ui/CustomDatePicker';
 import { CustomTimePicker } from './ui/CustomTimePicker';
 import { CustomSelect } from './ui/CustomSelect';
@@ -58,7 +59,11 @@ export default function NewFollowUpModal({
     onSuccess,
 }: NewFollowUpModalProps) {
     const [actionType, setActionType] = useState<string>('call');
-    const [date, setDate] = useState<string>(() => format(initialDate || new Date(), 'yyyy-MM-dd'));
+    const [date, setDate] = useState<string>(() =>
+        initialDate
+            ? format(initialDate, 'yyyy-MM-dd')
+            : (getLocalDayKey(new Date(), companyTimezone) || format(new Date(), 'yyyy-MM-dd'))
+    );
     const [time, setTime] = useState<string>('09:00');
     const [assignedTo, setAssignedTo] = useState<string>(() => currentUserId || '');
     const [notes, setNotes] = useState<string>('');
@@ -315,6 +320,7 @@ export default function NewFollowUpModal({
                             <CustomDatePicker
                                 value={date}
                                 onChange={setDate}
+                                timezone={companyTimezone}
                                 variant="white"
                                 placeholder="Seleccionar fecha"
                             />

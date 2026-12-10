@@ -19,6 +19,8 @@ import {
 import { es } from 'date-fns/locale';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { brandingService } from '../../services/branding';
+import { getLocalDayKey } from '../../utils/followUpStatus';
+import { DEFAULT_TIMEZONE } from '../../utils/timezone';
 import type { Company } from '../../types';
 
 interface CustomDatePickerProps {
@@ -28,6 +30,8 @@ interface CustomDatePickerProps {
     className?: string;
     variant?: 'light' | 'dark' | 'transparent' | 'white';
     minDate?: string;
+    /** Optional company IANA timezone so "Hoy" and ISO-timestamp values align with company clock. */
+    timezone?: string;
     forceOpenUp?: boolean;
     forceOpenDown?: boolean;
     alignRight?: boolean; // Open calendar rightward (extends left) — use when trigger is near right edge
@@ -40,6 +44,7 @@ export function CustomDatePicker({
     className = "",
     variant = "dark",
     minDate,
+    timezone,
     forceOpenUp,
     forceOpenDown,
     alignRight
@@ -48,14 +53,30 @@ export function CustomDatePicker({
     const [isOpen, setIsOpen] = useState(false);
     const [openUp, setOpenUp] = useState(false);
     const [fixedPos, setFixedPos] = useState<{ top?: number; bottom?: number; left: number; maxWidth: number } | null>(null);
-    const [currentMonth, setCurrentMonth] = useState(new Date());
     const [company, setCompany] = useState<Company | null>(null);
+    const effectiveTz = timezone?.trim() || (company as any)?.timezone || DEFAULT_TIMEZONE;
+    const todayKey = getLocalDayKey(new Date(), effectiveTz) || format(new Date(), 'yyyy-MM-dd');
+    const todayDate = parseISO(todayKey);
+
+    // Normalize value: convert full ISO timestamps to company-timezone YYYY-MM-DD before parseISO
+    const normalizedValue = value
+        ? (/^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? value.trim() : (getLocalDayKey(value, effectiveTz) || value.slice(0, 10)))
+        : '';
+    const selectedDate = normalizedValue ? parseISO(normalizedValue) : null;
+    const activeDate = selectedDate && isValid(selectedDate) ? selectedDate : null;
+
+    const [currentMonth, setCurrentMonth] = useState(() => activeDate || todayDate);
     const containerRef = useRef<HTMLDivElement>(null);
     const calendarPortalRef = useRef<HTMLDivElement>(null);
 
-    // Initial date parsing
-    const selectedDate = value ? parseISO(value) : null;
-    const activeDate = selectedDate && isValid(selectedDate) ? selectedDate : null;
+    useEffect(() => {
+        if (normalizedValue) {
+            const parsed = parseISO(normalizedValue);
+            if (isValid(parsed)) {
+                setCurrentMonth(parsed);
+            }
+        }
+    }, [normalizedValue]);
 
     useEffect(() => {
         const loadCompany = async () => {
@@ -198,7 +219,7 @@ export function CustomDatePicker({
                     {calendarDays.map((day, idx) => {
                         const isSelected = activeDate && isSameDay(day, activeDate);
                         const isCurrentMonth = isSameMonth(day, monthStart);
-                        const isTodayDate = isSameDay(day, new Date());
+                        const isTodayDate = isSameDay(day, todayDate);
                         const isDisabled = parsedMinDate ? isBefore(startOfDay(day), startOfDay(parsedMinDate)) : false;
 
                         return (
@@ -231,7 +252,7 @@ export function CustomDatePicker({
                 <div className="mt-4 pt-4 border-t border-slate-50 flex justify-between items-center px-1">
                     <button
                         type="button"
-                        onClick={() => handleDateSelect(new Date())}
+                        onClick={() => handleDateSelect(todayDate)}
                         className="text-[9px] font-black text-blue-600 uppercase tracking-widest hover:text-blue-700 transition-colors"
                     >
                         Hoy

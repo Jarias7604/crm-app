@@ -3,19 +3,24 @@ import { Calendar, X, ChevronDown } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { CustomDatePicker } from '../../ui/CustomDatePicker';
+import { getLocalDayKey } from '../../../utils/followUpStatus';
+import { addDaysToDayKey } from '../../../utils/leadFollowUpColumn';
+import { DEFAULT_TIMEZONE } from '../../../utils/timezone';
 
 interface DateRangeDropdownProps {
     startDate: string | null;
     endDate: string | null;
     setStartDate: (val: string | null) => void;
     setEndDate: (val: string | null) => void;
+    companyTimezone?: string;
 }
 
 export const DateRangeDropdown: React.FC<DateRangeDropdownProps> = ({
     startDate,
     endDate,
     setStartDate,
-    setEndDate
+    setEndDate,
+    companyTimezone = DEFAULT_TIMEZONE,
 }) => {
     const [isOpen, setIsOpen] = useState(false);
     const filterRef = useRef<HTMLDivElement>(null);
@@ -73,20 +78,16 @@ export const DateRangeDropdown: React.FC<DateRangeDropdownProps> = ({
                             <button
                                 key={label}
                                 onClick={() => {
-                                    const today = new Date();
-                                    const fmt = (d: Date) => format(d, 'yyyy-MM-dd');
+                                    const todayKey = getLocalDayKey(new Date(), companyTimezone) || format(new Date(), 'yyyy-MM-dd');
                                     if (days === 0) {
-                                        setStartDate(fmt(today));
-                                        setEndDate(fmt(today));
+                                        setStartDate(todayKey);
+                                        setEndDate(todayKey);
                                     } else if (days === -1) {
-                                        const start = new Date(today.getFullYear(), today.getMonth(), 1);
-                                        setStartDate(fmt(start));
-                                        setEndDate(fmt(today));
+                                        setStartDate(`${todayKey.slice(0, 7)}-01`);
+                                        setEndDate(todayKey);
                                     } else {
-                                        const start = new Date(today);
-                                        start.setDate(today.getDate() - days);
-                                        setStartDate(fmt(start));
-                                        setEndDate(fmt(today));
+                                        setStartDate(addDaysToDayKey(todayKey, -days));
+                                        setEndDate(todayKey);
                                     }
                                     setIsOpen(false);
                                 }}
@@ -105,6 +106,7 @@ export const DateRangeDropdown: React.FC<DateRangeDropdownProps> = ({
                             <CustomDatePicker
                                 value={startDate || ''}
                                 onChange={(d) => setStartDate(d || null)}
+                                timezone={companyTimezone}
                                 placeholder="Inicio"
                                 variant="light"
                                 forceOpenDown
@@ -116,6 +118,7 @@ export const DateRangeDropdown: React.FC<DateRangeDropdownProps> = ({
                             <CustomDatePicker
                                 value={endDate || ''}
                                 onChange={(d) => setEndDate(d || null)}
+                                timezone={companyTimezone}
                                 placeholder="Fin"
                                 variant="light"
                                 minDate={startDate || undefined}

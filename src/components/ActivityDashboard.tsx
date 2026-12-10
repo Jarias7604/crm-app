@@ -3,6 +3,10 @@ import { Users, Activity, X, ChevronDown, Loader2, Target, TrendingUp, TrendingD
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine } from 'recharts';
 import { callActivityService, ACTION_TYPE_CONFIG, type ActionType } from '../services/callActivity';
 import { CustomDatePicker } from './ui/CustomDatePicker';
+import { useTimezone } from '../hooks/useTimezone';
+import { DEFAULT_TIMEZONE } from '../utils/timezone';
+import { getDayBoundsUtc, getLocalDayKey } from '../utils/followUpStatus';
+import { addDaysToDayKey } from '../utils/leadFollowUpColumn';
 
 // ─── Channel colors ───
 const CHANNEL_COLORS: Record<string, string> = {
@@ -35,13 +39,15 @@ const PRESETS = [
 ] as const;
 
 export function ActivityDashboard({ companyId, profileNames, profileAvatars, availableUserIds }: Props) {
-    // ─── Filter state ───
+    const { timezone: rawTz } = useTimezone(companyId);
+    const companyTimezone = rawTz || DEFAULT_TIMEZONE;
+
+    // ─── Filter state (strictly in companyTimezone so "Hoy" never jumps to tomorrow after 6 PM SV) ───
     const [dateFrom, setDateFrom] = useState(() => {
-        const d = new Date();
-        d.setDate(d.getDate() - 14);
-        return d.toISOString().split('T')[0];
+        const todayKey = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0];
+        return addDaysToDayKey(todayKey, -14);
     });
-    const [dateTo, setDateTo] = useState(() => new Date().toISOString().split('T')[0]);
+    const [dateTo, setDateTo] = useState(() => getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0]);
     const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
     const [groupBy, setGroupBy] = useState<GroupBy>('day');
     const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
@@ -73,10 +79,12 @@ export function ActivityDashboard({ companyId, profileNames, profileAvatars, ava
         if (!companyId) return;
         setLoading(true);
         try {
+            const { startIso } = getDayBoundsUtc(dateFrom, companyTimezone);
+            const { endIso } = getDayBoundsUtc(dateTo, companyTimezone);
             const data = await callActivityService.getActivityTimeline({
                 companyId,
-                dateFrom: `${dateFrom}T00:00:00`,
-                dateTo: `${dateTo}T23:59:59`,
+                dateFrom: startIso,
+                dateTo: endIso,
                 userIds: selectedUsers.length > 0 ? selectedUsers : undefined,
                 groupBy,
             });
@@ -102,7 +110,7 @@ export function ActivityDashboard({ companyId, profileNames, profileAvatars, ava
         } finally {
             setLoading(false);
         }
-    }, [companyId, dateFrom, dateTo, selectedUsers, groupBy]);
+    }, [companyId, companyTimezone, dateFrom, dateTo, selectedUsers, groupBy]);
 
     useEffect(() => {
         loadTimeline();
@@ -119,21 +127,18 @@ export function ActivityDashboard({ companyId, profileNames, profileAvatars, ava
         return () => document.removeEventListener('mousedown', handleClick);
     }, []);
 
-    // ─── Preset handler ───
+    // ─── Preset handler (strictly in companyTimezone) ───
     const applyPreset = (days: number) => {
-        const to = new Date();
-        let from: Date;
+        const todayKey = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0];
+        let newFrom: string;
         if (days === -1) {
-            // This year
-            from = new Date(to.getFullYear(), 0, 1);
+            newFrom = `${todayKey.slice(0, 4)}-01-01`;
         } else if (days === 0) {
-            from = new Date(to);
+            newFrom = todayKey;
         } else {
-            from = new Date(to);
-            from.setDate(from.getDate() - days);
+            newFrom = addDaysToDayKey(todayKey, -days);
         }
-        const newFrom = from.toISOString().split('T')[0];
-        const newTo = to.toISOString().split('T')[0];
+        const newTo = todayKey;
         setDateFrom(newFrom);
         setDateTo(newTo);
         setGroupBy(getSmartGroupBy(newFrom, newTo));

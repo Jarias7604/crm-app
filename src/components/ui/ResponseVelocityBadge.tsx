@@ -11,37 +11,40 @@
  *   (nothing)       — more than 1 day away or no date
  */
 
+import { getLocalDayKey } from '../../utils/followUpStatus';
+import { dayKeyToUtcDayIndex } from '../../utils/leadFollowUpColumn';
+import { DEFAULT_TIMEZONE } from '../../utils/timezone';
+
 interface ResponseVelocityBadgeProps {
     nextFollowupDate: string | null | undefined;
+    /** Company IANA timezone (defaults to America/El_Salvador). Prevents UTC-date off-by-one shifts. */
+    companyTimezone?: string;
     /** 'pill' = rounded pill (cards), 'inline' = small inline text (detail panel) */
     variant?: 'pill' | 'inline';
     className?: string;
 }
 
 /**
- * Returns days until the follow-up date (negative = overdue).
- * Parses dates at local noon to avoid UTC midnight → wrong local day bugs.
+ * Returns calendar days until the follow-up date (negative = overdue) strictly in the company timezone.
  */
-function getDaysUntil(dateStr: string): number {
-    const todayMidnight = new Date();
-    todayMidnight.setHours(0, 0, 0, 0);
-
-    // Extract YYYY-MM-DD and parse as local noon to avoid TZ off-by-one
-    const datePart = dateStr.split('T')[0].split(' ')[0]; // handles "2026-02-19 00:00:00+00" too
-    const target = new Date(`${datePart}T12:00:00`);
-    const targetMidnight = new Date(target.getFullYear(), target.getMonth(), target.getDate());
-
-    return Math.round((targetMidnight.getTime() - todayMidnight.getTime()) / 86_400_000);
+function getDaysUntil(dateStr: string, companyTimezone: string): number | null {
+    const tz = companyTimezone?.trim() || DEFAULT_TIMEZONE;
+    const targetDay = getLocalDayKey(dateStr, tz);
+    const todayDay = getLocalDayKey(new Date(), tz);
+    if (!targetDay || !todayDay) return null;
+    return dayKeyToUtcDayIndex(targetDay) - dayKeyToUtcDayIndex(todayDay);
 }
 
 export function ResponseVelocityBadge({
     nextFollowupDate,
+    companyTimezone = DEFAULT_TIMEZONE,
     variant = 'pill',
     className = '',
 }: ResponseVelocityBadgeProps) {
     if (!nextFollowupDate) return null;
 
-    const days = getDaysUntil(nextFollowupDate);
+    const days = getDaysUntil(nextFollowupDate, companyTimezone);
+    if (days === null) return null;
 
     // More than 1 day away → not urgent, don't clutter the UI
     if (days > 1) return null;

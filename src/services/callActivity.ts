@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { resolveCompanyTimezone } from '../hooks/useTimezone';
-import { getTodayBoundsUtc } from '../utils/followUpStatus';
+import { getLocalDayKey, getTodayBoundsUtc } from '../utils/followUpStatus';
+import { addDaysToDayKey } from '../utils/leadFollowUpColumn';
 
 // === TYPES ===
 
@@ -167,6 +168,29 @@ export const callActivityService = {
             } catch (fuErr) {
                 console.warn('[logCall] Non-fatal: could not auto-complete today follow-ups:', fuErr);
             }
+
+            // Always stamp last_follow_up_at (and first_follow_up_at if empty) on the lead
+            // so logging a call/WhatsApp/email WITHOUT scheduling a future date still refreshes
+            // the Leads table "Último Seguimiento" column and Pipeline Intelligence accurately.
+            try {
+                const nowIso = new Date().toISOString();
+                const { data: leadRow } = await supabase
+                    .from('leads')
+                    .select('first_follow_up_at')
+                    .eq('id', data.leadId)
+                    .maybeSingle();
+
+                const leadPatch: Record<string, string> = { last_follow_up_at: nowIso };
+                if (!leadRow?.first_follow_up_at) {
+                    leadPatch.first_follow_up_at = nowIso;
+                }
+                await supabase
+                    .from('leads')
+                    .update(leadPatch)
+                    .eq('id', data.leadId);
+            } catch (leadTsErr) {
+                console.warn('[logCall] Non-fatal: could not update lead last_follow_up_at:', leadTsErr);
+            }
         }
 
         return result;
@@ -314,15 +338,16 @@ export const callActivityService = {
      * Get daily breakdown for charts (last N days)
      */
     async getDailyBreakdown(companyId: string, userId?: string, days: number = 7): Promise<DailyCallBreakdown[]> {
-        const startDate = new Date();
-        startDate.setDate(startDate.getDate() - days);
-        startDate.setHours(0, 0, 0, 0);
+        const companyTimezone = await resolveCompanyTimezone(companyId);
+        const todayKey = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0];
+        const startDayKey = addDaysToDayKey(todayKey, -(days - 1));
+        const { startIso } = getTodayBoundsUtc(companyTimezone, new Date(`${startDayKey}T12:00:00Z`));
 
         let query = supabase
             .from('call_activities')
             .select('call_date, outcome')
             .eq('company_id', companyId)
-            .gte('call_date', startDate.toISOString())
+            .gte('call_date', startIso)
             .order('call_date', { ascending: true });
 
         if (userId) query = query.eq('user_id', userId);
@@ -333,21 +358,17 @@ export const callActivityService = {
             return [];
         }
 
-        // Group by date
+        // Group by company-timezone calendar day (never UTC string slicing!)
         const byDate: Record<string, { calls: number; connected: number }> = {};
 
-        // Initialize all days
         for (let d = 0; d < days; d++) {
-            const date = new Date(startDate);
-            date.setDate(date.getDate() + d);
-            const key = date.toISOString().split('T')[0];
+            const key = addDaysToDayKey(startDayKey, d);
             byDate[key] = { calls: 0, connected: 0 };
         }
 
-        // Fill with actual data
         data?.forEach(call => {
-            const key = call.call_date.split('T')[0];
-            if (byDate[key]) {
+            const key = getLocalDayKey(call.call_date, companyTimezone);
+            if (key && byDate[key]) {
                 byDate[key].calls++;
                 if (call.outcome === 'connected') byDate[key].connected++;
             }
@@ -527,6 +548,7 @@ export const callActivityService = {
         groupBy?: 'day' | 'week' | 'month';
     }): Promise<{ key: string; label: string; total: number;[k: string]: number | string }[]> {
         const { companyId, dateFrom, dateTo, userIds, groupBy = 'day' } = options;
+        const companyTimezone = await resolveCompanyTimezone(companyId);
 
         let query = supabase
             .from('call_activities')
@@ -546,52 +568,48 @@ export const callActivityService = {
             return [];
         }
 
-        const getGroupKey = (dateStr: string): { key: string; label: string } => {
-            const d = new Date(dateStr);
+        const getGroupKeyFromDayKey = (dayKey: string): { key: string; label: string } => {
+            const [y, m, dayNum] = dayKey.split('-').map(Number);
+            const noonUtc = new Date(Date.UTC(y, m - 1, dayNum, 12, 0, 0));
             if (groupBy === 'month') {
-                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                const label = d.toLocaleDateString('es', { month: 'short', year: 'numeric' });
+                const key = `${y}-${String(m).padStart(2, '0')}`;
+                const label = noonUtc.toLocaleDateString('es', { month: 'short', year: 'numeric', timeZone: 'UTC' });
                 return { key, label };
             }
             if (groupBy === 'week') {
-                const day = d.getDay();
-                const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-                const monday = new Date(d);
-                monday.setDate(diff);
-                const key = monday.toISOString().split('T')[0];
-                const label = `Sem ${monday.toLocaleDateString('es', { day: 'numeric', month: 'short' })}`;
-                return { key, label };
+                const dow = noonUtc.getUTCDay();
+                const deltaToMonday = dow === 0 ? -6 : 1 - dow;
+                const mondayKey = addDaysToDayKey(dayKey, deltaToMonday);
+                const [my, mm, md] = mondayKey.split('-').map(Number);
+                const mondayUtc = new Date(Date.UTC(my, mm - 1, md, 12, 0, 0));
+                const label = `Sem ${mondayUtc.toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
+                return { key: mondayKey, label };
             }
-            const key = dateStr.split('T')[0];
-            const label = d.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' });
-            return { key, label };
+            const label = noonUtc.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+            return { key: dayKey, label };
         };
 
         const timeline: Record<string, { label: string; counts: Record<string, number> }> = {};
-        const start = new Date(dateFrom);
-        const end = new Date(dateTo);
+        const startDayKey = getLocalDayKey(dateFrom, companyTimezone) || dateFrom.slice(0, 10);
+        const endDayKey = getLocalDayKey(dateTo, companyTimezone) || dateTo.slice(0, 10);
 
-        if (groupBy === 'day') {
-            for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-                const { key, label } = getGroupKey(d.toISOString());
+        if (startDayKey && endDayKey && startDayKey <= endDayKey) {
+            let cur = startDayKey;
+            let guard = 0;
+            while (cur <= endDayKey && guard < 1500) {
+                const { key, label } = getGroupKeyFromDayKey(cur);
                 if (!timeline[key]) timeline[key] = { label, counts: {} };
-            }
-        } else if (groupBy === 'week') {
-            for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 7)) {
-                const { key, label } = getGroupKey(d.toISOString());
-                if (!timeline[key]) timeline[key] = { label, counts: {} };
-            }
-        } else {
-            for (let d = new Date(start); d <= end; d.setMonth(d.getMonth() + 1)) {
-                const { key, label } = getGroupKey(d.toISOString());
-                if (!timeline[key]) timeline[key] = { label, counts: {} };
+                cur = addDaysToDayKey(cur, 1);
+                guard++;
             }
         }
 
         data?.forEach(row => {
-            const { key } = getGroupKey(row.call_date);
+            const rowDayKey = getLocalDayKey(row.call_date, companyTimezone);
+            if (!rowDayKey) return;
+            const { key, label } = getGroupKeyFromDayKey(rowDayKey);
             const type = row.action_type || 'call';
-            if (!timeline[key]) timeline[key] = { label: key, counts: {} };
+            if (!timeline[key]) timeline[key] = { label, counts: {} };
             timeline[key].counts[type] = (timeline[key].counts[type] || 0) + 1;
         });
 

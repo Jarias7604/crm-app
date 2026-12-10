@@ -501,6 +501,7 @@ export default function Calendar() {
                     )
             );
             queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+            queryClient.invalidateQueries({ queryKey: ['leads'], exact: false });
             toast.success(nextCompleted ? '✅ Seguimiento completado' : '↩️ Marcado como pendiente');
         } catch (err) {
             toast.error('Error al actualizar seguimiento');
@@ -517,6 +518,7 @@ export default function Calendar() {
             );
             // Also invalidate queries to ensure consistency
             queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+            queryClient.invalidateQueries({ queryKey: ['leads'], exact: false });
             setSelectedCrmEvent(null);
             toast.success('🗑️ Seguimiento eliminado');
         } catch (err) {
@@ -2414,6 +2416,7 @@ export default function Calendar() {
                 }}
                 onSuccess={() => {
                     queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
+                    queryClient.invalidateQueries({ queryKey: ['leads'], exact: false });
                 }}
                 initialDate={newFollowUpDate || selectedDate || new Date()}
                 initialLeadId={newFollowUpLead?.id}

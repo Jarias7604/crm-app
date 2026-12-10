@@ -113,34 +113,37 @@ export function getDateRange(filters: PerformanceFilters): { start: Date | null;
  */
 export function getPreviousPeriodFilters(filters: PerformanceFilters): PerformanceFilters | null {
     if (filters.period === 'all' || filters.period === 'custom') return null;
+    const toLocalYmd = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
     const now = new Date();
     switch (filters.period) {
         case 'today': {
             const prev = new Date(now);
             prev.setDate(prev.getDate() - 1);
-            const dateStr = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}-${String(prev.getDate()).padStart(2, '0')}`;
+            const dateStr = toLocalYmd(prev);
             return { period: 'custom', date_from: dateStr, date_to: dateStr };
         }
         case 'week': {
             const s = new Date(now); s.setDate(s.getDate() - 14);
             const e = new Date(now); e.setDate(e.getDate() - 7);
-            return { period: 'custom', date_from: s.toISOString().split('T')[0], date_to: e.toISOString().split('T')[0] };
+            return { period: 'custom', date_from: toLocalYmd(s), date_to: toLocalYmd(e) };
         }
         case 'month': {
             const s = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const e = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
-            return { period: 'custom', date_from: s.toISOString().split('T')[0], date_to: e.toISOString().split('T')[0] };
+            const e = new Date(now.getFullYear(), now.getMonth(), 0, 12, 0, 0);
+            return { period: 'custom', date_from: toLocalYmd(s), date_to: toLocalYmd(e) };
         }
         case 'quarter': {
             const qM = Math.floor(now.getMonth() / 3) * 3;
             const s = new Date(now.getFullYear(), qM - 3, 1);
-            const e = new Date(now.getFullYear(), qM, 0, 23, 59, 59);
-            return { period: 'custom', date_from: s.toISOString().split('T')[0], date_to: e.toISOString().split('T')[0] };
+            const e = new Date(now.getFullYear(), qM, 0, 12, 0, 0);
+            return { period: 'custom', date_from: toLocalYmd(s), date_to: toLocalYmd(e) };
         }
         case 'year': {
             const s = new Date(now.getFullYear() - 1, 0, 1);
-            const e = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59);
-            return { period: 'custom', date_from: s.toISOString().split('T')[0], date_to: e.toISOString().split('T')[0] };
+            const e = new Date(now.getFullYear() - 1, 11, 31, 12, 0, 0);
+            return { period: 'custom', date_from: toLocalYmd(s), date_to: toLocalYmd(e) };
         }
         default: return null;
     }

@@ -31,6 +31,13 @@ import { useTimezone } from '../hooks/useTimezone';
 import { localToUtcISO, DEFAULT_TIMEZONE } from '../utils/timezone';
 import { isSameLocalDay, getLocalDayKey } from '../utils/followUpStatus';
 import {
+    addDaysToDayKey,
+    formatDateTimeInCompanyZone,
+    formatDayKeySpanishCompact,
+    formatDayKeySpanishWeekday,
+    getShortTimezoneLabel,
+} from '../utils/leadFollowUpColumn';
+import {
     ERRONEOUS_DISCARD_REASONS,
     MIN_LOSS_NOTES_LENGTH,
     MIN_WON_NOTES_LENGTH,
@@ -58,6 +65,14 @@ interface QuickActionLoggerProps {
     /** Optional: timestamp (ms) when the call physically started — set from callTracker
      *  for mobile click-to-call flows. Overrides the form-open time. */
     callStartedAt?: number;
+    /** When opened from "Reprogramar / Agendar", auto-opens the follow-up scheduler cleanly. */
+    initialScheduleFollowUp?: boolean;
+    /** Optional existing pending follow-up being rescheduled so it gets superseded without duplicates. */
+    rescheduleTarget?: {
+        id?: string | null;
+        date?: string | null;
+        actionType?: string | null;
+    } | null;
 }
 
 // ── Canales de contacto con iconos vectoriales ──────────────────────────────
@@ -161,16 +176,27 @@ const TIME_SLOTS = (() => {
 const formatDateES = (dateStr: string) => {
     if (!dateStr) return '';
     try {
-        const cleanStr = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
-        const date = new Date(cleanStr);
-        if (isNaN(date.getTime())) return dateStr;
-        return date.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        const cleanDay = dateStr.includes('T') ? dateStr.slice(0, 10) : dateStr.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDay)) {
+            return formatDayKeySpanishWeekday(cleanDay);
+        }
+        return dateStr;
     } catch {
         return dateStr;
     }
 };
 
-export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReasons: externalLossReasons, onCallLogged, onClose, callStartedAt }: QuickActionLoggerProps) {
+export function QuickActionLogger({
+    lead,
+    companyId,
+    teamMembers = [],
+    lossReasons: externalLossReasons,
+    onCallLogged,
+    onClose,
+    callStartedAt,
+    initialScheduleFollowUp = false,
+    rescheduleTarget = null,
+}: QuickActionLoggerProps) {
     const [actionType, setActionType] = useState<ActionType>('call');
     const [outcome, setOutcome] = useState<CallOutcome>('connected');
     const [specialOutcome, setSpecialOutcome] = useState<SpecialOutcome | null>(null);
@@ -203,10 +229,15 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
 
     const { timezone: rawTimezone } = useTimezone(companyId);
     const companyTimezone = rawTimezone || DEFAULT_TIMEZONE;
-    const todayISO = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0];
+    const todayISO = getLocalDayKey(new Date(), companyTimezone) || getLocalDayKey(new Date(), DEFAULT_TIMEZONE) || '';
+    const tomorrowISO = todayISO ? addDaysToDayKey(todayISO, 1) : '';
+    const inTwoDaysISO = todayISO ? addDaysToDayKey(todayISO, 2) : '';
+    const nextWeekISO = todayISO ? addDaysToDayKey(todayISO, 7) : '';
+    const tzShortLabel = getShortTimezoneLabel(companyTimezone);
 
     // Track when form was opened
     const openedAtRef = useRef(callStartedAt ?? Date.now());
+    const schedulerSectionRef = useRef<HTMLDivElement>(null);
 
     // Quality Score calculation
     const calcQualityScore = () => {
@@ -240,16 +271,31 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
     };
 
     // Follow-up scheduling
-    const [wantsFollowUp, setWantsFollowUp] = useState(false);
-    const [followUpType, setFollowUpType] = useState<FollowUpActionType>('call');
-    const [followUpDate, setFollowUpDate] = useState('');
+    const initialFollowUpAction: FollowUpActionType = (
+        rescheduleTarget?.actionType === 'whatsapp' ||
+        rescheduleTarget?.actionType === 'meeting' ||
+        rescheduleTarget?.actionType === 'email' ||
+        rescheduleTarget?.actionType === 'call'
+    ) ? rescheduleTarget.actionType : 'call';
+    const [wantsFollowUp, setWantsFollowUp] = useState(Boolean(initialScheduleFollowUp));
+    const [followUpType, setFollowUpType] = useState<FollowUpActionType>(initialFollowUpAction);
+    const [followUpDate, setFollowUpDate] = useState(() => (initialScheduleFollowUp ? tomorrowISO : ''));
     const [followUpTime, setFollowUpTime] = useState('09:00');
     const [followUpNote, setFollowUpNote] = useState('');
     const [followUpAssignee, setFollowUpAssignee] = useState(lead.assigned_to || '');
     const [googleIntegrationId, setGoogleIntegrationId] = useState<string | null>(null);
     const [googleIntegrationEmail, setGoogleIntegrationEmail] = useState<string | null>(null);
-    const [createMeetInvite, setCreateMeetInvite] = useState(false);
+    const [createMeetInvite, setCreateMeetInvite] = useState(initialFollowUpAction === 'meeting' && Boolean(initialScheduleFollowUp));
     const [meetAttendeeEmail, setMeetAttendeeEmail] = useState(lead.email || '');
+
+    useEffect(() => {
+        if (initialScheduleFollowUp && schedulerSectionRef.current) {
+            const t = setTimeout(() => {
+                schedulerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 80);
+            return () => clearTimeout(t);
+        }
+    }, [initialScheduleFollowUp]);
 
     useEffect(() => {
         let mounted = true;
@@ -308,13 +354,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
     };
 
     const getDefaultDate = () => {
-        try {
-            const [y, m, d] = todayISO.split('-').map(Number);
-            const tomorrow = new Date(Date.UTC(y, m - 1, d + 1, 12, 0, 0));
-            return tomorrow.toISOString().split('T')[0];
-        } catch {
-            return '';
-        }
+        return todayISO ? addDaysToDayKey(todayISO, 1) : '';
     };
 
     const handleFollowUpToggle = () => {
@@ -460,7 +500,10 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
                     date: followUpDateTime,
                     notes: followUpNote.trim() || defaultNote,
                     action_type: followUpType,
-                }, followUpAssignee || undefined);
+                }, followUpAssignee || undefined, {
+                    replaceFollowUpId: rescheduleTarget?.id || null,
+                    supersedePendingFuture: true,
+                });
 
                 if (followUpType === 'meeting' && createMeetInvite && googleIntegrationId) {
                     try {
@@ -882,7 +925,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
                         </span>
                     </div>
                 ) : (
-                <div className="border border-slate-200 rounded-xl bg-white">
+                <div ref={schedulerSectionRef} className="border border-slate-200 rounded-xl bg-white">
                     <button
                         type="button"
                         onClick={handleFollowUpToggle}
@@ -893,7 +936,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
                         <div className="flex items-center gap-2">
                             <CalendarPlus className={`w-4 h-4 ${wantsFollowUp ? 'text-indigo-600' : 'text-slate-500'}`} />
                             <span className={`text-xs font-bold ${wantsFollowUp ? 'text-indigo-900 font-extrabold' : 'text-slate-700'}`}>
-                                ¿Agendar próximo seguimiento con fecha?
+                                {rescheduleTarget?.date ? 'Reprogramar próximo seguimiento' : '¿Agendar próximo seguimiento con fecha?'}
                             </span>
                         </div>
                         <div className={`w-9 h-5 rounded-full transition-colors relative flex items-center p-0.5 ${
@@ -907,6 +950,56 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
 
                     {wantsFollowUp && (
                         <div className="p-3 bg-indigo-50/30 rounded-b-xl space-y-2.5 animate-in fade-in duration-200">
+                            {rescheduleTarget?.date && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/90 border border-amber-200 text-[10.5px] font-semibold text-amber-900 flex items-center justify-between gap-2">
+                                    <span className="truncate">
+                                        Reprogramando cita actual ({formatDateTimeInCompanyZone(rescheduleTarget.date, companyTimezone, { includeYear: true })})
+                                    </span>
+                                    <span className="shrink-0 text-[9.5px] font-black uppercase tracking-wider text-amber-700">
+                                        Sin duplicar
+                                    </span>
+                                </div>
+                            )}
+
+                            {/* Accesos rápidos de fecha en zona horaria exacta de la empresa */}
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                                        Selección rápida
+                                    </span>
+                                    <span className="text-[9.5px] font-bold text-indigo-700 bg-white border border-indigo-100 px-2 py-0.5 rounded-full">
+                                        Hoy: {formatDayKeySpanishCompact(todayISO)} · {tzShortLabel}
+                                    </span>
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                    {[
+                                        { label: 'Hoy', sub: formatDayKeySpanishCompact(todayISO), value: todayISO },
+                                        { label: 'Mañana', sub: formatDayKeySpanishCompact(tomorrowISO), value: tomorrowISO },
+                                        { label: '+2 días', sub: formatDayKeySpanishCompact(inTwoDaysISO), value: inTwoDaysISO },
+                                        { label: '+1 sem', sub: formatDayKeySpanishCompact(nextWeekISO), value: nextWeekISO },
+                                    ].map((preset) => {
+                                        const active = followUpDate === preset.value;
+                                        return (
+                                            <button
+                                                key={preset.label}
+                                                type="button"
+                                                onClick={() => setFollowUpDate(preset.value)}
+                                                className={`px-1.5 py-1.5 rounded-lg border text-center transition-all cursor-pointer ${
+                                                    active
+                                                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                                        : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/60'
+                                                }`}
+                                            >
+                                                <span className="block text-[10.5px] font-extrabold leading-tight">{preset.label}</span>
+                                                <span className={`block text-[9px] font-semibold leading-tight mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-400'}`}>
+                                                    {preset.sub}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
                             {/* Tipo de Próxima Cita (Llamada | WhatsApp | Demo / Reunión | Correo) */}
                             <div>
                                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1">
@@ -950,6 +1043,7 @@ export function QuickActionLogger({ lead, companyId, teamMembers = [], lossReaso
                                         value={followUpDate}
                                         onChange={setFollowUpDate}
                                         minDate={todayISO}
+                                        timezone={companyTimezone}
                                         variant="white"
                                         placeholder="Seleccionar fecha"
                                     />

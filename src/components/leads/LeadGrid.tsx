@@ -1,7 +1,5 @@
 import React from 'react';
 import { ChevronRight, FileText, Clock, Trash2, Calendar, Phone, MessageSquare, User, Mail, CheckCircle } from 'lucide-react';
-import { format } from 'date-fns';
-import { es } from 'date-fns/locale';
 import { SOURCE_CONFIG } from '../../types';
 import type { Lead } from '../../types';
 import { StatusBadge } from './StatusBadge';
@@ -9,6 +7,8 @@ import { PriorityBadge } from './PriorityBadge';
 import { LeadScoreBadge } from './LeadScoreBadge';
 import { ResponseVelocityBadge } from '../ui/ResponseVelocityBadge';
 import { isTerminalLeadStatus } from '../../utils/leadLifecycle';
+import { formatDateInCompanyZone } from '../../utils/leadFollowUpColumn';
+import { DEFAULT_TIMEZONE } from '../../utils/timezone';
 
 interface LeadGridProps {
     paginatedLeads: Lead[];
@@ -22,6 +22,7 @@ interface LeadGridProps {
     totalPages: number;
     ROWS_PER_PAGE: number;
     sortedLeads: Lead[];
+    companyTimezone?: string;
 }
 
 export const LeadGrid: React.FC<LeadGridProps> = React.memo(({
@@ -35,7 +36,8 @@ export const LeadGrid: React.FC<LeadGridProps> = React.memo(({
     currentPage,
     totalPages,
     ROWS_PER_PAGE,
-    sortedLeads
+    sortedLeads,
+    companyTimezone = DEFAULT_TIMEZONE,
 }) => {
     const teamMemberById = React.useMemo(() => {
         const map = new Map<string, any>();
@@ -104,13 +106,7 @@ export const LeadGrid: React.FC<LeadGridProps> = React.memo(({
                                                     <span className="text-xs font-bold text-emerald-700">Cierre:</span>
                                                 </div>
                                                 <span className="text-xs font-black text-emerald-900 uppercase">
-                                                    {(() => {
-                                                        try {
-                                                            const dateStr = lead.internal_won_date!.split('T')[0];
-                                                            const dateObj = new Date(dateStr + 'T12:00:00');
-                                                            return format(dateObj, 'dd MMM yyyy', { locale: es }).toUpperCase();
-                                                        } catch (e) { return 'N/A'; }
-                                                    })()}
+                                                    {formatDateInCompanyZone(lead.internal_won_date, companyTimezone)}
                                                 </span>
                                             </div>
                                         ) : (!isTerminalLeadStatus(lead.status) && lead.next_followup_date) && (
@@ -121,17 +117,12 @@ export const LeadGrid: React.FC<LeadGridProps> = React.memo(({
                                                     {/* F3 — urgency inline */}
                                                     <ResponseVelocityBadge
                                                         nextFollowupDate={lead.next_followup_date}
+                                                        companyTimezone={companyTimezone}
                                                         variant="inline"
                                                     />
                                                 </div>
                                                 <span className="text-xs font-black text-blue-900 uppercase">
-                                                    {(() => {
-                                                        try {
-                                                            const dateStr = lead.next_followup_date.split('T')[0];
-                                                            const dateObj = new Date(dateStr + 'T12:00:00');
-                                                            return format(dateObj, 'dd MMM yyyy', { locale: es }).toUpperCase();
-                                                        } catch (e) { return 'N/A'; }
-                                                    })()}
+                                                    {formatDateInCompanyZone(lead.next_followup_date, companyTimezone)}
                                                 </span>
                                             </div>
                                         )}

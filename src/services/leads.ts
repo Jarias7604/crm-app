@@ -46,7 +46,7 @@ export const leadsService = {
     // PROTECTED by safeSelect — if ANY column is missing, auto-fallback to SELECT *
     async getLeads(page = 1, pageSize = 1000, companyId?: string | string[]) {
         this.purgeAutoCampaignFollowUps().catch(() => {});
-        const fields = 'id, name, company_name, email, phone, status, priority, value, assigned_to, created_at, source, next_followup_date, industry, document_path, internal_won_date, contact_count, closing_amount, address, lost_reason_id, lost_at_stage, lost_notes, next_action_notes, assigned_at, interested_product_id, meta_campaign_name, raw_meta_payload, whatsapp_unreachable_at';
+        const fields = 'id, name, company_name, email, phone, status, priority, value, assigned_to, created_at, source, next_followup_date, industry, document_path, internal_won_date, contact_count, closing_amount, address, lost_reason_id, lost_at_stage, lost_notes, next_action_notes, last_follow_up_at, first_follow_up_at, assigned_at, interested_product_id, meta_campaign_name, raw_meta_payload, whatsapp_unreachable_at';
 
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
@@ -928,9 +928,16 @@ export const leadsService = {
         return ((data || []) as FollowUp[]).filter(f => !isAutoWhatsAppCampaignFollowUp(f.notes));
     },
 
-    // Create a new follow-up (with assigned_to support)
-    // Auto-marks previous follow-ups for the same lead as completed
-    async createFollowUp(followUp: Partial<FollowUp>, assignedTo?: string) {
+    // Create a new follow-up (with assigned_to & clean reschedule support)
+    // - Auto-completes TODAY's pending follow-ups (00:00 → 23:59:59 in company TZ) as on-time.
+    // - NEVER retroactively completes past-day missed follow-ups (< todayStart).
+    // - Supersedes/cancels replaced future pending follow-ups so rescheduling NEVER creates
+    //   duplicate ghost tasks or leaves LeadDetailPanel stuck on an older scheduled date.
+    async createFollowUp(
+        followUp: Partial<FollowUp>,
+        assignedTo?: string,
+        options?: { replaceFollowUpId?: string | null; supersedePendingFuture?: boolean }
+    ) {
         const { data: { user } } = await supabase.auth.getUser();
 
         // Resolve company_id — required by RLS CHECK (company_id = get_auth_company_id()).
@@ -956,6 +963,8 @@ export const leadsService = {
             resolvedAssignee = user.id;
         }
 
+        const effectiveActionType = followUp.action_type || 'call';
+
         const { data, error } = await supabase
             .from('follow_ups')
             .insert({
@@ -963,7 +972,7 @@ export const leadsService = {
                 company_id: companyId,
                 user_id: user?.id,
                 assigned_to: resolvedAssignee,
-                action_type: followUp.action_type || 'call'
+                action_type: effectiveActionType
             })
             .select('*')
             .single();
@@ -974,7 +983,8 @@ export const leadsService = {
         // - Completing earlier OR later the same day (up to 11:59 PM) always counts as on-time.
         // - Past-day missed follow-ups (< todayStart) are NEVER retroactively completed so yesterday's
         //   missed commitments stay accurately recorded as overdue/missed.
-        // Wrapped in try/catch so secondary updates never block follow-up creation if RLS differs.
+        // - Future pending non-meeting follow-ups (or an explicitly replaced follow-up) are marked
+        //   cancelled ('rescheduled') so rescheduling never produces duplicate active rows.
         if (followUp.lead_id) {
             const now = new Date();
             const nowIso = now.toISOString();
@@ -982,6 +992,8 @@ export const leadsService = {
                 try {
                     const companyTimezone = await resolveCompanyTimezone(companyId);
                     const { startIso: todayStartIso, endIso: todayEndIso } = getTodayBoundsUtc(companyTimezone, now);
+
+                    // 1) Complete today's pending non-future-meeting follow-ups on time
                     await supabase
                         .from('follow_ups')
                         .update({
@@ -996,11 +1008,44 @@ export const leadsService = {
                         .lte('date', todayEndIso)
                         .or(`action_type.neq.meeting,date.lte.${nowIso}`)
                         .neq('id', data.id);
+
+                    // 2) If explicitly rescheduling a specific follow-up (including a future meeting), cancel it cleanly
+                    if (options?.replaceFollowUpId && options.replaceFollowUpId !== data.id) {
+                        await supabase
+                            .from('follow_ups')
+                            .update({
+                                cancelled_at: nowIso,
+                                cancelled_reason: 'rescheduled',
+                            })
+                            .eq('id', options.replaceFollowUpId)
+                            .eq('lead_id', followUp.lead_id)
+                            .eq('completed', false)
+                            .is('cancelled_at', null)
+                            .gte('date', todayStartIso);
+                    }
+
+                    // 3) For commercial follow-ups (non-meeting), cancel any older pending FUTURE
+                    //    non-meeting follow-ups (> todayEndIso) so the lead has a single authoritative
+                    //    next commercial follow-up instead of duplicate future rows.
+                    if (options?.supersedePendingFuture !== false && effectiveActionType !== 'meeting') {
+                        await supabase
+                            .from('follow_ups')
+                            .update({
+                                cancelled_at: nowIso,
+                                cancelled_reason: 'rescheduled',
+                            })
+                            .eq('lead_id', followUp.lead_id)
+                            .eq('completed', false)
+                            .is('cancelled_at', null)
+                            .gt('date', todayEndIso)
+                            .neq('action_type', 'meeting')
+                            .neq('id', data.id);
+                    }
                 } catch (prevErr) {
-                    console.warn('Non-fatal: could not auto-complete today follow-ups:', prevErr);
+                    console.warn('Non-fatal: could not auto-complete/supersede follow-ups:', prevErr);
                 }
 
-                // Update lead with the new follow up date and assignee
+                // Update lead with the new follow-up date, assignee, and last_follow_up_at
                 try {
                     await supabase
                         .from('leads')
@@ -1008,7 +1053,7 @@ export const leadsService = {
                             next_followup_date: followUp.date,
                             next_followup_assignee: resolvedAssignee,
                             ...(resolvedAssignee ? { assigned_to: resolvedAssignee } : {}),
-                            last_follow_up_at: new Date().toISOString(),
+                            last_follow_up_at: nowIso,
                         })
                         .eq('id', followUp.lead_id);
                 } catch (leadUpdErr) {
@@ -1027,7 +1072,7 @@ export const leadsService = {
                 if (!leadData?.first_follow_up_at) {
                     await supabase
                         .from('leads')
-                        .update({ first_follow_up_at: new Date().toISOString() })
+                        .update({ first_follow_up_at: nowIso })
                         .eq('id', followUp.lead_id);
                 }
             } catch (firstErr) {
@@ -1036,6 +1081,44 @@ export const leadsService = {
         }
 
         return data as FollowUp;
+    },
+
+    /**
+     * Recomputes and synchronizes `leads.next_followup_date` & `next_followup_assignee`
+     * from the lead's remaining open, non-cancelled follow_ups (e.g. after completing
+     * or deleting a follow-up from the Calendar).
+     */
+    async syncLeadNextFollowUp(leadId: string, companyId?: string | null) {
+        if (!leadId) return;
+        try {
+            const resolvedCompanyId = companyId || await this.getActiveCompanyId();
+            const companyTimezone = await resolveCompanyTimezone(resolvedCompanyId || undefined);
+            const { startIso: todayStartIso } = getTodayBoundsUtc(companyTimezone, new Date());
+
+            const { data: openRows } = await supabase
+                .from('follow_ups')
+                .select('id, date, notes, assigned_to, completed, cancelled_at')
+                .eq('lead_id', leadId)
+                .eq('completed', false)
+                .is('cancelled_at', null)
+                .order('date', { ascending: true });
+
+            const validOpen = ((openRows || []) as any[]).filter(
+                (r) => r?.date && !isAutoWhatsAppCampaignFollowUp(r.notes)
+            );
+            const nextUpcoming = validOpen.find((r) => String(r.date) >= todayStartIso);
+            const chosen = nextUpcoming || (validOpen.length > 0 ? validOpen[validOpen.length - 1] : null);
+
+            await supabase
+                .from('leads')
+                .update({
+                    next_followup_date: chosen?.date || null,
+                    next_followup_assignee: chosen?.assigned_to || null,
+                })
+                .eq('id', leadId);
+        } catch (syncErr) {
+            console.warn('Non-fatal: could not sync lead next_followup_date:', syncErr);
+        }
     },
 
     // Get active team members for assignee dropdown
@@ -1195,28 +1278,51 @@ export const leadsService = {
 
     },
 
-    // Mark a follow-up as completed (quick action from Calendar)
+    // Mark a follow-up as completed (quick action from Calendar) and sync lead's next_followup_date
     async markFollowUpCompleted(followUpId: string, completed: boolean) {
         const { data: { user } } = await supabase.auth.getUser();
+        const nowIso = new Date().toISOString();
         const updates: any = {
             completed,
-            completed_at: completed ? new Date().toISOString() : null,
+            completed_at: completed ? nowIso : null,
             completed_by: completed ? user?.id : null,
         };
-        const { error } = await supabase
+        const { data: row, error } = await supabase
             .from('follow_ups')
             .update(updates)
-            .eq('id', followUpId);
+            .eq('id', followUpId)
+            .select('lead_id, company_id')
+            .maybeSingle();
         if (error) throw error;
+
+        if (row?.lead_id) {
+            if (completed) {
+                await supabase
+                    .from('leads')
+                    .update({ last_follow_up_at: nowIso })
+                    .eq('id', row.lead_id)
+                    .then(() => {});
+            }
+            await this.syncLeadNextFollowUp(row.lead_id, row.company_id);
+        }
     },
 
-    // Delete a follow-up by ID
+    // Delete a follow-up by ID and sync lead's next_followup_date
     async deleteFollowUp(followUpId: string) {
+        const { data: existing } = await supabase
+            .from('follow_ups')
+            .select('lead_id, company_id')
+            .eq('id', followUpId)
+            .maybeSingle();
         const { error } = await supabase
             .from('follow_ups')
             .delete()
             .eq('id', followUpId);
         if (error) throw error;
+
+        if (existing?.lead_id) {
+            await this.syncLeadNextFollowUp(existing.lead_id, existing.company_id);
+        }
     },
 
     // Get chat messages for a lead

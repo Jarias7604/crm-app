@@ -18,9 +18,14 @@ import { useLeadSources } from '../../hooks/useLeadSources';
 import type { Lead, FollowUp, LeadStatus, LeadPriority, LossReason } from '../../types';
 import {
     getLeadStatusCategory,
-    isCancelledFollowUp,
     isTerminalLeadStatus,
 } from '../../utils/leadLifecycle';
+import { useTimezone } from '../../hooks/useTimezone';
+import { DEFAULT_TIMEZONE } from '../../utils/timezone';
+import {
+    computeNextTriggerDisplay,
+    formatDateTimeInCompanyZone,
+} from '../../utils/leadFollowUpColumn';
 import { salesAuditService } from '../../services/salesAuditService';
 import type { SalesCallAudit } from '../../types/salesExcellence';
 import { type CallActivity } from '../../services/callActivity';
@@ -135,6 +140,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
     const [isWhatsAppDialogOpen, setIsWhatsAppDialogOpen] = useState(false);
     const [isDocGeneratorOpen, setIsDocGeneratorOpen] = useState(false);
     const [isFollowUpLoggerOpen, setIsFollowUpLoggerOpen] = useState(false);
+    const [callLoggerMode, setCallLoggerMode] = useState<'log' | 'reschedule'>('log');
     const [isMeetSchedulerOpen, setIsMeetSchedulerOpen] = useState(false);
     const [isQrModalOpen, setIsQrModalOpen] = useState(false);
     const [customMessage, setCustomMessage] = useState('');
@@ -275,6 +281,9 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
         }
     };
 
+    const { timezone: rawCompanyTimezone } = useTimezone(lead?.company_id || profile?.company_id);
+    const companyTimezone = rawCompanyTimezone || DEFAULT_TIMEZONE;
+
     if (!isOpen || !lead) return null;
 
     const selectedLead = lead;
@@ -299,176 +308,24 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
     })();
 
     // ── Cálculo del NEXT TRIGGER (Próxima Reunión / Próximo Seguimiento Agendado) ──
+    // Centralizado en computeNextTriggerDisplay: 100% alineado en zona horaria de empresa
+    // con LeadTable y Calendar (sin desfase de 1h ni bug Math.round ni rechazo de +00:00).
     const leadLifecycleCategory = getLeadStatusCategory(selectedLead.status);
     const isTerminalLead = isTerminalLeadStatus(selectedLead.status);
     const lossReasonLabel = selectedLead.lost_reason_id
         ? (lossReasons.find(r => r.id === selectedLead.lost_reason_id)?.reason || null)
         : null;
 
-    const nextTrigger = (() => {
-        const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        const endOfToday = startOfToday + 24 * 60 * 60 * 1000 - 1;
-
-        const parseFollowUpDate = (raw?: string | null): Date | null => {
-            if (!raw) return null;
-            const d = new Date(raw.includes('T') ? raw : `${raw}T09:00:00`);
-            return isNaN(d.getTime()) ? null : d;
-        };
-
-        const sortedFollowUps = [...followUps]
-            .filter(f => f && f.date && !isAutoWhatsAppCampaignFollowUp(f.notes) && !isCancelledFollowUp(f))
-            .sort((a, b) => {
-                const da = parseFollowUpDate(a.date)?.getTime() || 0;
-                const db = parseFollowUpDate(b.date)?.getTime() || 0;
-                return da - db;
-            });
-
-        // 1. Buscar el seguimiento futuro o de hoy más próximo (nunca cancelado ni completado)
-        const upcomingFu = sortedFollowUps.find(f => {
-            const dt = parseFollowUpDate(f.date);
-            return dt && dt.getTime() >= startOfToday && !(f as any).completed;
-        });
-
-        // En estados terminales (Perdido / Erróneo / Cerrado / Cliente), NUNCA disparar alertas rojas de vencido
-        if (isTerminalLead && !(leadLifecycleCategory === 'won' && upcomingFu)) {
-            if (leadLifecycleCategory === 'won') {
-                const wonDateFormatted = selectedLead.internal_won_date
-                    ? (() => {
-                        try {
-                            return format(new Date(selectedLead.internal_won_date.substring(0, 10) + 'T12:00:00'), "dd MMM yyyy", { locale: es });
-                        } catch {
-                            return null;
-                        }
-                    })()
-                    : null;
-                return {
-                    hasTrigger: false,
-                    statusType: 'closed_won' as const,
-                    statusBadge: 'CICLO GANADO · SIN SEGUIMIENTO COMERCIAL PENDIENTE',
-                    relativeLabel: wonDateFormatted ? `Cerrado ${wonDateFormatted}` : selectedLead.status,
-                    formattedDate: wonDateFormatted || 'Ciclo cerrado',
-                    formattedTime: null as string | null,
-                    actionLabel: '✅ Cliente ganado — agenda comercial cerrada',
-                    notes: selectedLead.next_action_notes || 'Sin seguimiento comercial pendiente. Si deseas agendar entrega u onboarding, usa + Post-venta.',
-                    assigneeName: null as string | null,
-                    meetUrl: null as string | null,
-                };
-            }
-            if (leadLifecycleCategory === 'lost') {
-                return {
-                    hasTrigger: false,
-                    statusType: 'closed_lost' as const,
-                    statusBadge: 'CICLO CERRADO (PERDIDO) · SIN SEGUIMIENTO REQUERIDO',
-                    relativeLabel: lossReasonLabel || 'Perdido',
-                    formattedDate: 'Sin seguimiento requerido',
-                    formattedTime: null as string | null,
-                    actionLabel: lossReasonLabel ? `Motivo: ${lossReasonLabel}` : 'Trato marcado como perdido',
-                    notes: selectedLead.lost_notes || 'Prospecto marcado como perdido. Los seguimientos pendientes fueron cerrados automáticamente.',
-                    assigneeName: null as string | null,
-                    meetUrl: null as string | null,
-                };
-            }
-            return {
-                hasTrigger: false,
-                statusType: 'closed_discarded' as const,
-                statusBadge: 'CONTACTO DESCARTADO (ERRÓNEO) · EXCLUIDO DE AGENDA',
-                relativeLabel: 'Descartado',
-                formattedDate: 'Excluido de seguimiento',
-                formattedTime: null as string | null,
-                actionLabel: '⚠️ Contacto erróneo / inválido',
-                notes: selectedLead.lost_notes || 'Contacto descartado como erróneo. Excluido automáticamente de agenda y campañas.',
-                assigneeName: null as string | null,
-                meetUrl: null as string | null,
-            };
-        }
-
-        // 2. Si no hay futuro en followUps, verificar si selectedLead.next_followup_date es un agendamiento manual válido
-        const rawLeadNext = String(selectedLead.next_followup_date || '');
-        const isAutoCampaignTimestamp = rawLeadNext.includes('T') && !/T\d{2}:\d{2}:00(\.000)?Z?$/.test(rawLeadNext);
-        const leadNextDt = isAutoCampaignTimestamp ? null : parseFollowUpDate(selectedLead.next_followup_date);
-        const latestScheduledFu = sortedFollowUps.length > 0 ? sortedFollowUps[sortedFollowUps.length - 1] : null;
-        const targetFu: any = upcomingFu || latestScheduledFu;
-
-        let targetDate: Date | null = upcomingFu
-            ? parseFollowUpDate(upcomingFu.date)
-            : (leadNextDt && (!latestScheduledFu || leadNextDt.getTime() >= (parseFollowUpDate(latestScheduledFu.date)?.getTime() || 0))
-                ? leadNextDt
-                : parseFollowUpDate(latestScheduledFu?.date));
-
-        const rawDateStr = upcomingFu?.date || (targetDate === leadNextDt ? selectedLead.next_followup_date : latestScheduledFu?.date) || '';
-        const hasExplicitTime = typeof rawDateStr === 'string' && rawDateStr.includes('T') && !rawDateStr.endsWith('T00:00:00') && !rawDateStr.endsWith('T12:00:00');
-
-        let statusType: 'upcoming' | 'today' | 'overdue' | 'none' | 'closed_won' | 'closed_lost' | 'closed_discarded' = 'none';
-        let statusBadge = 'Sin Próximo Seguimiento Agendado';
-        let relativeLabel = '';
-
-        if (targetDate) {
-            const ts = targetDate.getTime();
-            const diffDays = Math.round((ts - startOfToday) / (24 * 60 * 60 * 1000));
-            if (ts >= startOfToday && ts <= endOfToday) {
-                statusType = 'today';
-                statusBadge = leadLifecycleCategory === 'won' ? 'POST-VENTA / ONBOARDING HOY' : 'PROGRAMADO PARA HOY';
-                relativeLabel = 'Hoy';
-            } else if (ts > endOfToday) {
-                statusType = 'upcoming';
-                statusBadge = leadLifecycleCategory === 'won' ? 'POST-VENTA / ONBOARDING AGENDADO' : 'PRÓXIMA CITA / SEGUIMIENTO AGENDADO';
-                relativeLabel = diffDays === 1 ? 'Mañana' : `En ${diffDays} días`;
-            } else {
-                statusType = 'overdue';
-                statusBadge = 'SEGUIMIENTO VENCIDO · REQUIERE REAGENDAR';
-                const overdueDays = Math.max(1, Math.abs(diffDays));
-                relativeLabel = overdueDays === 1 ? 'Ayer' : `Hace ${overdueDays} días`;
-            }
-        }
-
-        const formattedDate = targetDate
-            ? format(targetDate, "EEE dd 'de' MMM, yyyy", { locale: es })
-            : 'No agendado';
-        const formattedTime = targetDate && hasExplicitTime
-            ? format(targetDate, 'hh:mm a', { locale: es })
-            : null;
-
-        const rawActionType = targetFu?.action_type || 'call';
-        const fallbackLeadNote =
-            !targetFu && isAutoSheetIntakeNote(selectedLead.next_action_notes)
-                ? ''
-                : String(selectedLead.next_action_notes || '');
-        const combinedNotes = String(targetFu?.notes || fallbackLeadNote || callActivities[0]?.notes || '').trim();
-        const isMeetingNote = /reuni[oó]n|demo|meet|zoom|presentaci[oó]n|entrega/i.test(combinedNotes);
-        const actionLabel =
-            rawActionType === 'meeting' || isMeetingNote
-                ? '🎥 Reunión / Compromiso Agendado'
-                : rawActionType === 'whatsapp'
-                    ? '💬 Seguimiento por WhatsApp'
-                    : rawActionType === 'email'
-                        ? '✉️ Seguimiento por Correo'
-                        : '📞 Llamada de Seguimiento';
-
-        const assigneeId = targetFu?.assigned_to || selectedLead.next_followup_assignee || selectedLead.assigned_to;
-        const memberMatch = Array.isArray(teamMembers) ? teamMembers.find(m => m?.id === assigneeId) : null;
-        const assigneeName =
-            targetFu?.assigned_profile?.full_name ||
-            targetFu?.profiles?.full_name ||
-            memberMatch?.full_name ||
-            (typeof memberMatch?.email === 'string' ? memberMatch.email.split('@')[0] : null) ||
-            null;
-
-        const meetUrl = targetFu?.meet_link || targetFu?.calendar_html_link || null;
-
-        return {
-            hasTrigger: !!targetDate,
-            statusType,
-            statusBadge,
-            relativeLabel,
-            formattedDate,
-            formattedTime,
-            actionLabel,
-            notes: combinedNotes || 'Sin nota de acuerdo registrada para el próximo contacto.',
-            assigneeName,
-            meetUrl
-        };
-    })();
+    const nextTrigger = computeNextTriggerDisplay({
+        lead: selectedLead,
+        followUps,
+        callActivities,
+        teamMembers,
+        lossReasonLabel,
+        isAutoCampaignNote: isAutoWhatsAppCampaignFollowUp,
+        isAutoIntakeNote: isAutoSheetIntakeNote,
+        ianaTimezone: companyTimezone,
+    });
 
     return (
         <div className="fixed inset-0 z-[9999] flex justify-end overflow-hidden">
@@ -508,7 +365,10 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                             {/* Botón Registrar Acción / Seguimiento */}
                             <button
                                 type="button"
-                                onClick={() => setIsCallLoggerOpen(!isCallLoggerOpen)}
+                                onClick={() => {
+                                    setCallLoggerMode('log');
+                                    setIsCallLoggerOpen(!isCallLoggerOpen);
+                                }}
                                 className={`h-8 sm:h-8.5 px-2.5 sm:px-3 rounded-lg font-bold text-xs tracking-wide transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer active:scale-95 ${isCallLoggerOpen
                                         ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
                                         : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/20'
@@ -653,6 +513,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                     e.stopPropagation();
+                                    setCallLoggerMode('reschedule');
                                     setIsCallLoggerOpen(true);
                                 }}
                                 className="shrink-0 px-2 py-0.5 rounded bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[10px] uppercase tracking-wider shadow-2xs cursor-pointer"
@@ -999,6 +860,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                             <EnterpriseField label="Fecha de Registro">
                                                 <CustomDatePicker
                                                     value={selectedLead.created_at || ''}
+                                                    timezone={companyTimezone}
                                                     onChange={(date) => {
                                                         if (date) {
                                                             const newDate = new Date(`${date}T12:00:00Z`);
@@ -1614,7 +1476,10 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                         ) : nextTrigger.statusType !== 'closed_discarded' && (
                                             <button
                                                 type="button"
-                                                onClick={() => setIsCallLoggerOpen(true)}
+                                                onClick={() => {
+                                                    setCallLoggerMode('reschedule');
+                                                    setIsCallLoggerOpen(true);
+                                                }}
                                                 className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
                                             >
                                                 <Calendar className="w-3 h-3" />
@@ -1667,7 +1532,10 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() => setIsCallLoggerOpen(true)}
+                                        onClick={() => {
+                                            setCallLoggerMode('log');
+                                            setIsCallLoggerOpen(true);
+                                        }}
                                         className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
                                     >
                                         <Plus className="w-3.5 h-3.5" />
@@ -1757,12 +1625,9 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                             if (item._type === 'sheet_intake') {
                                                 const isReentry = item.kind === 'reentry';
                                                 const intakeDate = (() => {
-                                                    try {
-                                                        if (!item.timestamp) return 'Google Sheets';
-                                                        return format(new Date(item.timestamp), 'dd MMM yyyy, HH:mm', { locale: es });
-                                                    } catch {
-                                                        return 'Google Sheets';
-                                                    }
+                                                    if (!item.timestamp) return 'Google Sheets';
+                                                    const formatted = formatDateTimeInCompanyZone(item.timestamp, companyTimezone, { includeYear: true });
+                                                    return formatted === 'Sin fecha' ? 'Google Sheets' : formatted;
                                                 })();
                                                 return (
                                                     <div key={`${item._type}-${item.id}`} className="relative group">
@@ -1819,15 +1684,10 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
 
                                             const itemDate = (() => {
                                                 try {
-                                                    if (isActivity) return format(new Date(item.call_date || item.created_at), 'dd MMM, HH:mm', { locale: es });
-                                                    if (isMessage) return format(new Date(item.created_at), 'dd MMM, HH:mm', { locale: es });
+                                                    if (isActivity) return formatDateTimeInCompanyZone(item.call_date || item.created_at, companyTimezone);
+                                                    if (isMessage) return formatDateTimeInCompanyZone(item.created_at, companyTimezone);
                                                     if (!item.date) return 'Sin fecha';
-                                                    const rawD = String(item.date);
-                                                    const hasTime = rawD.includes('T') && !rawD.endsWith('T00:00:00') && !rawD.endsWith('T12:00:00');
-                                                    const dt = new Date(rawD.includes('T') ? rawD : `${rawD}T12:00:00`);
-                                                    return hasTime
-                                                        ? `Agendado: ${format(dt, 'dd MMM yyyy · hh:mm a', { locale: es })}`
-                                                        : `Agendado: ${format(dt, 'dd MMM, yyyy', { locale: es })}`;
+                                                    return `Agendado: ${formatDateTimeInCompanyZone(item.date, companyTimezone, { includeYear: true })}`;
                                                 } catch { return 'Sin fecha'; }
                                             })();
 
@@ -1938,7 +1798,10 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                     </div>
                     <button
                         type="button"
-                        onClick={() => setIsCallLoggerOpen(true)}
+                        onClick={() => {
+                            setCallLoggerMode('log');
+                            setIsCallLoggerOpen(true);
+                        }}
                         className="flex-1 h-10 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs sm:text-sm tracking-wide shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 transition-all active:scale-98 cursor-pointer"
                     >
                         <Plus className="w-4 h-4" />
@@ -1965,16 +1828,28 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                                 teamMembers={Array.isArray(teamMembers) ? teamMembers : []}
                                 lossReasons={lossReasons}
                                 callStartedAt={callStartedAt ?? undefined}
+                                initialScheduleFollowUp={callLoggerMode === 'reschedule'}
+                                rescheduleTarget={
+                                    callLoggerMode === 'reschedule' && nextTrigger.activeFollowUpId
+                                        ? {
+                                            id: nextTrigger.activeFollowUpId,
+                                            date: nextTrigger.activeFollowUpDate,
+                                            actionType: nextTrigger.activeFollowUpActionType,
+                                        }
+                                        : null
+                                }
                                 onCallLogged={async (statusChanged, newStatus, opts) => {
                                     if (statusChanged && newStatus && !opts?.closureHandled) {
                                         await handleUpdateLead({ status: newStatus }, { closureNote: opts?.closureNote });
-                                    } else if (statusChanged && newStatus && opts?.closureHandled) {
-                                        onLeadMutated?.();
+                                    } else {
+                                        // Always sync Leads table, selectedLead, and Calendar cache even when status didn't change
+                                        await onLeadMutated?.();
                                     }
                                     loadDetails();
                                 }}
                                 onClose={() => {
                                     setIsCallLoggerOpen(false);
+                                    setCallLoggerMode('log');
                                     setCallStartedAt(null);
                                 }}
                             />
@@ -2264,6 +2139,7 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
                 <GoogleMeetScheduler
                     onClose={() => {
                         setIsMeetSchedulerOpen(false);
+                        onLeadMutated?.();
                         loadDetails();
                     }}
                     initialLeadId={selectedLead.id}

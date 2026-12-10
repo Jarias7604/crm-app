@@ -1,8 +1,6 @@
 import React from 'react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { GripVertical, ArrowUpDown, Shield, ChevronRight, Trash2, CheckCircle, Target, FileText, Mail, Phone, Calendar, Send, User, ChevronDown, ChevronUp, Clock } from 'lucide-react';
-import { format, differenceInHours, differenceInDays } from 'date-fns';
-import { es } from 'date-fns/locale';
 import { SOURCE_CONFIG } from '../../types';
 import type { Lead, LeadProduct } from '../../types';
 import {
@@ -14,7 +12,11 @@ import { StatusBadge } from './StatusBadge';
 import { PriorityBadge } from './PriorityBadge';
 import { LeadScoreBadge } from './LeadScoreBadge';
 import { ResponseVelocityBadge } from '../ui/ResponseVelocityBadge';
-import { formatNextFollowUpDisplay } from '../../utils/leadFollowUpColumn';
+import {
+    formatDateInCompanyZone,
+    formatLastActivityDisplay,
+    formatNextFollowUpDisplay,
+} from '../../utils/leadFollowUpColumn';
 import { DEFAULT_TIMEZONE } from '../../utils/timezone';
 
 interface LeadTableProps {
@@ -441,7 +443,7 @@ export const LeadTable: React.FC<LeadTableProps> = React.memo(({
                                                                                 {lead.reengaged_at && (
                                                                                     <span
                                                                                         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-widest shrink-0"
-                                                                                        title={`♻️ Recuperado desde "${lead.reengaged_from}" vía ${lead.reengaged_via?.toUpperCase()} — ${lead.reengaged_at ? new Date(lead.reengaged_at).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}`}
+                                                                                        title={`♻️ Recuperado desde "${lead.reengaged_from}" vía ${lead.reengaged_via?.toUpperCase()} — ${lead.reengaged_at ? formatDateInCompanyZone(lead.reengaged_at, companyTimezone) : ''}`}
                                                                                     >
                                                                                         ♻️ Recuperado
                                                                                     </span>
@@ -561,29 +563,22 @@ export const LeadTable: React.FC<LeadTableProps> = React.memo(({
                                                                 )}
 
                                                                 {colId === 'last_follow_up_at' && (() => {
-                                                                    const d = lead.last_follow_up_at;
-                                                                    if (!d) return (
+                                                                    const info = formatLastActivityDisplay(lead.last_follow_up_at, companyTimezone);
+                                                                    if (!info.hasDate) return (
                                                                         <span className="text-[10px] text-gray-300 font-bold">—</span>
                                                                     );
-                                                                    const date = new Date(d);
-                                                                    const hoursAgo = differenceInHours(new Date(), date);
-                                                                    const daysAgo  = differenceInDays(new Date(), date);
-                                                                    const relLabel = hoursAgo < 1 ? 'Hace menos de 1h'
-                                                                        : hoursAgo < 24 ? `Hace ${hoursAgo}h`
-                                                                        : daysAgo === 1 ? 'Ayer'
-                                                                        : `Hace ${daysAgo}d`;
-                                                                    const badgeColor = hoursAgo < 24
+                                                                    const badgeColor = info.tone === 'fresh'
                                                                         ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
-                                                                        : hoursAgo < 48
+                                                                        : info.tone === 'warn'
                                                                         ? 'bg-amber-50 text-amber-600 border-amber-100'
                                                                         : 'bg-red-50 text-red-500 border-red-100';
                                                                     return (
                                                                         <div className="flex flex-col gap-0.5">
                                                                             <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
                                                                                 <Clock className="w-3 h-3 text-indigo-400 shrink-0" />
-                                                                                <span>{(() => { try { return format(new Date(d.substring(0,10)+'T12:00:00'), 'dd MMM yyyy', { locale: es }).toUpperCase(); } catch { return '—'; } })()}</span>
+                                                                                <span>{info.dateLabel}</span>
                                                                             </div>
-                                                                            <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border w-fit ${badgeColor}`}>{relLabel}</span>
+                                                                            <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border w-fit ${badgeColor}`}>{info.relLabel}</span>
                                                                         </div>
                                                                     );
                                                                 })()}
@@ -623,14 +618,14 @@ export const LeadTable: React.FC<LeadTableProps> = React.memo(({
                                                                 {colId === 'created_at' && (
                                                                     <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
                                                                         <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                                                                        <span>{(() => { try { return format(new Date(lead.created_at.substring(0, 10) + 'T12:00:00'), 'dd MMM yyyy', { locale: es }).toUpperCase(); } catch { return '—'; } })()}</span>
+                                                                        <span>{formatDateInCompanyZone(lead.created_at, companyTimezone)}</span>
                                                                     </div>
                                                                 )}
 
                                                                 {colId === 'internal_won_date' && (
                                                                     <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
                                                                         <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                                                        <span>{lead.internal_won_date ? (() => { try { return format(new Date(lead.internal_won_date.substring(0, 10) + 'T12:00:00'), 'dd MMM yyyy', { locale: es }).toUpperCase(); } catch { return '—'; } })() : '—'}</span>
+                                                                        <span>{lead.internal_won_date ? formatDateInCompanyZone(lead.internal_won_date, companyTimezone) : '—'}</span>
                                                                     </div>
                                                                 )}
 

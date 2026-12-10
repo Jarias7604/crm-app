@@ -7,6 +7,10 @@ import {
     ExternalLink, ArrowRight, RefreshCw, Loader2, ShieldCheck, Flame, ChevronRight
 } from 'lucide-react';
 import { salesAuditService } from '../../services/salesAuditService';
+import { useTimezone } from '../../hooks/useTimezone';
+import { DEFAULT_TIMEZONE, localToUtcISO } from '../../utils/timezone';
+import { getLocalDayKey } from '../../utils/followUpStatus';
+import { addDaysToDayKey } from '../../utils/leadFollowUpColumn';
 import {
     type SalesCallAudit,
     type RubricCriterionScore,
@@ -33,6 +37,8 @@ export const GeminiAuditModal: React.FC<GeminiAuditModalProps> = ({
     const [googleDocUrl, setGoogleDocUrl] = useState('');
     const [meetingNotesRaw, setMeetingNotesRaw] = useState('');
     const [isAnalyzing, setIsAnalyzing] = useState(false);
+    const { timezone: rawAuditTz } = useTimezone(lead?.company_id || profile?.company_id);
+    const companyTimezone = rawAuditTz || DEFAULT_TIMEZONE;
     const [isSaving, setIsSaving] = useState(false);
     const [pastAudits, setPastAudits] = useState<SalesCallAudit[]>([]);
     const [currentAuditResult, setCurrentAuditResult] = useState<{
@@ -126,11 +132,11 @@ export const GeminiAuditModal: React.FC<GeminiAuditModalProps> = ({
             updates.next_action_notes = `[Auditoría Gemini] Próximo paso: ${ext.next_step}. ${currentAuditResult.coachingSummary.immediate_action}`;
         }
 
-        // Set next follow-up date to 1 business day if empty or needed
+        // Set next follow-up date to 1 business day in companyTimezone if empty
         if (!lead.next_followup_date) {
-            const tomorrow = new Date();
-            tomorrow.setDate(tomorrow.getDate() + 1);
-            updates.next_followup_date = tomorrow.toISOString().split('T')[0];
+            const todayKey = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().split('T')[0];
+            const tomorrowKey = addDaysToDayKey(todayKey, 1);
+            updates.next_followup_date = localToUtcISO(`${tomorrowKey}T09:00`, companyTimezone);
         }
 
         try {

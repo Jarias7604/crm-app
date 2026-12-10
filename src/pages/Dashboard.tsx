@@ -28,6 +28,15 @@ import { WeeklyLeaderboard } from '../components/WeeklyLeaderboard';
 import { PanoramaFinancieroWidget } from '../components/financiero/PanoramaFinancieroWidget';
 import { pagosService } from '../services/pagos';
 import { OperationalSpeedControl } from '../components/dashboard/OperationalSpeedControl';
+import { useTimezone } from '../hooks/useTimezone';
+import { leadsService } from '../services/leads';
+import { DEFAULT_TIMEZONE, localToUtcISO } from '../utils/timezone';
+import { getLocalDayKey } from '../utils/followUpStatus';
+import {
+    addDaysToDayKey,
+    formatDateInCompanyZone,
+    formatNextFollowUpDisplay,
+} from '../utils/leadFollowUpColumn';
 import toast from 'react-hot-toast';
 
 
@@ -158,6 +167,8 @@ export default function Dashboard() {
     const { t } = useTranslation();
     const { profile } = useAuth();
     const location = useLocation();
+    const { timezone: rawDashboardTz } = useTimezone(localStorage.getItem('simulated_company_id') || profile?.company_id);
+    const companyTimezone = rawDashboardTz || DEFAULT_TIMEZONE;
 
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const filterRef = useRef<HTMLDivElement>(null);
@@ -2254,7 +2265,9 @@ export default function Dashboard() {
 
                     // Navigate to leads filtered by clicked date range
                     const handleTrendPointClick = (rawDate: string) => {
-                        const dateStr = rawDate.includes('T') ? rawDate.substring(0, 10) : rawDate;
+                        const dateStr = rawDate.includes('T')
+                            ? (getLocalDayKey(rawDate, companyTimezone) || rawDate.substring(0, 10))
+                            : rawDate;
                         let startDate: string;
                         let endDate: string;
                         if (isMonthView) {
@@ -2846,25 +2859,17 @@ export default function Dashboard() {
                             });
                         });
 
-                        // 2. Add upcoming follow-ups
+                        // 2. Add upcoming follow-ups (strictly in companyTimezone — prevents date-only UTC-midnight false overdue!)
                         upcomingFollowUps.forEach(uf => {
                             if (items.some(x => x.id === uf.id)) return;
-                            
-                            const dateObj = new Date(uf.next_followup_date);
-                            const isOverdue = dateObj < startOfToday();
-                            const isToday = dateObj >= startOfToday() && dateObj <= endOfToday();
-                            
-                            let type: 'overdue' | 'today' | 'upcoming' = 'upcoming';
-                            if (isOverdue) type = 'overdue';
-                            else if (isToday) type = 'today';
+
+                            const fuInfo = formatNextFollowUpDisplay(uf, companyTimezone);
+                            if (!fuInfo.hasDate) return;
 
                             // En "Mi Enfoque de Hoy", solo mostramos tareas vencidas o para hoy
-                            if (type !== 'overdue' && type !== 'today') return;
-
-                            let dateLabel = 'N/A';
-                            try {
-                                dateLabel = format(dateObj, 'dd MMM', { locale: es });
-                            } catch (e) {}
+                            if (fuInfo.tone !== 'overdue' && fuInfo.tone !== 'today') return;
+                            const type: 'overdue' | 'today' = fuInfo.tone === 'overdue' ? 'overdue' : 'today';
+                            const dateLabel = formatDateInCompanyZone(uf.next_followup_date, companyTimezone, 'day_month');
 
                             items.push({
                                 id: uf.id,
@@ -2937,20 +2942,23 @@ export default function Dashboard() {
                                                         </button>
                                                     )}
 
-                                                    {/* Instant Snooze +24h */}
+                                                    {/* Instant Snooze +24h (strictly tomorrow in companyTimezone + synced to Calendar) */}
                                                     {item.type !== 'hot' && (
                                                         <button
                                                             onClick={async (e) => {
                                                                 e.stopPropagation();
-                                                                const tomorrow = new Date();
-                                                                tomorrow.setDate(tomorrow.getDate() + 1);
+                                                                const todayKey = getLocalDayKey(new Date(), companyTimezone) || format(new Date(), 'yyyy-MM-dd');
+                                                                const tomorrowKey = addDaysToDayKey(todayKey, 1);
+                                                                const tomorrowIso = localToUtcISO(`${tomorrowKey}T09:00`, companyTimezone);
                                                                 try {
-                                                                    const { error } = await supabase
-                                                                        .from('leads')
-                                                                        .update({ next_followup_date: tomorrow.toISOString().split('T')[0] })
-                                                                        .eq('id', item.id);
-                                                                    if (error) throw error;
-                                                                    toast.success(`📅 Pospuesto para mañana`);
+                                                                    await leadsService.createFollowUp({
+                                                                        lead_id: item.id,
+                                                                        company_id: localStorage.getItem('simulated_company_id') || profile?.company_id || undefined,
+                                                                        date: tomorrowIso,
+                                                                        notes: 'Seguimiento pospuesto para mañana (Snooze 24h)',
+                                                                        action_type: 'call',
+                                                                    });
+                                                                    toast.success(`📅 Pospuesto para mañana (${formatDateInCompanyZone(tomorrowKey, companyTimezone, 'day_month')} · 9:00 AM)`);
                                                                     setRefreshKey(p => p + 1);
                                                                     refetch();
                                                                 } catch (err) {

@@ -69,7 +69,8 @@ import { useAriasTables } from '../hooks/useAriasTables';
 import { ResponseVelocityBadge } from '../components/ui/ResponseVelocityBadge';
 import { useTimezone } from '../hooks/useTimezone';
 import { localToUtcISO, DEFAULT_TIMEZONE } from '../utils/timezone';
-import { compareLeadFollowUpDates, insertNextFollowUpColumnInOrder } from '../utils/leadFollowUpColumn';
+import { getLocalDayKey } from '../utils/followUpStatus';
+import { compareLeadFollowUpDates, formatDateInCompanyZone, insertNextFollowUpColumnInOrder } from '../utils/leadFollowUpColumn';
 import { PipelineIntelligenceBar, applyPipelineFilter } from '../components/leads/PipelineIntelligenceBar';
 import type { PipelineFilter } from '../components/leads/PipelineIntelligenceBar';
 
@@ -87,7 +88,8 @@ export default function Leads() {
         const p = profile?.permissions as Record<string, any> | undefined;
         return p?.['leads_view_all'] === true || p?.['LEADS_VIEW_ALL'] === true;
     }, [isEffectiveAdmin, profile?.permissions]);
-    const { timezone: rawTimezone } = useTimezone(profile?.company_id);
+    const { timezone: rawTimezone } = useTimezone(activeCompanyId);
+    const companyTimezone = rawTimezone || DEFAULT_TIMEZONE;
     const { tableRef: leadsTableRef, wrapperRef: leadsWrapperRef } = useAriasTables();
     const queryClient = useQueryClient();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -657,14 +659,14 @@ export default function Leads() {
                         filters: state.filters
                     } as any;
                 }
-                // Dashboard sends full ISO timestamps — normalize to yyyy-MM-dd for date picker compatibility
+                // Dashboard sends full ISO timestamps — normalize to company-timezone yyyy-MM-dd for date picker compatibility
                 if (state.startDate) {
                     const sd = String(state.startDate);
-                    setStartDateFilter(sd.length > 10 ? sd.substring(0, 10) : sd);
+                    setStartDateFilter(sd.length > 10 ? (getLocalDayKey(sd, companyTimezone) || sd.substring(0, 10)) : sd);
                 }
                 if (state.endDate) {
                     const ed = String(state.endDate);
-                    setEndDateFilter(ed.length > 10 ? ed.substring(0, 10) : ed);
+                    setEndDateFilter(ed.length > 10 ? (getLocalDayKey(ed, companyTimezone) || ed.substring(0, 10)) : ed);
                 }
 
                 const isUuidFormat = (val: any) =>
@@ -995,17 +997,13 @@ export default function Leads() {
                     ? (statusFilter.includes('Cerrado') || statusFilter.includes('Cliente'))
                     : (statusFilter === 'Cerrado' || statusFilter === 'Cliente');
 
-                // Parse date at noon to avoid UTC-midnight shifting to previous day in local timezone
-                const rawWonDate = (isWonFilter && (lead.status === 'Cerrado' || lead.status === 'Cliente') && lead.internal_won_date)
-                    ? lead.internal_won_date.substring(0, 10) + 'T12:00:00'
-                    : null;
-                const dateToCompare = rawWonDate ? new Date(rawWonDate) : new Date(lead.created_at);
+                // Compare YYYY-MM-DD calendar keys strictly in companyTimezone (eliminates UTC evening off-by-one shifts)
+                const compareDay = (isWonFilter && (lead.status === 'Cerrado' || lead.status === 'Cliente') && lead.internal_won_date)
+                    ? getLocalDayKey(lead.internal_won_date, companyTimezone)
+                    : getLocalDayKey(lead.created_at, companyTimezone);
 
-                // Direct comparison — use T12:00:00 for yyyy-MM-dd to avoid UTC midnight timezone shifts
-                const startBound = startDateFilter ? new Date(startDateFilter + 'T00:00:00') : null;
-                const endBound = endDateFilter ? new Date(endDateFilter + 'T23:59:59') : null;
-                if (startBound && dateToCompare < startBound) return false;
-                if (endBound && dateToCompare > endBound) return false;
+                if (startDateFilter && (!compareDay || compareDay < startDateFilter)) return false;
+                if (endDateFilter && (!compareDay || compareDay > endDateFilter)) return false;
             }
 
             // Filter by minimum contact count (from escalation widget)
@@ -1081,7 +1079,7 @@ export default function Leads() {
 
         // Apply pipeline intelligence filter on top of standard filters
         return applyPipelineFilter(base, pipelineFilter, profile?.company_id);
-    }, [leads, canViewAllLeads, profile?.id, priorityFilter, assignedFilter, statusFilter, sourceFilter, lossReasonFilter, lostAtStageFilter, productFilter, industryFilter, painFilter, urgencyFilter, filteredLeadId, filteredLeadIds, searchTerm, startDateFilter, endDateFilter, minContactCountFilter, uncontactedOnly, inactivityFilter, waCampaignFilter, waCampaignByLeadId, pipelineFilter, pipelineView]);
+    }, [leads, canViewAllLeads, profile?.id, priorityFilter, assignedFilter, statusFilter, sourceFilter, lossReasonFilter, lostAtStageFilter, productFilter, industryFilter, painFilter, urgencyFilter, filteredLeadId, filteredLeadIds, searchTerm, startDateFilter, endDateFilter, minContactCountFilter, uncontactedOnly, inactivityFilter, waCampaignFilter, waCampaignByLeadId, pipelineFilter, pipelineView, companyTimezone]);
 
     const waCampaignCounts = useMemo(() => {
         let notSent = 0;
@@ -1113,19 +1111,15 @@ export default function Leads() {
                     const isWonFilter = Array.isArray(statusFilter)
                         ? (statusFilter.includes('Cerrado') || statusFilter.includes('Cliente'))
                         : (statusFilter === 'Cerrado' || statusFilter === 'Cliente');
-                    // Parse date at noon to avoid UTC-midnight shifting to previous day in local timezone
-                    const rawWonDate2 = (isWonFilter && (lead.status === 'Cerrado' || lead.status === 'Cliente') && lead.internal_won_date)
-                        ? lead.internal_won_date.substring(0, 10) + 'T12:00:00'
-                        : null;
-                    const dateToCompare = rawWonDate2 ? new Date(rawWonDate2) : new Date(lead.created_at);
-                    const startBound = startDateFilter ? new Date(startDateFilter + 'T00:00:00') : null;
-                    const endBound = endDateFilter ? new Date(endDateFilter + 'T23:59:59') : null;
-                    if (startBound && dateToCompare < startBound) return false;
-                    if (endBound && dateToCompare > endBound) return false;
+                    const compareDay2 = (isWonFilter && (lead.status === 'Cerrado' || lead.status === 'Cliente') && lead.internal_won_date)
+                        ? getLocalDayKey(lead.internal_won_date, companyTimezone)
+                        : getLocalDayKey(lead.created_at, companyTimezone);
+                    if (startDateFilter && (!compareDay2 || compareDay2 < startDateFilter)) return false;
+                    if (endDateFilter && (!compareDay2 || compareDay2 > endDateFilter)) return false;
                 }
                 return true;
             });
-    }, [filteredLeads, pipelineFilter, leads, canViewAllLeads, profile?.id, filteredLeadId, filteredLeadIds, startDateFilter, endDateFilter, statusFilter]);
+    }, [filteredLeads, pipelineFilter, leads, canViewAllLeads, profile?.id, filteredLeadId, filteredLeadIds, startDateFilter, endDateFilter, statusFilter, companyTimezone]);
 
     const sortedLeads = useMemo(() => {
         if (!sortConfig) return filteredLeads;
@@ -1714,10 +1708,10 @@ export default function Leads() {
         // Intercept status change to 'Cerrado' or 'Cliente' — always show financial + closure note modal
         if ('status' in updates && (updates.status === 'Cerrado' || updates.status === 'Cliente')) {
             setPendingWonStatus(updates.status);
-            // Pre-fill with existing date if already closed, else today
+            // Pre-fill with existing date if already closed, else today in companyTimezone
             const existingDate = selectedLead.internal_won_date
-                ? format(new Date(selectedLead.internal_won_date.substring(0, 10) + 'T12:00:00'), 'yyyy-MM-dd')
-                : format(new Date(), 'yyyy-MM-dd');
+                ? (getLocalDayKey(selectedLead.internal_won_date, companyTimezone) || format(new Date(), 'yyyy-MM-dd'))
+                : (getLocalDayKey(new Date(), companyTimezone) || format(new Date(), 'yyyy-MM-dd'));
             const initialAmount = Number(selectedLead.closing_amount) || Number(selectedLead.value) || 0;
             setWonData({
                 won_date: existingDate,
@@ -1861,7 +1855,7 @@ export default function Leads() {
                 lead_id: selectedLead.id,
                 notes: traceabilityNote,
                 action_type: 'other',
-                date: format(new Date(), 'yyyy-MM-dd'),
+                date: getLocalDayKey(new Date(), companyTimezone) || format(new Date(), 'yyyy-MM-dd'),
                 completed: true
             });
 
@@ -2227,7 +2221,7 @@ export default function Leads() {
                 lead_id: selectedLead.id,
                 notes: traceabilityNote,
                 action_type: 'other',
-                date: format(new Date(), 'yyyy-MM-dd'),
+                date: getLocalDayKey(new Date(), companyTimezone) || format(new Date(), 'yyyy-MM-dd'),
                 completed: true
             });
 
@@ -2714,7 +2708,7 @@ export default function Leads() {
                                             )}
                                             {/* F3 — Response Velocity (oculto en estados terminales) */}
                                             {!isTerminalLeadStatus(lead.status) && (
-                                                <ResponseVelocityBadge nextFollowupDate={lead.next_followup_date} />
+                                                <ResponseVelocityBadge nextFollowupDate={lead.next_followup_date} companyTimezone={companyTimezone} />
                                             )}
                                         </div>
                                         <div className="flex items-center gap-3">
@@ -2747,7 +2741,7 @@ export default function Leads() {
                                                     <div className="flex items-center gap-1.5 justify-end">
                                                         <Calendar className="w-3.5 h-3.5 text-blue-500" />
                                                         <span className="text-xs font-black text-blue-900">
-                                                            {(() => { try { return format(new Date(lead.next_followup_date.substring(0, 10) + 'T12:00:00'), 'dd MMM', { locale: es }); } catch { return '—'; } })()}
+                                                            {formatDateInCompanyZone(lead.next_followup_date, companyTimezone, 'day_month')}
                                                         </span>
                                                     </div>
                                                 </div>
@@ -2875,6 +2869,7 @@ export default function Leads() {
                             totalPages={totalPages}
                             ROWS_PER_PAGE={ROWS_PER_PAGE}
                             sortedLeads={sortedLeads}
+                            companyTimezone={companyTimezone}
                         />
                     ) : null
                      ) : viewMode === 'list' ? (
