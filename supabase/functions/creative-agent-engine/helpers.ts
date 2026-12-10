@@ -979,6 +979,13 @@ export function sanitizeAndScoreCreativeBrief(
     ...(slides ? { slides } : {}),
     ...(reel_script ? { reel_script } : {}),
     background_image_url: raw.background_image_url || null,
+    ...(raw.detected_industry ? { detected_industry: String(raw.detected_industry).trim().slice(0, 40) } : {}),
+    ...(typeof raw.missing_product_capture === 'boolean' ? { missing_product_capture: raw.missing_product_capture } : {}),
+    ...(raw.missing_product_capture_message !== undefined
+      ? { missing_product_capture_message: raw.missing_product_capture_message ? String(raw.missing_product_capture_message).slice(0, 140) : null }
+      : {}),
+    ...(typeof raw.avoid_illustrated_demo === 'boolean' ? { avoid_illustrated_demo: raw.avoid_illustrated_demo } : {}),
+    ...(raw.mentioned_duration_s !== undefined ? { mentioned_duration_s: raw.mentioned_duration_s } : {}),
     ...(raw.creative_direction ? { creative_direction: String(raw.creative_direction).trim().slice(0, 2000) } : {}),
     ...(raw.resolved_cta_source ? { resolved_cta_source: raw.resolved_cta_source } : {}),
     ...(Array.isArray(raw.avoid_terms) && raw.avoid_terms.length > 0 ? { avoid_terms: raw.avoid_terms.slice(0, 20) } : {}),
@@ -1013,6 +1020,17 @@ export function sanitizeAndScoreCreativeBrief(
                 : null,
             ...(raw.workflow_demo.real_screen_url
               ? { real_screen_url: String(raw.workflow_demo.real_screen_url).trim() }
+              : {}),
+            ...(raw.workflow_demo.avoid_illustrated_demo ? { avoid_illustrated_demo: true } : {}),
+            ...(typeof raw.workflow_demo.missing_product_capture === 'boolean'
+              ? { missing_product_capture: raw.workflow_demo.missing_product_capture }
+              : {}),
+            ...(raw.workflow_demo.missing_product_capture_message !== undefined
+              ? {
+                  missing_product_capture_message: raw.workflow_demo.missing_product_capture_message
+                    ? String(raw.workflow_demo.missing_product_capture_message).slice(0, 140)
+                    : null,
+                }
               : {}),
             ...(raw.workflow_demo.lot_map_semantic ? { lot_map_semantic: true } : {}),
             ...(Array.isArray(raw.workflow_demo.lot_map_items) && raw.workflow_demo.lot_map_items.length > 0
@@ -1533,7 +1551,7 @@ export function detectProductCaptureRequirement(params: {
     (ov) => ov?.url && ov.media_type === 'video' && (ov.slot === 'development' || Number(ov.slot) >= 2),
   );
   const avoidIllustratedDemo =
-    /\b(?:evite|evitar|sin|no\s+mostrar|no\s+cubrir|no\s+usar|nada\s+de)[^\n.;]{0,70}\b(?:pantallas?\s+ilustradas?|panel(?:es)?\s+ilustrad[oa]s?|tablero\s+ilustrado|mockup\s+ilustrado)\b/.test(
+    /\b(?:evite|evitar|sin|no\s+mostrar|no\s+cubrir|no\s+usar|nada\s+de)[^\n.;]{0,140}\b(?:pantallas?\s+ilustradas?|panel(?:es)?\s+ilustrad[oa]s?|tablero\s+ilustrado|mockup\s+ilustrado)\b/.test(
       full,
     ) || hasVideoDevOverride;
 

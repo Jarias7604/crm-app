@@ -714,8 +714,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 4) Auto Real Pixabay Video Search (strictly evaluated against scene action + setting!)
+    // 4) Auto Real Pixabay Video Search (strictly evaluated against scene action + setting, maximizing unique clips!)
     let chosenVideo: LiveStockVideoItem | null = null;
+    let fallbackRepeatVideo: LiveStockVideoItem | null = null;
+    let fallbackRepeatQuery = meta.queries[0] || '';
     let chosenQuery = meta.queries[0] || '';
     if (hasPixabay) {
       for (const q of meta.queries) {
@@ -724,12 +726,20 @@ async function resolvePlannedSceneMediaOnEdge(params: {
           avoidTerms,
           actionIntent: meta.actionIntent,
         });
-        const fresh = hits.find((h) => !usedPixIds.has(h.id)) || hits[0] || null;
+        const fresh = hits.find((h) => !usedPixIds.has(h.id)) || null;
         if (fresh) {
           chosenVideo = fresh;
           chosenQuery = q;
           break;
         }
+        if (!fallbackRepeatVideo && hits[0]) {
+          fallbackRepeatVideo = hits[0];
+          fallbackRepeatQuery = q;
+        }
+      }
+      if (!chosenVideo && fallbackRepeatVideo) {
+        chosenVideo = fallbackRepeatVideo;
+        chosenQuery = fallbackRepeatQuery;
       }
     }
 
@@ -1237,6 +1247,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `3) CIERRE LIMPIO (Última escena + cta): usa TEXTUALMENTE el cierre/CTA solicitado en el brief. ` +
     `REGLA CERO DATOS INVENTADOS: PROHIBIDO inventar porcentajes, cifras de dinero, calificaciones o métricas (como 96%, +34%, -60%, $12,480, 4.9 estrellas) que NO estén explícitamente aprobados en el brief o en los beneficios verificados de la marca. ` +
     `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
+    `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico (ej. contabilidad multiempresa, citas dentales o diagnóstico automotriz), NO metas otros módulos del Tagline (como inventario/bodegas) que el brief no pidió. ` +
     `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "accountant working laptop office desk", "dentist patient dental clinic", "auto mechanic repairing car garage", "pastor checking smartphone evening"). ` +
     `PROHIBIDO usar en video_search_query palabras ambiguas o no filmables en stock como "records" (devuelve discos de vinilo), "switching between", "systems", "logo", "cta", "button", "closing scene", "banner", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
     `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
