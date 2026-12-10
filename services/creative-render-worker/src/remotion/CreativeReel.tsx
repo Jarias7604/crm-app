@@ -1586,13 +1586,13 @@ const AnimatedBrandFocusBorder: React.FC<{
   radiusPx = 18,
 }) => {
   const safeScale = Math.max(0.5, cameraScale);
-  const drawProg = interpolate(localFrame, [0, 11], [0, 1], {
+  const drawProg = interpolate(localFrame, [0, 7], [0.28, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
   const easeDraw = 1 - Math.pow(1 - drawProg, 3);
   const pulse = 0.85 + 0.15 * Math.sin(localFrame / 5.5);
-  const enterPop = spring({ frame: Math.max(0, localFrame), fps, config: { damping: 14, stiffness: 180 } });
+  const enterPop = spring({ frame: Math.max(0, localFrame), fps, config: { damping: 16, stiffness: 240 } });
 
   const strokeW = Math.max(1.8, 6.8 / safeScale);
   const glowBlur = Math.max(4, 14 / safeScale);
@@ -1784,7 +1784,7 @@ const RealScreenSpotlightStage: React.FC<{
     const fromPose = activeIdx === 0 ? overviewPose : computePose(items[activeIdx - 1].hl);
     const toPose = computePose(curItem.hl);
     const glideLocal = Math.max(0, frame - curItem.startFrame);
-    const tGlide = spring({ frame: glideLocal, fps, config: { damping: 16, mass: 0.85, stiffness: 125 } });
+    const tGlide = spring({ frame: glideLocal, fps, config: { damping: 20, mass: 0.62, stiffness: 230 } });
     const easeT = clamp01(tGlide);
     cam = {
       tx: fromPose.tx + (toPose.tx - fromPose.tx) * easeT,

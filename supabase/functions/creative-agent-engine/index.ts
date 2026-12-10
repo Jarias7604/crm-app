@@ -360,11 +360,52 @@ async function detectScreenFocusHighlightsWithVision(params: {
         );
       })
       .filter((h: SceneFocusHighlight | null): h is SceneFocusHighlight => Boolean(h));
+
+    // 2) Universal pixel-exact UI card/button boundary refinement (ONLY for source === 'vision', NEVER manual!)
+    let refined = cleaned;
+    if (refined.length > 0 && workerUrl && workerSecret) {
+      try {
+        const sCtrl = new AbortController();
+        const sTimer = setTimeout(() => sCtrl.abort(), 7500);
+        const sResp = await fetch(`${workerUrl}/snap-ui-zones`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-creative-worker-secret': workerSecret,
+          },
+          body: JSON.stringify({
+            image_url: url,
+            boxes: refined.map((h) => h.zone),
+          }),
+          signal: sCtrl.signal,
+        });
+        clearTimeout(sTimer);
+        if (sResp.ok) {
+          const sJson = await sResp.json();
+          const snappedZones = Array.isArray(sJson?.zones) ? sJson.zones : [];
+          if (snappedZones.length === refined.length) {
+            refined = refined.map((h, idx) => {
+              const sz = snappedZones[idx];
+              if (!sz || !sz.snapped) return h;
+              const next = sanitizeFocusHighlight(
+                { ...h, zone: { x: sz.x, y: sz.y, w: sz.w, h: sz.h }, source: 'vision' },
+                h.scene_index,
+                h.order,
+              );
+              return next || h;
+            });
+          }
+        }
+      } catch (sErr: any) {
+        console.warn('[creative-agent-engine] Pixel UI zone snap skipped:', sErr?.message || sErr);
+      }
+    }
+
     console.log(
-      `[creative-agent-engine] Vision focus highlights (${hasCoordinateGrid ? 'grid+gpt-4o' : 'raw+gpt-4o'}):`,
-      JSON.stringify(cleaned.map((h) => ({ label: h.label, trigger: h.trigger_word, zone: h.zone }))),
+      `[creative-agent-engine] Vision focus highlights (${hasCoordinateGrid ? 'grid+gpt-4o+snap' : 'raw+gpt-4o+snap'}):`,
+      JSON.stringify(refined.map((h) => ({ label: h.label, trigger: h.trigger_word, zone: h.zone }))),
     );
-    return cleaned;
+    return refined;
   } catch (err: any) {
     console.warn('[creative-agent-engine] Vision focus locator fallback:', err?.message || err);
     return [];

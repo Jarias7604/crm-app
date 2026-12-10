@@ -17,6 +17,7 @@ const BUNDLE_DIR = path.join(ROOT_DIR, 'dist-remotion');
 const STOCK_DIR = path.join(ROOT_DIR, 'assets', 'stock');
 const BRAND_LOGOS_DIR = path.join(ROOT_DIR, 'assets', 'brand-logos');
 const AUDIO_SCRIPT = path.join(ROOT_DIR, 'tools', 'build_audio.py');
+const SNAP_ZONES_SCRIPT = path.join(ROOT_DIR, 'tools', 'snap_ui_zones.py');
 
 const PORT = Number(process.env.PORT || 8080);
 const WORKER_SECRET = String(process.env.CREATIVE_RENDER_WORKER_SECRET || '').trim();
@@ -2304,12 +2305,13 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.7.1',
+    version: '4.7.2',
     full_hd_1080x1920: true,
     creative_finishes_v52: true,
     sequential_focus_highlight: true,
     single_copy_real_screen_stage: true,
     vision_grid_overlay: true,
+    pixel_exact_ui_snapping: true,
     word_synced_motion_cues: true,
     commercial_sfx_library: true,
     lot_map_semantic_colors: true,
@@ -2461,6 +2463,52 @@ app.post('/grid-overlay', async (req, res) => {
       height,
       grid_data_url: `data:image/jpeg;base64,${outBytes.toString('base64')}`,
     });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: String(err?.message || err).slice(0, 220) });
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+app.post('/snap-ui-zones', async (req, res) => {
+  const providedSecret = String(req.headers['x-creative-worker-secret'] || '');
+  if (!WORKER_SECRET || !timingSafeSecretEqual(providedSecret, WORKER_SECRET)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized worker secret' });
+    return;
+  }
+
+  const imageUrl = String(req.body?.image_url || '').trim();
+  const rawBoxes = Array.isArray(req.body?.boxes) ? req.body.boxes.slice(0, 8) : [];
+  if (!imageUrl || !/^https?:\/\//i.test(imageUrl) || rawBoxes.length === 0) {
+    res.status(400).json({ ok: false, error: 'Missing valid image_url or boxes' });
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arias-snap-'));
+  const inPath = path.join(tmpDir, 'screen.img');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const imgResp = await fetch(imageUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!imgResp.ok) {
+      res.status(400).json({ ok: false, error: `Failed to fetch screenshot (${imgResp.status})` });
+      return;
+    }
+    const rawBuf = Buffer.from(await imgResp.arrayBuffer());
+    if (rawBuf.length < 100 || rawBuf.length > 16 * 1024 * 1024) {
+      res.status(400).json({ ok: false, error: 'Unsupported image size' });
+      return;
+    }
+    fs.writeFileSync(inPath, rawBuf);
+
+    const { stdout } = await execFileAsync(
+      PYTHON_BIN,
+      [SNAP_ZONES_SCRIPT, inPath, JSON.stringify(rawBoxes)],
+      { timeout: 12_000, maxBuffer: 2 * 1024 * 1024 },
+    );
+    const parsed = JSON.parse(String(stdout || '{}').trim());
+    res.json({ ok: true, zones: Array.isArray(parsed?.zones) ? parsed.zones : rawBoxes });
   } catch (err: any) {
     res.status(500).json({ ok: false, error: String(err?.message || err).slice(0, 220) });
   } finally {

@@ -2349,9 +2349,12 @@ test('43. v5.3.1 Vision Grid Overlay, Meta-CTA Guard, Complete Opening Question 
   const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(serverSrc.includes("app.post('/grid-overlay'"), true, 'Worker must expose /grid-overlay for pixel-accurate Vision localization');
   assert.equal(serverSrc.includes('vision_grid_overlay: true'), true, 'Worker /health must report vision_grid_overlay');
+  assert.equal(serverSrc.includes("app.post('/snap-ui-zones'"), true, 'Worker must expose /snap-ui-zones for pixel-exact UI card snapping');
+  assert.equal(fs.existsSync(path.resolve('services/creative-render-worker/tools/snap_ui_zones.py')), true, 'Universal snap_ui_zones.py helper must exist');
 
   const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
   assert.equal(engineSrc.includes('/grid-overlay'), true, 'Edge function must request coordinate grid before Vision detection');
+  assert.equal(engineSrc.includes('/snap-ui-zones'), true, 'Edge function must refine Vision boxes with /snap-ui-zones (never touching manual)');
   assert.equal(engineSrc.includes("model: 'gpt-4o'"), true, 'Vision UI locator must use gpt-4o for coordinate accuracy');
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
