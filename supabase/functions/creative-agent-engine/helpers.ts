@@ -2138,8 +2138,18 @@ export function enforceBriefCoherenceOnReel(params: {
           cleanText(nextBrief.reel_script.hook_overlay?.[1] || truncateWholeWords(cleanBrand.toUpperCase(), 24)),
         ] as [string, string];
 
+    // Deduplicate identical consecutive scene narrations (prevents LLM echoing the same closing line twice!)
+    const dedupedSyncedScenes = syncedScenes
+      .filter((sc, idx, arr) => {
+        if (idx === 0) return true;
+        const curr = sc.narration.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const prev = arr[idx - 1].narration.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        return curr !== prev;
+      })
+      .map((sc, idx) => ({ ...sc, index: idx + 1 }));
+
     const autoDirectives = buildAutomaticSceneDirectives({
-      scenes: syncedScenes,
+      scenes: dedupedSyncedScenes,
       creativeFinish: resolvedFinish,
       brandName: cleanBrand,
       ctaSfx: brief.cta_sfx,

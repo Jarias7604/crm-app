@@ -184,6 +184,8 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
             clean_tok = "WhatsApp"
         elif w0_norm == "sas":
             clean_tok = "SaaS"
+        elif w0_norm == "siple":
+            clean_tok = "SIPLE"
         merged.append({**word_events[j], "text": clean_tok})
         j += 1
 

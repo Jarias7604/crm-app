@@ -284,8 +284,8 @@ const TimedSceneCueLayer: React.FC<{
   const otherItems = activeItems.filter((a) => a.cue.kind !== 'calendar' && a.cue.kind !== 'role_card');
 
   return (
-    <div style={{ position: 'absolute', inset: 0, zIndex: 29, pointerEvents: 'none', fontFamily: FONT }}>
-      {/* 1. Word-synced Calendar Card (top-right safe corner — enters right when voice mentions "cierre"!) */}
+    <div style={{ position: 'absolute', inset: 0, zIndex: 35, pointerEvents: 'none', fontFamily: FONT }}>
+      {/* 1. Word-synced Calendar Card (top-right safe corner below brand ribbon — enters right when voice mentions "cierre"!) */}
       {calendarItems.map(({ cue, localF, startFrame, endFrame }) => {
         const anim = computeEntranceTransform(cue.entrance, localF, fps);
         const out = interpolate(frame, [Math.max(startFrame + 12, endFrame - 7), endFrame + 4], [1, 0], {
@@ -298,7 +298,7 @@ const TimedSceneCueLayer: React.FC<{
             key={cue.id}
             style={{
               position: 'absolute',
-              top: 196,
+              top: 248,
               right: 48,
               width: 392,
               opacity: clamp01(anim.opacity * out),
@@ -392,7 +392,7 @@ const TimedSceneCueLayer: React.FC<{
         <div
           style={{
             position: 'absolute',
-            top: calendarItems.length > 0 ? 452 : 204,
+            top: calendarItems.length > 0 ? 498 : 248,
             right: 48,
             width: 410,
             display: 'flex',
@@ -483,7 +483,7 @@ const TimedSceneCueLayer: React.FC<{
             key={cue.id}
             style={{
               position: 'absolute',
-              top: 204,
+              top: 248,
               right: 48,
               maxWidth: 420,
               opacity: clamp01(anim.opacity * out),
