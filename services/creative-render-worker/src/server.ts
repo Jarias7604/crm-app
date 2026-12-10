@@ -457,6 +457,12 @@ const OFF_TOPIC_ANIMAL_TAGS_RX =
 const OFF_TOPIC_COFFEE_FOOD_TAGS_RX =
   /\b(coffee|coffee[\s-]?cup|espresso|latte|cappuccino|mug|tea[\s-]?cup|barista|cafe|pouring[\s-]?coffee|food|pizza|burger|cake|dessert|cooking|breakfast|drink|beverage|wine|beer|cocktail)\b/i;
 
+const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
+  /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
+
+const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
+  /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building)\b/i;
+
 export interface SceneMediaOverride {
   slot: 'cover' | 'opening' | 'development' | 'closing' | number;
   url: string;
@@ -510,6 +516,13 @@ export function evaluatePixabayVideoHit(params: {
   if (!allowsCoffeeFood && OFF_TOPIC_COFFEE_FOOD_TAGS_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_coffee_or_food (${tagsRaw.slice(0, 56)})` };
   }
+  const allowsRomanceWeather = /\b(wedding|romance|couple|snow|winter|beach|baby)\b/.test(queryNorm);
+  if (!allowsRomanceWeather && OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_romance_or_weather (${tagsRaw.slice(0, 56)})` };
+  }
+  if (ind === 'church' && OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
+  }
   for (const av of params.avoidTerms || []) {
     const cleanAv = String(av || '').toLowerCase().trim();
     if (cleanAv.length >= 3 && tagsNorm.includes(cleanAv)) {
@@ -517,7 +530,10 @@ export function evaluatePixabayVideoHit(params: {
     }
   }
 
-  const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'real', 'modern', 'bright', 'checking', 'looking']);
+  const STOP = new Set([
+    'the', 'and', 'for', 'with', 'from', 'real', 'modern', 'bright', 'checking', 'looking',
+    'together', 'happy', 'worried', 'button', 'action', 'call', 'collaborating', 'organizing', 'schedules', 'clean',
+  ]);
   const SYNONYMS: Record<string, string[]> = {
     pastor: ['man', 'person', 'leader', 'preacher', 'church', 'minister', 'christian', 'people'],
     phone: ['phone', 'smartphone', 'mobile', 'cellphone', 'texting', 'call', 'screen', 'message', 'hand'],
@@ -547,7 +563,7 @@ export function evaluatePixabayVideoHit(params: {
   if (/\b(people|person|man|woman|team|group|family|friends|smiling|human|hands)\b/.test(tagsNorm)) {
     score += 1;
   }
-  if (matched === 0 || score < 3) {
+  if (matched === 0 || score < 5) {
     return {
       accepted: false,
       score,
@@ -778,9 +794,10 @@ export function buildContextualSceneQuery(params: {
 
   const isBareOrAmbiguousPastor =
     /\bpastor\b/.test(rawNorm) && !/\b(phone|smartphone|church|sermon|bible|preach|community|volunteer|team)\b/.test(rawNorm);
+  const isNonVisualUiQuery = /\b(call to action|button|logo|cta|end card|outro|closing screen|banner|graphic)\b/.test(rawNorm);
   const isTooShort = !raw || raw.length < 6 || rawNorm.split(/\s+/).filter(Boolean).length < 2;
 
-  if (!isTooShort && !isBareOrAmbiguousPastor) {
+  if (!isTooShort && !isBareOrAmbiguousPastor && !isNonVisualUiQuery) {
     return raw;
   }
 
