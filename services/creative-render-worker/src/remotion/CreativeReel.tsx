@@ -3343,9 +3343,10 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
     realScreenWinEd && frame >= realScreenWinEd.stageStartFrame - 4 && frame <= realScreenWinEd.stageEndFrame + 4,
   );
   const middleSpan = Math.max(48, outroStartFrame - hookEndFrame);
+  const avoidIllustratedEd = Boolean(workflowDemo?.avoid_illustrated_demo);
   const demoStart = hookEndFrame + Math.round(middleSpan * 0.20);
   const demoEnd = outroStartFrame - 6;
-  const isDemoActive = !hasRealScreenEd && demoEnd > demoStart + 24 && frame >= demoStart && frame <= demoEnd + 4;
+  const isDemoActive = !hasRealScreenEd && !avoidIllustratedEd && demoEnd > demoStart + 24 && frame >= demoStart && frame <= demoEnd + 4;
   const splitEnter = interpolate(frame, [demoStart - 8, demoStart + 6], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
@@ -3683,8 +3684,9 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   const isRealScreenActiveExec = Boolean(
     realScreenWinExec && frame >= realScreenWinExec.stageStartFrame - 4 && frame <= realScreenWinExec.stageEndFrame + 4,
   );
-  const isTabletActive = !hasRealScreenExec && tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4;
-  const isPillsActive = !hasRealScreenExec && pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4;
+  const avoidIllustratedExec = Boolean(workflowDemo?.avoid_illustrated_demo);
+  const isTabletActive = !hasRealScreenExec && !avoidIllustratedExec && tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4;
+  const isPillsActive = !hasRealScreenExec && !avoidIllustratedExec && pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4;
   // Face-Safe Split-Screen Broadcast Stage: smoothly docks human video into the upper 44% window whenever 3D Tablet or Advantage Cards appear so ZERO graphics EVER cover a person's face!
   const splitEnter = interpolate(frame, [tabletStart - 8, tabletStart + 6], [0, 1], {
     extrapolateLeft: 'clamp',

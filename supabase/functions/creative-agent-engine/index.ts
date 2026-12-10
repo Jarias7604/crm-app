@@ -20,10 +20,15 @@ import {
   buildAutomaticSceneDirectives,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
+  buildManualMediaSearchQuery,
   buildMemberCreativePermissionSnapshot,
+  buildSceneFallbackQueriesFromScene,
   buildStockPhotoSearchQuery,
   buildWinningAngleChips,
+  detectBriefIndustry,
   detectCreativeOpportunities,
+  detectMentionedDurationSeconds,
+  detectProductCaptureRequirement,
   enforceBriefCoherenceOnReel,
   enforceExactBrandSpelling,
   evaluateCreativeAgentAccess,
@@ -34,6 +39,7 @@ import {
   extractExplicitCtaFromBrief,
   formatScriptForSpanishTts,
   inferDefaultVideoTags,
+  inferSceneActionIntent,
   isCleanRealStockPhotoHit,
   isCleanRealStockVideoHit,
   isValidWorkerSecret,
@@ -55,10 +61,12 @@ import {
   type CreativeFormat,
   type CreativePermissionKey,
   type LogoPosition,
+  type PlannedSceneMedia,
   type PlatformCloudBudgetEvaluation,
   type PlatformCloudBudgetRow,
   type ReelDurationSeconds,
   type ReelVoiceEngine,
+  type SceneActionIntent,
   type FocusHighlightMode,
   type SceneFocusHighlight,
   type SceneSfxDirective,
@@ -113,7 +121,7 @@ const pixabayVideoEdgeCache = new Map<string, { ts: number; items: LiveStockVide
 async function searchPixabayPhotosLive(
   rawQuery: string,
   limit = 12,
-  opts?: { industry?: string; avoidTerms?: string[] },
+  opts?: { industry?: string; avoidTerms?: string[]; actionIntent?: SceneActionIntent },
 ): Promise<LiveStockPhotoItem[]> {
   const apiKey = (Deno.env.get('PIXABAY_API_KEY') || '').trim();
   if (!apiKey) return [];
@@ -127,7 +135,8 @@ async function searchPixabayPhotosLive(
 
   const indKey = String(opts?.industry || 'business').toLowerCase();
   const avoidKey = (opts?.avoidTerms || []).join(',');
-  const cacheKey = `${cleanQ.toLowerCase()}|${indKey}|${avoidKey}`;
+  const intentKey = String(opts?.actionIntent || 'any');
+  const cacheKey = `${cleanQ.toLowerCase()}|${indKey}|${intentKey}|${avoidKey}`;
   const cached = pixabayPhotoCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
     return cached.items.slice(0, limit);
@@ -155,6 +164,7 @@ async function searchPixabayPhotosLive(
             query: q,
             industry: indKey,
             avoidTerms: opts?.avoidTerms,
+            actionIntent: opts?.actionIntent,
           }),
         }))
         .filter((x: any) => x.rel.accepted)
@@ -415,7 +425,7 @@ async function detectScreenFocusHighlightsWithVision(params: {
 async function searchPixabayVideosLiveEdge(
   rawQuery: string,
   limit = 10,
-  opts?: { industry?: string; avoidTerms?: string[] },
+  opts?: { industry?: string; avoidTerms?: string[]; actionIntent?: SceneActionIntent },
 ): Promise<LiveStockVideoItem[]> {
   const apiKey = (Deno.env.get('PIXABAY_API_KEY') || '').trim();
   if (!apiKey) return [];
@@ -429,7 +439,8 @@ async function searchPixabayVideosLiveEdge(
 
   const indKey = String(opts?.industry || 'business').toLowerCase();
   const avoidKey = (opts?.avoidTerms || []).join(',');
-  const cacheKey = `vid|${cleanQ.toLowerCase()}|${indKey}|${avoidKey}`;
+  const intentKey = String(opts?.actionIntent || 'any');
+  const cacheKey = `vid|${cleanQ.toLowerCase()}|${indKey}|${intentKey}|${avoidKey}`;
   const cached = pixabayVideoEdgeCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
     return cached.items.slice(0, limit);
@@ -455,6 +466,7 @@ async function searchPixabayVideosLiveEdge(
           query: cleanQ,
           industry: indKey,
           avoidTerms: opts?.avoidTerms,
+          actionIntent: opts?.actionIntent,
         }),
       }))
       .filter((x: any) => x.rel.accepted)
@@ -465,6 +477,7 @@ async function searchPixabayVideosLiveEdge(
         return {
           id: String(h.id),
           provider: 'pixabay' as const,
+          preview_url: String(med.thumbnail || lg.thumbnail || ''),
           preview_image_url: String(med.thumbnail || lg.thumbnail || ''),
           video_url: String(med.url || lg.url || ''),
           large_video_url: String(lg.url || med.url || ''),
@@ -484,6 +497,355 @@ async function searchPixabayVideosLiveEdge(
   } catch {
     return [];
   }
+}
+
+/**
+ * Shared Pre-Export & Export Scene Media Resolver (v5.4):
+ * Runs on BOTH `plan_reel_preview` (0 credits) and `generate_creative` so the exact
+ * thumbnails and clips approved in "Guion y escenas" are locked into the final MP4!
+ * - Strictly separates Auto Real from Manual Search.
+ * - Evaluates EVERY candidate against full scene action (`subject`, `action`, `actionIntent`) & setting.
+ * - Never masks missing product UI captures with unrelated stock: flags `Falta captura o grabación del producto`.
+ */
+async function resolvePlannedSceneMediaOnEdge(params: {
+  brief: any;
+  topic: string;
+  objective: string;
+  extraNotes: string;
+  brandKit: any;
+  customPhotoUrl?: string | null;
+  sceneMediaOverrides?: Array<{ slot: any; url: string; media_type: 'image' | 'video'; label?: string; thumbnail_url?: string }>;
+}): Promise<{
+  brief: any;
+  missing_product_capture: boolean;
+  missing_product_capture_message: string | null;
+  scenes_needing_review: number;
+}> {
+  const brief = params.brief;
+  if (!brief?.reel_script?.scenes || !Array.isArray(brief.reel_script.scenes) || brief.reel_script.scenes.length === 0) {
+    return {
+      brief,
+      missing_product_capture: Boolean(brief?.missing_product_capture),
+      missing_product_capture_message: brief?.missing_product_capture_message || null,
+      scenes_needing_review: 0,
+    };
+  }
+
+  const scenes = brief.reel_script.scenes;
+  const total = scenes.length;
+  const briefText = `${params.topic || ''} ${params.objective || ''} ${params.extraNotes || ''}`;
+  const brandFallbackText = `${params.brandKit?.name || ''} ${params.brandKit?.tagline || ''}`;
+  const industry = brief.detected_industry || detectBriefIndustry(briefText, brandFallbackText);
+  const avoidTerms = Array.isArray(brief.avoid_terms) ? brief.avoid_terms : extractAvoidTermsFromBrief(params.extraNotes || '');
+  const overrides = Array.isArray(params.sceneMediaOverrides)
+    ? params.sceneMediaOverrides
+    : Array.isArray(brief.scene_media_overrides)
+      ? brief.scene_media_overrides
+      : [];
+
+  const captureReq = detectProductCaptureRequirement({
+    topic: params.topic,
+    objective: params.objective,
+    extraNotes: params.extraNotes,
+    scenes,
+    customPhotoUrl: params.customPhotoUrl || brief.workflow_demo?.real_screen_url || brief.background_image_url || null,
+    sceneMediaOverrides: overrides,
+  });
+
+  const cleanCustomUrl = String(params.customPhotoUrl || '').trim();
+  const uploadedCustomScreenUrl =
+    cleanCustomUrl && !cleanCustomUrl.includes('/creative-stock/') && !cleanCustomUrl.includes('/portraits/')
+      ? cleanCustomUrl
+      : null;
+
+  const findOverrideForScene = (arrIdx: number, scNum: number) => {
+    // 1. Exact numeric slot match ALWAYS wins
+    const exactNum = overrides.find((ov) => {
+      if (typeof ov.slot === 'number') return (ov.slot === 0 && arrIdx === 0) || ov.slot === scNum;
+      const parsed = Number(ov.slot);
+      return Number.isFinite(parsed) && parsed >= 1 && parsed === scNum;
+    });
+    if (exactNum) return exactNum;
+    // 2. Named slots
+    if (arrIdx === 0) return overrides.find((ov) => ov.slot === 'opening') || null;
+    if (arrIdx === total - 1) return overrides.find((ov) => ov.slot === 'closing') || null;
+    const devOv = overrides.find((ov) => ov.slot === 'development') || null;
+    if (devOv) {
+      // Assign 'development' specifically to the UI/demo scene (or central scene) so multi-scene reels keep varied footage!
+      const targetIdx = captureReq.targetDemoSceneIndex || Math.min(total - 1, Math.max(2, Math.floor(total / 2) + 1));
+      if (scNum === targetIdx || total <= 3) return devOv;
+    }
+    return null;
+  };
+
+  // Pre-warm Pixabay cache in parallel for all Auto Real scenes so response time stays fast (~1.5s)
+  const sceneSearchMeta = scenes.map((sc: any, arrIdx: number) => {
+    const scNum = Number(sc.index) || arrIdx + 1;
+    const actionIntent = inferSceneActionIntent({
+      narration: sc.narration,
+      visualCue: sc.visual_cue,
+      subject: sc.subject,
+      action: sc.action,
+      searchQuery: sc.video_search_query,
+      sceneIndex: arrIdx,
+      totalScenes: total,
+      industry,
+    });
+    const primaryQ = String(sc.video_search_query || '').trim();
+    const queries = buildSceneFallbackQueriesFromScene({
+      primaryQuery: primaryQ,
+      industry,
+      narration: sc.narration,
+      visualCue: sc.visual_cue,
+      subject: sc.subject,
+      action: sc.action,
+      actionIntent,
+    });
+    return { scNum, actionIntent, queries };
+  });
+
+  // Warm primary queries in parallel for scenes that need Auto Real search
+  const hasPixabay = Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim());
+  if (hasPixabay) {
+    await Promise.all(
+      scenes.map((sc: any, arrIdx: number) => {
+        const meta = sceneSearchMeta[arrIdx];
+        const ov = findOverrideForScene(arrIdx, meta.scNum);
+        const alreadyLocked = Boolean(
+          sc.planned_media?.locked_by_preview &&
+            sc.planned_media?.url &&
+            sc.planned_media?.source !== 'missing_product_capture',
+        );
+        if (ov || alreadyLocked || sc.media_requirement === 'real_screen_capture' || !meta.queries[0]) {
+          return Promise.resolve([]);
+        }
+        return searchPixabayVideosLiveEdge(meta.queries[0], 10, {
+          industry,
+          avoidTerms,
+          actionIntent: meta.actionIntent,
+        });
+      }),
+    );
+  }
+
+  const usedPixIds = new Set<string>();
+  let scenesNeedingReview = 0;
+  let anyMissingCapture = false;
+  const resolvedScenes: any[] = [];
+
+  for (let arrIdx = 0; arrIdx < total; arrIdx++) {
+    const sc = scenes[arrIdx];
+    const meta = sceneSearchMeta[arrIdx];
+    const scNum = meta.scNum;
+
+    // 1) Explicit user-assigned file/clip for this exact scene slot ALWAYS wins
+    const slotOv = findOverrideForScene(arrIdx, scNum);
+    if (slotOv?.url) {
+      const planned: PlannedSceneMedia = {
+        url: slotOv.url,
+        preview_thumbnail_url: slotOv.media_type === 'image' ? slotOv.url : slotOv.thumbnail_url || null,
+        source: 'user_assigned_media',
+        media_type: slotOv.media_type,
+        label: slotOv.label || (slotOv.media_type === 'video' ? 'Clip asignado por ti' : 'Captura asignada por ti'),
+        search_query: '(user_assigned_media)',
+        candidate_tags: '',
+        action_match_verified: true,
+        needs_review: false,
+        review_reason: null,
+        locked_by_preview: true,
+      };
+      resolvedScenes.push({ ...sc, planned_media: planned });
+      continue;
+    }
+
+    // 2) Scene explicitly requires a real product capture / screen recording
+    if (sc.media_requirement === 'real_screen_capture') {
+      const attachedScreenUrl =
+        (brief.workflow_demo?.real_screen_url && String(brief.workflow_demo.real_screen_url).trim()) ||
+        uploadedCustomScreenUrl ||
+        null;
+      if (attachedScreenUrl) {
+        const isVid = /\.(mp4|webm|mov)(\?|$)/i.test(attachedScreenUrl);
+        const planned: PlannedSceneMedia = {
+          url: attachedScreenUrl,
+          preview_thumbnail_url: isVid ? null : attachedScreenUrl,
+          source: 'user_assigned_media',
+          media_type: isVid ? 'video' : 'image',
+          label: isVid ? 'Grabación real de la plataforma' : 'Captura real de la plataforma',
+          search_query: '(user_assigned_media)',
+          candidate_tags: '',
+          action_match_verified: true,
+          needs_review: false,
+          review_reason: null,
+          locked_by_preview: true,
+        };
+        resolvedScenes.push({ ...sc, planned_media: planned });
+        continue;
+      }
+
+      anyMissingCapture = true;
+      scenesNeedingReview += 1;
+      const planned: PlannedSceneMedia = {
+        url: null,
+        preview_thumbnail_url: null,
+        source: 'missing_product_capture',
+        media_type: 'none',
+        label: 'Falta captura o grabación del producto',
+        search_query: meta.queries[0] || '',
+        candidate_tags: '',
+        action_match_verified: false,
+        needs_review: true,
+        review_reason: 'Falta captura o grabación del producto',
+        locked_by_preview: false,
+      };
+      resolvedScenes.push({ ...sc, planned_media: planned });
+      continue;
+    }
+
+    // 3) Preserve already-locked Preview selection if caller passed an approved plan into generate_creative
+    if (
+      sc.planned_media &&
+      sc.planned_media.locked_by_preview &&
+      sc.planned_media.url &&
+      sc.planned_media.source !== 'missing_product_capture'
+    ) {
+      if (sc.planned_media.needs_review) scenesNeedingReview += 1;
+      resolvedScenes.push(sc);
+      continue;
+    }
+
+    // 4) Auto Real Pixabay Video Search (strictly evaluated against scene action + setting!)
+    let chosenVideo: LiveStockVideoItem | null = null;
+    let chosenQuery = meta.queries[0] || '';
+    if (hasPixabay) {
+      for (const q of meta.queries) {
+        const hits = await searchPixabayVideosLiveEdge(q, 10, {
+          industry,
+          avoidTerms,
+          actionIntent: meta.actionIntent,
+        });
+        const fresh = hits.find((h) => !usedPixIds.has(h.id)) || hits[0] || null;
+        if (fresh) {
+          chosenVideo = fresh;
+          chosenQuery = q;
+          break;
+        }
+      }
+    }
+
+    if (chosenVideo) {
+      usedPixIds.add(chosenVideo.id);
+      const shortTags = chosenVideo.tags
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ');
+      const planned: PlannedSceneMedia = {
+        url: chosenVideo.large_video_url || chosenVideo.video_url,
+        preview_thumbnail_url: chosenVideo.preview_image_url || null,
+        source: 'pixabay_live_video',
+        media_type: 'video',
+        label: shortTags ? `Clip real · ${shortTags}` : `Pixabay #${chosenVideo.id}`,
+        search_query: chosenQuery,
+        candidate_tags: chosenVideo.tags,
+        action_match_verified: true,
+        needs_review: false,
+        review_reason: null,
+        locked_by_preview: true,
+      };
+      resolvedScenes.push({ ...sc, video_search_query: chosenQuery, planned_media: planned });
+      continue;
+    }
+
+    // 5) Secondary Auto Real check: action-matched real Pixabay photo before ever flagging needs_review
+    let chosenPhoto: LiveStockPhotoItem | null = null;
+    if (hasPixabay) {
+      for (const q of meta.queries.slice(0, 2)) {
+        const photoHits = await searchPixabayPhotosLive(q, 8, {
+          industry,
+          avoidTerms,
+          actionIntent: meta.actionIntent,
+        });
+        const freshP = photoHits.find((p) => !usedPixIds.has(`p_${p.id}`)) || photoHits[0] || null;
+        if (freshP) {
+          chosenPhoto = freshP;
+          chosenQuery = q;
+          break;
+        }
+      }
+    }
+
+    if (chosenPhoto) {
+      usedPixIds.add(`p_${chosenPhoto.id}`);
+      const shortTags = chosenPhoto.tags
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ');
+      const planned: PlannedSceneMedia = {
+        url: chosenPhoto.large_url || chosenPhoto.preview_url,
+        preview_thumbnail_url: chosenPhoto.preview_url || chosenPhoto.large_url,
+        source: 'pixabay_live_photo',
+        media_type: 'image',
+        label: shortTags ? `Foto real · ${shortTags}` : `Pixabay Foto #${chosenPhoto.id}`,
+        search_query: chosenQuery,
+        candidate_tags: chosenPhoto.tags,
+        action_match_verified: true,
+        needs_review: false,
+        review_reason: null,
+        locked_by_preview: true,
+      };
+      resolvedScenes.push({ ...sc, video_search_query: chosenQuery, planned_media: planned });
+      continue;
+    }
+
+    // 6) Honest review flag: Auto Real found ZERO action-matching stock clips — NEVER inject a forklift or salon!
+    scenesNeedingReview += 1;
+    const planned: PlannedSceneMedia = {
+      url: null,
+      preview_thumbnail_url: null,
+      source: 'needs_user_media',
+      media_type: 'none',
+      label: 'Sin clip exacto para esta acción — revisa o sube tu archivo',
+      search_query: meta.queries[0] || '',
+      candidate_tags: '',
+      action_match_verified: false,
+      needs_review: true,
+      review_reason: 'No encontramos un clip exacto para esta acción. Elige uno desde la galería o sube tu archivo.',
+      locked_by_preview: false,
+    };
+    resolvedScenes.push({ ...sc, planned_media: planned });
+  }
+
+  const missingCapture = anyMissingCapture || (captureReq.missingProductCapture && !resolvedScenes.some((s) => s.media_requirement === 'real_screen_capture' && s.planned_media?.source === 'user_assigned_media'));
+  const missingMessage = missingCapture ? 'Falta captura o grabación del producto' : null;
+  const nextBrief = {
+    ...brief,
+    detected_industry: industry,
+    missing_product_capture: missingCapture,
+    missing_product_capture_message: missingMessage,
+    workflow_demo: brief.workflow_demo
+      ? {
+          ...brief.workflow_demo,
+          missing_product_capture: missingCapture,
+          missing_product_capture_message: missingMessage,
+          avoid_illustrated_demo: captureReq.avoidIllustratedDemo || Boolean(brief.avoid_illustrated_demo),
+        }
+      : brief.workflow_demo,
+    reel_script: {
+      ...brief.reel_script,
+      scenes: resolvedScenes,
+    },
+  };
+
+  return {
+    brief: nextBrief,
+    missing_product_capture: missingCapture,
+    missing_product_capture_message: missingMessage,
+    scenes_needing_review: scenesNeedingReview,
+  };
 }
 
 async function mirrorStockPhotoToStorage(
@@ -875,7 +1237,8 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `3) CIERRE LIMPIO (Última escena + cta): usa TEXTUALMENTE el cierre/CTA solicitado en el brief. ` +
     `REGLA CERO DATOS INVENTADOS: PROHIBIDO inventar porcentajes, cifras de dinero, calificaciones o métricas (como 96%, +34%, -60%, $12,480, 4.9 estrellas) que NO estén explícitamente aprobados en el brief o en los beneficios verificados de la marca. ` +
     `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
-    `Para cada escena de video escribe un video_search_query en inglés literal sobre la ACCIÓN concreta de personas reales (ej. "pastor checking phone", "church volunteer team meeting", "warehouse worker checking tablet inventory", "store cashier laptop billing") — NUNCA palabras ambiguas, animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
+    `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "accountant working laptop office desk", "dentist patient dental clinic", "auto mechanic repairing car garage", "pastor checking smartphone evening"). ` +
+    `PROHIBIDO usar en video_search_query palabras ambiguas o no filmables en stock como "records" (devuelve discos de vinilo), "switching between", "systems", "logo", "cta", "button", "closing scene", "banner", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
     `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
@@ -941,32 +1304,38 @@ async function generateAiBriefAndOptionalPhoto(params: {
                   ? Array.from({ length: 14 }, (_, idx) => ({
                       index: idx + 1,
                       narration: `Escena ${idx + 1} de 14 (18 a 22 palabras claras en español comercial, total ~120 s)`,
+                      subject: `Persona o protagonista real escena ${idx + 1}`,
+                      action: `Acción concreta visible en cámara escena ${idx + 1}`,
                       visual_cue: `Escena visual real ${idx + 1} coherente con la narración`,
-                      video_search_query: `3-4 English words for real HD video clip scene ${idx + 1}`,
+                      media_requirement: 'real_footage',
+                      video_search_query: `3-4 concrete English words for real HD video clip scene ${idx + 1}`,
                     }))
                   : targetDur === 60
                     ? Array.from({ length: 10 }, (_, idx) => ({
                         index: idx + 1,
                         narration: `Escena ${idx + 1} de 10 (14 a 17 palabras claras en español comercial, total ~60 s)`,
+                        subject: `Persona o protagonista real escena ${idx + 1}`,
+                        action: `Acción concreta visible en cámara escena ${idx + 1}`,
                         visual_cue: `Escena visual real ${idx + 1} coherente con la narración`,
-                        video_search_query: `3-4 English words for real HD video clip scene ${idx + 1}`,
+                        media_requirement: 'real_footage',
+                        video_search_query: `3-4 concrete English words for real HD video clip scene ${idx + 1}`,
                       }))
                     : targetDur === 30
                   ? [
-                      { index: 1, narration: 'Apertura gancho comercial fuerte (9 a 13 palabras)', visual_cue: 'Apertura luminosa persona hispana', video_search_query: '3-4 English words for real HD video clip scene 1' },
-                      { index: 2, narration: 'Dolor cotidiano que frena al negocio hoy (12 a 15 palabras)', visual_cue: 'Escena de trabajo en movimiento', video_search_query: '3-4 English words for real HD video clip scene 2' },
-                      { index: 3, narration: 'Presentación clara de la marca y solución (12 a 15 palabras)', visual_cue: 'Transición a tablero ejecutivo 3D', video_search_query: '3-4 English words for real HD video clip scene 3' },
-                      { index: 4, narration: 'Beneficio concreto #1 con resultado real (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #1', video_search_query: '3-4 English words for real HD video clip scene 4' },
-                      { index: 5, narration: 'Beneficio concreto #2 y ahorro de tiempo (12 a 15 palabras)', visual_cue: 'Enfoque zoom en indicador #2', video_search_query: '3-4 English words for real HD video clip scene 5' },
-                      { index: 6, narration: 'Prueba social o crecimiento medible (12 a 15 palabras)', visual_cue: 'Equipo sonriendo y gráfica subiendo', video_search_query: '3-4 English words for real HD video clip scene 6' },
-                      { index: 7, narration: 'Cierre memorable con marca y llamado a la acción (10 a 14 palabras)', visual_cue: 'Cierre luminoso con logo y botón CTA', video_search_query: '3-4 English words for real HD video clip scene 7' },
+                      { index: 1, narration: 'Apertura gancho comercial fiel al brief (10 a 14 palabras)', subject: 'Protagonista exacto del brief', action: 'Acción real de apertura pedida en el brief', visual_cue: 'Apertura luminosa fiel al brief', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 1 action' },
+                      { index: 2, narration: 'Dolor cotidiano que frena al cliente hoy (12 a 15 palabras)', subject: 'Protagonista enfrentando el problema', action: 'Acción real del problema cotidiano', visual_cue: 'Escena de trabajo en movimiento', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 2 action' },
+                      { index: 3, narration: 'Presentación clara de la marca y demostración real (12 a 15 palabras)', subject: 'Usuario o interfaz real del producto', action: 'Demostración concreta de la función clave', visual_cue: 'Demostración real de la solución en pantalla', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 3 action' },
+                      { index: 4, narration: 'Beneficio concreto #1 con resultado real (12 a 15 palabras)', subject: 'Protagonista usando la solución', action: 'Acción real aplicando el beneficio #1', visual_cue: 'Uso práctico del beneficio #1', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 4 action' },
+                      { index: 5, narration: 'Beneficio concreto #2 y orden diario (12 a 15 palabras)', subject: 'Equipo o cliente beneficiado', action: 'Acción real aplicando el beneficio #2', visual_cue: 'Orden y eficiencia en marcha', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 5 action' },
+                      { index: 6, narration: 'Resultado positivo y tranquilidad en el servicio (12 a 15 palabras)', subject: 'Protagonista y cliente satisfechos', action: 'Acción positiva atendiendo o colaborando', visual_cue: 'Equipo o cliente sonriendo satisfecho', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 6 action' },
+                      { index: 7, narration: 'Cierre memorable con marca y llamado a la acción del brief (10 a 14 palabras)', subject: 'Protagonista o equipo sonriendo', action: 'Cierre humano cercano y profesional', visual_cue: 'Cierre limpio con equipo sonriendo y botón CTA', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for warm closing people' },
                     ]
                   : [
-                      { index: 1, narration: 'Abre con la situación o pregunta EXACTA del brief en los primeros 3 segundos (6 a 12 palabras)', visual_cue: 'Acción real de apertura pedida por el brief', video_search_query: '3-4 English words for real HD video clip scene 1' },
-                      { index: 2, narration: 'Consecuencia concreta que frena al cliente hoy (7 a 12 palabras)', visual_cue: 'Acción real que muestra el problema cotidiano', video_search_query: '3-4 English words for real HD video clip scene 2' },
-                      { index: 3, narration: 'Cómo la marca lo resuelve en pantalla paso a paso (8 a 13 palabras)', visual_cue: 'Demostración real de la solución en acción', video_search_query: '3-4 English words for real HD video clip scene 3' },
-                      { index: 4, narration: 'Resultado ordenado y tranquilidad para el equipo o negocio (7 a 12 palabras)', visual_cue: 'Equipo o cliente viendo la solución en marcha', video_search_query: '3-4 English words for real HD video clip scene 4' },
-                      { index: 5, narration: 'Cierre con nombre de marca y CTA EXACTO del brief (8 a 12 palabras)', visual_cue: 'Cierre limpio con logo oficial y llamado a la acción', video_search_query: '3-4 English words for real HD video clip scene 5' },
+                      { index: 1, narration: 'Abre con la situación o pregunta EXACTA del brief en los primeros 3 segundos (6 a 12 palabras)', subject: 'Protagonista exacto del brief', action: 'Acción real de apertura pedida en el brief', visual_cue: 'Acción real de apertura pedida por el brief', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 1 action' },
+                      { index: 2, narration: 'Consecuencia concreta que frena al cliente hoy (7 a 12 palabras)', subject: 'Protagonista enfrentando el problema', action: 'Acción real que muestra el problema cotidiano', visual_cue: 'Acción real que muestra el problema cotidiano', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 2 action' },
+                      { index: 3, narration: 'Cómo la marca lo resuelve en pantalla paso a paso (8 a 13 palabras)', subject: 'Usuario o interfaz real del producto', action: 'Demostración concreta de la solución', visual_cue: 'Demostración real de la solución en acción', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 3 action' },
+                      { index: 4, narration: 'Resultado ordenado y tranquilidad para el equipo o negocio (7 a 12 palabras)', subject: 'Equipo o cliente satisfechos', action: 'Equipo o cliente disfrutando el resultado', visual_cue: 'Equipo o cliente viendo la solución en marcha', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 4 action' },
+                      { index: 5, narration: 'Cierre con nombre de marca y CTA EXACTO del brief (8 a 12 palabras)', subject: 'Protagonista o equipo sonriendo', action: 'Cierre humano cercano con sonrisa profesional', visual_cue: 'Cierre limpio con logo oficial y llamado a la acción', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for warm closing people' },
                     ],
             },
             workflow_demo: {
@@ -1628,6 +1997,7 @@ Deno.serve(async (req) => {
   const ACTION_PERMISSION_MAP: Record<string, CreativePermissionKey> = {
     get_overview: 'creative_agent.view',
     list_jobs: 'creative_agent.view',
+    plan_reel_preview: 'creative_agent.view',
     search_real_photos: 'creative_agent.view',
     search_real_media: 'creative_agent.view',
     preview_voice: 'creative_agent.view',
@@ -2112,30 +2482,27 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── ACTION: search_real_photos / search_real_media (Live Pixabay Real Photos + Videos with strict relevance filter) ──
+  // ── ACTION: search_real_photos / search_real_media (Manual Gallery Search — strictly decoupled from Auto Real & Brand Kit tagline!) ──
   if (action === 'search_real_photos' || action === 'search_real_media') {
     const rawQ = String(body.query || '').trim();
-    const brandName = String(body.brand_name || '').trim();
-    const tagline = String(body.tagline || '').trim();
+    const contextHint = String(body.context_hint || '').trim();
     const includeVideos = action === 'search_real_media' || body.include_videos === true;
-    const searchQuery = buildStockPhotoSearchQuery(rawQ, brandName, tagline, body.english_query || null);
-    const hayInd = `${rawQ} ${brandName} ${tagline}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const industry = /\b(iglesia|iclesia|church|pastor|ministerio|culto|congregacion)\b/.test(hayInd)
-      ? 'church'
-      : /\b(restaurante|cafe|cafeteria|cocina|chef|comida|barista)\b/.test(hayInd)
-        ? 'restaurant'
-        : /\b(veterinaria|mascota|perro|gato)\b/.test(hayInd)
-          ? 'veterinary'
-          : 'business';
+    const manualQ = buildManualMediaSearchQuery(rawQ, contextHint);
     const avoidTerms = extractAvoidTermsFromBrief(String(body.extra_notes || ''));
     const limit = Math.min(18, Math.max(4, Number(body.limit) || 12));
     const [photos, videos] = await Promise.all([
-      searchPixabayPhotosLive(searchQuery, limit, { industry, avoidTerms }),
-      includeVideos ? searchPixabayVideosLiveEdge(searchQuery, Math.min(12, limit), { industry, avoidTerms }) : Promise.resolve([]),
+      searchPixabayPhotosLive(manualQ.query, limit, { industry: manualQ.industry, avoidTerms }),
+      includeVideos
+        ? searchPixabayVideosLiveEdge(manualQ.query, Math.min(12, limit), { industry: manualQ.industry, avoidTerms })
+        : Promise.resolve([]),
     ]);
     return json({
       ok: true,
-      query: searchQuery,
+      raw_query: rawQ,
+      query: manualQ.query,
+      was_translated: manualQ.wasTranslated,
+      industry: manualQ.industry,
+      no_pertinent_results: photos.length === 0 && (!includeVideos || videos.length === 0),
       live_stock_configured: Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim()),
       photos,
       ...(includeVideos ? { videos } : {}),
@@ -2270,6 +2637,161 @@ Deno.serve(async (req) => {
 
     if (error) return json({ ok: false, error: error.message }, 400);
     return json({ ok: true, rules: data });
+  }
+
+  // ── ACTION: plan_reel_preview (0-credit Pre-Export Scene Plan + Thumbnail Resolution) ──
+  if (action === 'plan_reel_preview') {
+    const topic = String(body.topic || '').trim();
+    if (!topic) return json({ ok: false, error: 'Describe el tema o producto antes de previsualizar las escenas.' }, 400);
+
+    const objective = String(body.objective || 'Generar prospectos calificados').trim();
+    const extraNotes = body.extra_notes ? String(body.extra_notes).trim().slice(0, 2000) : '';
+
+    let brandKit: any = null;
+    if (body.brand_kit_id) {
+      const { data } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('*')
+        .eq('id', body.brand_kit_id)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      brandKit = data;
+    }
+    if (!brandKit) {
+      const { data } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('*')
+        .eq('company_id', targetCompanyId)
+        .order('is_default', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      brandKit = data || {
+        name: company.name || 'Mi Marca',
+        primary_color: '#0176D3',
+        secondary_color: '#032D60',
+        privacy_guard_enabled: true,
+      };
+    }
+
+    const rawDurNum = Number(body.duration_seconds);
+    const requestedDuration: ReelDurationSeconds =
+      rawDurNum === 120 ? 120 : rawDurNum === 60 ? 60 : rawDurNum === 30 ? 30 : 15;
+    const mentionedDurationS = detectMentionedDurationSeconds(extraNotes);
+    const requestedCreativeFinish = resolveCreativeFinish(body.creative_finish, body.reel_style);
+    const finishCfg = CREATIVE_FINISH_CONFIG[requestedCreativeFinish];
+    const requestedReelStyle =
+      typeof body.reel_style === 'string' &&
+      ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
+        ? body.reel_style
+        : finishCfg.reelStyle;
+    const requestedVoiceEngine: ReelVoiceEngine = body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
+    const requestedVoiceStyle = resolveVoiceDeliveryStyle(body.voice_style);
+    const requestedTalentRegion: TalentRegion = body.talent_region === 'international' ? 'international' : 'latam';
+    const rawExplicitCtaInput =
+      typeof body.explicit_cta === 'string' && body.explicit_cta.trim().length > 0
+        ? body.explicit_cta
+        : typeof body.cta === 'string' && body.cta.trim().length > 0
+          ? body.cta
+          : '';
+    const requestedExplicitCta =
+      rawExplicitCtaInput.trim().length > 0
+        ? truncateWholeWords(stripSensitivePii(rawExplicitCtaInput.replace(/\s+/g, ' ').trim()).clean, 46)
+        : null;
+    const explicitCustomPhoto = body.custom_photo_url ? String(body.custom_photo_url).trim() : '';
+    const sceneMediaOverrides = Array.isArray(body.scene_media_overrides)
+      ? body.scene_media_overrides
+          .filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+          .slice(0, 14)
+          .map((m: any) => ({
+            slot: m.slot ?? 'opening',
+            url: String(m.url).trim(),
+            media_type: m.media_type === 'video' ? ('video' as const) : ('image' as const),
+            ...(m.label ? { label: String(m.label).trim().slice(0, 80) } : {}),
+            ...(m.thumbnail_url ? { thumbnail_url: String(m.thumbnail_url).trim() } : {}),
+          }))
+      : [];
+
+    try {
+      const { brief: rawBrief } = await generateAiBriefAndOptionalPhoto({
+        adminClient,
+        companyId: targetCompanyId,
+        topic,
+        objective,
+        format: 'reel_9_16',
+        brandKit,
+        extraNotes,
+        explicitCta: requestedExplicitCta,
+        creativeFinish: requestedCreativeFinish,
+        generateAiBackground: false,
+        visualStyle: finishCfg.visualStyle,
+        metaSignals: '',
+        durationSeconds: requestedDuration,
+        talentRegion: requestedTalentRegion,
+      });
+
+      const coherentRaw = enforceBriefCoherenceOnReel({
+        brief: {
+          ...rawBrief,
+          duration_seconds: requestedDuration,
+          talent_region: requestedTalentRegion,
+          reel_style: requestedReelStyle as any,
+          creative_finish: requestedCreativeFinish,
+          voice_engine: requestedVoiceEngine,
+          voice_style: requestedVoiceStyle,
+          ...(explicitCustomPhoto ? { background_image_url: explicitCustomPhoto } : {}),
+          ...(sceneMediaOverrides.length > 0 ? { scene_media_overrides: sceneMediaOverrides } : {}),
+        },
+        topic,
+        objective,
+        extraNotes,
+        explicitCta: requestedExplicitCta,
+        creativeFinish: requestedCreativeFinish,
+        brandKit,
+        durationSeconds: requestedDuration,
+      });
+
+      const { brief: cleanBrief, qa } = sanitizeAndScoreCreativeBrief(coherentRaw, brandKit, 'reel_9_16');
+      const briefWithDirection = extraNotes ? { ...cleanBrief, creative_direction: extraNotes } : cleanBrief;
+
+      const resolved = await resolvePlannedSceneMediaOnEdge({
+        brief: briefWithDirection,
+        topic,
+        objective,
+        extraNotes,
+        brandKit,
+        customPhotoUrl: explicitCustomPhoto || null,
+        sceneMediaOverrides,
+      });
+
+      const workerUrlPrecheck = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
+      const effectiveCredits = resolveEffectiveJobCredits('reel_9_16', {
+        workerConfigured: Boolean(workerUrlPrecheck),
+        voiceEngine: requestedVoiceEngine,
+        durationSeconds: requestedDuration,
+      });
+
+      return json({
+        ok: true,
+        plan: {
+          brief: resolved.brief,
+          qa,
+          missing_product_capture: resolved.missing_product_capture,
+          missing_product_capture_message: resolved.missing_product_capture_message,
+          scenes_needing_review: resolved.scenes_needing_review,
+          requested_duration_s: requestedDuration,
+          mentioned_duration_s: mentionedDurationS,
+          effective_credits: effectiveCredits,
+          brand_kit: {
+            id: brandKit.id || null,
+            name: brandKit.name || 'Mi Marca',
+            primary_color: brandKit.primary_color || '#0176D3',
+            logo_url: brandKit.logo_url || null,
+          },
+        },
+      });
+    } catch (planErr: any) {
+      return json({ ok: false, error: planErr?.message || 'No se pudo generar la previsualización del guion.' }, 500);
+    }
   }
 
   // ── ACTION: generate_creative ──────────────────────────────────────────────────────────
@@ -2461,27 +2983,50 @@ Deno.serve(async (req) => {
             .map((m: any) => ({
               slot: m.slot ?? 'opening',
               url: String(m.url).trim(),
-              media_type: m.media_type === 'video' ? 'video' as const : 'image' as const,
+              media_type: m.media_type === 'video' ? ('video' as const) : ('image' as const),
               ...(m.label ? { label: String(m.label).trim().slice(0, 80) } : {}),
+              ...(m.thumbnail_url ? { thumbnail_url: String(m.thumbnail_url).trim() } : {}),
             }))
         : [];
 
-      const { brief: rawBrief, llmTokens, estUsd, aiPowered } = await generateAiBriefAndOptionalPhoto({
-        adminClient,
-        companyId: targetCompanyId,
-        topic,
-        objective,
-        format,
-        brandKit,
-        extraNotes,
-        explicitCta: requestedExplicitCta,
-        creativeFinish: requestedCreativeFinish,
-        generateAiBackground: shouldGenerateAiPhoto,
-        visualStyle: requestedVisualStyle,
-        metaSignals,
-        durationSeconds: requestedDuration,
-        talentRegion: requestedTalentRegion,
-      });
+      // If caller already previewed and approved a pre-export plan in "Guion y escenas",
+      // lock its exact scenes & planned_media so Preview === MP4 (0 drift, 0 wasted LLM call!)
+      const hasApprovedPlan =
+        format === 'reel_9_16' &&
+        body.planned_brief &&
+        typeof body.planned_brief === 'object' &&
+        Array.isArray(body.planned_brief?.reel_script?.scenes) &&
+        body.planned_brief.reel_script.scenes.length > 0;
+
+      let rawBrief: any;
+      let llmTokens = 0;
+      let estUsd = CREATIVE_CREDIT_COSTS[format].estUsd;
+      let aiPowered = true;
+
+      if (hasApprovedPlan) {
+        rawBrief = body.planned_brief;
+      } else {
+        const genRes = await generateAiBriefAndOptionalPhoto({
+          adminClient,
+          companyId: targetCompanyId,
+          topic,
+          objective,
+          format,
+          brandKit,
+          extraNotes,
+          explicitCta: requestedExplicitCta,
+          creativeFinish: requestedCreativeFinish,
+          generateAiBackground: shouldGenerateAiPhoto,
+          visualStyle: requestedVisualStyle,
+          metaSignals,
+          durationSeconds: requestedDuration,
+          talentRegion: requestedTalentRegion,
+        });
+        rawBrief = genRes.brief;
+        llmTokens = genRes.llmTokens;
+        estUsd = genRes.estUsd;
+        aiPowered = genRes.aiPowered;
+      }
 
       const coherentRaw = enforceBriefCoherenceOnReel({
         brief: {
@@ -2498,6 +3043,7 @@ Deno.serve(async (req) => {
           voice_style: requestedVoiceStyle,
           music_mood: requestedMusicMood as any,
           music_mix_volume: requestedMusicMixVolume,
+          ...(explicitCustomPhoto ? { background_image_url: explicitCustomPhoto } : {}),
           ...(body.cta_sfx && typeof body.cta_sfx === 'object' ? { cta_sfx: body.cta_sfx } : {}),
           ...(sceneMediaOverrides.length > 0 ? { scene_media_overrides: sceneMediaOverrides } : {}),
         },
@@ -2515,7 +3061,21 @@ Deno.serve(async (req) => {
         brandKit,
         format,
       );
-      const brief = extraNotes ? { ...cleanBrief, creative_direction: extraNotes } : cleanBrief;
+      let brief = extraNotes ? { ...cleanBrief, creative_direction: extraNotes } : cleanBrief;
+
+      // Resolve & lock per-scene real media on Edge before dispatch so Preview thumbnails === MP4 clips!
+      if (format === 'reel_9_16' && brief?.reel_script?.scenes && Array.isArray(brief.reel_script.scenes)) {
+        const resolvedMedia = await resolvePlannedSceneMediaOnEdge({
+          brief,
+          topic,
+          objective,
+          extraNotes,
+          brandKit,
+          customPhotoUrl: explicitCustomPhoto || null,
+          sceneMediaOverrides,
+        });
+        brief = resolvedMedia.brief;
+      }
 
       // ── Fase 4.3: Automatic Universal Live Real Photography via Pixabay API (ANY industry, coherent with text!) ──
       if (
@@ -2538,17 +3098,10 @@ Deno.serve(async (req) => {
             if (m?.[1]) recentIds.add(m[1]);
           }
 
-          const flyerHay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${topic} ${extraNotes || ''}`
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '');
-          const flyerIndustry = /\b(iglesia|iclesia|church|pastor|ministerio|culto|congregacion|voluntari)\b/.test(flyerHay)
-            ? 'church'
-            : /\b(restaurante|cafe|cafeteria|cocina|chef|barista)\b/.test(flyerHay)
-              ? 'restaurant'
-              : /\b(veterinaria|mascota|perro|gato)\b/.test(flyerHay)
-                ? 'veterinary'
-                : 'business';
+          const flyerIndustry = detectBriefIndustry(
+            `${topic} ${objective} ${extraNotes || ''}`,
+            `${brandKit.name || ''} ${brandKit.tagline || ''}`,
+          );
           const flyerSearchOpts = {
             industry: flyerIndustry,
             avoidTerms: Array.isArray(brief.avoid_terms) ? brief.avoid_terms : extractAvoidTermsFromBrief(extraNotes),

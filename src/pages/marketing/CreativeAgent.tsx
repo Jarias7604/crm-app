@@ -73,6 +73,7 @@ import {
   type RenderedCreativeAsset,
 } from '../../components/creative-agent/creativeCompositor';
 import {
+  createLatestSearchGuard,
   creativeAgentService,
   type CommercialSfxId,
   type CreativeBrandKit,
@@ -88,7 +89,9 @@ import {
   type CreativeWinningAngleChip,
   type FocusHighlightMode,
   type LogoPosition,
+  type PlannedSceneMedia,
   type ReelDurationSeconds,
+  type ReelPreviewPlanResult,
   type SceneFocusHighlight,
   type SceneMediaOverride,
   type SceneSfxDirective,
@@ -200,16 +203,26 @@ export default function CreativeAgent() {
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
   const [customPhotos, setCustomPhotos] = useState<CreativeCustomPhotoItem[]>([]);
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
+  const [liveSearchAppliedQuery, setLiveSearchAppliedQuery] = useState('');
+  const [liveSearchTranslatedQuery, setLiveSearchTranslatedQuery] = useState('');
+  const [liveSearchHasSearched, setLiveSearchHasSearched] = useState(false);
+  const [liveSearchNoResults, setLiveSearchNoResults] = useState(false);
   const [liveSearchLoading, setLiveSearchLoading] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<CreativeLiveStockPhotoItem[]>([]);
   const [liveVideoResults, setLiveVideoResults] = useState<CreativeLiveStockVideoItem[]>([]);
+  const liveSearchGuardRef = useRef(createLatestSearchGuard());
   const [mirroringPhotoId, setMirroringPhotoId] = useState<string | null>(null);
   // Studio Agency v5.0: Full-width multi-line brief + wide MediaPickerModal (photos & HD clips with slot assignment)
   const [creativeDirExpanded, setCreativeDirExpanded] = useState(false);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [scenePickerTargetIndex, setScenePickerTargetIndex] = useState<number | null>(null);
+  const [preExportPickerSceneIndex, setPreExportPickerSceneIndex] = useState<number | null>(null);
   const [selectedStudioMedia, setSelectedStudioMedia] = useState<SelectedStudioMedia | null>(null);
   const [confirmingMedia, setConfirmingMedia] = useState(false);
+  // Studio Agency v5.4: 0-credit Pre-Export Scene Plan (Preview === MP4 lock + missing capture warning!)
+  const [preExportPlan, setPreExportPlan] = useState<ReelPreviewPlanResult | null>(null);
+  const [planningPreview, setPlanningPreview] = useState(false);
+  const [preExportOverrides, setPreExportOverrides] = useState<SceneMediaOverride[]>([]);
   // Studio Agency v5.2: Automático vs per-scene manual editor (clip, text, entrance, SFX add/move/volume/remove)
   const [sceneEditMode, setSceneEditMode] = useState<'auto' | 'custom'>('auto');
   const [sceneDrafts, setSceneDrafts] = useState<
@@ -495,16 +508,24 @@ export default function CreativeAgent() {
     const resolvedStyleForRun: Exclude<CreativeVisualStyle, 'auto'> =
       visualStyle === 'auto' ? styleCycle[variationSeed % styleCycle.length] : visualStyle;
 
-    const resolvedOverrides: SceneMediaOverride[] = selectedStudioMedia
+    const baseOverrides: SceneMediaOverride[] = selectedStudioMedia
       ? [
           {
             slot: selectedStudioMedia.slot,
             media_type: selectedStudioMedia.mediaType,
             url: selectedStudioMedia.url,
             label: selectedStudioMedia.label,
+            ...(selectedStudioMedia.previewUrl ? { thumbnail_url: selectedStudioMedia.previewUrl } : {}),
           },
         ]
       : [];
+    // Merge any per-scene picks made inside Pre-Export "Guion y escenas"
+    const mergedOverridesMap = new Map<string, SceneMediaOverride>();
+    for (const ov of baseOverrides) mergedOverridesMap.set(String(ov.slot), ov);
+    if (format === 'reel_9_16') {
+      for (const ov of preExportOverrides) mergedOverridesMap.set(String(ov.slot), ov);
+    }
+    const resolvedOverrides = Array.from(mergedOverridesMap.values());
     const resolvedPhotoUrl =
       selectedStudioMedia?.mediaType === 'image'
         ? selectedStudioMedia.url
@@ -521,6 +542,7 @@ export default function CreativeAgent() {
         explicitCta: studioCta.trim() || activeBrandKit.default_cta || null,
         customPhotoUrl: resolvedPhotoUrl,
         sceneMediaOverrides: resolvedOverrides,
+        ...(format === 'reel_9_16' && preExportPlan?.brief ? { plannedBrief: preExportPlan.brief } : {}),
         generateAiBackground: false,
         visualStyle: resolvedStyleForRun,
         creativeFinish,
@@ -547,6 +569,8 @@ export default function CreativeAgent() {
 
       let finalJob = res.job;
       setSelectedJob(finalJob);
+      setPreExportPlan(null);
+      setPreExportOverrides([]);
 
       // Deterministic agency-grade HD composition (Flyer 4:5 or 4-slide Carousel — Reels 9:16 NEVER render local fake AI cover!)
       if (format !== 'brief_copy' && finalJob.status !== 'rendering_video') {
@@ -862,43 +886,119 @@ export default function CreativeAgent() {
     }
   };
 
-  const handleLivePhotoSearch = async (overrideQuery?: string) => {
-    if (!overview) return;
-    const q = String(overrideQuery ?? liveSearchQuery).trim() || topic.trim() || activeBrandKit?.name || '';
-    if (!q) {
-      toast.error('Escribe una palabra clave (ej. pastor checking phone, iglesia, oficina, clínica)');
+  const handlePlanReelPreview = async () => {
+    if (!overview || !activeBrandKit) return;
+    if (!topic.trim()) {
+      toast.error('Describe el tema o producto antes de previsualizar las escenas');
       return;
     }
+    setPlanningPreview(true);
+    try {
+      const baseOverrides: SceneMediaOverride[] = selectedStudioMedia
+        ? [
+            {
+              slot: selectedStudioMedia.slot,
+              media_type: selectedStudioMedia.mediaType,
+              url: selectedStudioMedia.url,
+              label: selectedStudioMedia.label,
+              ...(selectedStudioMedia.previewUrl ? { thumbnail_url: selectedStudioMedia.previewUrl } : {}),
+            },
+          ]
+        : [];
+      const mergedMap = new Map<string, SceneMediaOverride>();
+      for (const ov of baseOverrides) mergedMap.set(String(ov.slot), ov);
+      for (const ov of preExportOverrides) mergedMap.set(String(ov.slot), ov);
+      const resolvedPhotoUrl =
+        selectedStudioMedia?.mediaType === 'image'
+          ? selectedStudioMedia.url
+          : selectedStockPhoto || null;
+
+      const res = await creativeAgentService.planReelPreview({
+        companyId: overview.company.id,
+        brandKitId: activeBrandKit.id,
+        topic: topic.trim(),
+        objective: objective.trim(),
+        extraNotes: extraNotes.trim(),
+        explicitCta: studioCta.trim() || activeBrandKit.default_cta || null,
+        creativeFinish,
+        customPhotoUrl: resolvedPhotoUrl,
+        sceneMediaOverrides: Array.from(mergedMap.values()),
+        voiceEngine: reelVoiceEngine,
+        voiceStyle: reelVoiceStyle,
+        reelStyle,
+        durationSeconds: reelDuration,
+        talentRegion,
+      });
+      setPreExportPlan(res.plan);
+      if (res.plan.missing_product_capture) {
+        toast('Falta captura o grabación del producto — revísalo antes de exportar.', { icon: '⚠️' });
+      } else if (res.plan.scenes_needing_review > 0) {
+        toast(`${res.plan.scenes_needing_review} escena(s) requieren revisión antes de exportar.`, { icon: '🔎' });
+      } else {
+        toast.success(`Plan listo (${res.plan.brief.reel_script?.scenes?.length || 0} escenas · ${res.plan.requested_duration_s} s · 0 cr.)`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo previsualizar el guion y escenas');
+    } finally {
+      setPlanningPreview(false);
+    }
+  };
+
+  const handleLivePhotoSearch = async (overrideQuery?: string) => {
+    if (!overview) return;
+    const q = String(overrideQuery ?? liveSearchQuery).trim();
+    if (!q) {
+      toast.error('Escribe qué escena deseas buscar (ej. contadores, clínica dental, almacén, pastor checking phone)');
+      return;
+    }
+    const reqToken = liveSearchGuardRef.current.next();
     setLiveSearchLoading(true);
+    setLiveSearchResults([]);
+    setLiveVideoResults([]);
+    setLiveSearchNoResults(false);
     try {
       try {
         const res = await creativeAgentService.searchRealMedia({
           companyId: overview.company.id,
           query: q,
-          brandName: activeBrandKit?.name || '',
-          tagline: activeBrandKit?.tagline || '',
+          contextHint: topic.trim(),
+          extraNotes: extraNotes.trim(),
           limit: 12,
         });
-        setLiveSearchResults(res.photos || []);
-        setLiveVideoResults(res.videos || []);
-        if ((res.photos?.length || 0) === 0 && (res.videos?.length || 0) === 0) {
-          toast('Sin coincidencias pertinentes en Pixabay; usa el catálogo aprobado o sube tu propio recurso', { icon: '🔎' });
-        }
+        // Discard stale response if a newer search was dispatched while this one was in flight!
+        if (!liveSearchGuardRef.current.isLatest(reqToken)) return;
+        const photos = res.photos || [];
+        const videos = res.videos || [];
+        setLiveSearchAppliedQuery(res.raw_query || q);
+        setLiveSearchTranslatedQuery(res.query || q);
+        setLiveSearchHasSearched(true);
+        setLiveSearchResults(photos);
+        setLiveVideoResults(videos);
+        setLiveSearchNoResults(Boolean(res.no_pertinent_results) || (photos.length === 0 && videos.length === 0));
       } catch {
         const res = await creativeAgentService.searchRealPhotos({
           companyId: overview.company.id,
           query: q,
-          brandName: activeBrandKit?.name || '',
-          tagline: activeBrandKit?.tagline || '',
+          contextHint: topic.trim(),
+          extraNotes: extraNotes.trim(),
           limit: 12,
         });
-        setLiveSearchResults(res.photos || []);
+        if (!liveSearchGuardRef.current.isLatest(reqToken)) return;
+        const photos = res.photos || [];
+        setLiveSearchAppliedQuery(res.raw_query || q);
+        setLiveSearchTranslatedQuery(res.query || q);
+        setLiveSearchHasSearched(true);
+        setLiveSearchResults(photos);
         setLiveVideoResults([]);
+        setLiveSearchNoResults(photos.length === 0);
       }
     } catch (err: any) {
+      if (!liveSearchGuardRef.current.isLatest(reqToken)) return;
       toast.error(err?.message || 'No se pudo consultar el banco en vivo');
     } finally {
-      setLiveSearchLoading(false);
+      if (liveSearchGuardRef.current.isLatest(reqToken)) {
+        setLiveSearchLoading(false);
+      }
     }
   };
 
@@ -952,6 +1052,91 @@ export default function CreativeAgent() {
   };
 
   const handleConfirmStudioMedia = async (selection: SelectedStudioMedia | null) => {
+    // 0) If modal was opened from a specific scene in Pre-Export "Guion y escenas", bind directly to that scene in the plan!
+    if (preExportPickerSceneIndex !== null && preExportPlan) {
+      const targetSlot = preExportPickerSceneIndex;
+      if (!selection) {
+        setPreExportOverrides((prev) => prev.filter((o) => Number(o.slot) !== targetSlot));
+        setPreExportPickerSceneIndex(null);
+        setMediaPickerOpen(false);
+        toast.success(`Escena ${targetSlot} restaurada a Auto Real`);
+        return;
+      }
+      let finalUrl = selection.url;
+      if (selection.source === 'pixabay_photo' && selection.liveLargeUrl && selection.livePhotoId && overview) {
+        setConfirmingMedia(true);
+        try {
+          finalUrl = await creativeAgentService.mirrorStockPhoto(
+            overview.company.id,
+            selection.liveLargeUrl,
+            selection.livePhotoId,
+          );
+        } catch (err: any) {
+          toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
+          setConfirmingMedia(false);
+          return;
+        } finally {
+          setConfirmingMedia(false);
+        }
+      }
+      const nextOv: SceneMediaOverride = {
+        slot: targetSlot,
+        media_type: selection.mediaType,
+        url: finalUrl,
+        label: selection.label,
+        ...(selection.previewUrl ? { thumbnail_url: selection.previewUrl } : {}),
+      };
+      setPreExportOverrides((prev) => [...prev.filter((o) => Number(o.slot) !== targetSlot), nextOv]);
+      setPreExportPlan((prev) => {
+        if (!prev?.brief?.reel_script?.scenes) return prev;
+        const nextPlanned: PlannedSceneMedia = {
+          url: finalUrl,
+          preview_thumbnail_url: selection.mediaType === 'image' ? finalUrl : selection.previewUrl || null,
+          source: 'user_assigned_media',
+          media_type: selection.mediaType,
+          label: selection.label || (selection.mediaType === 'video' ? 'Clip asignado por ti' : 'Captura asignada por ti'),
+          search_query: '(user_assigned_media)',
+          candidate_tags: '',
+          action_match_verified: true,
+          needs_review: false,
+          review_reason: null,
+          locked_by_preview: true,
+        };
+        const updatedScenes = prev.brief.reel_script.scenes.map((sc) =>
+          Number(sc.index) === targetSlot ? { ...sc, planned_media: nextPlanned } : sc,
+        );
+        const stillMissingCapture = updatedScenes.some((sc) => sc.planned_media?.source === 'missing_product_capture');
+        const reviewCount = updatedScenes.filter((sc) => sc.planned_media?.needs_review).length;
+        return {
+          ...prev,
+          missing_product_capture: stillMissingCapture,
+          missing_product_capture_message: stillMissingCapture ? 'Falta captura o grabación del producto' : null,
+          scenes_needing_review: reviewCount,
+          brief: {
+            ...prev.brief,
+            missing_product_capture: stillMissingCapture,
+            missing_product_capture_message: stillMissingCapture ? 'Falta captura o grabación del producto' : null,
+            workflow_demo: prev.brief.workflow_demo
+              ? {
+                  ...prev.brief.workflow_demo,
+                  ...(selection.mediaType === 'image' ? { real_screen_url: finalUrl } : {}),
+                  missing_product_capture: stillMissingCapture,
+                  missing_product_capture_message: stillMissingCapture ? 'Falta captura o grabación del producto' : null,
+                }
+              : prev.brief.workflow_demo,
+            reel_script: {
+              ...prev.brief.reel_script,
+              scenes: updatedScenes,
+            },
+          },
+        };
+      });
+      setPreExportPickerSceneIndex(null);
+      setMediaPickerOpen(false);
+      toast.success(`Escena ${targetSlot} fijada con: ${selection.label}`);
+      return;
+    }
+
     // If modal was opened from a specific scene in the Preview Scene Editor, bind directly to that scene slot!
     if (scenePickerTargetIndex !== null) {
       const targetSlot = scenePickerTargetIndex;
@@ -1094,11 +1279,25 @@ export default function CreativeAgent() {
   );
 
   const scriptOpeningPreviewText = useMemo(() => {
+    const planSc0 = preExportPlan?.brief?.reel_script?.scenes?.[0]?.narration;
+    if (planSc0 && planSc0.trim().length >= 6) return planSc0.trim().slice(0, 170);
     const sc0 = selectedJob?.brief_payload?.reel_script?.scenes?.[0]?.narration;
     if (sc0 && sc0.trim().length >= 6) return sc0.trim().slice(0, 170);
     if (topic.trim().length >= 6) return topic.trim().slice(0, 170);
     return '';
-  }, [selectedJob?.brief_payload?.reel_script?.scenes, topic]);
+  }, [preExportPlan?.brief?.reel_script?.scenes, selectedJob?.brief_payload?.reel_script?.scenes, topic]);
+
+  const mentionedBriefDuration = useMemo<ReelDurationSeconds | null>(() => {
+    const n = `${topic} ${extraNotes}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (/\b(?:120\s*segundos?|2\s*minutos?)\b/.test(n)) return 120;
+    if (/\b(?:60\s*segundos?|1\s*minuto)\b/.test(n)) return 60;
+    if (/\b30\s*segundos?\b/.test(n)) return 30;
+    if (/\b15\s*segundos?\b/.test(n)) return 15;
+    return null;
+  }, [topic, extraNotes]);
 
   const getOrFetchVoicePreviewUrl = useCallback(
     async (customSampleText?: string): Promise<string> => {
@@ -2705,6 +2904,16 @@ export default function CreativeAgent() {
                               { value: '120', label: '120 s (2 min)', subtitle: '14 escenas demo/historia · 24 cr.' },
                             ]}
                           />
+                          {mentionedBriefDuration && mentionedBriefDuration !== reelDuration && (
+                            <button
+                              type="button"
+                              data-testid="btn-sync-brief-duration"
+                              onClick={() => setReelDuration(mentionedBriefDuration)}
+                              className="mt-1.5 w-full text-left px-2 py-1 rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-[10px] font-bold text-amber-900 cursor-pointer transition"
+                            >
+                              Tu brief menciona {mentionedBriefDuration} s → Cambiar a {mentionedBriefDuration} s
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -2871,30 +3080,58 @@ export default function CreativeAgent() {
                 </span>
               </div>
 
-              <button
-                type="submit"
-                disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))}
-                data-testid="creative-generate-btn"
-                className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 shadow-sm"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {format === 'reel_9_16'
-                      ? 'Creando guión y despachando Reel Full HD 1080×1920…'
-                      : 'Componiendo arte luminoso con fotografía real y pasando QA…'}
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4" />{' '}
-                    {format === 'reel_9_16' && !overview.worker_configured
-                      ? 'Generar Portada + Guión Reel 9:16'
-                      : format === 'reel_9_16'
-                        ? `Generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
-                        : `Generar ${overview.credit_costs[format].label} (${effectiveCreditCost(format)} cr.)`}
-                  </>
+              <div className="space-y-2">
+                {format === 'reel_9_16' && (
+                  <button
+                    type="button"
+                    disabled={planningPreview || generating || !topic.trim()}
+                    onClick={handlePlanReelPreview}
+                    data-testid="btn-plan-reel-preview"
+                    className="w-full h-9 rounded-xl border border-[#0176D3]/35 bg-[#EEF5FC] hover:bg-[#DCEBFB] text-[#032D60] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 transition"
+                  >
+                    {planningPreview ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0176D3]" />
+                        Armando guion y validando escenas reales (0 cr.)…
+                      </>
+                    ) : (
+                      <>
+                        <Film className="w-3.5 h-3.5 text-[#0176D3]" />
+                        {preExportPlan
+                          ? `Actualizar guion y escenas (${reelDuration} s · 0 cr.)`
+                          : `Previsualizar guion y escenas (${reelDuration} s · 0 cr.)`}
+                      </>
+                    )}
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="submit"
+                  disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))}
+                  data-testid="creative-generate-btn"
+                  className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 shadow-sm"
+                >
+                  {generating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {format === 'reel_9_16'
+                        ? 'Creando guión y despachando Reel Full HD 1080×1920…'
+                        : 'Componiendo arte luminoso con fotografía real y pasando QA…'}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />{' '}
+                      {format === 'reel_9_16' && !overview.worker_configured
+                        ? 'Generar Portada + Guión Reel 9:16'
+                        : format === 'reel_9_16'
+                          ? preExportPlan
+                            ? `Confirmar y generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
+                            : `Generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
+                          : `Generar ${overview.credit_costs[format].label} (${effectiveCreditCost(format)} cr.)`}
+                    </>
+                  )}
+                </button>
+              </div>
 
               {!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format) && (
                 <p className="text-[11px] font-semibold text-rose-600 text-center">
@@ -2933,6 +3170,217 @@ export default function CreativeAgent() {
                   )}
                 </div>
               )}
+              {preExportPlan && format === 'reel_9_16' && (
+                <div
+                  data-testid="pre-export-storyboard-preview"
+                  className="rounded-2xl border-2 border-[#0176D3]/35 bg-[#F8FBFF] p-3.5 space-y-3 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#C6DEF7]/80">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-[#0176D3] text-white text-[9.5px] font-extrabold">
+                          Vista previa antes de exportar (0 cr.)
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[#032D60] text-[9.5px] font-bold">
+                          {preExportPlan.requested_duration_s} s · {preExportPlan.brief.reel_script?.scenes?.length || 0} escenas
+                        </span>
+                        {preExportPlan.scenes_needing_review > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[9.5px] font-extrabold">
+                            {preExportPlan.scenes_needing_review} escena(s) requieren revisión
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
+                            ✓ Todas las escenas verificadas
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-xs font-black text-[#032D60] mt-1">
+                        Guion y escenas que entrarán al MP4 ({preExportPlan.brand_kit.name})
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreExportPlan(null)}
+                      className="text-[10.5px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Ocultar plan
+                    </button>
+                  </div>
+
+                  {preExportPlan.missing_product_capture && (
+                    <div
+                      data-testid="missing-product-capture-alert"
+                      className="rounded-xl border border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-amber-950"
+                    >
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-amber-950">
+                            {preExportPlan.missing_product_capture_message || 'Falta captura o grabación del producto'}
+                          </p>
+                          <p className="text-[10.5px] text-amber-900 leading-snug mt-0.5">
+                            Tu brief pide mostrar la interfaz o grabación real del producto. Sube o asigna tu captura/video a la escena marcada antes de exportar para evitar pantallas genéricas.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="btn-upload-missing-capture"
+                        onClick={() => {
+                          const missingScene = preExportPlan.brief.reel_script?.scenes?.find(
+                            (s) => s.planned_media?.source === 'missing_product_capture' || s.media_requirement === 'real_screen_capture',
+                          );
+                          setScenePickerTargetIndex(null);
+                          setPreExportPickerSceneIndex(missingScene?.index || 3);
+                          setMediaPickerOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-bold cursor-pointer shrink-0 shadow-xs"
+                      >
+                        <Upload className="w-3.5 h-3.5" /> Asignar captura / grabación
+                      </button>
+                    </div>
+                  )}
+
+                  {preExportPlan.mentioned_duration_s && preExportPlan.mentioned_duration_s !== preExportPlan.requested_duration_s && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 flex items-center justify-between gap-2 text-[10.5px] text-sky-950">
+                      <span>
+                        Tu brief menciona <strong>{preExportPlan.mentioned_duration_s} s</strong>, pero seleccionaste <strong>{preExportPlan.requested_duration_s} s</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReelDuration(preExportPlan.mentioned_duration_s!);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#0176D3] text-white text-[10px] font-bold cursor-pointer shrink-0"
+                      >
+                        Cambiar a {preExportPlan.mentioned_duration_s} s
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                    {(preExportPlan.brief.reel_script?.scenes || []).map((sc) => {
+                      const pm = sc.planned_media;
+                      const isMissing = pm?.source === 'missing_product_capture';
+                      const needsReview = Boolean(pm?.needs_review);
+                      const thumbUrl = pm?.preview_thumbnail_url || (pm?.media_type === 'image' ? pm.url : null);
+                      return (
+                        <div
+                          key={`pre-${sc.index}`}
+                          data-testid={`preexport-scene-card-${sc.index}`}
+                          className={`rounded-xl border p-2.5 flex items-start gap-2.5 bg-white ${
+                            isMissing
+                              ? 'border-amber-400 bg-amber-50/40'
+                              : needsReview
+                                ? 'border-amber-300 bg-amber-50/25'
+                                : 'border-slate-200/90'
+                          }`}
+                        >
+                          <div className="w-20 h-14 rounded-lg overflow-hidden border border-slate-200 bg-slate-900 shrink-0 relative flex items-center justify-center">
+                            {thumbUrl ? (
+                              <img src={thumbUrl} alt={pm?.label || `Escena ${sc.index}`} className="w-full h-full object-cover" />
+                            ) : isMissing ? (
+                              <div className="w-full h-full bg-amber-100 flex flex-col items-center justify-center text-amber-800 p-1 text-center">
+                                <AlertTriangle className="w-4 h-4 mb-0.5" />
+                                <span className="text-[8px] font-extrabold leading-tight">Falta captura</span>
+                              </div>
+                            ) : (
+                              <div className="w-full h-full bg-slate-100 flex flex-col items-center justify-center text-slate-500 p-1 text-center">
+                                <Film className="w-4 h-4 mb-0.5" />
+                                <span className="text-[8px] font-bold leading-tight">Revisar</span>
+                              </div>
+                            )}
+                            {pm?.media_type === 'video' && thumbUrl && (
+                              <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-slate-950/80 text-white text-[8px] font-bold">
+                                HD
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                <span className="text-[10px] font-black text-[#032D60] uppercase">Escena {sc.index}</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                    isMissing
+                                      ? 'bg-amber-200 text-amber-950'
+                                      : needsReview
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : pm?.source === 'user_assigned_media'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-[#EEF5FC] text-[#0176D3]'
+                                  }`}
+                                >
+                                  {isMissing
+                                    ? 'Falta captura o grabación del producto'
+                                    : needsReview
+                                      ? 'Requiere revisión'
+                                      : pm?.source === 'user_assigned_media'
+                                        ? 'Archivo asignado'
+                                        : pm?.source === 'pixabay_live_photo'
+                                          ? 'Foto real'
+                                          : 'Clip real HD'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={`btn-preexport-scene-media-${sc.index}`}
+                                onClick={() => {
+                                  setScenePickerTargetIndex(null);
+                                  setPreExportPickerSceneIndex(sc.index);
+                                  setMediaPickerOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[9.5px] font-bold text-[#032D60] cursor-pointer shrink-0"
+                              >
+                                <ImageIcon className="w-2.5 h-2.5" />
+                                {isMissing ? 'Subir / elegir' : 'Cambiar'}
+                              </button>
+                            </div>
+                            <p className="text-[10.5px] font-semibold text-slate-800 leading-snug">
+                              <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
+                            </p>
+                            <p className="text-[10px] text-slate-600 leading-snug">
+                              <strong className="text-slate-700">Acción visual:</strong>{' '}
+                              {sc.subject ? `${sc.subject} · ` : ''}
+                              {sc.action || sc.visual_cue}
+                            </p>
+                            {pm?.label && !isMissing && (
+                              <p className="text-[9.5px] text-slate-500 truncate">
+                                Recurso: <span className="font-semibold text-slate-700">{pm.label}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-xl bg-[#032D60] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                    <div className="min-w-0">
+                      <span className="text-[9px] uppercase font-bold tracking-wide text-sky-300 block">
+                        Cierre confirmado (CTA)
+                      </span>
+                      <span className="font-extrabold text-xs">
+                        {preExportPlan.brief.cta || studioCta || activeBrandKit?.default_cta || 'Solicite una demo'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={generating || !viewer.can_generate}
+                      onClick={() => {
+                        const btn = document.querySelector('[data-testid="creative-generate-btn"]') as HTMLButtonElement | null;
+                        btn?.click();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0176D3] hover:bg-[#0284C7] text-white text-[10.5px] font-extrabold cursor-pointer disabled:opacity-55 shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Generar este MP4 ({reelDuration} s)
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {!selectedJob ? (
                 <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
                   <FormatVectorBadge format={format} active />
@@ -3666,7 +4114,13 @@ export default function CreativeAgent() {
                           <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
                             {selectedJob.brief_payload.video_metadata.width} × {selectedJob.brief_payload.video_metadata.height} Full HD · {selectedJob.brief_payload.video_metadata.aspect_ratio}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                          <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] font-bold">
+                            Objetivo: {selectedJob.brief_payload.duration_seconds || 15} s
+                          </span>
+                          <span
+                            data-testid="real-mp4-duration-badge"
+                            className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold"
+                          >
                             Duración real: {selectedJob.brief_payload.video_metadata.duration_s} s
                           </span>
                         </div>
@@ -4380,28 +4834,46 @@ export default function CreativeAgent() {
                                       })()}
                                     </div>
                                   ) : (
-                                    <>
-                                      <p className="text-[10.5px] text-slate-500 leading-snug">
-                                        <strong className="text-slate-700">Se verá:</strong> {sc.visual_cue}
-                                      </p>
-                                      <p className="text-[11px] font-semibold text-slate-800 leading-snug">
-                                        <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
-                                      </p>
-                                      {Array.isArray(sc.focus_highlights) && sc.focus_highlights.length > 0 && sc.focus_highlight_mode !== 'off' && (
-                                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                          <span className="text-[8.5px] font-extrabold text-slate-500">Borde animado:</span>
-                                          {sc.focus_highlights.map((fh, fhIdx) => (
-                                            <span
-                                              key={fh.id || fhIdx}
-                                              className="px-1.5 py-0.5 rounded bg-white border text-[8.5px] font-bold text-slate-700"
-                                              style={{ borderColor: `${activeBrandKit?.primary_color || '#BE0429'}66` }}
-                                            >
-                                              {fhIdx + 1}. {fh.label}
-                                            </span>
-                                          ))}
-                                        </div>
+                                    <div className="flex items-start gap-2">
+                                      {(sc.planned_media?.preview_thumbnail_url ||
+                                        (sc.planned_media?.media_type === 'image' && sc.planned_media?.url)) && (
+                                        <img
+                                          src={sc.planned_media.preview_thumbnail_url || sc.planned_media.url || ''}
+                                          alt={sc.planned_media.label || `Escena ${sc.index}`}
+                                          className="w-14 h-10 rounded-md object-cover border border-slate-200 shrink-0 mt-0.5"
+                                        />
                                       )}
-                                    </>
+                                      <div className="min-w-0 flex-1 space-y-0.5">
+                                        {sc.planned_media?.needs_review && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[8.5px] font-extrabold mb-0.5">
+                                            <AlertTriangle className="w-2.5 h-2.5" />
+                                            {sc.planned_media.review_reason || 'Requiere revisión'}
+                                          </span>
+                                        )}
+                                        <p className="text-[10.5px] text-slate-500 leading-snug">
+                                          <strong className="text-slate-700">Se verá:</strong>{' '}
+                                          {sc.subject ? `${sc.subject} · ` : ''}
+                                          {sc.action || sc.visual_cue}
+                                        </p>
+                                        <p className="text-[11px] font-semibold text-slate-800 leading-snug">
+                                          <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
+                                        </p>
+                                        {Array.isArray(sc.focus_highlights) && sc.focus_highlights.length > 0 && sc.focus_highlight_mode !== 'off' && (
+                                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                            <span className="text-[8.5px] font-extrabold text-slate-500">Borde animado:</span>
+                                            {sc.focus_highlights.map((fh, fhIdx) => (
+                                              <span
+                                                key={fh.id || fhIdx}
+                                                className="px-1.5 py-0.5 rounded bg-white border text-[8.5px] font-bold text-slate-700"
+                                                style={{ borderColor: `${activeBrandKit?.primary_color || '#BE0429'}66` }}
+                                              >
+                                                {fhIdx + 1}. {fh.label}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
                                   )}
                                 </div>
                               );
@@ -4901,14 +5373,23 @@ export default function CreativeAgent() {
         topicHint={topic}
         liveStockConfigured={liveStockConfigured}
         currentSelection={selectedStudioMedia}
+        initialSlot={preExportPickerSceneIndex ?? scenePickerTargetIndex ?? undefined}
         customMedia={customPhotos}
         livePhotos={liveSearchResults}
         liveVideos={liveVideoResults}
         liveSearchQuery={liveSearchQuery}
+        liveSearchAppliedQuery={liveSearchAppliedQuery}
+        liveSearchTranslatedQuery={liveSearchTranslatedQuery}
+        liveSearchHasSearched={liveSearchHasSearched}
+        liveSearchNoResults={liveSearchNoResults}
         liveSearchLoading={liveSearchLoading}
         uploadingCustom={uploadingCustomPhoto}
         confirming={confirmingMedia}
-        sceneCount={selectedJob?.brief_payload?.reel_script?.scenes?.length || 0}
+        sceneCount={
+          preExportPlan?.brief?.reel_script?.scenes?.length ||
+          selectedJob?.brief_payload?.reel_script?.scenes?.length ||
+          0
+        }
         onChangeSearchQuery={setLiveSearchQuery}
         onRunLiveSearch={handleLivePhotoSearch}
         onUploadCustomFile={(ev) => handleUploadCustomPhoto(ev, 'studio')}
@@ -4916,6 +5397,7 @@ export default function CreativeAgent() {
         onConfirm={handleConfirmStudioMedia}
         onCancel={() => {
           setScenePickerTargetIndex(null);
+          setPreExportPickerSceneIndex(null);
           setMediaPickerOpen(false);
         }}
       />

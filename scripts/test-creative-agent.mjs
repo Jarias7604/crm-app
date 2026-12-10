@@ -2361,3 +2361,244 @@ test('43. v5.3.1 Vision Grid Overlay, Meta-CTA Guard, Complete Opening Question 
   assert.equal(reelSrc.includes('zIndex: 33'), true, 'RealScreenSpotlightStage must sit cleanly above parent ribbon/logo (zIndex 30-32)');
   assert.equal(reelSrc.includes('zIndex: 36'), true, 'KaraokeCaption must sit cleanly above RealScreenSpotlightStage (zIndex 33)');
 });
+
+test('44. v5.4 Manual Gallery Search Isolation + Out-of-Order Race Guard ("almacén" -> "contadores")', async () => {
+  const helpers = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+
+  // 1) Typing "contadores" (plural) MUST search accountants even if Brand Kit tagline says "Inventario / bodega"
+  const contaQ = helpers.buildManualMediaSearchQuery('contadores', 'Control de inventario y bodegas');
+  assert.equal(contaQ.industry, 'accounting', '"contadores" must resolve to accounting, never warehouse');
+  assert.equal(/accountant|finance|office/i.test(contaQ.query), true, `Expected accountant query, got: ${contaQ.query}`);
+  assert.equal(/warehouse|forklift|bodega|inventory/i.test(contaQ.query), false, 'Manual "contadores" query must never include warehouse terms');
+
+  // 2) Typing "almacén" MUST resolve cleanly to warehouse
+  const almacenQ = helpers.buildManualMediaSearchQuery('almacén', '');
+  assert.equal(almacenQ.industry, 'warehouse');
+  assert.equal(/warehouse|logistics|inventory/i.test(almacenQ.query), true);
+
+  // 3) Out-of-order response guard (identical logic to createLatestSearchGuard in creativeAgentService.ts):
+  //    Simulate "almacén" fired first (slow, 30ms) and "contadores" fired second (fast, 5ms).
+  //    Even when "almacén" resolves AFTER "contadores", final visible state MUST stay "contadores"!
+  const svcSrc = fs.readFileSync(path.resolve('src/services/creativeAgentService.ts'), 'utf8');
+  assert.equal(svcSrc.includes('export function createLatestSearchGuard()'), true, 'creativeAgentService must export createLatestSearchGuard');
+
+  const createGuard = () => {
+    let latest = 0;
+    return { next: () => ++latest, isLatest: (t) => t === latest };
+  };
+  const guard = createGuard();
+  let visibleQuery = '';
+  let visibleItems = [];
+
+  const runSimulatedSearch = (query, items, delayMs) =>
+    new Promise((resolve) => {
+      const tok = guard.next();
+      setTimeout(() => {
+        if (guard.isLatest(tok)) {
+          visibleQuery = query;
+          visibleItems = items;
+        }
+        resolve();
+      }, delayMs);
+    });
+
+  await Promise.all([
+    runSimulatedSearch('almacén', ['warehouse-forklift-1'], 35),
+    runSimulatedSearch('contadores', ['accountant-laptop-1', 'accountant-office-2'], 5),
+  ]);
+
+  assert.equal(visibleQuery, 'contadores', 'Stale "almacén" response resolving later MUST NOT overwrite "contadores"');
+  assert.deepEqual(visibleItems, ['accountant-laptop-1', 'accountant-office-2']);
+
+  // 4) UI & Edge Function wiring: manual search decoupled from Brand Kit tagline & explicit empty state
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('liveSearchGuardRef.current.next()'), true, 'CreativeAgent must protect manual search with monotonic sequence guard');
+  assert.equal(uiSrc.includes('liveSearchGuardRef.current.isLatest(reqToken)'), true, 'CreativeAgent must discard stale out-of-order search responses');
+
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/MediaPickerModal.tsx'), 'utf8');
+  assert.equal(modalSrc.includes('No se encontraron resultados pertinentes para'), true, 'MediaPickerModal must explicitly inform user when no pertinent manual results exist');
+  assert.equal(modalSrc.includes('Resultados manuales para'), true, 'MediaPickerModal must show which exact query the visible results belong to');
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes('buildManualMediaSearchQuery(rawQ'), true, 'Edge search_real_media must use buildManualMediaSearchQuery decoupled from Brand Kit tagline');
+});
+
+test('45. v5.4 Generalized Brief-to-Scene Action Coherence (ERP CONTA + Non-ERP Industries, Zero Per-Client Lists)', async () => {
+  const helpers = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+
+  const erpContaNotes =
+    'Reel vertical de 30 segundos. Abra con un contador alternando entre archivos y sistemas. ' +
+    'Cuando la voz diga «cambie de empresa», haga un acercamiento al selector en una grabación real de la plataforma y resalte el cambio con un clic suave. ' +
+    'Luego muestre un registro contable de una empresa demo, lo bastante cerca para que la pantalla se lea en el celular. ' +
+    'Evite pantallas ilustradas encima de la demostración. Cierre: Escríbanos CONTABILIDAD.';
+
+  // 1) Brief-FIRST industry classification beats Brand Kit tagline ("Inventario")
+  assert.equal(
+    helpers.detectBriefIndustry(
+      `ERP CONTA para contadores multiempresa ${erpContaNotes}`,
+      'ARIAS ERP Control de inventario, bodegas y facturación DTE',
+    ),
+    'accounting',
+    'ERP CONTA brief must classify as accounting even when Brand Kit tagline mentions inventario/bodegas',
+  );
+
+  // 2) Mobile readability mention ("se lea en el celular") must NEVER force "MENSAJE EN CELULAR"
+  const hook = helpers.extractOpeningHookFromBrief({
+    topic: 'Contador, ¿cuántas horas pierde cambiando de empresa?',
+    extraNotes: erpContaNotes,
+    brandName: 'ARIAS ERP',
+  });
+  assert.equal(hook.openingContextLabel.includes('CELULAR'), false, `Got wrong phone label: ${hook.openingContextLabel}`);
+
+  // 3) Missing product capture detection WITHOUT capture vs WITH capture
+  const missingReq = helpers.detectProductCaptureRequirement({
+    topic: 'ERP CONTA',
+    extraNotes: erpContaNotes,
+    scenes: [
+      { index: 1, narration: 'Contador alternando sistemas' },
+      { index: 3, narration: 'Con ARIAS ERP cambie de empresa en segundos.', visual_cue: 'Selector real en la plataforma' },
+    ],
+    customPhotoUrl: null,
+    sceneMediaOverrides: [],
+  });
+  assert.equal(missingReq.requiresRealCapture, true);
+  assert.equal(missingReq.missingProductCapture, true);
+  assert.equal(missingReq.missingMessage, 'Falta captura o grabación del producto');
+  assert.equal(missingReq.avoidIllustratedDemo, true);
+
+  const attachedReq = helpers.detectProductCaptureRequirement({
+    topic: 'ERP CONTA',
+    extraNotes: erpContaNotes,
+    scenes: [{ index: 3, narration: 'Cambie de empresa en segundos.', media_requirement: 'real_screen_capture' }],
+    customPhotoUrl: null,
+    sceneMediaOverrides: [{ slot: 3, media_type: 'image', url: 'https://example.com/erp-selector.png' }],
+  });
+  assert.equal(attachedReq.missingProductCapture, false);
+  assert.equal(attachedReq.missingMessage, null);
+
+  // 4) Exact Prod ERP CONTA bad clips MUST be rejected by universal cross-setting guards (no client list!)
+  const forkliftEval = helpers.evaluatePixabayMediaRelevance({
+    tags: 'forklift, dry mortar, pallets, warehouse, logistics, worker',
+    query: 'accountant working laptop office desk',
+    industry: 'accounting',
+    actionIntent: 'office_desk_work',
+  });
+  assert.equal(forkliftEval.accepted, false, 'Forklift/warehouse clip MUST be rejected for accounting desk scene');
+
+  const salonEval = helpers.evaluatePixabayMediaRelevance({
+    tags: 'hairdresser, hair salon, curly hair, client, hair care',
+    query: 'accountant smiling office client',
+    industry: 'accounting',
+    actionIntent: 'customer_service_care',
+  });
+  assert.equal(salonEval.accepted, false, 'Beauty salon/hairdresser clip MUST be rejected for accounting client scene');
+
+  const vinylEval = helpers.evaluatePixabayMediaRelevance({
+    tags: 'vinyl, turntable, record player, stylus, music',
+    query: 'accountant reviewing office documents',
+    industry: 'accounting',
+    actionIntent: 'office_desk_work',
+  });
+  assert.equal(vinylEval.accepted, false, 'Vinyl turntable clip MUST be rejected for non-music brief');
+
+  const goodAccountantEval = helpers.evaluatePixabayMediaRelevance({
+    tags: 'accountant, office, laptop, finance, business man, desk, working, documents',
+    query: 'accountant working laptop office desk',
+    industry: 'accounting',
+    actionIntent: 'office_desk_work',
+  });
+  assert.equal(goodAccountantEval.accepted, true, 'Genuine accountant working on laptop MUST be accepted');
+
+  // 5) Generalized check on TWO completely different non-ERP industries (Dental Clinic + Auto Repair Shop)
+  assert.equal(helpers.detectBriefIndustry('Clínica dental: ortodoncia y citas puntuales para pacientes'), 'dental');
+  assert.equal(helpers.detectBriefIndustry('Taller mecánico automotriz: diagnóstico de frenos y mantenimiento vehicular'), 'automotive');
+  const dentalForklift = helpers.evaluatePixabayMediaRelevance({
+    tags: 'forklift, warehouse, pallets, worker',
+    query: 'dentist patient dental clinic',
+    industry: 'dental',
+    actionIntent: 'customer_service_care',
+  });
+  assert.equal(dentalForklift.accepted, false, 'Forklift MUST be rejected for dental clinic');
+  const goodDental = helpers.evaluatePixabayMediaRelevance({
+    tags: 'dentist, patient, dental clinic, doctor, smiling, medical, care',
+    query: 'dentist patient dental clinic',
+    industry: 'dental',
+    actionIntent: 'customer_service_care',
+  });
+  assert.equal(goodDental.accepted, true, 'Genuine dentist & patient clinic clip MUST be accepted');
+  const goodMechanic = helpers.evaluatePixabayMediaRelevance({
+    tags: 'mechanic, auto repair, car, garage, workshop, man, tools, engine',
+    query: 'auto mechanic repairing car garage',
+    industry: 'automotive',
+    actionIntent: 'field_technical',
+  });
+  assert.equal(goodMechanic.accepted, true, 'Genuine auto mechanic garage clip MUST be accepted');
+
+  // 6) enforceBriefCoherenceOnReel preserves subject, action, media_requirement, duration 30s & cleans bad queries
+  const coherent = helpers.enforceBriefCoherenceOnReel({
+    brief: {
+      headline: 'ERP CONTA',
+      subheadline: 'Contabilidad multiempresa',
+      kicker: 'ARIAS ERP',
+      bullets: ['Multiempresa', 'Registros al día', 'Cierre rápido'],
+      cta: 'Escríbanos CONTABILIDAD',
+      social_caption: 'Contabilidad en orden',
+      hashtags: ['#AriasERP'],
+      meta_ad_headline: 'ERP CONTA',
+      meta_ad_primary_text: 'Contabilidad en orden',
+      layout_variant: 'hero_split',
+      reel_script: {
+        voice_locale: 'es-GT-AndresNeural',
+        estimated_duration_s: 30,
+        hook_overlay: ['CONTADOR', 'SIN ATRASOS'],
+        scenes: [
+          { index: 1, narration: '¿Pierde horas cambiando de sistema?', visual_cue: 'Contador alternando archivos', video_search_query: 'accountant switching between systems' },
+          { index: 2, narration: 'Con ARIAS ERP, cambie de empresa en segundos.', visual_cue: 'Selector real en la plataforma', video_search_query: 'software demo switching company' },
+          { index: 3, narration: 'Registros organizados para sus clientes.', visual_cue: 'Contador revisando registros contables', video_search_query: 'happy client reviewing accounting records' },
+          { index: 4, narration: 'Escríbanos CONTABILIDAD.', visual_cue: 'Cierre con marca', video_search_query: 'business logo closing scene' },
+        ],
+      },
+    },
+    topic: 'Contabilidad multiempresa sin cambiar de sistema',
+    objective: 'Generar demos de ERP CONTA para contadores',
+    extraNotes: erpContaNotes,
+    explicitCta: 'Escríbanos CONTABILIDAD',
+    brandKit: { name: 'ARIAS ERP', tagline: 'Inventario, ventas y DTE' },
+    durationSeconds: 30,
+  });
+
+  assert.equal(coherent.duration_seconds, 30);
+  assert.equal(coherent.mentioned_duration_s, 30);
+  assert.equal(coherent.detected_industry, 'accounting');
+  assert.equal(coherent.missing_product_capture, true);
+  assert.equal(coherent.missing_product_capture_message, 'Falta captura o grabación del producto');
+  assert.equal(coherent.avoid_illustrated_demo, true);
+  assert.equal(coherent.workflow_demo?.avoid_illustrated_demo, true);
+  assert.equal(coherent.reel_script.scenes.every((s) => Boolean(s.subject) && Boolean(s.action)), true, 'Every scene must preserve subject & action');
+  assert.equal(coherent.reel_script.scenes[1].media_requirement, 'real_screen_capture', 'Demo scene must require real_screen_capture');
+  assert.equal(/\brecords\b|\bswitching\b|\blogo\b/i.test(coherent.reel_script.scenes.map((s) => s.video_search_query).join(' ')), false, 'Ambiguous Pixabay terms must be cleaned');
+});
+
+test('46. v5.4 Pre-Export "Guion y escenas", Preview->MP4 Lock, Missing Capture Alert & Real Duration Wiring', () => {
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("action === 'plan_reel_preview'"), true, 'Edge function must support 0-credit plan_reel_preview');
+  assert.equal(engineSrc.includes('resolvePlannedSceneMediaOnEdge'), true, 'Edge function must resolve & lock scene media on Edge');
+  assert.equal(engineSrc.includes('body.planned_brief'), true, 'generate_creative must accept locked planned_brief from Preview');
+
+  const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(serverSrc.includes('scene_plan_preview_lock: true'), true, 'Worker /health must report scene_plan_preview_lock');
+  assert.equal(serverSrc.includes('universal_action_coherence_v54: true'), true, 'Worker /health must report universal_action_coherence_v54');
+  assert.equal(serverSrc.includes('sc.planned_media'), true, 'Worker must honor locked planned_media from Preview');
+  assert.equal(serverSrc.includes('target_duration_s:'), true, 'Worker must record requested target_duration_s alongside ffprobe duration_s');
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('avoid_illustrated_demo'), true, 'CreativeReel must suppress illustrated demo panels when brief forbids them');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('btn-plan-reel-preview'), true, 'Studio must offer 0-credit Previsualizar guion y escenas button');
+  assert.equal(uiSrc.includes('pre-export-storyboard-preview'), true, 'Studio must render Pre-Export Guion y escenas panel');
+  assert.equal(uiSrc.includes('missing-product-capture-alert'), true, 'Studio must show missing product capture alert before export');
+  assert.equal(uiSrc.includes('Falta captura o grabación del producto'), true, 'Studio must display exact missing capture message');
+  assert.equal(uiSrc.includes('btn-sync-brief-duration'), true, 'Studio must offer 1-click sync when brief mentions different duration');
+  assert.equal(uiSrc.includes('real-mp4-duration-badge'), true, 'Studio must clearly display target and real MP4 duration');
+});

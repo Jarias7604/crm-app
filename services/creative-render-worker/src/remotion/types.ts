@@ -115,6 +115,7 @@ export interface ReelWorkflowDemoProps {
   approved_stat?: { label: string; value: string } | null;
   real_screen_data_url?: string | null;
   real_screen_size?: { width: number; height: number } | null;
+  avoid_illustrated_demo?: boolean;
   lot_map_semantic?: boolean;
   lot_map_items?: LotMapItemProps[];
 }

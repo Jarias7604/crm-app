@@ -49,10 +49,17 @@ const STOCK_BANK = [
 
 export type SceneActionIntent =
   | 'checking_phone'
+  | 'office_desk_work'
+  | 'warehouse_logistics'
+  | 'retail_pos'
+  | 'product_screen_demo'
   | 'team_planning'
-  | 'inventory_system_demo'
   | 'customer_service_care'
-  | 'warm_outcome';
+  | 'field_technical'
+  | 'education_training'
+  | 'real_estate_property'
+  | 'warm_outcome'
+  | 'inventory_system_demo';
 
 // Visually-audited semantic bright clip catalog (100% inspected via contact sheets — ZERO dark rooms, ZERO unrelated footage!)
 interface AuditedClipEntry {
@@ -77,9 +84,9 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   },
   {
     url: 'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    industries: ['accounting', 'business', 'warehouse'],
-    actions: ['inventory_system_demo', 'team_planning'],
-    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'dte', 'factura', 'erp', 'presupuesto', 'ahorro', 'meta', 'capi', 'roi', 'costo'],
+    industries: ['accounting', 'business'],
+    actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo', 'team_planning'],
+    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'contador', 'contadores', 'multiempresa', 'dte', 'factura', 'erp', 'presupuesto', 'ahorro', 'meta', 'capi', 'roi', 'costo'],
     latam: true,
     heroOpener: true,
   },
@@ -101,24 +108,24 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   },
   {
     url: 'https://assets.mixkit.co/videos/42645/42645-720.mp4',
-    industries: ['accounting', 'business', 'health', 'warehouse', 'retail'],
-    actions: ['inventory_system_demo'],
-    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'dte', 'hacienda', 'contabilidad', 'existencia', 'inventario', 'stock', 'tiempo', 'procesos', 'errores', 'orden', 'crm', 'erp'],
+    industries: ['accounting', 'business', 'legal', 'real_estate'],
+    actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
+    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'dte', 'hacienda', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'abogado', 'tiempo', 'procesos', 'errores', 'orden', 'crm', 'erp'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/48503/48503-720.mp4',
-    industries: ['business', 'accounting', 'warehouse', 'retail'],
-    actions: ['inventory_system_demo'],
-    semantics: ['plataforma', 'software', 'crm', 'erp', 'capi', 'automatico', 'automatizar', 'control', 'rapido', 'sistema', 'computadora', 'trabajo', 'digital', 'marketing', 'datos', 'dte', 'existencia', 'stock'],
+    industries: ['business', 'accounting', 'legal', 'retail'],
+    actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
+    semantics: ['plataforma', 'software', 'crm', 'erp', 'capi', 'automatico', 'automatizar', 'control', 'rapido', 'sistema', 'computadora', 'trabajo', 'digital', 'marketing', 'datos', 'dte', 'contador', 'contabilidad'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/42652/42652-720.mp4',
-    industries: ['business', 'retail', 'accounting', 'warehouse'],
-    actions: ['inventory_system_demo', 'customer_service_care'],
-    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'dte', 'crm', 'clientes', 'mensajes', 'flyers', 'creativos', 'publicar'],
+    industries: ['business', 'retail', 'accounting', 'legal'],
+    actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo', 'customer_service_care'],
+    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'dte', 'crm', 'clientes', 'mensajes', 'flyers', 'creativos', 'publicar', 'contador', 'contable'],
     latam: true,
   },
   {
@@ -153,8 +160,8 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   {
     url: 'https://assets.mixkit.co/videos/47416/47416-720.mp4',
     industries: ['accounting'],
-    actions: ['inventory_system_demo'],
-    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'impuestos', 'iva', 'factura', 'dte', 'hacienda', 'efectivo', 'liquidez', 'pagos', 'saldo', 'cierre', 'cuotas', 'mora', 'siple'],
+    actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
+    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'impuestos', 'iva', 'factura', 'dte', 'hacienda', 'efectivo', 'liquidez', 'pagos', 'saldo', 'cierre', 'cuotas', 'mora', 'siple'],
     latam: true,
   },
   {
@@ -209,16 +216,16 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   },
   {
     url: 'https://assets.mixkit.co/videos/4705/4705-720.mp4',
-    industries: ['warehouse', 'business', 'retail', 'accounting'],
-    actions: ['inventory_system_demo'],
+    industries: ['warehouse', 'retail'],
+    actions: ['warehouse_logistics', 'inventory_system_demo'],
     semantics: ['bodega', 'inventario', 'stock', 'existencias', 'existencia', 'almacen', 'ferreteria', 'compras', 'mercaderia', 'despacho', 'productos', 'sucursal'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/42137/42137-720.mp4',
-    industries: ['warehouse', 'retail', 'accounting'],
-    actions: ['inventory_system_demo'],
+    industries: ['warehouse', 'retail'],
+    actions: ['warehouse_logistics', 'inventory_system_demo'],
     semantics: ['bodega', 'despacho', 'envios', 'empaque', 'paquete', 'logistica', 'pedidos', 'entregas', 'inventario', 'existencia', 'distribucion'],
     latam: true,
   },
@@ -405,15 +412,51 @@ async function discoverMixkitClipsByTag(tag: string): Promise<string[]> {
   }
 }
 
-function detectStrictIndustry(topicText: string): string {
-  const hay = String(topicText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  // Strict whole-word boundaries so "efectivo"/"eficiente" NEVER trigger church ("fe") and "trabajar" NEVER triggers restaurant ("bar")!
-  if (/\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|congregacion|cristiano|cristiana)\b/.test(hay)) return 'church';
-  if (/\b(clinica|medico|medica|doctor|doctora|dental|dentista|farmacia|salud|paciente|hospital)\b/.test(hay)) return 'health';
-  if (/\b(restaurante|cafe|cafeteria|cocina|chef|comida|barista|panaderia|pasteleria)\b/.test(hay)) return 'restaurant';
-  if (/\b(bodega|ferreteria|inventario|almacen|despacho|stock|logistica|mercaderia)\b/.test(hay)) return 'warehouse';
-  if (/\b(tienda|pos|punto de venta|caja|comercio|mostrador|retail|boutique)\b/.test(hay)) return 'retail';
-  if (/\b(contabilidad|contador|dte|hacienda|factura|facturacion|impuesto|fiscal|finanzas|cobro|cobros|cobranza|liquidez|efectivo|cartera)\b/.test(hay)) return 'accounting';
+function detectStrictIndustry(briefText: string, brandFallbackText = ''): string {
+  const norm = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\b(?:evitar|evite|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b[^\n.;]{0,140}/g, ' ');
+
+  const PATTERNS: Array<{ id: string; rx: RegExp }> = [
+    { id: 'church', rx: /\b(iglesias?|iclesia|church|pastor(?:es|al)?|ministerio|culto|diezmos?|parroquia|congregacion|voluntarios?\s+de\s+iglesia|domingo)\b/g },
+    { id: 'accounting', rx: /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion(?:es)?|impuestos?|iva|tributari\w*|fiscal|finanzas|cartera|cobranza|cobros?|cuotas?|dte|hacienda|facturacion|siple|lotificadora|lotificacion)\b/g },
+    { id: 'dental', rx: /\b(dental|dentistas?|odontolog\w*|ortodoncia|implantes?\s+dentales?|brackets|profilaxis)\b/g },
+    { id: 'veterinary', rx: /\b(veterinari\w*|mascotas?|perros?|gatos?|clinica\s+veterinaria)\b/g },
+    { id: 'health', rx: /\b(clinicas?|medic[oa]s?|doctor(?:es|a|as)?|farmacias?|salud|pacientes?|hospital(?:es)?|consultorios?|laboratorios?)\b/g },
+    { id: 'restaurant', rx: /\b(restaurantes?|cafeterias?|cocinas?|chefs?|comidas?|baristas?|panaderias?|pastelerias?|comensales?|meseros?|menus?)\b/g },
+    { id: 'automotive', rx: /\b(taller(?:es)?|mecanicos?|automotriz|vehiculos?|carros?|autos?|llantas?|repuestos?|frenos|mantenimiento\s+vehicular)\b/g },
+    { id: 'construction', rx: /\b(construccion|obras?|arquitect[oa]s?|ingenier[oa]s?\s+civil\w*|planos?|remodelacion|proyectos?\s+de\s+obra|panel(?:es)?\s+solares?)\b/g },
+    { id: 'legal', rx: /\b(abogad[oa]s?|bufetes?|juridic[oa]s?|notari[oa]s?|legal(?:es)?|contratos?\s+legales?|litigios?|despacho\s+legal)\b/g },
+    { id: 'education', rx: /\b(academias?|escuelas?|colegios?|cursos?|educacion|universidad\w*|capacitacion|diplomados?|estudiantes?|alumnos?|docentes?|maestr[oa]s?|clases?)\b/g },
+    { id: 'real_estate', rx: /\b(inmobiliarias?|bienes\s+raices|propiedades?|viviendas?|apartamentos?|hipotecas?|agentes?\s+inmobiliarios?)\b/g },
+    { id: 'beauty', rx: /\b(salon(?:es)?\s+de\s+belleza|peluquerias?|esteticas?|spas?|barberias?|skincare|manicure|estilistas?)\b/g },
+    { id: 'fitness', rx: /\b(gimnasios?|fitness|entrenadores?|entrenamiento|crossfit|yoga|nutricion|atletas?)\b/g },
+    { id: 'warehouse', rx: /\b(bodegas?|ferreterias?|almacen(?:es)?|montacargas|despacho|logistica|mercaderia|estanterias?|inventario\s+fisico|bodeguer[oa]s?)\b/g },
+    { id: 'retail', rx: /\b(tiendas?|punto\s+de\s+venta|pos\b|mostrador(?:es)?|boutiques?|supermercados?|comercios?|cajer[oa]s?|retail)\b/g },
+  ];
+
+  const score = (raw: string) => {
+    const clean = norm(raw);
+    let best = 'business';
+    let bestScore = 0;
+    for (const p of PATTERNS) {
+      const m = clean.match(p.rx);
+      const sc = m ? m.length : 0;
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = p.id;
+      }
+    }
+    return { best, bestScore };
+  };
+
+  const b = score(briefText);
+  if (b.bestScore > 0) return b.best;
+  const f = score(brandFallbackText);
+  if (f.bestScore > 0) return f.best;
   return 'business';
 }
 
@@ -425,26 +468,52 @@ function pickIndustryFallbackVideoPool(topicText: string, talentRegion: 'latam' 
 export function inferSceneActionIntent(params: {
   narration?: string;
   visualCue?: string;
+  subject?: string;
+  action?: string;
   searchQuery?: string;
   sceneIndex: number;
   totalScenes: number;
   industry: string;
 }): SceneActionIntent {
-  const hay = `${params.visualCue || ''} ${params.narration || ''} ${params.searchQuery || ''}`
+  const visualFirst = `${params.subject || ''} ${params.action || ''} ${params.visualCue || ''} ${params.searchQuery || ''}`
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
+  const hay = `${visualFirst} ${params.narration || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(?:se\s+lea\s+(?:bien\s+)?en\s+(?:el\s+)?celular|legible\s+en\s+(?:el\s+)?celular)\b/g, ' ');
 
-  if (/\b(celular|telefono|smartphone|mobile|whatsapp|mensaje|texting|checking phone|sabado|noche|mirando su celular|revisando su celular)\b/.test(hay)) {
+  if (/\b(mirando su celular|revisando su celular|checking phone|smartphone|texting|whatsapp|mensaje en celular|sabado por la noche)\b/.test(hay)) {
     return 'checking_phone';
   }
-  if (/\b(existencia|stock|inventario|dte|factura|facturacion|pos|punto de venta|caja|bodega|almacen|sistema|pantalla|erp|software|dashboard|tablero|laptop|computer|tablet|checkout|cashier|warehouse|inventory)\b/.test(hay)) {
-    return 'inventory_system_demo';
+  if (/\b(captura real|grabacion real|selector real|selector en la plataforma|interfaz real|cambie de empresa|tablero real)\b/.test(hay)) {
+    return 'product_screen_demo';
+  }
+  if (/\b(bodega|almacen|montacargas|forklift|warehouse|estanteria|pallet|mercaderia|despacho|logistica|inventario fisico|bodeguero)\b/.test(hay)) {
+    return 'warehouse_logistics';
+  }
+  if (/\b(contador(?:es|a|as)?|contabilidad|contable|registros?\s+contables?|accountant|accounting|bookkeeper|ledger|tax|payroll|abogad[oa]|lawyer|oficina|escritorio|office\s+desk|laptop|archivos?\s+y\s+sistemas?|finanzas|financiero|dte|hacienda|declaracion)\b/.test(visualFirst) ||
+      (params.industry === 'accounting' && /\b(contador|contab|registros?|empresa|sistema|tiempo|horas|finanzas|dte|cobrado|cartera)\b/.test(hay))) {
+    return params.sceneIndex >= params.totalScenes - 1 ? 'warm_outcome' : 'office_desk_work';
+  }
+  if (/\b(taller|mecanico|mechanic|garage|vehiculo|auto\s+repair|obra|construccion|construction|architect|blueprint|solar|engineer|electrician|plumber|tecnico)\b/.test(hay)) {
+    return 'field_technical';
+  }
+  if (/\b(academia|escuela|colegio|clase|aula|curso|estudiante|alumno|docente|maestro|teacher|classroom|students|training)\b/.test(hay)) {
+    return 'education_training';
+  }
+  if (/\b(inmobiliaria|propiedad|vivienda|casa|apartamento|bienes\s+raices|real\s+estate|realtor|house\s+tour)\b/.test(hay)) {
+    return 'real_estate_property';
+  }
+  if (/\b(tienda|mostrador|caja|punto\s+de\s+venta|pos\b|cashier|checkout|retail|boutique|supermercado|vendio\s+un\s+producto)\b/.test(hay)) {
+    return 'retail_pos';
   }
   if (/\b(turno|turnos|voluntari|equipo|coordin|asignar|asignando|reunion|planific|servir|sirve|organiza|relevo|volunteer|team|meeting|planning|collaborat|schedule|shift)\b/.test(hay)) {
     return 'team_planning';
   }
-  if (/\b(cliente|clientes|paciente|pacientes|atencion|mostrador|tienda|consulta|doctor|dentista|comensal|cocina|chef|pedido|customer|patient|clinic|store|shop|retail)\b/.test(hay)) {
+  if (/\b(paciente|pacientes|doctor|dentista|dentist|odontolog|clinica|clinic|veterinari|vet|comensal|cocina|chef|barista|restaurante|restaurant|salon\s+de\s+belleza|peluqueria|spa|gimnasio|entrenador|fitness|atencion\s+al\s+cliente|consulta)\b/.test(hay)) {
     return 'customer_service_care';
   }
   if (params.sceneIndex >= params.totalScenes - 1) {
@@ -453,32 +522,67 @@ export function inferSceneActionIntent(params: {
   if (params.industry === 'church') {
     return params.sceneIndex === 0 ? 'checking_phone' : 'team_planning';
   }
-  if (params.industry === 'accounting' || params.industry === 'warehouse' || params.industry === 'retail') {
-    return 'inventory_system_demo';
-  }
-  if (params.industry === 'health' || params.industry === 'restaurant') {
+  if (params.industry === 'accounting' || params.industry === 'legal') return 'office_desk_work';
+  if (params.industry === 'warehouse') return 'warehouse_logistics';
+  if (params.industry === 'retail') return 'retail_pos';
+  if (params.industry === 'automotive' || params.industry === 'construction') return 'field_technical';
+  if (params.industry === 'education') return 'education_training';
+  if (params.industry === 'real_estate') return 'real_estate_property';
+  if (['health', 'dental', 'veterinary', 'restaurant', 'beauty', 'fitness'].includes(params.industry)) {
     return 'customer_service_care';
   }
-  return 'team_planning';
+  return 'office_desk_work';
 }
 
 const UNIVERSAL_LOW_CLARITY_CLIPS_RX =
   /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|time[\s-]?lapse|pedestrian|pedestrian[\s-]?zone|traffic[\s-]?jam|empty[\s-]?street|mental[\s-]?health|emotional[\s-]?distress|loneliness|sadness|hoodie|coronavirus|covid|covid-19|pandemic|quarantine|face[\s-]?mask|surgical[\s-]?mask|medical[\s-]?mask|respirator|blackboard|chalkboard|chalk)\b/i;
 
+const UNIVERSAL_CONFLICT_WAREHOUSE_RX =
+  /\b(forklift|forklift[\s-]?driver|forklift[\s-]?truck|pallet|pallets|dry[\s-]?mortar|building[\s-]?supply|construction[\s-]?material|cargo|warehouse|warehouse[\s-]?worker|loading[\s-]?dock|shipping[\s-]?container|freight|textile|factory[\s-]?worker|industrial[\s-]?hall|sack)\b/i;
+
+const UNIVERSAL_CONFLICT_BEAUTY_FASHION_RX =
+  /\b(hairdresser|hairstylist|beauty[\s-]?salon|hair[\s-]?styling|hair[\s-]?care|hairstyle|curly[\s-]?hair|salon[\s-]?cape|makeover|manicure|pedicure|makeup|cosmetics|barber|barbershop|fashion|runway|thailand|model[\s-]?posing)\b/i;
+
+const UNIVERSAL_CONFLICT_VINYL_MUSIC_RX =
+  /\b(vinyl|turntable|phonograph|record[\s-]?player|stylus|tonearm|gramophone|dj|disco)\b/i;
+
 export function evaluateClipActionFit(params: {
   tags: string;
   actionIntent: SceneActionIntent;
   industry: string;
+  query?: string;
 }): { ok: boolean; bonus: number; reason: string | null } {
   const tagsRaw = String(params.tags || '').trim();
   const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const qNorm = String(params.query || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const ind = String(params.industry || 'business').toLowerCase();
   if (!tagsNorm) return { ok: false, bonus: 0, reason: 'missing_tags' };
 
   if (UNIVERSAL_LOW_CLARITY_CLIPS_RX.test(tagsNorm)) {
     return { ok: false, bonus: 0, reason: `low_action_or_blurry_clip (${tagsRaw.slice(0, 56)})` };
   }
 
-  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|chef|customer|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids)\b/.test(tagsNorm);
+  const wantsWarehouseOrConstruction =
+    params.actionIntent === 'warehouse_logistics' ||
+    ind === 'warehouse' ||
+    ind === 'construction' ||
+    /\b(warehouse|forklift|pallet|cargo|logistics|factory|construction|inventory|bodega|almacen)\b/.test(qNorm);
+  if (!wantsWarehouseOrConstruction && UNIVERSAL_CONFLICT_WAREHOUSE_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_warehouse (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const wantsBeautyOrFashion =
+    ind === 'beauty' || /\b(hair|salon|beauty|barber|spa|makeup|fashion|stylist|estetica|peluqueria)\b/.test(qNorm);
+  if (!wantsBeautyOrFashion && UNIVERSAL_CONFLICT_BEAUTY_FASHION_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_beauty_fashion (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const wantsMusicVinyl = /\b(vinyl|turntable|music|dj|phonograph|concert)\b/.test(qNorm);
+  if (!wantsMusicVinyl && UNIVERSAL_CONFLICT_VINYL_MUSIC_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_vinyl_music (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|dentist|chef|customer|client|patient|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids|accountant|lawyer|architect|engineer|mechanic|trainer|coach|agent|employee|businessman|businesswoman|professional)\b/.test(tagsNorm);
   if (!hasHuman) {
     return { ok: false, bonus: 0, reason: `no_human_action (${tagsRaw.slice(0, 56)})` };
   }
@@ -488,6 +592,67 @@ export function evaluateClipActionFit(params: {
       const hasPhoneAction = /\b(phone|smartphone|mobile|cellphone|texting|typing|screen|message|call)\b/.test(tagsNorm);
       if (!hasPhoneAction) {
         return { ok: false, bonus: 0, reason: `action_mismatch:checking_phone (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'office_desk_work':
+    case 'product_screen_demo': {
+      const hasOfficeAction =
+        /\b(laptop|computer|monitor|screen|typing|desk|office|workplace|accounting|finance|financial|calculator|documents?|paperwork|notebook|writing|tablet|business|corporate|executive|employee|manager|professional|working|payroll|chart|analytics|report)\b/.test(
+          tagsNorm,
+        );
+      if (!hasOfficeAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:${params.actionIntent} (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'warehouse_logistics': {
+      const hasWarehouseAction =
+        /\b(warehouse|inventory|boxes|shelf|shelves|storage|logistics|cargo|pallet|forklift|shipping|delivery|package|clipboard|tablet|worker|stock)\b/.test(
+          tagsNorm,
+        );
+      if (!hasWarehouseAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:warehouse_logistics (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'retail_pos': {
+      const hasRetailAction =
+        /\b(store|shop|retail|cashier|checkout|register|pos|payment|counter|customer|boutique|shopping|barcode|tablet|merchant|owner)\b/.test(
+          tagsNorm,
+        );
+      if (!hasRetailAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:retail_pos (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'field_technical': {
+      const hasFieldAction =
+        /\b(mechanic|garage|car|vehicle|repair|workshop|tools|wrench|construction|engineer|architect|blueprint|hardhat|helmet|solar|technician|builder|site|inspecting|worker)\b/.test(
+          tagsNorm,
+        );
+      if (!hasFieldAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:field_technical (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'education_training': {
+      const hasEduAction =
+        /\b(teacher|student|students|classroom|school|university|learning|study|studying|lecture|course|training|workshop|notebook|laptop|books|academy)\b/.test(
+          tagsNorm,
+        );
+      if (!hasEduAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:education_training (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'real_estate_property': {
+      const hasEstateAction =
+        /\b(house|home|apartment|property|real[\s-]?estate|realtor|agent|keys|couple|architect|interior|living[\s-]?room|building|tour|buying|consultation)\b/.test(
+          tagsNorm,
+        );
+      if (!hasEstateAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:real_estate_property (${tagsRaw.slice(0, 56)})` };
       }
       return { ok: true, bonus: 4, reason: null };
     }
@@ -520,7 +685,7 @@ export function evaluateClipActionFit(params: {
     }
     case 'customer_service_care': {
       const hasServiceAction =
-        /\b(customer|client|patient|doctor|dentist|clinic|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|helping|service|consultation|smiling|talking|handshake|tablet|care)\b/.test(
+        /\b(customer|client|patient|doctor|dentist|dental|clinic|hospital|vet|veterinarian|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|salon|spa|fitness|trainer|gym|helping|service|consultation|smiling|talking|handshake|care)\b/.test(
           tagsNorm,
         );
       if (!hasServiceAction) {
@@ -531,7 +696,7 @@ export function evaluateClipActionFit(params: {
     case 'warm_outcome':
     default: {
       const hasWarmth =
-        /\b(smiling|smile|happy|joy|team|teamwork|family|community|handshake|welcoming|together|success|celebrat|worship|fellowship|friendly)\b/.test(
+        /\b(smiling|smile|happy|joy|team|teamwork|family|community|handshake|welcoming|together|success|celebrat|worship|fellowship|friendly|meeting|office|laptop|consultation)\b/.test(
           tagsNorm,
         );
       if (!hasWarmth) {
@@ -544,13 +709,14 @@ export function evaluateClipActionFit(params: {
 
 export function selectSemanticClipsForScenes(params: {
   topicText: string;
+  brandFallbackText?: string;
   scenes: Array<{ narration?: string; visual_cue?: string }>;
   targetCount: number;
   talentRegion?: 'latam' | 'international';
   creativeDirection?: string;
 }): string[] {
   const region = params.talentRegion === 'international' ? 'international' : 'latam';
-  const industry = detectStrictIndustry(params.topicText);
+  const industry = detectStrictIndustry(params.topicText, params.brandFallbackText || '');
   const normTxt = (s: string) =>
     String(s || '')
       .toLowerCase()
@@ -715,13 +881,14 @@ export function evaluatePixabayVideoHit(params: {
   if (ind === 'church' && OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
   }
-  // Universal action-fit evaluation across ALL industries (rejects blurry silhouettes, passive solo portraits, tourist monuments, and clips that do NOT show the requested scene action!)
+  // Universal action-fit evaluation across ALL industries (rejects blurry silhouettes, warehouse forklifts in accounting, hairdressers in office scenes, vinyl turntables, and clips that do NOT show the requested scene action!)
   let actionBonus = 0;
   if (params.actionIntent) {
     const actionCheck = evaluateClipActionFit({
       tags: tagsRaw,
       actionIntent: params.actionIntent,
       industry: ind,
+      query: queryNorm,
     });
     if (!actionCheck.ok) {
       return { accepted: false, score: 0, rejectReason: actionCheck.reason };
@@ -769,13 +936,32 @@ export function evaluatePixabayVideoHit(params: {
     team: ['team', 'teamwork', 'meeting', 'group', 'people', 'office', 'colleagues', 'coworkers', 'discussion', 'planning'],
     meeting: ['meeting', 'discussion', 'team', 'teamwork', 'office', 'conference', 'talking', 'people', 'planning'],
     business: ['business', 'office', 'executive', 'manager', 'laptop', 'computer', 'work', 'team', 'meeting', 'corporate'],
-    office: ['office', 'desk', 'laptop', 'work', 'business', 'meeting', 'computer', 'corporate'],
-    laptop: ['laptop', 'computer', 'screen', 'work', 'desk', 'office', 'typing'],
+    office: ['office', 'desk', 'laptop', 'work', 'business', 'meeting', 'computer', 'corporate', 'workplace'],
+    accountant: ['accountant', 'accounting', 'finance', 'financial', 'payroll', 'tax', 'calculator', 'office', 'desk', 'laptop', 'computer', 'business', 'documents', 'workplace'],
+    accounting: ['accounting', 'accountant', 'finance', 'financial', 'payroll', 'calculator', 'office', 'desk', 'laptop', 'documents'],
+    finance: ['finance', 'financial', 'accounting', 'accountant', 'calculator', 'office', 'laptop', 'chart', 'business', 'desk'],
+    financial: ['financial', 'finance', 'accounting', 'accountant', 'office', 'laptop', 'documents', 'business', 'desk'],
+    documents: ['documents', 'document', 'paperwork', 'papers', 'folder', 'notebook', 'desk', 'office', 'writing', 'laptop'],
+    laptop: ['laptop', 'computer', 'screen', 'work', 'desk', 'office', 'typing', 'monitor'],
+    desk: ['desk', 'office', 'workplace', 'laptop', 'computer', 'table', 'working'],
     warehouse: ['warehouse', 'logistics', 'boxes', 'inventory', 'storage', 'delivery', 'worker', 'shipping'],
     inventory: ['inventory', 'warehouse', 'boxes', 'shelf', 'shelves', 'tablet', 'storage', 'logistics', 'stock'],
     retail: ['store', 'shop', 'shopping', 'customer', 'cashier', 'boutique', 'retail', 'payment'],
     billing: ['cashier', 'checkout', 'payment', 'laptop', 'office', 'accounting', 'invoice', 'computer', 'desk'],
     doctor: ['doctor', 'clinic', 'hospital', 'medical', 'dentist', 'health', 'patient', 'nurse'],
+    dentist: ['dentist', 'dental', 'clinic', 'doctor', 'tooth', 'teeth', 'patient', 'medical'],
+    dental: ['dental', 'dentist', 'clinic', 'tooth', 'teeth', 'patient', 'medical'],
+    veterinarian: ['veterinarian', 'vet', 'clinic', 'dog', 'cat', 'pet', 'animal', 'doctor'],
+    mechanic: ['mechanic', 'garage', 'car', 'auto', 'vehicle', 'repair', 'workshop', 'tools'],
+    garage: ['garage', 'workshop', 'mechanic', 'car', 'auto', 'vehicle', 'repair'],
+    architect: ['architect', 'blueprint', 'construction', 'engineer', 'plan', 'building', 'site', 'helmet'],
+    construction: ['construction', 'builder', 'engineer', 'architect', 'site', 'hardhat', 'helmet', 'blueprint'],
+    lawyer: ['lawyer', 'legal', 'attorney', 'office', 'contract', 'documents', 'desk', 'meeting'],
+    teacher: ['teacher', 'classroom', 'school', 'students', 'education', 'learning', 'university', 'course'],
+    students: ['students', 'student', 'classroom', 'school', 'university', 'learning', 'study', 'teacher'],
+    chef: ['chef', 'kitchen', 'cooking', 'restaurant', 'food', 'culinary', 'waiter'],
+    fitness: ['fitness', 'gym', 'workout', 'trainer', 'exercise', 'training', 'sport'],
+    salon: ['salon', 'hairdresser', 'hairstylist', 'beauty', 'spa', 'stylist', 'skincare'],
     estate: ['real', 'estate', 'property', 'house', 'office', 'business', 'architect', 'meeting', 'laptop', 'team', 'agent'],
     property: ['property', 'estate', 'house', 'office', 'business', 'meeting', 'laptop', 'team', 'client'],
     sales: ['sales', 'business', 'team', 'meeting', 'office', 'client', 'laptop', 'handshake', 'manager'],
@@ -805,7 +991,12 @@ export function evaluatePixabayVideoHit(params: {
   return { accepted: true, score, rejectReason: null };
 }
 
-function buildSceneFallbackQueries(primaryQuery: string, industry: string, narration: string): string[] {
+function buildSceneFallbackQueries(
+  primaryQuery: string,
+  industry: string,
+  narration: string,
+  actionIntent?: SceneActionIntent,
+): string[] {
   const qL = String(primaryQuery || '').toLowerCase();
   const nL = String(narration || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const fallbacks: string[] = [];
@@ -818,14 +1009,34 @@ function buildSceneFallbackQueries(primaryQuery: string, industry: string, narra
   }
   if (industry === 'church') {
     fallbacks.push('church worship people smiling', 'christian family prayer church');
-  } else if (industry === 'accounting') {
-    fallbacks.push('business executive laptop office', 'business team meeting smiling');
-  } else if (industry === 'warehouse') {
+  } else if (actionIntent === 'office_desk_work' || actionIntent === 'product_screen_demo' || industry === 'accounting' || industry === 'legal') {
+    fallbacks.push('accountant working laptop office desk', 'office worker computer desk documents', 'business person typing laptop office');
+  } else if (actionIntent === 'warehouse_logistics' || industry === 'warehouse') {
     fallbacks.push('warehouse worker tablet inventory', 'logistics team checking boxes');
-  } else if (industry === 'retail') {
+  } else if (actionIntent === 'retail_pos' || industry === 'retail') {
     fallbacks.push('retail shop owner smiling customer', 'store cashier tablet payment');
+  } else if (industry === 'dental') {
+    fallbacks.push('dentist patient dental clinic', 'doctor smiling modern clinic');
+  } else if (industry === 'veterinary') {
+    fallbacks.push('veterinarian dog clinic care', 'vet examining pet clinic');
+  } else if (industry === 'health') {
+    fallbacks.push('doctor patient medical consultation clinic', 'nurse doctor hospital tablet');
+  } else if (industry === 'automotive') {
+    fallbacks.push('auto mechanic repairing car garage', 'mechanic workshop tools vehicle');
+  } else if (industry === 'construction') {
+    fallbacks.push('architect engineer blueprint construction', 'construction workers reviewing plan');
+  } else if (industry === 'education') {
+    fallbacks.push('teacher students classroom laptop', 'university students studying together');
+  } else if (industry === 'real_estate') {
+    fallbacks.push('real estate agent modern home couple', 'architect showing house plans');
+  } else if (industry === 'restaurant') {
+    fallbacks.push('chef cooking restaurant kitchen', 'restaurant waiter serving smiling customer');
+  } else if (industry === 'beauty') {
+    fallbacks.push('beauty salon stylist client', 'spa facial skincare relaxing');
+  } else if (industry === 'fitness') {
+    fallbacks.push('fitness coach gym training', 'people exercising modern gym');
   } else {
-    fallbacks.push('hispanic business team meeting', 'business owner laptop modern office');
+    fallbacks.push('business team meeting laptop office', 'office worker laptop desk smiling');
   }
 
   return Array.from(new Set(fallbacks.filter((f) => f.toLowerCase() !== qL)));
@@ -1056,7 +1267,24 @@ export async function resolveMovingVideoClips(params: {
   workDir: string;
   jobId: string;
   topicText: string;
-  scenes?: Array<{ narration?: string; visual_cue?: string; video_search_query?: string }>;
+  brandFallbackText?: string;
+  scenes?: Array<{
+    narration?: string;
+    subject?: string;
+    action?: string;
+    visual_cue?: string;
+    video_search_query?: string;
+    planned_media?: {
+      source?: string;
+      media_type?: 'video' | 'image' | 'none';
+      url?: string | null;
+      label?: string;
+      search_query?: string;
+      candidate_tags?: string;
+      action_match_verified?: boolean;
+      needs_review?: boolean;
+    };
+  }>;
   videoTags: string[];
   targetCount: number;
   talentRegion?: 'latam' | 'international';
@@ -1086,7 +1314,7 @@ export async function resolveMovingVideoClips(params: {
   activeClipDirs.set(params.jobId, clipsDir);
   const listenPort = params.listenPort || PORT;
 
-  const industry = detectStrictIndustry(params.topicText);
+  const industry = detectStrictIndustry(params.topicText, params.brandFallbackText || '');
   const region = params.talentRegion === 'international' ? 'international' : 'latam';
   const sceneList =
     Array.isArray(params.scenes) && params.scenes.length > 0
@@ -1105,6 +1333,7 @@ export async function resolveMovingVideoClips(params: {
   // Precompute industry-safe Mixkit semantic candidates (strictly isolated by industry, ZERO coffee/animals leaked!)
   const semanticCandidates = selectSemanticClipsForScenes({
     topicText: params.topicText,
+    brandFallbackText: params.brandFallbackText,
     scenes: sceneList,
     targetCount: totalScenes + 2,
     talentRegion: region,
@@ -1133,6 +1362,10 @@ export async function resolveMovingVideoClips(params: {
     coverOverrideDataUrl = await fetchImageAsDataUrl(coverOverride.url);
   }
 
+  const targetDemoSceneIdx0 = sceneList.findIndex(
+    (s: any, idx: number) => idx > 0 && idx < totalScenes - 1 && s?.media_requirement === 'real_screen_capture',
+  );
+
   for (let i = 0; i < totalScenes; i++) {
     const sc = sceneList[i] || { narration: params.topicText, visual_cue: '', video_search_query: '' };
     const role: 'opening' | 'development' | 'closing' =
@@ -1141,6 +1374,8 @@ export async function resolveMovingVideoClips(params: {
     const sceneActionIntent = inferSceneActionIntent({
       narration: sc.narration,
       visualCue: sc.visual_cue,
+      subject: sc.subject,
+      action: sc.action,
       searchQuery: sc.video_search_query,
       sceneIndex: i,
       totalScenes,
@@ -1148,7 +1383,10 @@ export async function resolveMovingVideoClips(params: {
     });
 
     // 1) Respect explicit user-assigned photo or clip for THIS exact scene slot FIRST!
-    const slotOv = matchOverrideForSceneSlot(overrides, i, totalScenes);
+    const rawSlotOv = matchOverrideForSceneSlot(overrides, i, totalScenes);
+    const skipBroadDevOverride =
+      Boolean(rawSlotOv && rawSlotOv.slot === 'development' && totalScenes >= 4 && targetDemoSceneIdx0 >= 0 && i !== targetDemoSceneIdx0);
+    const slotOv = skipBroadDevOverride ? null : rawSlotOv;
     if (slotOv?.url) {
       if (slotOv.media_type === 'video') {
         const norm = await normalizeRemoteVideoToFullHd({
@@ -1207,8 +1445,9 @@ export async function resolveMovingVideoClips(params: {
       }
     }
 
-    // If user selected a single custom_photo_url in Studio (without slot overrides), honor it in Opening Scene 0 too!
-    if (i === 0 && overrides.length === 0 && params.explicitUserPhotoDataUrl) {
+    // If user selected a single custom_photo_url in Studio (without slot overrides), honor it in Opening Scene 0
+    // UNLESS a middle scene explicitly requires the product capture (so Scene 0 keeps its human opening clip!).
+    if (i === 0 && overrides.length === 0 && params.explicitUserPhotoDataUrl && targetDemoSceneIdx0 < 0) {
       sceneMedia.push({ kind: 'photo', src: params.explicitUserPhotoDataUrl });
       audit.push({
         scene_index: 1,
@@ -1229,6 +1468,78 @@ export async function resolveMovingVideoClips(params: {
       continue;
     }
 
+    // 1.5) Honor PRE-VERIFIED planned_media from «Guion y escenas» preview lock so Preview === MP4 100%!
+    const planned = sc.planned_media;
+    if (
+      planned &&
+      planned.url &&
+      /^https?:\/\//i.test(String(planned.url)) &&
+      planned.source !== 'missing_product_capture'
+    ) {
+      const plannedIsVideo = planned.media_type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(String(planned.url));
+      if (plannedIsVideo) {
+        const outName = `scene_${i}_planned.mp4`;
+        const norm = await normalizeRemoteVideoToFullHd({
+          remoteUrl: String(planned.url),
+          workDir: params.workDir,
+          clipsDir,
+          jobId: params.jobId,
+          outputFileName: outName,
+          listenPort,
+        });
+        if (norm) {
+          if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
+          sceneMedia.push({ kind: 'video', src: norm.localUrl });
+          clipUrls.push(norm.localUrl);
+          audit.push({
+            scene_index: i + 1,
+            scene_role: role,
+            scene_action_intent: sceneActionIntent,
+            action_match_verified: planned.action_match_verified !== false,
+            needs_user_media_review: Boolean(planned.needs_review),
+            narration_excerpt: narrationExcerpt,
+            search_query: String(planned.search_query || sc.video_search_query || '(planned_preview_locked)'),
+            fallback_queries_tried: [],
+            pixabay_hits_total: 1,
+            pixabay_rejected_reasons: [],
+            selected_source:
+              planned.source === 'user_assigned_media'
+                ? 'user_assigned_media'
+                : planned.source === 'audited_catalog'
+                  ? 'audited_catalog'
+                  : 'pixabay_live',
+            selected_candidate: planned.label || String(planned.url),
+            final_mp4_clip: outName,
+            fallback_reason: 'locked_from_scene_plan_preview',
+          });
+          continue;
+        }
+      } else {
+        const photoData = await fetchImageAsDataUrl(String(planned.url));
+        if (photoData) {
+          if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
+          sceneMedia.push({ kind: 'photo', src: photoData });
+          audit.push({
+            scene_index: i + 1,
+            scene_role: role,
+            scene_action_intent: sceneActionIntent,
+            action_match_verified: planned.action_match_verified !== false,
+            needs_user_media_review: Boolean(planned.needs_review),
+            narration_excerpt: narrationExcerpt,
+            search_query: String(planned.search_query || '(planned_photo_locked)'),
+            fallback_queries_tried: [],
+            pixabay_hits_total: 0,
+            pixabay_rejected_reasons: [],
+            selected_source: planned.source === 'user_assigned_media' ? 'user_assigned_media' : 'approved_brand_media',
+            selected_candidate: planned.label || String(planned.url),
+            final_mp4_clip: `planned_photo_scene_${i}`,
+            fallback_reason: 'locked_from_scene_plan_preview',
+          });
+          continue;
+        }
+      }
+    }
+
     // 2) Live Pixabay HD video search per scene with strict relevance + action-fit + industry filtering
     const primaryQuery = buildContextualSceneQuery({
       rawQuery: sc.video_search_query,
@@ -1240,7 +1551,12 @@ export async function resolveMovingVideoClips(params: {
       cleanTags,
     });
 
-    const fallbackQueries = buildSceneFallbackQueries(primaryQuery, industry, `${sc.narration || ''} ${sc.visual_cue || ''}`);
+    const fallbackQueries = buildSceneFallbackQueries(
+      primaryQuery,
+      industry,
+      `${sc.subject || ''} ${sc.action || ''} ${sc.narration || ''} ${sc.visual_cue || ''}`,
+      sceneActionIntent,
+    );
     const queriesTried: string[] = [];
     let totalPixHits = 0;
     const allRejected: string[] = [];
@@ -1707,8 +2023,10 @@ export async function renderReelJob(body: any): Promise<{
   const keywords = extractKeywords(brief);
   const voiceLocale = String(brandKit.voice_locale || brief?.reel_script?.voice_locale || 'es-GT-AndresNeural');
 
-  const topicComposite = `${brandKit.name || ''} ${brandKit.tagline || ''} ${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''}`;
-  const detectedInd = detectStrictIndustry(topicComposite);
+  const briefIndustryText = `${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''} ${body.objective || ''} ${body.extra_notes || brief.creative_direction || ''}`;
+  const brandFallbackText = `${brandKit.name || ''} ${brandKit.tagline || ''}`;
+  const topicComposite = `${briefIndustryText} ${brandFallbackText}`;
+  const detectedInd = String(brief.detected_industry || '').trim() || detectStrictIndustry(briefIndustryText, brandFallbackText);
   const rawMood = String(body.music_mood || 'auto').trim().toLowerCase();
   const resolvedMusicMood =
     !rawMood || rawMood === 'auto'
@@ -1896,7 +2214,8 @@ export async function renderReelJob(body: any): Promise<{
   const clipResult = await resolveMovingVideoClips({
     workDir,
     jobId,
-    topicText: `${topicComposite} ${body.extra_notes || brief.creative_direction || ''}`,
+    topicText: briefIndustryText,
+    brandFallbackText,
     scenes: rawScenes,
     videoTags,
     targetCount: Math.max(4, Math.min(14, rawScenes.length)),
@@ -1942,6 +2261,9 @@ export async function renderReelJob(body: any): Promise<{
             : null,
         real_screen_data_url: realScreenDataUrl,
         real_screen_size: realScreenSize,
+        ...(brief?.avoid_illustrated_demo || rawDemo.avoid_illustrated_demo || sceneMediaOverrides.some((m) => m.media_type === 'video' && (m.slot === 'development' || Number(m.slot) >= 2))
+          ? { avoid_illustrated_demo: true }
+          : {}),
         ...(rawDemo.lot_map_semantic ? { lot_map_semantic: true } : {}),
         ...(Array.isArray(rawDemo.lot_map_items) && rawDemo.lot_map_items.length > 0
           ? { lot_map_items: rawDemo.lot_map_items.slice(0, 9) }
@@ -2104,9 +2426,11 @@ export async function renderReelJob(body: any): Promise<{
     finalOut = muxedMp4Path;
   }
 
-  const videoMetadata = await probeMp4Metadata(finalOut);
+  const targetDurationS = Number(body.duration_seconds || brief?.duration_seconds || 15);
+  const rawProbeMeta = await probeMp4Metadata(finalOut);
+  const videoMetadata = { ...rawProbeMeta, target_duration_s: targetDurationS };
   console.log(
-    `[render-worker] ffprobe verified output: ${videoMetadata.width}x${videoMetadata.height} (${videoMetadata.aspect_ratio}) duration=${videoMetadata.duration_s}s video=${videoMetadata.codec} audio=${videoMetadata.audio_codec}`,
+    `[render-worker] ffprobe verified output: ${videoMetadata.width}x${videoMetadata.height} (${videoMetadata.aspect_ratio}) duration=${videoMetadata.duration_s}s (target=${targetDurationS}s) video=${videoMetadata.codec} audio=${videoMetadata.audio_codec}`,
   );
 
   return {
@@ -2305,13 +2629,15 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.7.2',
+    version: '4.8.0',
     full_hd_1080x1920: true,
     creative_finishes_v52: true,
     sequential_focus_highlight: true,
     single_copy_real_screen_stage: true,
     vision_grid_overlay: true,
     pixel_exact_ui_snapping: true,
+    scene_plan_preview_lock: true,
+    universal_action_coherence_v54: true,
     word_synced_motion_cues: true,
     commercial_sfx_library: true,
     lot_map_semantic_colors: true,

@@ -601,6 +601,26 @@ export interface ReelWorkflowDemoStep {
   status_badge: string;
 }
 
+export type SceneMediaRequirement = 'real_footage' | 'real_screen_capture' | 'brand_photo';
+
+export interface PlannedSceneMedia {
+  source:
+    | 'user_assigned_media'
+    | 'pixabay_live'
+    | 'audited_catalog'
+    | 'approved_brand_media'
+    | 'missing_product_capture';
+  media_type: 'video' | 'image' | 'none';
+  url: string | null;
+  preview_thumbnail_url: string | null;
+  label: string;
+  search_query: string;
+  candidate_tags?: string;
+  action_match_verified: boolean;
+  needs_review: boolean;
+  review_reason?: string | null;
+}
+
 export interface ReelWorkflowDemo {
   opening_context_label: string;
   opening_message: string;
@@ -609,6 +629,9 @@ export interface ReelWorkflowDemo {
   steps: ReelWorkflowDemoStep[];
   approved_stat?: { label: string; value: string } | null;
   real_screen_url?: string | null;
+  avoid_illustrated_demo?: boolean;
+  missing_product_capture?: boolean;
+  missing_product_capture_message?: string | null;
   lot_map_semantic?: boolean;
   lot_map_items?: Array<{ code: string; status: 'disponible' | 'reservado' | 'vendido'; label?: string }>;
 }
@@ -649,13 +672,24 @@ export interface CreativeBriefPayload {
     scenes: Array<{
       index: number;
       narration: string;
+      subject?: string;
+      action?: string;
       visual_cue: string;
+      media_requirement?: SceneMediaRequirement;
       video_search_query?: string;
+      planned_media?: PlannedSceneMedia;
       visual_entrance?: SceneVisualEntrance;
       sfx?: SceneSfxDirective;
       motion_cues?: TimedMotionCue[];
+      focus_highlight_mode?: FocusHighlightMode;
+      focus_highlights?: SceneFocusHighlight[];
     }>;
   };
+  detected_industry?: string;
+  missing_product_capture?: boolean;
+  missing_product_capture_message?: string | null;
+  avoid_illustrated_demo?: boolean;
+  mentioned_duration_s?: ReelDurationSeconds | null;
   duration_seconds?: ReelDurationSeconds;
   talent_region?: TalentRegion;
   logo_position?: LogoPosition;
@@ -861,8 +895,14 @@ export function sanitizeAndScoreCreativeBrief(
         scenes: (raw.reel_script.scenes || []).slice(0, maxReelScenes).map((sc, idx) => ({
           index: idx + 1,
           narration: cleanStr(sc.narration, maxSceneChars),
+          ...(sc.subject ? { subject: cleanStr(sc.subject, 80) } : {}),
+          ...(sc.action ? { action: cleanStr(sc.action, 110) } : {}),
           visual_cue: cleanStr(sc.visual_cue, 120),
+          ...(sc.media_requirement && ['real_footage', 'real_screen_capture', 'brand_photo'].includes(sc.media_requirement)
+            ? { media_requirement: sc.media_requirement }
+            : {}),
           ...(sc.video_search_query ? { video_search_query: cleanStr(sc.video_search_query, 80) } : {}),
+          ...(sc.planned_media && typeof sc.planned_media === 'object' ? { planned_media: sc.planned_media } : {}),
           ...(sc.visual_entrance && ['fade', 'slide', 'highlight'].includes(sc.visual_entrance)
             ? { visual_entrance: sc.visual_entrance }
             : {}),
@@ -1287,23 +1327,47 @@ export function extractOpeningHookFromBrief(params: {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
+  // Strip mobile readability hints ("para que la pantalla se lea en el celular") so they NEVER falsely trigger "MENSAJE EN CELULAR"!
+  const normForMobileCtx = normAll.replace(
+    /\b(?:para\s+que\s+(?:la\s+pantalla|el\s+texto|cada\s+tarjeta|se)\s+se\s+lea|legible\s+en\s+(?:el\s+)?celular|se\s+lea\s+(?:bien\s+)?en\s+(?:el\s+)?celular|ver\s+en\s+(?:el\s+)?celular)\b/g,
+    ' ',
+  );
+
   // Derive situational context badge strictly from the brief's own real-world moment
   let openingContextLabel = 'SITUACIÓN REAL';
-  if (/\b(siple|lotificadora|lotificacion|mapa de lotes|lote|lotes|cuotas vencidas|prima|amortizacion)\b/.test(normAll)) {
-    openingContextLabel = /\bcierre\b/.test(normAll) ? 'CIERRE DE LOTIFICACIÓN' : 'GESTIÓN DE LOTES';
-  } else if (/\bsabado\b/.test(normAll) && /\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+  if (/\b(siple|lotificadora|lotificacion|mapa de lotes|lote|lotes|cuotas vencidas|prima|amortizacion)\b/.test(normForMobileCtx)) {
+    openingContextLabel = /\bcierre\b/.test(normForMobileCtx) ? 'CIERRE DE LOTIFICACIÓN' : 'GESTIÓN DE LOTES';
+  } else if (/\bsabado\b/.test(normForMobileCtx) && /\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'SÁBADO · MENSAJE EN CELULAR';
-  } else if (/\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+  } else if (/\b(mirando su celular|revisando su celular|mensaje en celular|mensaje de whatsapp|chat de whatsapp)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'MENSAJE EN CELULAR';
-  } else if (/\b(punto de venta|caja|mostrador|vendio|vender|sin existencia|ya no tenia|tienda)\b/.test(normAll)) {
+  } else if (/\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion(?:es)?|hacienda)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'GESTIÓN CONTABLE';
+  } else if (/\b(punto de venta|caja|mostrador|vendio|vender|sin existencia|ya no tenia|tienda)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'EN PUNTO DE VENTA';
-  } else if (/\b(bodega|inventario|stock|existencia|almacen|despacho)\b/.test(normAll)) {
+  } else if (/\b(bodega|inventario|stock|existencia|almacen|despacho)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'EN INVENTARIO Y BODEGA';
-  } else if (/\b(clinica|paciente|cita|consultorio|doctor|dental|dentista)\b/.test(normAll)) {
+  } else if (/\b(clinica|paciente|cita|consultorio|doctor|salud|hospital)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'EN CONSULTA Y AGENDA';
-  } else if (/\b(restaurante|cocina|mesa|pedido|comensal|menu)\b/.test(normAll)) {
+  } else if (/\b(dental|dentista|odontolog\w*|ortodoncia|sonrisa)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN CLÍNICA DENTAL';
+  } else if (/\b(veterinari\w*|mascota|perro|gato)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN CLÍNICA VETERINARIA';
+  } else if (/\b(restaurante|cocina|mesa|pedido|comensal|menu|barista|cafeteria)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'EN SERVICIO Y COCINA';
-  } else if (/\b(iglesia|pastor|domingo|culto|voluntario|ministerio)\b/.test(normAll)) {
+  } else if (/\b(taller|mecanico|vehiculo|automotriz|reparacion\s+de\s+autos|frenos|llantas)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN TALLER Y SERVICIO';
+  } else if (/\b(abogado|bufete|legal|juridico|notario|expediente\s+legal)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN DESPACHO LEGAL';
+  } else if (/\b(academia|escuela|colegio|curso|clase|estudiantes|docente|maestro)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN AULA Y FORMACIÓN';
+  } else if (/\b(inmobiliaria|propiedad|vivienda|casa|apartamento|bienes\s+raices|arquitect\w*|obra|construccion)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'PROYECTO INMOBILIARIO';
+  } else if (/\b(gimnasio|fitness|entrenador|entrenamiento|yoga|nutricion)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN ENTRENAMIENTO';
+  } else if (/\b(salon\s+de\s+belleza|peluqueria|estetica|barberia|spa)\b/.test(normForMobileCtx)) {
+    openingContextLabel = 'EN SALÓN Y ESTÉTICA';
+  } else if (/\b(iglesia|pastor|domingo|culto|voluntario|ministerio)\b/.test(normForMobileCtx)) {
     openingContextLabel = 'ANTES DEL DOMINGO';
   }
 
@@ -1357,34 +1421,208 @@ export function extractOpeningHookFromBrief(params: {
 
 export type SceneActionIntent =
   | 'checking_phone'
+  | 'office_desk_work'
+  | 'warehouse_logistics'
+  | 'retail_pos'
+  | 'product_screen_demo'
   | 'team_planning'
-  | 'inventory_system_demo'
   | 'customer_service_care'
-  | 'warm_outcome';
+  | 'field_technical'
+  | 'education_training'
+  | 'real_estate_property'
+  | 'warm_outcome'
+  | 'inventory_system_demo';
+
+/**
+ * Brief-FIRST Industry Classifier (v5.4):
+ * Always scores the user's actual brief (topic + objective + extraNotes) FIRST so a Brand Kit's
+ * multi-product tagline (e.g. "DTE, Inventario y Contabilidad") NEVER hijacks an accounting reel
+ * into "warehouse". Supports ANY industry generically with plural-aware Spanish/English matching.
+ */
+export function detectBriefIndustry(briefText: string, brandFallbackText = ''): string {
+  const norm = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  const PATTERNS: Array<{ id: string; rx: RegExp }> = [
+    { id: 'church', rx: /\b(iglesias?|iclesia|church|pastor(?:es|al)?|ministerio|culto|diezmos?|parroquia|congregacion|voluntarios?\s+de\s+iglesia|domingo)\b/g },
+    { id: 'accounting', rx: /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion(?:es)?|impuestos?|iva|tributari\w*|fiscal|finanzas|cartera|cobranza|cobros?|cuotas?|dte|hacienda|facturacion|siple|lotificadora|lotificacion)\b/g },
+    { id: 'dental', rx: /\b(dental|dentistas?|odontolog\w*|ortodoncia|implantes?\s+dentales?|brackets|profilaxis)\b/g },
+    { id: 'veterinary', rx: /\b(veterinari\w*|mascotas?|perros?|gatos?|clinica\s+veterinaria)\b/g },
+    { id: 'health', rx: /\b(clinicas?|medic[oa]s?|doctor(?:es|a|as)?|farmacias?|salud|pacientes?|hospital(?:es)?|consultorios?|laboratorios?)\b/g },
+    { id: 'restaurant', rx: /\b(restaurantes?|cafeterias?|cocinas?|chefs?|comidas?|baristas?|panaderias?|pastelerias?|comensales?|meseros?|menus?)\b/g },
+    { id: 'automotive', rx: /\b(taller(?:es)?|mecanicos?|automotriz|vehiculos?|carros?|autos?|llantas?|repuestos?|frenos|mantenimiento\s+vehicular)\b/g },
+    { id: 'construction', rx: /\b(construccion|obras?|arquitect[oa]s?|ingenier[oa]s?\s+civil\w*|planos?|remodelacion|proyectos?\s+de\s+obra|panel(?:es)?\s+solares?)\b/g },
+    { id: 'legal', rx: /\b(abogad[oa]s?|bufetes?|juridic[oa]s?|notari[oa]s?|legal(?:es)?|contratos?\s+legales?|litigios?|despacho\s+legal)\b/g },
+    { id: 'education', rx: /\b(academias?|escuelas?|colegios?|cursos?|educacion|universidad\w*|capacitacion|diplomados?|estudiantes?|alumnos?|docentes?|maestr[oa]s?|clases?)\b/g },
+    { id: 'real_estate', rx: /\b(inmobiliarias?|bienes\s+raices|propiedades?|viviendas?|apartamentos?|hipotecas?|agentes?\s+inmobiliarios?)\b/g },
+    { id: 'beauty', rx: /\b(salon(?:es)?\s+de\s+belleza|peluquerias?|esteticas?|spas?|barberias?|skincare|manicure|estilistas?)\b/g },
+    { id: 'fitness', rx: /\b(gimnasios?|fitness|entrenadores?|entrenamiento|crossfit|yoga|nutricion|atletas?)\b/g },
+    { id: 'warehouse', rx: /\b(bodegas?|ferreterias?|almacen(?:es)?|montacargas|despacho|logistica|mercaderia|estanterias?|inventario\s+fisico|bodeguer[oa]s?)\b/g },
+    { id: 'retail', rx: /\b(tiendas?|punto\s+de\s+venta|pos\b|mostrador(?:es)?|boutiques?|supermercados?|comercios?|cajer[oa]s?|retail)\b/g },
+  ];
+
+  const scoreText = (raw: string): { best: string; bestScore: number } => {
+    const clean = norm(raw).replace(NEGATIVE_CLAUSE_STRIP_RX, ' ');
+    let best = 'business';
+    let bestScore = 0;
+    for (const p of PATTERNS) {
+      const matches = clean.match(p.rx);
+      const sc = matches ? matches.length : 0;
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = p.id;
+      }
+    }
+    return { best, bestScore };
+  };
+
+  const fromBrief = scoreText(briefText);
+  if (fromBrief.bestScore > 0) return fromBrief.best;
+  const fromBrand = scoreText(brandFallbackText);
+  if (fromBrand.bestScore > 0) return fromBrand.best;
+  return 'business';
+}
+
+export function detectMentionedDurationSeconds(extraNotes?: string | null): ReelDurationSeconds | null {
+  const n = String(extraNotes || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!n) return null;
+  if (/\b(?:120\s*segundos?|2\s*minutos?)\b/.test(n)) return 120;
+  if (/\b(?:60\s*segundos?|1\s*minuto)\b/.test(n)) return 60;
+  if (/\b30\s*segundos?\b/.test(n)) return 30;
+  if (/\b15\s*segundos?\b/.test(n)) return 15;
+  return null;
+}
+
+export function detectProductCaptureRequirement(params: {
+  topic?: string;
+  objective?: string;
+  extraNotes?: string;
+  scenes?: Array<{ index?: number; narration?: string; visual_cue?: string; action?: string; media_requirement?: SceneMediaRequirement }>;
+  customPhotoUrl?: string | null;
+  sceneMediaOverrides?: Array<{ slot?: any; url?: string; media_type?: 'image' | 'video' }>;
+}): {
+  requiresRealCapture: boolean;
+  avoidIllustratedDemo: boolean;
+  hasAttachedCapture: boolean;
+  missingProductCapture: boolean;
+  missingMessage: string | null;
+  targetDemoSceneIndex: number | null;
+} {
+  const norm = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  const full = norm(`${params.topic || ''} ${params.objective || ''} ${params.extraNotes || ''}`);
+  const positiveFull = full.replace(NEGATIVE_CLAUSE_STRIP_RX, ' ');
+
+  const requiresRealCapture =
+    /\b(captura\s+real|grabacion\s+real|interfaz\s+real|pantalla\s+real|selector\s+real|tablero\s+real|acercamiento\s+al\s+selector|grabacion\s+de\s+la\s+plataforma|grabacion\s+del\s+selector|captura\s+del\s+(?:sistema|tablero|producto|software)|demo\s+real\s+en\s+pantalla|mostrar\s+(?:la\s+)?interfaz\s+real|en\s+una\s+grabacion\s+real)\b/.test(
+      positiveFull,
+    ) ||
+    (Array.isArray(params.scenes) && params.scenes.some((s) => s?.media_requirement === 'real_screen_capture'));
+
+  const overrides = Array.isArray(params.sceneMediaOverrides) ? params.sceneMediaOverrides : [];
+  const hasVideoDevOverride = overrides.some(
+    (ov) => ov?.url && ov.media_type === 'video' && (ov.slot === 'development' || Number(ov.slot) >= 2),
+  );
+  const avoidIllustratedDemo =
+    /\b(?:evite|evitar|sin|no\s+mostrar|no\s+cubrir|no\s+usar|nada\s+de)[^\n.;]{0,70}\b(?:pantallas?\s+ilustradas?|panel(?:es)?\s+ilustrad[oa]s?|tablero\s+ilustrado|mockup\s+ilustrado)\b/.test(
+      full,
+    ) || hasVideoDevOverride;
+
+  const cleanCustom = String(params.customPhotoUrl || '').trim();
+  const hasRealUploadedPhoto = Boolean(cleanCustom && !cleanCustom.includes('/creative-stock/') && !cleanCustom.includes('/portraits/'));
+  const hasAssignedOverride = overrides.some((ov) => Boolean(ov?.url && String(ov.url).trim().length > 0));
+  const hasAttachedCapture = hasRealUploadedPhoto || hasAssignedOverride;
+
+  let targetDemoSceneIndex: number | null = null;
+  if (Array.isArray(params.scenes) && params.scenes.length > 0) {
+    const uiScene = params.scenes.find((sc, idx) => {
+      if (sc?.media_requirement === 'real_screen_capture') return true;
+      if (idx === 0 || idx === params.scenes!.length - 1) return false;
+      const sh = norm(`${sc?.narration || ''} ${sc?.visual_cue || ''} ${sc?.action || ''}`);
+      return /\b(selector|cambie\s+de\s+empresa|tablero|dashboard|pantalla|captura|grabacion|interfaz|plataforma|registro\s+contable|sistema)\b/.test(sh);
+    });
+    if (uiScene) {
+      targetDemoSceneIndex = Number(uiScene.index) || params.scenes.indexOf(uiScene) + 1;
+    } else if (requiresRealCapture && params.scenes.length >= 3) {
+      targetDemoSceneIndex = Math.min(3, params.scenes.length - 1);
+    }
+  }
+
+  const missingProductCapture = requiresRealCapture && !hasAttachedCapture;
+  return {
+    requiresRealCapture,
+    avoidIllustratedDemo,
+    hasAttachedCapture,
+    missingProductCapture,
+    missingMessage: missingProductCapture ? 'Falta captura o grabación del producto' : null,
+    targetDemoSceneIndex,
+  };
+}
 
 export function inferSceneActionIntent(params: {
   narration?: string;
   visualCue?: string;
+  subject?: string;
+  action?: string;
   searchQuery?: string;
   sceneIndex: number;
   totalScenes: number;
   industry: string;
 }): SceneActionIntent {
-  const hay = `${params.visualCue || ''} ${params.narration || ''} ${params.searchQuery || ''}`
+  const visualFirst = `${params.subject || ''} ${params.action || ''} ${params.visualCue || ''} ${params.searchQuery || ''}`
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
+  const hay = `${visualFirst} ${params.narration || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(?:se\s+lea\s+(?:bien\s+)?en\s+(?:el\s+)?celular|legible\s+en\s+(?:el\s+)?celular)\b/g, ' ');
 
-  if (/\b(celular|telefono|smartphone|mobile|whatsapp|mensaje|texting|checking phone|sabado|noche|mirando su celular|revisando su celular)\b/.test(hay)) {
+  if (/\b(mirando su celular|revisando su celular|checking phone|smartphone|texting|whatsapp|mensaje en celular|sabado por la noche)\b/.test(hay)) {
     return 'checking_phone';
   }
-  if (/\b(existencia|stock|inventario|dte|factura|facturacion|pos|punto de venta|caja|bodega|almacen|sistema|pantalla|erp|software|dashboard|tablero|laptop|computer|tablet|checkout|cashier|warehouse|inventory)\b/.test(hay)) {
+  if (/\b(captura real|grabacion real|selector real|selector en la plataforma|interfaz real|cambie de empresa|tablero real)\b/.test(hay)) {
+    return 'product_screen_demo';
+  }
+  if (
+    /\b(existencia|bodega|inventario|stock)\b/.test(hay) &&
+    /\b(dte|factura|facturacion|sistema|emitir|emita)\b/.test(hay)
+  ) {
     return 'inventory_system_demo';
+  }
+  if (/\b(bodega|almacen|montacargas|forklift|warehouse|estanteria|pallet|mercaderia|despacho|logistica|inventario fisico|bodeguero)\b/.test(hay)) {
+    return 'warehouse_logistics';
+  }
+  if (/\b(contador(?:es|a|as)?|contabilidad|contable|registros?\s+contables?|accountant|accounting|bookkeeper|ledger|tax|payroll|abogad[oa]|lawyer|oficina|escritorio|office\s+desk|laptop|archivos?\s+y\s+sistemas?|finanzas|financiero|dte|hacienda|declaracion)\b/.test(visualFirst) ||
+      (params.industry === 'accounting' && /\b(contador|contab|registros?|empresa|sistema|tiempo|horas|finanzas|dte|cobrado|cartera)\b/.test(hay))) {
+    return params.sceneIndex >= params.totalScenes - 1 ? 'warm_outcome' : 'office_desk_work';
+  }
+  if (/\b(taller|mecanico|mechanic|garage|vehiculo|auto\s+repair|obra|construccion|construction|architect|blueprint|solar|engineer|electrician|plumber|tecnico)\b/.test(hay)) {
+    return 'field_technical';
+  }
+  if (/\b(academia|escuela|colegio|clase|aula|curso|estudiante|alumno|docente|maestro|teacher|classroom|students|training)\b/.test(hay)) {
+    return 'education_training';
+  }
+  if (/\b(inmobiliaria|propiedad|vivienda|casa|apartamento|bienes\s+raices|real\s+estate|realtor|house\s+tour)\b/.test(hay)) {
+    return 'real_estate_property';
+  }
+  if (/\b(tienda|mostrador|caja|punto\s+de\s+venta|pos\b|cashier|checkout|retail|boutique|supermercado|vendio\s+un\s+producto)\b/.test(hay)) {
+    return 'retail_pos';
   }
   if (/\b(turno|turnos|voluntari|equipo|coordin|asignar|asignando|reunion|planific|servir|sirve|organiza|relevo|volunteer|team|meeting|planning|collaborat|schedule|shift)\b/.test(hay)) {
     return 'team_planning';
   }
-  if (/\b(cliente|clientes|paciente|pacientes|atencion|mostrador|tienda|consulta|doctor|dentista|comensal|cocina|chef|pedido|customer|patient|clinic|store|shop|retail)\b/.test(hay)) {
+  if (/\b(paciente|pacientes|doctor|dentista|dentist|odontolog|clinica|clinic|veterinari|vet|comensal|cocina|chef|barista|restaurante|restaurant|salon\s+de\s+belleza|peluqueria|spa|gimnasio|entrenador|fitness|atencion\s+al\s+cliente|consulta)\b/.test(hay)) {
     return 'customer_service_care';
   }
   if (params.sceneIndex >= params.totalScenes - 1) {
@@ -1393,32 +1631,68 @@ export function inferSceneActionIntent(params: {
   if (params.industry === 'church') {
     return params.sceneIndex === 0 ? 'checking_phone' : 'team_planning';
   }
-  if (params.industry === 'accounting' || params.industry === 'warehouse' || params.industry === 'retail') {
-    return 'inventory_system_demo';
-  }
-  if (params.industry === 'health' || params.industry === 'restaurant') {
+  if (params.industry === 'accounting' || params.industry === 'legal') return 'office_desk_work';
+  if (params.industry === 'warehouse') return 'warehouse_logistics';
+  if (params.industry === 'retail') return 'retail_pos';
+  if (params.industry === 'automotive' || params.industry === 'construction') return 'field_technical';
+  if (params.industry === 'education') return 'education_training';
+  if (params.industry === 'real_estate') return 'real_estate_property';
+  if (['health', 'dental', 'veterinary', 'restaurant', 'beauty', 'fitness'].includes(params.industry)) {
     return 'customer_service_care';
   }
-  return 'team_planning';
+  return 'office_desk_work';
 }
 
 const UNIVERSAL_LOW_CLARITY_CLIPS_RX =
   /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|time[\s-]?lapse|pedestrian|pedestrian[\s-]?zone|traffic[\s-]?jam|empty[\s-]?street|mental[\s-]?health|emotional[\s-]?distress|loneliness|sadness|hoodie)\b/i;
 
+const UNIVERSAL_CONFLICT_WAREHOUSE_RX =
+  /\b(forklift|forklift[\s-]?driver|forklift[\s-]?truck|pallet|pallets|dry[\s-]?mortar|building[\s-]?supply|construction[\s-]?material|cargo|warehouse|warehouse[\s-]?worker|loading[\s-]?dock|shipping[\s-]?container|freight|textile|factory[\s-]?worker|industrial[\s-]?hall|sack)\b/i;
+
+const UNIVERSAL_CONFLICT_BEAUTY_FASHION_RX =
+  /\b(hairdresser|hairstylist|beauty[\s-]?salon|hair[\s-]?styling|hair[\s-]?care|hairstyle|curly[\s-]?hair|salon[\s-]?cape|makeover|manicure|pedicure|makeup|cosmetics|barber|barbershop|fashion|runway|thailand|model[\s-]?posing)\b/i;
+
+const UNIVERSAL_CONFLICT_VINYL_MUSIC_RX =
+  /\b(vinyl|turntable|phonograph|record[\s-]?player|stylus|tonearm|gramophone|dj|disco)\b/i;
+
 export function evaluateClipActionFit(params: {
   tags: string;
   actionIntent: SceneActionIntent;
   industry: string;
+  query?: string;
 }): { ok: boolean; bonus: number; reason: string | null } {
   const tagsRaw = String(params.tags || '').trim();
   const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const qNorm = String(params.query || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const ind = String(params.industry || 'business').toLowerCase();
   if (!tagsNorm) return { ok: false, bonus: 0, reason: 'missing_tags' };
 
   if (UNIVERSAL_LOW_CLARITY_CLIPS_RX.test(tagsNorm)) {
     return { ok: false, bonus: 0, reason: `low_action_or_blurry_clip (${tagsRaw.slice(0, 56)})` };
   }
 
-  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|chef|customer|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids)\b/.test(tagsNorm);
+  // Universal Cross-Setting Conflict Guards (work for ANY brief without per-client exception lists!)
+  const wantsWarehouseOrConstruction =
+    params.actionIntent === 'warehouse_logistics' ||
+    ind === 'warehouse' ||
+    ind === 'construction' ||
+    /\b(warehouse|forklift|pallet|cargo|logistics|factory|construction|inventory|bodega|almacen)\b/.test(qNorm);
+  if (!wantsWarehouseOrConstruction && UNIVERSAL_CONFLICT_WAREHOUSE_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_warehouse (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const wantsBeautyOrFashion =
+    ind === 'beauty' || /\b(hair|salon|beauty|barber|spa|makeup|fashion|stylist|estetica|peluqueria)\b/.test(qNorm);
+  if (!wantsBeautyOrFashion && UNIVERSAL_CONFLICT_BEAUTY_FASHION_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_beauty_fashion (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const wantsMusicVinyl = /\b(vinyl|turntable|music|dj|phonograph|concert)\b/.test(qNorm);
+  if (!wantsMusicVinyl && UNIVERSAL_CONFLICT_VINYL_MUSIC_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_vinyl_music (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|dentist|chef|customer|client|patient|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids|accountant|lawyer|architect|engineer|mechanic|trainer|coach|agent|employee|businessman|businesswoman|professional)\b/.test(tagsNorm);
   if (!hasHuman) {
     return { ok: false, bonus: 0, reason: `no_human_action (${tagsRaw.slice(0, 56)})` };
   }
@@ -1428,6 +1702,67 @@ export function evaluateClipActionFit(params: {
       const hasPhoneAction = /\b(phone|smartphone|mobile|cellphone|texting|typing|screen|message|call)\b/.test(tagsNorm);
       if (!hasPhoneAction) {
         return { ok: false, bonus: 0, reason: `action_mismatch:checking_phone (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'office_desk_work':
+    case 'product_screen_demo': {
+      const hasOfficeAction =
+        /\b(laptop|computer|monitor|screen|typing|desk|office|workplace|accounting|finance|financial|calculator|documents?|paperwork|notebook|writing|tablet|business|corporate|executive|employee|manager|professional|working|payroll|chart|analytics|report)\b/.test(
+          tagsNorm,
+        );
+      if (!hasOfficeAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:${params.actionIntent} (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'warehouse_logistics': {
+      const hasWarehouseAction =
+        /\b(warehouse|inventory|boxes|shelf|shelves|storage|logistics|cargo|pallet|forklift|shipping|delivery|package|clipboard|tablet|worker|stock)\b/.test(
+          tagsNorm,
+        );
+      if (!hasWarehouseAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:warehouse_logistics (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'retail_pos': {
+      const hasRetailAction =
+        /\b(store|shop|retail|cashier|checkout|register|pos|payment|counter|customer|boutique|shopping|barcode|tablet|merchant|owner)\b/.test(
+          tagsNorm,
+        );
+      if (!hasRetailAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:retail_pos (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'field_technical': {
+      const hasFieldAction =
+        /\b(mechanic|garage|car|vehicle|repair|workshop|tools|wrench|construction|engineer|architect|blueprint|hardhat|helmet|solar|technician|builder|site|inspecting|worker)\b/.test(
+          tagsNorm,
+        );
+      if (!hasFieldAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:field_technical (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'education_training': {
+      const hasEduAction =
+        /\b(teacher|student|students|classroom|school|university|learning|study|studying|lecture|course|training|workshop|notebook|laptop|books|academy)\b/.test(
+          tagsNorm,
+        );
+      if (!hasEduAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:education_training (${tagsRaw.slice(0, 56)})` };
+      }
+      return { ok: true, bonus: 4, reason: null };
+    }
+    case 'real_estate_property': {
+      const hasEstateAction =
+        /\b(house|home|apartment|property|real[\s-]?estate|realtor|agent|keys|couple|architect|interior|living[\s-]?room|building|tour|buying|consultation)\b/.test(
+          tagsNorm,
+        );
+      if (!hasEstateAction) {
+        return { ok: false, bonus: 0, reason: `action_mismatch:real_estate_property (${tagsRaw.slice(0, 56)})` };
       }
       return { ok: true, bonus: 4, reason: null };
     }
@@ -1460,7 +1795,7 @@ export function evaluateClipActionFit(params: {
     }
     case 'customer_service_care': {
       const hasServiceAction =
-        /\b(customer|client|patient|doctor|dentist|clinic|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|helping|service|consultation|smiling|talking|handshake|tablet|care)\b/.test(
+        /\b(customer|client|patient|doctor|dentist|dental|clinic|hospital|vet|veterinarian|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|salon|spa|fitness|trainer|gym|helping|service|consultation|smiling|talking|handshake|care)\b/.test(
           tagsNorm,
         );
       if (!hasServiceAction) {
@@ -1471,7 +1806,7 @@ export function evaluateClipActionFit(params: {
     case 'warm_outcome':
     default: {
       const hasWarmth =
-        /\b(smiling|smile|happy|joy|team|teamwork|family|community|handshake|welcoming|together|success|celebrat|worship|fellowship|friendly)\b/.test(
+        /\b(smiling|smile|happy|joy|team|teamwork|family|community|handshake|welcoming|together|success|celebrat|worship|fellowship|friendly|meeting|office|laptop|consultation)\b/.test(
           tagsNorm,
         );
       if (!hasWarmth) {
@@ -1493,6 +1828,9 @@ export function buildWorkflowDemoFromBrief(params: {
   approvedClaims: string[];
   openingHook: { openingMessage: string; openingContextLabel: string };
   realScreenUrl?: string | null;
+  avoidIllustratedDemo?: boolean;
+  missingProductCapture?: boolean;
+  missingProductCaptureMessage?: string | null;
 }): ReelWorkflowDemo {
   const cleanBrand = enforceExactBrandSpelling(params.brandName || 'Arias CRM', params.brandName);
   const sanitize = (s: string, maxLen: number) =>
@@ -1545,6 +1883,16 @@ export function buildWorkflowDemoFromBrief(params: {
       { label: 'Equipos y voluntarios', detail: 'Cada área sabe quién sirve cada domingo', status_badge: 'Al día' },
       { label: 'Recordatorios automáticos', detail: 'Confirmación clara antes del servicio', status_badge: 'Enviado' },
       { label: 'Seguimiento pastoral', detail: 'Familias y visitantes atendidos a tiempo', status_badge: 'Activo' },
+    ];
+  } else if (
+    params.industry === 'accounting' &&
+    /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cambie\s+de\s+empresa)\b/.test(briefHay)
+  ) {
+    defaultTitle = 'Contabilidad multiempresa en un solo lugar';
+    defaultSteps = [
+      { label: 'Selector de empresas', detail: 'Cambie de empresa en segundos sin cerrar sesión', status_badge: 'Multiempresa' },
+      { label: 'Registros organizados', detail: 'Partidas, libros y cuentas al día por cliente', status_badge: 'Al día' },
+      { label: 'Asesoría sin atrasos', detail: 'Más tiempo para atender y asesorar clientes', status_badge: 'Listo' },
     ];
   } else if (
     /\b(existencia|stock|inventario|vendio|producto)\b/.test(briefHay) &&
@@ -1645,6 +1993,13 @@ export function buildWorkflowDemoFromBrief(params: {
     steps: llmSteps.length === 3 ? llmSteps : defaultSteps,
     approved_stat: approvedStat,
     real_screen_url: params.realScreenUrl || params.rawWorkflowDemo?.real_screen_url || null,
+    ...(params.avoidIllustratedDemo ? { avoid_illustrated_demo: true } : {}),
+    ...(params.missingProductCapture
+      ? {
+          missing_product_capture: true,
+          missing_product_capture_message: params.missingProductCaptureMessage || 'Falta captura o grabación del producto',
+        }
+      : {}),
     ...(isLotification || params.rawWorkflowDemo?.lot_map_semantic
       ? {
           lot_map_semantic: true,
@@ -2178,16 +2533,19 @@ export function buildAutomaticFocusHighlights(params: {
 export function inferSceneSearchQueryFromText(params: {
   narration?: string;
   visualCue?: string;
+  subject?: string;
+  action?: string;
   sceneIndex: number;
   totalScenes: number;
   industry: string;
   topic?: string;
   extraNotes?: string;
 }): string {
-  const hay = `${params.visualCue || ''} ${params.narration || ''}`
+  const hay = `${params.subject || ''} ${params.action || ''} ${params.visualCue || ''} ${params.narration || ''}`
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(?:se\s+lea\s+(?:bien\s+)?en\s+(?:el\s+)?celular|legible\s+en\s+(?:el\s+)?celular)\b/g, ' ');
   const briefHay = `${params.topic || ''} ${params.extraNotes || ''}`
     .toLowerCase()
     .normalize('NFD')
@@ -2215,43 +2573,124 @@ export function inferSceneSearchQueryFromText(params: {
     return 'church volunteer team meeting';
   }
 
-  if (/\b(existencia|stock|inventario|bodega|almacen|producto agotado|ya no tenia)\b/.test(hay)) {
-    return 'warehouse inventory worker checking tablet';
-  }
-  if (/\b(dte|factura|facturacion|hacienda|punto de venta|caja|mostrador|cobro)\b/.test(hay)) {
-    return 'store owner laptop cashier checkout billing';
-  }
-
-  if (params.industry === 'accounting') {
-    if (/\b(factura|dte|hacienda|impuesto|contab|reporte|indicador|tablero)\b/.test(hay)) {
-      return 'business executive laptop financial dashboard';
+  if (params.industry === 'accounting' || /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion|impuesto)\b/.test(hay)) {
+    if (/\b(asesor|clientes?|reunion|equipo|crecer|tranquilidad)\b/.test(hay) && params.sceneIndex > 0) {
+      return 'accountant advisor meeting client office laptop';
     }
-    if (/\b(cobro|efectivo|liquidez|venta|ingreso|crecimiento)\b/.test(hay)) {
-      return 'business team meeting smiling office';
+    if (/\b(selector|plataforma|sistema|dashboard|tablero|computadora|laptop|cambie\s+de\s+empresa)\b/.test(hay)) {
+      return 'accountant typing laptop modern office desk';
     }
-    return 'business owner laptop modern office';
+    if (/\b(archivos|documentos|registros?|hojas|horas|frustrad|cambiando|revisando)\b/.test(hay)) {
+      return 'accountant reviewing financial documents desk laptop';
+    }
+    return 'accountant working laptop office finance';
   }
 
-  if (params.industry === 'warehouse') {
-    return 'warehouse manager tablet inventory checking';
+  if (params.industry === 'dental' || /\b(dentista|odontolog|dental|ortodoncia|sonrisa)\b/.test(hay)) {
+    return params.sceneIndex >= params.totalScenes - 1
+      ? 'dentist smiling happy patient modern clinic'
+      : 'dentist examining patient dental clinic';
   }
-  if (params.industry === 'retail') {
-    return 'retail store owner customer tablet smiling';
+  if (params.industry === 'veterinary' || /\b(veterinari|mascota|perro|gato)\b/.test(hay)) {
+    return 'veterinarian examining dog clinic smiling';
   }
-  if (params.industry === 'health') {
-    return 'doctor smiling patient modern clinic';
+  if (params.industry === 'health' || /\b(doctor|medico|clinica|paciente|hospital|consultorio)\b/.test(hay)) {
+    return 'doctor consulting patient modern clinic';
   }
-  if (params.industry === 'restaurant') {
-    return 'smiling chef restaurant team service';
+  if (params.industry === 'automotive' || /\b(taller|mecanico|vehiculo|automotriz|frenos|llantas|motor)\b/.test(hay)) {
+    return params.sceneIndex >= params.totalScenes - 1
+      ? 'auto mechanic smiling customer car keys garage'
+      : 'auto mechanic inspecting car repair garage';
+  }
+  if (params.industry === 'construction' || /\b(arquitect|obra|construccion|planos|ingenier|solar)\b/.test(hay)) {
+    return 'architect engineer reviewing blueprint construction site';
+  }
+  if (params.industry === 'legal' || /\b(abogad|legal|juridic|notari|bufete|contrato)\b/.test(hay)) {
+    return 'lawyer reviewing documents office client meeting';
+  }
+  if (params.industry === 'education' || /\b(academia|escuela|colegio|clase|curso|estudiante|maestro|docente)\b/.test(hay)) {
+    return 'teacher students classroom laptop learning';
+  }
+  if (params.industry === 'real_estate' || /\b(inmobiliaria|propiedad|vivienda|casa|apartamento|bienes\s+raices)\b/.test(hay)) {
+    return 'real estate agent showing house smiling couple';
+  }
+  if (params.industry === 'beauty' || /\b(salon\s+de\s+belleza|peluqueria|estetica|barberia|spa|skincare)\b/.test(hay)) {
+    return 'beauty salon stylist smiling client';
+  }
+  if (params.industry === 'fitness' || /\b(gimnasio|fitness|entrenador|entrenamiento|yoga|crossfit)\b/.test(hay)) {
+    return 'fitness trainer coaching client modern gym';
+  }
+  if (params.industry === 'restaurant' || /\b(restaurante|chef|cocina|barista|cafeteria|mesero|comensal)\b/.test(hay)) {
+    return 'smiling chef restaurant kitchen team service';
+  }
+  if (params.industry === 'warehouse' || /\b(bodega|almacen|montacargas|despacho|logistica|inventario\s+fisico|estanteria)\b/.test(hay)) {
+    return 'warehouse worker checking inventory tablet boxes';
+  }
+  if (params.industry === 'retail' || /\b(tienda|pos|punto\s+de\s+venta|caja|mostrador|boutique|vendio\s+un\s+producto)\b/.test(hay)) {
+    return 'retail store owner customer tablet checkout';
   }
 
-  if (/\b(celular|whatsapp|mensaje|chat|movil)\b/.test(hay)) {
+  if (/\b(mirando su celular|revisando su celular|whatsapp|mensaje)\b/.test(hay)) {
     return 'business person checking smartphone office';
   }
   if (/\b(equipo|reunion|colabor|junta|coordin)\b/.test(hay)) {
-    return 'hispanic business team meeting smiling';
+    return 'business team meeting laptop modern office';
   }
-  return 'business owner laptop modern office smiling';
+  return 'business professional working laptop modern office';
+}
+
+export function buildSceneFallbackQueriesFromScene(params: {
+  primaryQuery: string;
+  industry: string;
+  actionIntent: SceneActionIntent;
+  subject?: string;
+  action?: string;
+  narration?: string;
+  visualCue?: string;
+}): string[] {
+  const qL = String(params.primaryQuery || '').toLowerCase();
+  const ind = String(params.industry || 'business').toLowerCase();
+  const fallbacks: string[] = [];
+
+  if (ind === 'church') {
+    if (params.actionIntent === 'checking_phone' || /\bpastor\b/.test(qL)) {
+      fallbacks.push('man looking at smartphone evening', 'person checking phone night');
+    } else {
+      fallbacks.push('church volunteer team helping', 'church fellowship smiling people');
+    }
+  } else if (params.actionIntent === 'office_desk_work' || params.actionIntent === 'product_screen_demo' || ind === 'accounting' || ind === 'legal') {
+    fallbacks.push('accountant working laptop office desk', 'office worker computer desk documents', 'business person typing laptop office');
+  } else if (params.actionIntent === 'warehouse_logistics' || ind === 'warehouse') {
+    fallbacks.push('warehouse worker tablet inventory', 'logistics worker checking boxes');
+  } else if (params.actionIntent === 'retail_pos' || ind === 'retail') {
+    fallbacks.push('retail shop owner smiling customer', 'store cashier tablet payment');
+  } else if (ind === 'dental') {
+    fallbacks.push('dentist patient dental clinic', 'doctor smiling modern clinic');
+  } else if (ind === 'veterinary') {
+    fallbacks.push('veterinarian dog clinic care', 'vet examining pet clinic');
+  } else if (ind === 'health') {
+    fallbacks.push('doctor patient medical consultation clinic', 'nurse doctor hospital tablet');
+  } else if (ind === 'automotive') {
+    fallbacks.push('auto mechanic repairing car garage', 'mechanic workshop tools vehicle');
+  } else if (ind === 'construction') {
+    fallbacks.push('architect engineer blueprint construction', 'construction workers reviewing plan');
+  } else if (ind === 'education') {
+    fallbacks.push('teacher students classroom laptop', 'university students studying together');
+  } else if (ind === 'real_estate') {
+    fallbacks.push('real estate agent modern home couple', 'architect showing house plans');
+  } else if (ind === 'restaurant') {
+    fallbacks.push('chef cooking restaurant kitchen', 'restaurant waiter serving smiling customer');
+  } else if (ind === 'beauty') {
+    fallbacks.push('beauty salon stylist client', 'spa facial skincare relaxing');
+  } else if (ind === 'fitness') {
+    fallbacks.push('fitness coach gym training', 'people exercising modern gym');
+  } else if (params.actionIntent === 'checking_phone') {
+    fallbacks.push('person checking smartphone office', 'business woman typing phone');
+  } else {
+    fallbacks.push('business team meeting laptop office', 'office worker laptop desk smiling');
+  }
+
+  return Array.from(new Set(fallbacks.filter((f) => f.toLowerCase() !== qL)));
 }
 
 export function enforceBriefCoherenceOnReel(params: {
@@ -2315,24 +2754,20 @@ export function enforceBriefCoherenceOnReel(params: {
     return enforceExactBrandSpelling(out, brandKit.name).replace(/\s{2,}/g, ' ').trim();
   };
 
-  // Detect industry strictly so per-scene search queries & workflow demo match the real story
-  const industryHay = `${cleanBrand} ${brandKit.tagline || ''} ${topic} ${objective} ${extraNotes || ''}`
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  const industry = /\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|congregacion)\b/.test(industryHay)
-    ? 'church'
-    : /\b(clinica|medico|doctor|dental|dentista|farmacia|salud|paciente|hospital)\b/.test(industryHay)
-      ? 'health'
-      : /\b(restaurante|cafe|cafeteria|cocina|chef|comida|barista)\b/.test(industryHay)
-        ? 'restaurant'
-        : /\b(bodega|ferreteria|inventario|almacen|despacho|stock|logistica)\b/.test(industryHay)
-          ? 'warehouse'
-          : /\b(tienda|pos|punto de venta|caja|comercio|retail|boutique)\b/.test(industryHay)
-            ? 'retail'
-            : /\b(contabilidad|contador|dte|hacienda|factura|impuesto|fiscal|finanzas|cobro|cobranza|liquidez|erp)\b/.test(industryHay)
-              ? 'accounting'
-              : 'business';
+  // Detect industry strictly from the USER BRIEF FIRST (never hijacked by a multi-product Brand Kit tagline!)
+  const industry = detectBriefIndustry(
+    `${topic} ${objective} ${extraNotes || ''}`,
+    `${cleanBrand} ${brandKit.tagline || ''}`,
+  );
+  const mentionedDurationS = detectMentionedDurationSeconds(extraNotes);
+  const captureReq = detectProductCaptureRequirement({
+    topic,
+    objective,
+    extraNotes,
+    scenes: brief.reel_script?.scenes,
+    customPhotoUrl: brief.workflow_demo?.real_screen_url || brief.background_image_url || null,
+    sceneMediaOverrides: brief.scene_media_overrides,
+  });
 
   const nextBullets = (Array.isArray(brief.bullets) ? brief.bullets : []).map(cleanText).filter(Boolean);
 
@@ -2352,6 +2787,9 @@ export function enforceBriefCoherenceOnReel(params: {
     approvedClaims,
     openingHook,
     realScreenUrl: devScreenOverride?.url || null,
+    avoidIllustratedDemo: captureReq.avoidIllustratedDemo,
+    missingProductCapture: captureReq.missingProductCapture,
+    missingProductCaptureMessage: captureReq.missingMessage,
   });
 
   const nextBrief: CreativeBriefPayload = {
@@ -2372,6 +2810,11 @@ export function enforceBriefCoherenceOnReel(params: {
     meta_ad_primary_text: cleanText(brief.meta_ad_primary_text || brief.social_caption || ''),
     workflow_demo: workflowDemo,
     duration_seconds: dur,
+    detected_industry: industry,
+    missing_product_capture: captureReq.missingProductCapture,
+    missing_product_capture_message: captureReq.missingMessage,
+    avoid_illustrated_demo: captureReq.avoidIllustratedDemo,
+    mentioned_duration_s: mentionedDurationS,
     resolved_cta_source: ctaResolution.source,
     ...(extraNotes && extraNotes.trim() ? { creative_direction: extraNotes.trim().slice(0, 2000) } : {}),
     ...(avoidTerms.length > 0 ? { avoid_terms: avoidTerms } : {}),
@@ -2443,6 +2886,9 @@ export function enforceBriefCoherenceOnReel(params: {
       const queryHitsAvoid = avoidTerms.some((t) => t.length >= 3 && rawQueryNorm.includes(t));
       const queryIsAmbiguousPastor = /\bpastor\b/.test(rawQueryNorm) && !/\b(phone|smartphone|church|sermon|bible|preach|community|volunteer|team)\b/.test(rawQueryNorm);
       const queryIsOffTopicCoffee = industry !== 'restaurant' && /\b(coffee|cafe|barista|espresso|mug)\b/.test(rawQueryNorm);
+      // Reject non-visual or Pixabay-ambiguous queries ("records" -> vinyl turntables, "switching" -> CPUs/switches, "software demo/logo/cta")
+      const queryIsAmbiguousOrAbstract =
+        /\b(records|switching|software\s+demo|systems?|logo|button|cta|end\s+card|closing\s+scene|banner|graphic)\b/.test(rawQueryNorm);
       const queryIsWeak =
         !rawQuery ||
         rawQuery.length < 6 ||
@@ -2450,10 +2896,13 @@ export function enforceBriefCoherenceOnReel(params: {
         queryHitsAvoid ||
         queryIsAmbiguousPastor ||
         queryIsOffTopicCoffee ||
+        queryIsAmbiguousOrAbstract ||
         /3-4 english words|real hd video clip|scene \d+/i.test(rawQuery);
       const inferredQuery = inferSceneSearchQueryFromText({
         narration,
         visualCue,
+        subject: sc.subject,
+        action: sc.action,
         sceneIndex: idx,
         totalScenes: total,
         industry,
@@ -2461,11 +2910,49 @@ export function enforceBriefCoherenceOnReel(params: {
         extraNotes,
       });
 
+      const sceneNeedsRealCapture =
+        sc.media_requirement === 'real_screen_capture' ||
+        (captureReq.requiresRealCapture && captureReq.targetDemoSceneIndex === idx + 1);
+      const mediaRequirement: SceneMediaRequirement = sceneNeedsRealCapture
+        ? 'real_screen_capture'
+        : sc.media_requirement || 'real_footage';
+
+      const defaultSubjectByIndustry: Record<string, string> = {
+        church: idx === 0 ? 'Pastor o líder ministerial' : 'Equipo de voluntarios',
+        accounting: 'Contador y equipo financiero',
+        dental: 'Dentista y paciente en clínica',
+        veterinary: 'Veterinario atendiendo mascota',
+        health: 'Profesional médico y paciente',
+        restaurant: 'Chef y equipo de servicio',
+        automotive: 'Técnico mecánico en taller',
+        construction: 'Arquitecto e ingeniero en obra',
+        legal: 'Abogado en despacho legal',
+        education: 'Docente y estudiantes',
+        real_estate: 'Asesor inmobiliario y cliente',
+        beauty: 'Estilista atendiendo cliente',
+        fitness: 'Entrenador y alumno en gimnasio',
+        warehouse: 'Operador de bodega e inventario',
+        retail: 'Comerciante y cliente en mostrador',
+      };
+      const resolvedSubject =
+        cleanText(sc.subject || '') ||
+        (mediaRequirement === 'real_screen_capture'
+          ? `Interfaz real de ${cleanBrand}`
+          : defaultSubjectByIndustry[industry] || `Equipo y clientes de ${cleanBrand}`);
+      const resolvedAction =
+        cleanText(sc.action || '') ||
+        visualCue ||
+        truncateWholeWords(narration, 72) ||
+        'Escena operativa real del servicio';
+
       return {
         ...sc,
         index: idx + 1,
         narration,
-        visual_cue: visualCue,
+        subject: resolvedSubject,
+        action: resolvedAction,
+        visual_cue: visualCue || resolvedAction,
+        media_requirement: mediaRequirement,
         video_search_query: queryIsWeak ? inferredQuery : rawQuery,
       };
     });
@@ -3418,6 +3905,7 @@ export function evaluatePixabayMediaRelevance(params: {
   tags: string;
   query: string;
   industry: string;
+  actionIntent?: SceneActionIntent;
   avoidTerms?: string[];
 }): { accepted: boolean; score: number; rejectReason: string | null } {
   const tagsRaw = String(params.tags || '').trim();
@@ -3445,6 +3933,42 @@ export function evaluatePixabayMediaRelevance(params: {
   const allowsRomanceWeather = /\b(wedding|romance|couple|snow|winter|beach|baby)\b/.test(queryNorm);
   if (!allowsRomanceWeather && OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_romance_or_weather (${tagsRaw.slice(0, 60)})` };
+  }
+
+  // Universal cross-setting conflict rejection (prevents forklifts in accounting, hairdressers in ERP, vinyl records, etc.)
+  const wantsWarehouseOrConstruction =
+    params.actionIntent === 'warehouse_logistics' ||
+    ind === 'warehouse' ||
+    ind === 'construction' ||
+    /\b(warehouse|forklift|pallet|cargo|logistics|factory|construction|inventory|bodega|almacen)\b/.test(queryNorm);
+  if (!wantsWarehouseOrConstruction && UNIVERSAL_CONFLICT_WAREHOUSE_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `setting_conflict_warehouse (${tagsRaw.slice(0, 60)})` };
+  }
+
+  const wantsBeautyOrFashion =
+    ind === 'beauty' || /\b(hair|salon|beauty|barber|spa|makeup|fashion|stylist|estetica|peluqueria)\b/.test(queryNorm);
+  if (!wantsBeautyOrFashion && UNIVERSAL_CONFLICT_BEAUTY_FASHION_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `setting_conflict_beauty_fashion (${tagsRaw.slice(0, 60)})` };
+  }
+
+  const wantsMusicVinyl = /\b(vinyl|turntable|music|dj|phonograph|concert)\b/.test(queryNorm);
+  if (!wantsMusicVinyl && UNIVERSAL_CONFLICT_VINYL_MUSIC_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `setting_conflict_vinyl_music (${tagsRaw.slice(0, 60)})` };
+  }
+
+  // Action-fit validation when scene actionIntent is supplied (Auto Real)
+  let actionBonus = 0;
+  if (params.actionIntent) {
+    const fit = evaluateClipActionFit({
+      tags: tagsRaw,
+      actionIntent: params.actionIntent,
+      industry: ind,
+      query: queryNorm,
+    });
+    if (!fit.ok) {
+      return { accepted: false, score: 0, rejectReason: fit.reason };
+    }
+    actionBonus = fit.bonus;
   }
 
   // Strict church-only scene-fit gate (never applied to business/accounting/ARIAS ERP)
@@ -3478,7 +4002,7 @@ export function evaluatePixabayMediaRelevance(params: {
   }
 
   // Positive semantic match against query tokens & visual synonyms (prevents unrelated nature/scenery filler!)
-  const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'real', 'modern', 'bright', 'checking', 'looking']);
+  const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'real', 'modern', 'bright', 'checking', 'looking', 'happy', 'smiling', 'working']);
   const SYNONYMS: Record<string, string[]> = {
     pastor: ['man', 'person', 'leader', 'preacher', 'church', 'minister', 'christian', 'people'],
     phone: ['phone', 'smartphone', 'mobile', 'cellphone', 'texting', 'call', 'screen', 'message', 'hand'],
@@ -3487,19 +4011,42 @@ export function evaluatePixabayMediaRelevance(params: {
     volunteer: ['volunteer', 'team', 'teamwork', 'group', 'community', 'people', 'meeting', 'friends', 'helping', 'planning'],
     team: ['team', 'teamwork', 'meeting', 'group', 'people', 'office', 'colleagues', 'coworkers', 'discussion', 'planning'],
     meeting: ['meeting', 'discussion', 'team', 'teamwork', 'office', 'conference', 'talking', 'people', 'planning'],
+    accountant: ['accountant', 'accounting', 'finance', 'financial', 'payroll', 'tax', 'audit', 'calculator', 'office', 'desk', 'laptop', 'computer', 'business', 'documents', 'workplace'],
+    accounting: ['accounting', 'accountant', 'finance', 'financial', 'payroll', 'calculator', 'office', 'desk', 'laptop', 'documents'],
+    finance: ['finance', 'financial', 'accounting', 'accountant', 'calculator', 'office', 'laptop', 'chart', 'business', 'desk'],
+    financial: ['financial', 'finance', 'accounting', 'accountant', 'office', 'laptop', 'documents', 'business', 'desk'],
+    documents: ['documents', 'document', 'paperwork', 'papers', 'folder', 'notebook', 'desk', 'office', 'writing', 'reviewing', 'laptop'],
     business: ['business', 'office', 'executive', 'manager', 'laptop', 'computer', 'work', 'team', 'meeting', 'corporate'],
-    office: ['office', 'desk', 'laptop', 'work', 'business', 'meeting', 'computer', 'corporate'],
-    laptop: ['laptop', 'computer', 'screen', 'work', 'desk', 'office', 'typing'],
-    warehouse: ['warehouse', 'logistics', 'boxes', 'inventory', 'storage', 'delivery', 'worker', 'shipping'],
+    office: ['office', 'desk', 'laptop', 'work', 'business', 'meeting', 'computer', 'corporate', 'workplace'],
+    laptop: ['laptop', 'computer', 'screen', 'work', 'desk', 'office', 'typing', 'monitor'],
+    desk: ['desk', 'office', 'workplace', 'laptop', 'computer', 'table', 'working'],
+    warehouse: ['warehouse', 'logistics', 'boxes', 'inventory', 'storage', 'delivery', 'worker', 'shipping', 'pallet', 'forklift'],
+    inventory: ['inventory', 'warehouse', 'boxes', 'shelf', 'shelves', 'storage', 'logistics', 'stock'],
     retail: ['store', 'shop', 'shopping', 'customer', 'cashier', 'boutique', 'retail', 'payment'],
     doctor: ['doctor', 'clinic', 'hospital', 'medical', 'dentist', 'health', 'patient', 'nurse'],
+    dentist: ['dentist', 'dental', 'clinic', 'doctor', 'tooth', 'teeth', 'patient', 'medical', 'orthodontist'],
+    dental: ['dental', 'dentist', 'clinic', 'tooth', 'teeth', 'patient', 'medical'],
+    veterinarian: ['veterinarian', 'vet', 'clinic', 'dog', 'cat', 'pet', 'animal', 'doctor'],
+    mechanic: ['mechanic', 'garage', 'car', 'auto', 'vehicle', 'repair', 'workshop', 'tools', 'engine'],
+    garage: ['garage', 'workshop', 'mechanic', 'car', 'auto', 'vehicle', 'repair'],
+    architect: ['architect', 'blueprint', 'construction', 'engineer', 'plan', 'building', 'site', 'helmet'],
+    construction: ['construction', 'builder', 'engineer', 'architect', 'site', 'hardhat', 'helmet', 'blueprint'],
+    lawyer: ['lawyer', 'legal', 'attorney', 'office', 'contract', 'documents', 'desk', 'meeting', 'suit'],
+    teacher: ['teacher', 'classroom', 'school', 'students', 'education', 'learning', 'university', 'course'],
+    students: ['students', 'student', 'classroom', 'school', 'university', 'learning', 'study', 'teacher'],
+    realtor: ['realtor', 'real', 'estate', 'house', 'home', 'property', 'agent', 'keys', 'couple'],
+    house: ['house', 'home', 'property', 'apartment', 'interior', 'living', 'real', 'estate'],
+    chef: ['chef', 'kitchen', 'cooking', 'restaurant', 'food', 'culinary', 'waiter'],
+    restaurant: ['restaurant', 'kitchen', 'chef', 'waiter', 'cafe', 'dining', 'food'],
+    fitness: ['fitness', 'gym', 'workout', 'trainer', 'exercise', 'training', 'sport'],
+    salon: ['salon', 'hairdresser', 'hairstylist', 'beauty', 'spa', 'stylist', 'skincare'],
   };
 
   const qTokens = queryNorm
     .split(/[^a-z0-9]+/)
     .filter((t) => t.length >= 3 && !STOP.has(t));
 
-  let score = 0;
+  let score = actionBonus;
   let matchedDistinctConcepts = 0;
   for (const tok of qTokens) {
     const expansions = SYNONYMS[tok] || [tok];
@@ -3541,6 +4088,78 @@ export function isCleanRealStockVideoHit(hit: {
   return bestUrl.startsWith('https://');
 }
 
+/**
+ * Dedicated Manual Gallery Search Query Builder (v5.4):
+ * Strictly separated from Auto Real and NEVER hijacked by brandKit.tagline!
+ * Translates Spanish plural/singular search queries into clean English camera concepts
+ * so typing "contadores" under ARIAS ERP searches accountants (NEVER warehouses!).
+ */
+export function buildManualMediaSearchQuery(
+  rawQuery: string,
+  contextHint = '',
+): { query: string; industry: string; rawNormalized: string; wasTranslated: boolean } {
+  const cleanRaw = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\sáéíóúñÁÉÍÓÚÑ-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const qNorm = cleanRaw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (!qNorm) {
+    return { query: 'business team office laptop', industry: 'business', rawNormalized: '', wasTranslated: true };
+  }
+
+  const DIRECT_SPANISH_CONCEPTS: Array<{ rx: RegExp; en: string; industry: string }> = [
+    { rx: /\b(contador(?:es|a|as)?|contabilidad|contable|auditor(?:es|a|as)?|finanzas|impuestos?|declaracion(?:es)?|tributari\w*|libros?\s+contables?|registros?\s+contables?)\b/, en: 'accountant office laptop finance', industry: 'accounting' },
+    { rx: /\b(almacen(?:es)?|bodega(?:s)?|bodeguer[oa]s?|inventario|montacargas|logistica|despacho|mercaderia|ferreteria)\b/, en: 'warehouse worker inventory logistics', industry: 'warehouse' },
+    { rx: /\b(dentista(?:s)?|dental|odontolog\w*|ortodoncia)\b/, en: 'dentist patient dental clinic', industry: 'dental' },
+    { rx: /\b(veterinari\w*|mascota(?:s)?|perro(?:s)?|gato(?:s)?)\b/, en: 'veterinarian dog pet clinic', industry: 'veterinary' },
+    { rx: /\b(doctor(?:es|a|as)?|medic[oa]s?|clinica(?:s)?|hospital(?:es)?|paciente(?:s)?|enfermer[oa]s?|consultorio)\b/, en: 'doctor patient modern clinic', industry: 'health' },
+    { rx: /\b(mecanico(?:s)?|taller(?:es)?|automotriz|vehiculo(?:s)?|carro(?:s)?|auto(?:s)?|frenos|llantas)\b/, en: 'auto mechanic car repair garage', industry: 'automotive' },
+    { rx: /\b(arquitect[oa]s?|construccion|obra(?:s)?|ingenier[oa]s?|planos?|panel(?:es)?\s+solares?)\b/, en: 'architect engineer construction blueprint', industry: 'construction' },
+    { rx: /\b(abogad[oa]s?|bufete|legal|juridic[oa]|notari[oa]s?)\b/, en: 'lawyer office legal consultation', industry: 'legal' },
+    { rx: /\b(iglesia(?:s)?|iclesia|pastor(?:es)?|voluntari[oa]s?|ministerio|culto|alabanza|congregacion)\b/, en: /\b(celular|telefono|noche|sabado)\b/.test(qNorm) ? 'pastor checking phone' : 'church volunteer community team', industry: 'church' },
+    { rx: /\b(restaurante(?:s)?|chef(?:s)?|cocina|barista|cafeteria|mesero(?:s)?|comida|panaderia)\b/, en: 'chef restaurant kitchen service', industry: 'restaurant' },
+    { rx: /\b(inmobiliaria|bienes\s+raices|propiedad(?:es)?|casa(?:s)?|apartamento(?:s)?|vivienda|lote(?:s)?)\b/, en: 'real estate agent modern house', industry: 'real_estate' },
+    { rx: /\b(escuela|colegio|academia|curso(?:s)?|clase(?:s)?|maestr[oa]s?|docente(?:s)?|estudiante(?:s)?|alumno(?:s)?)\b/, en: 'teacher students classroom laptop', industry: 'education' },
+    { rx: /\b(tienda(?:s)?|comercio|boutique|mostrador|cajer[oa]s?|punto\s+de\s+venta|supermercado)\b/, en: 'retail store owner customer checkout', industry: 'retail' },
+    { rx: /\b(peluqueria|salon\s+de\s+belleza|estetica|estilista|spa|barberia|manicure)\b/, en: 'beauty salon stylist client', industry: 'beauty' },
+    { rx: /\b(gimnasio|fitness|entrenador(?:es)?|entrenamiento|yoga|crossfit)\b/, en: 'fitness trainer gym workout', industry: 'fitness' },
+    { rx: /\b(celular|telefono|smartphone|whatsapp|mensajes?)\b/, en: 'person checking smartphone office', industry: 'business' },
+    { rx: /\b(reunion(?:es)?|oficina|escritorio|computadora|laptop|empresari[oa]s?|gerente(?:s)?|ejecutiv[oa]s?|equipo|oficinista)\b/, en: 'business team office laptop meeting', industry: 'business' },
+  ];
+
+  // Match strictly against the user's typed query FIRST!
+  for (const rule of DIRECT_SPANISH_CONCEPTS) {
+    if (rule.rx.test(qNorm)) {
+      // Disambiguate generic "equipo" ONLY using contextHint if user literally only typed "equipo"
+      if (qNorm === 'equipo' && /\b(iglesia|iclesia|church|pastor|ministerio)\b/i.test(contextHint)) {
+        return { query: 'church volunteer team meeting', industry: 'church', rawNormalized: qNorm, wasTranslated: true };
+      }
+      return { query: rule.en, industry: rule.industry, rawNormalized: qNorm, wasTranslated: true };
+    }
+  }
+
+  // If user already typed clean English or an unlisted concrete term, pass it straight through cleanly!
+  const safeEnglish = qNorm
+    .replace(/\b(ai|generated|illustration|vector|3d|render|logo|text|ad|poster|flyer|banner|general)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .slice(0, 5)
+    .join(' ');
+
+  const inferredInd = detectBriefIndustry(safeEnglish, '');
+  return {
+    query: safeEnglish || qNorm,
+    industry: inferredInd,
+    rawNormalized: qNorm,
+    wasTranslated: false,
+  };
+}
+
 export function buildStockPhotoSearchQuery(
   topic: string,
   brandName = '',
@@ -3556,30 +4175,29 @@ export function buildStockPhotoSearchQuery(
     return cleanExplicit.split(' ').slice(0, 5).join(' ');
   }
 
-  const hay = `${topic} ${brandName} ${tagline}`
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+  // Brief/Topic FIRST — NEVER let Brand Kit tagline (e.g. "Inventario") hijack a topic about "contadores"!
+  const ind = detectBriefIndustry(topic, `${brandName} ${tagline}`);
+  const topicNorm = String(topic || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-  if (/\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|culto|diezmo|parroquia|congregacion|cristian[ao]?)\b/.test(hay)) {
-    if (/\b(nino|ninos|infantil|escuela|hijos|padres)\b/.test(hay)) return 'children family smiling church community';
-    if (/\b(alabanza|musica|adoracion|culto|domingo)\b/.test(hay)) return 'church worship community smiling people';
+  if (ind === 'church') {
+    if (/\b(nino|ninos|infantil|escuela|hijos|padres)\b/.test(topicNorm)) return 'children family smiling church community';
+    if (/\b(alabanza|musica|adoracion|culto|domingo)\b/.test(topicNorm)) return 'church worship community smiling people';
     return 'church community welcoming families smiling';
   }
-  if (/\b(dental|dentista|odont\w*|ortodoncia|implante)\b/.test(hay)) return 'dentist smiling patient bright clinic';
-  if (/\b(clinica|medico|medica|doctor|doctora|salud|hospital|paciente|laboratorio|farmacia)\b/.test(hay)) return 'doctor smiling patient modern clinic';
-  if (/\b(inmobiliaria|bienes raices|casa|apartamento|propiedad|vivienda|hipoteca|lote)\b/.test(hay)) return 'happy couple real estate modern home';
-  if (/\b(restaurante|cafe|cafeteria|cocina|chef|comida|menu|barista|panaderia|pasteleria)\b/.test(hay)) return 'smiling chef barista cafe customer';
-  if (/\b(gimnasio|fitness|entrenamiento|nutricion|deporte|yoga|crossfit)\b/.test(hay)) return 'fitness coach smiling gym workout';
-  if (/\b(belleza|salon|estetica|spa|peluqueria|barberia|piel|skincare)\b/.test(hay)) return 'beauty salon smiling woman bright';
-  if (/\b(abogado|legal|notario|juridico|bufete)\b/.test(hay)) return 'lawyer consultation office smiling client';
-  if (/\b(veterinaria|mascota|perro|gato)\b/.test(hay)) return 'veterinarian smiling happy dog clinic';
-  if (/\b(taller|mecanico|auto|vehiculo|carro|llanta|repuesto)\b/.test(hay)) return 'auto mechanic smiling modern garage';
-  if (/\b(academia|escuela|colegio|curso|educacion|universidad|capacitacion|diplomado)\b/.test(hay)) return 'students teacher smiling modern classroom';
-  if (/\b(bodega|ferreteria|inventario|almacen|logistica|despacho|distribuidora)\b/.test(hay)) return 'warehouse manager tablet inventory smiling';
-  if (/\b(tienda|pos|punto de venta|caja|comercio|boutique|retail|supermercado)\b/.test(hay)) return 'retail store owner smiling customer payment';
-  if (/\b(contabilidad|contador|dte|hacienda|factura|impuesto|finanzas|cobranza|erp)\b/.test(hay)) return 'business executive smiling office laptop';
-  if (/\b(marketing|agencia|redes|publicidad|crm|ventas|whatsapp|leads)\b/.test(hay)) return 'marketing team smiling modern office';
+  if (ind === 'accounting') return 'accountant office laptop financial desk';
+  if (ind === 'dental') return 'dentist smiling patient bright clinic';
+  if (ind === 'veterinary') return 'veterinarian smiling happy dog clinic';
+  if (ind === 'health') return 'doctor smiling patient modern clinic';
+  if (ind === 'real_estate') return 'happy couple real estate modern home';
+  if (ind === 'restaurant') return 'smiling chef barista cafe customer';
+  if (ind === 'fitness') return 'fitness coach smiling gym workout';
+  if (ind === 'beauty') return 'beauty salon smiling woman bright';
+  if (ind === 'legal') return 'lawyer consultation office smiling client';
+  if (ind === 'automotive') return 'auto mechanic smiling modern garage';
+  if (ind === 'construction') return 'architect engineer blueprint construction site';
+  if (ind === 'education') return 'students teacher smiling modern classroom';
+  if (ind === 'warehouse') return 'warehouse manager tablet inventory smiling';
+  if (ind === 'retail') return 'retail store owner smiling customer payment';
   return 'business owner smiling modern office team';
 }
 

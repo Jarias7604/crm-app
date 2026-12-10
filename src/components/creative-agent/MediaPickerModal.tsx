@@ -137,10 +137,15 @@ interface MediaPickerModalProps {
   topicHint: string;
   liveStockConfigured: boolean;
   currentSelection: SelectedStudioMedia | null;
+  initialSlot?: MediaAssignmentSlot;
   customMedia: CreativeCustomPhotoItem[];
   livePhotos: CreativeLiveStockPhotoItem[];
   liveVideos: CreativeLiveStockVideoItem[];
   liveSearchQuery: string;
+  liveSearchAppliedQuery?: string;
+  liveSearchTranslatedQuery?: string;
+  liveSearchHasSearched?: boolean;
+  liveSearchNoResults?: boolean;
   liveSearchLoading: boolean;
   uploadingCustom: boolean;
   confirming: boolean;
@@ -162,10 +167,15 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   topicHint,
   liveStockConfigured,
   currentSelection,
+  initialSlot,
   customMedia,
   livePhotos,
   liveVideos,
   liveSearchQuery,
+  liveSearchAppliedQuery = '',
+  liveSearchTranslatedQuery = '',
+  liveSearchHasSearched = false,
+  liveSearchNoResults = false,
   liveSearchLoading,
   uploadingCustom,
   confirming,
@@ -180,7 +190,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [activeTab, setActiveTab] = useState<ModalTab>(liveStockConfigured ? 'search' : 'catalog');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
   const [draft, setDraft] = useState<SelectedStudioMedia | null>(currentSelection);
-  const [slotDraft, setSlotDraft] = useState<MediaAssignmentSlot>(currentSelection?.slot || 'opening');
+  const [slotDraft, setSlotDraft] = useState<MediaAssignmentSlot>(initialSlot ?? currentSelection?.slot ?? 'opening');
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const isChurchContext = useMemo(
@@ -192,7 +202,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   useEffect(() => {
     if (open) {
       setDraft(currentSelection);
-      setSlotDraft(currentSelection?.slot || 'opening');
+      setSlotDraft(initialSlot ?? currentSelection?.slot ?? 'opening');
       setLightboxOpen(false);
       if (livePhotos.length > 0 || liveVideos.length > 0) {
         setActiveTab('search');
@@ -202,7 +212,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
         setActiveTab(liveStockConfigured ? 'search' : 'catalog');
       }
     }
-  }, [open, currentSelection]);
+  }, [open, currentSelection, initialSlot]);
 
   // Close safely on Escape key (Cancel semantics — preserves previous selection & brief!)
   useEffect(() => {
@@ -441,45 +451,99 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               </button>
             </div>
 
-            {/* TAB 1: LIVE SEARCH */}
+            {/* TAB 1: LIVE MANUAL SEARCH (strictly separated from Auto Real!) */}
             {activeTab === 'search' && (
               <div className="space-y-4">
                 {liveSearchLoading ? (
-                  <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
+                  <div
+                    data-testid="media-picker-loading"
+                    className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500"
+                  >
                     <Loader2 className="w-6 h-6 animate-spin text-[#0176D3]" />
-                    <p className="text-xs font-semibold">Buscando fotos y clips HD verificados…</p>
+                    <p className="text-xs font-semibold">
+                      Buscando «{liveSearchQuery.trim() || 'escena'}» en el banco HD verificado…
+                    </p>
                   </div>
                 ) : livePhotos.length === 0 && liveVideos.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2.5">
-                    <Search className="w-7 h-7 text-slate-400 mx-auto" />
-                    <p className="text-xs font-bold text-[#032D60]">
-                      Busca por escena exacta (en español o inglés)
-                    </p>
-                    <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                      Prueba con escenas concretas como «pastor checking phone», «church volunteer team meeting» o «oficina ejecutiva». Filtramos automáticamente animales, café o arte IA.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                      {(isChurchContext
-                        ? ['pastor checking phone', 'church volunteer team meeting', 'church community welcoming']
-                        : ['business owner office laptop', 'hispanic team meeting', 'retail store customer']
-                      ).map((suggestion) => (
+                  liveSearchHasSearched || liveSearchNoResults ? (
+                    <div
+                      data-testid="media-picker-empty-results"
+                      className="rounded-2xl border border-amber-300 bg-amber-50/75 p-6 text-center space-y-3"
+                    >
+                      <Search className="w-7 h-7 text-amber-600 mx-auto" />
+                      <div className="space-y-1">
+                        <p className="text-xs font-extrabold text-amber-950">
+                          No se encontraron resultados pertinentes para «{liveSearchAppliedQuery || liveSearchQuery}»
+                        </p>
+                        <p className="text-[11px] text-amber-900/85 max-w-md mx-auto">
+                          Bloqueamos automáticamente resultados irrelevantes o de otros rubros. Intenta con otra frase concreta o sube tu propia captura o grabación.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                         <button
-                          key={suggestion}
                           type="button"
-                          onClick={() => {
-                            onChangeSearchQuery(suggestion);
-                            onRunLiveSearch(suggestion);
-                          }}
-                          className="px-2.5 py-1 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10.5px] font-semibold text-[#032D60] cursor-pointer"
+                          onClick={() => onRunLiveSearch()}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 hover:border-[#0176D3] text-[11px] font-bold text-[#032D60] cursor-pointer"
                         >
-                          <Sparkles className="w-3 h-3 inline mr-1 text-[#0176D3]" />
-                          {suggestion}
+                          Buscar de nuevo
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('uploads')}
+                          className="px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Subir o usar material propio
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2.5">
+                      <Search className="w-7 h-7 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-[#032D60]">
+                        Búsqueda manual por escena exacta (español o inglés)
+                      </p>
+                      <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                        Esta búsqueda respeta exactamente lo que escribas (independiente de Auto Real). Prueba con términos como «contadores», «clínica dental», «taller mecánico» o «pastor checking phone».
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                        {(isChurchContext
+                          ? ['pastor checking phone', 'church volunteer team meeting', 'church community welcoming']
+                          : ['contadores', 'clínica dental', 'reunión oficina', 'almacén']
+                        ).map((suggestion) => (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            onClick={() => {
+                              onChangeSearchQuery(suggestion);
+                              onRunLiveSearch(suggestion);
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10.5px] font-semibold text-[#032D60] cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3 inline mr-1 text-[#0176D3]" />
+                            {suggestion}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <>
+                    {liveSearchAppliedQuery && (
+                      <div
+                        data-testid="media-picker-applied-query"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[10.5px]"
+                      >
+                        <span className="font-bold text-[#032D60]">
+                          Resultados manuales para «{liveSearchAppliedQuery}»
+                        </span>
+                        {liveSearchTranslatedQuery &&
+                          liveSearchTranslatedQuery.toLowerCase() !== liveSearchAppliedQuery.toLowerCase() && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] font-semibold text-[9.5px]">
+                              Consulta stock: {liveSearchTranslatedQuery}
+                            </span>
+                          )}
+                      </div>
+                    )}
                     {format === 'reel_9_16' && mediaFilter !== 'image' && liveVideos.length > 0 && (
                       <div className="space-y-2">
                         <h3 className="text-[11px] font-bold text-[#032D60] flex items-center gap-1.5">
