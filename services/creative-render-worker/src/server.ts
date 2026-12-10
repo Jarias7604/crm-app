@@ -138,7 +138,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/4809/4809-720.mp4',
     industries: ['business', 'accounting', 'warehouse'],
     actions: ['team_planning', 'inventory_system_demo'],
-    semantics: ['equipo', 'decisiones', 'estrategia', 'reportes', 'graficas', 'planificar', 'reunion', 'oficina', 'resultados', 'empresa', 'crecimiento', 'control', 'orden', 'gestion'],
+    semantics: ['equipo', 'decisiones', 'estrategia', 'reportes', 'graficas', 'planificar', 'reunion', 'oficina', 'resultados', 'empresa', 'crecimiento', 'control', 'orden', 'gestion', 'siple', 'lotes', 'lotificadora', 'ventas', 'administracion', 'cierre'],
     latam: true,
   },
   {
@@ -153,7 +153,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/47416/47416-720.mp4',
     industries: ['accounting'],
     actions: ['inventory_system_demo'],
-    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'impuestos', 'iva', 'factura', 'dte', 'hacienda', 'efectivo', 'liquidez', 'pagos', 'saldo'],
+    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'impuestos', 'iva', 'factura', 'dte', 'hacienda', 'efectivo', 'liquidez', 'pagos', 'saldo', 'cierre', 'cuotas', 'mora', 'siple'],
     latam: true,
   },
   {
@@ -775,6 +775,10 @@ export function evaluatePixabayVideoHit(params: {
     retail: ['store', 'shop', 'shopping', 'customer', 'cashier', 'boutique', 'retail', 'payment'],
     billing: ['cashier', 'checkout', 'payment', 'laptop', 'office', 'accounting', 'invoice', 'computer', 'desk'],
     doctor: ['doctor', 'clinic', 'hospital', 'medical', 'dentist', 'health', 'patient', 'nurse'],
+    estate: ['real', 'estate', 'property', 'house', 'office', 'business', 'architect', 'meeting', 'laptop', 'team', 'agent'],
+    property: ['property', 'estate', 'house', 'office', 'business', 'meeting', 'laptop', 'team', 'client'],
+    sales: ['sales', 'business', 'team', 'meeting', 'office', 'client', 'laptop', 'handshake', 'manager'],
+    calendar: ['calendar', 'office', 'laptop', 'desk', 'planning', 'meeting', 'schedule', 'business', 'work'],
   };
 
   const qTokens = queryNorm.split(/[^a-z0-9]+/).filter((t) => t.length >= 3 && !STOP.has(t));
@@ -1682,6 +1686,7 @@ export async function renderReelJob(body: any): Promise<{
   durationS: number;
   workDir: string;
   sceneMediaAudit: SceneMediaAuditEntry[];
+  sfxAudit: any[];
   videoMetadata: VideoMetadataProbe;
 }> {
   const jobId = String(body.job_id || `local_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -1711,16 +1716,57 @@ export async function renderReelJob(body: any): Promise<{
         : 'corporate_pop'
       : rawMood;
 
-  // 1. Studio audio mastering (Claude Luminous Broadcast SFX + warm Iclesia piano / V3 upbeat music + expressive prosody)
+  // 1. Studio audio mastering (Commercial SFX library + word-synced cues + voice delivery style + sidechain ducking)
   const audioInputPath = path.join(workDir, 'audio_input.json');
   const audioDir = path.join(workDir, 'audio');
+  const creativeFinish =
+    body.creative_finish === 'limpio' || body.creative_finish === 'sobrio' || body.creative_finish === 'dinamico_comercial'
+      ? body.creative_finish
+      : brief?.creative_finish === 'limpio' || brief?.creative_finish === 'sobrio' || brief?.creative_finish === 'dinamico_comercial'
+        ? brief.creative_finish
+        : body.reel_style === 'editorial_clean_reel'
+          ? 'limpio'
+          : body.reel_style === 'glass_cards_reel'
+            ? 'sobrio'
+            : 'dinamico_comercial';
+  const voiceStyle =
+    body.voice_style === 'conversacional' || body.voice_style === 'sobria' || body.voice_style === 'comercial'
+      ? body.voice_style
+      : brief?.voice_style || 'comercial';
+  const sceneDirectives = Array.isArray(body.scene_directives)
+    ? body.scene_directives
+    : rawScenes.map((sc: any, idx: number) => ({
+        index: sc.index || idx + 1,
+        visual_entrance: sc.visual_entrance,
+        sfx: sc.sfx,
+        motion_cues: sc.motion_cues,
+      }));
+  const motionCues = Array.isArray(body.motion_cues)
+    ? body.motion_cues
+    : Array.isArray(brief?.motion_cues)
+      ? brief.motion_cues
+      : [];
+  const ctaSfx = body.cta_sfx || brief?.cta_sfx || null;
+  const musicMixVolume =
+    typeof body.music_mix_volume === 'number'
+      ? body.music_mix_volume
+      : typeof brief?.music_mix_volume === 'number'
+        ? brief.music_mix_volume
+        : null;
+
   fs.writeFileSync(
     audioInputPath,
     JSON.stringify({
       voice_locale: voiceLocale,
       native_edge_voice: String(body.native_edge_voice || ''),
       native_edge_rate: String(body.native_edge_rate || '+0%'),
+      voice_style: voiceStyle,
+      creative_finish: creativeFinish,
       scenes: rawScenes,
+      scene_directives: sceneDirectives,
+      motion_cues: motionCues,
+      cta_sfx: ctaSfx,
+      music_mix_volume: musicMixVolume,
       continuous_voice: body.continuous_voice || null,
       pre_synthesized_scenes: Array.isArray(body.pre_synthesized_scenes) ? body.pre_synthesized_scenes : [],
       music_mood: resolvedMusicMood,
@@ -1736,9 +1782,11 @@ export async function renderReelJob(body: any): Promise<{
   });
   console.log(`[render-worker] Audio mastered in ${Math.round((Date.now() - audioDoneAt) / 1000)}s: ${String(audioStdout.stdout || '').trim().slice(0, 260)}`);
 
-  const timings: NarrationTimings = JSON.parse(
+  const parsedTimings: any = JSON.parse(
     fs.readFileSync(path.join(audioDir, 'timings.json'), 'utf8'),
   );
+  const timings: NarrationTimings = parsedTimings;
+  const sfxAudit: any[] = Array.isArray(parsedTimings?.sfx_audit) ? parsedTimings.sfx_audit : [];
   const mixWav = path.join(audioDir, 'mix.wav');
 
   // 2. Resolve Brand Kit logo, cover photo & REAL HD moving-people video clips in parallel!
@@ -1831,6 +1879,10 @@ export async function renderReelJob(body: any): Promise<{
               }
             : null,
         real_screen_data_url: realScreenDataUrl,
+        ...(rawDemo.lot_map_semantic ? { lot_map_semantic: true } : {}),
+        ...(Array.isArray(rawDemo.lot_map_items) && rawDemo.lot_map_items.length > 0
+          ? { lot_map_items: rawDemo.lot_map_items.slice(0, 9) }
+          : {}),
       }
     : undefined;
 
@@ -1861,13 +1913,20 @@ export async function renderReelJob(body: any): Promise<{
     videoClipUrls,
     sceneMedia,
     workflowDemo,
+    creativeFinish,
+    sceneDirectives,
+    motionCues,
     reelStyle:
       body.reel_style === 'editorial_clean_reel' ||
       body.reel_style === 'glass_cards_reel' ||
       body.reel_style === 'cinema_kpi_reel' ||
       body.reel_style === 'executive_tablet_reel'
         ? body.reel_style
-        : 'executive_focus_reel',
+        : creativeFinish === 'limpio'
+          ? 'editorial_clean_reel'
+          : creativeFinish === 'sobrio'
+            ? 'glass_cards_reel'
+            : 'executive_focus_reel',
     logoPosition,
     logoScale,
     timings,
@@ -1992,6 +2051,7 @@ export async function renderReelJob(body: any): Promise<{
     durationS: videoMetadata.duration_s || Number((timings.total_duration + (finalOut === finalMp4Path ? 0.9 : 0)).toFixed(2)),
     workDir,
     sceneMediaAudit: clipResult.audit,
+    sfxAudit,
     videoMetadata,
   };
 }
@@ -2181,8 +2241,12 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.5.0',
+    version: '4.6.0',
     full_hd_1080x1920: true,
+    creative_finishes_v52: true,
+    word_synced_motion_cues: true,
+    commercial_sfx_library: true,
+    lot_map_semantic_colors: true,
     duration_cap_140s: true,
     scene_media_audit: true,
     pixabay_strict_relevance_filter: true,
@@ -2226,14 +2290,16 @@ app.post('/preview-edge-voice', async (req, res) => {
   const voice = String(req.body?.voice || 'es-GT-AndresNeural').replace(/[^a-zA-Z0-9-]/g, '');
   const rawRate = String(req.body?.rate || '+0%').trim();
   const rate = /^[+-]?\d{1,2}%$/.test(rawRate) ? rawRate : '+0%';
+  const rawPitch = String(req.body?.pitch || '+0Hz').trim();
+  const pitch = /^[+-]?\d{1,2}Hz$/i.test(rawPitch) ? rawPitch : '+0Hz';
   if (!text) {
     res.status(400).json({ ok: false, error: 'Missing text' });
     return;
   }
   const tmpOut = path.join(os.tmpdir(), `arias-vprev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
   try {
-    const pyScript = `import asyncio, sys, edge_tts\nasync def go():\n  c = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate=sys.argv[3])\n  await c.save(sys.argv[4])\nasyncio.run(go())\n`;
-    await execFileAsync(PYTHON_BIN, ['-c', pyScript, text, voice, rate, tmpOut], { timeout: 20_000 });
+    const pyScript = `import asyncio, sys, edge_tts\nasync def go():\n  c = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate=sys.argv[3], pitch=sys.argv[4])\n  await c.save(sys.argv[5])\nasyncio.run(go())\n`;
+    await execFileAsync(PYTHON_BIN, ['-c', pyScript, text, voice, rate, pitch, tmpOut], { timeout: 20_000 });
     const bytes = fs.readFileSync(tmpOut);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.send(bytes);
@@ -2343,6 +2409,7 @@ app.post('/render-reel', async (req, res) => {
       thumbnail_url: coverUrl,
       qa_score: 100,
       scene_media_audit: rendered.sceneMediaAudit,
+      sfx_audit: rendered.sfxAudit,
       video_metadata: rendered.videoMetadata,
     });
 
@@ -2356,6 +2423,7 @@ app.post('/render-reel', async (req, res) => {
       duration_s: rendered.durationS,
       video_metadata: rendered.videoMetadata,
       scene_media_audit: rendered.sceneMediaAudit,
+      sfx_audit: rendered.sfxAudit,
       elapsed_s: elapsedS,
     });
   } catch (err: any) {

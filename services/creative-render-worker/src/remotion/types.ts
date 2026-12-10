@@ -35,11 +35,49 @@ export interface ReelBrandKitProps {
 }
 
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
+export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
+export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+
+export interface SceneSfxDirective {
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  offset_ms?: number;
+  volume?: number;
+  enabled?: boolean;
+}
+
+export interface TimedMotionCue {
+  id: string;
+  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  trigger_word: string;
+  scene_index: number;
+  order?: number;
+  entrance?: SceneVisualEntrance;
+  sfx_id?: CommercialSfxId;
+  accent_variant?: 'brand' | 'available' | 'reserved' | 'sold';
+}
+
+export interface ReelSceneDirectiveProps {
+  index: number;
+  visual_entrance?: SceneVisualEntrance;
+  sfx?: SceneSfxDirective;
+  motion_cues?: TimedMotionCue[];
+}
 
 export interface ReelWorkflowDemoStepProps {
   label: string;
   detail: string;
   status_badge: string;
+}
+
+export interface LotMapItemProps {
+  code: string;
+  status: 'disponible' | 'reservado' | 'vendido';
+  label?: string;
 }
 
 export interface ReelWorkflowDemoProps {
@@ -50,6 +88,8 @@ export interface ReelWorkflowDemoProps {
   steps: ReelWorkflowDemoStepProps[];
   approved_stat?: { label: string; value: string } | null;
   real_screen_data_url?: string | null;
+  lot_map_semantic?: boolean;
+  lot_map_items?: LotMapItemProps[];
 }
 
 export interface ReelCompositionProps {
@@ -65,6 +105,9 @@ export interface ReelCompositionProps {
   videoClipUrls?: string[];
   sceneMedia?: Array<{ kind: 'video' | 'photo'; src: string }>;
   workflowDemo?: ReelWorkflowDemoProps;
+  creativeFinish?: CreativeFinish;
+  sceneDirectives?: ReelSceneDirectiveProps[];
+  motionCues?: TimedMotionCue[];
   reelStyle?:
     | 'editorial_clean_reel'
     | 'executive_focus_reel'

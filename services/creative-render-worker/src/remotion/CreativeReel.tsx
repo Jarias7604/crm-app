@@ -13,7 +13,18 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type { LogoPosition, ReelBrandKitProps, ReelCompositionProps, ReelWorkflowDemoProps, WordTiming } from './types';
+import type {
+  CreativeFinish,
+  LogoPosition,
+  LotMapItemProps,
+  ReelBrandKitProps,
+  ReelCompositionProps,
+  ReelSceneDirectiveProps,
+  ReelWorkflowDemoProps,
+  SceneVisualEntrance,
+  TimedMotionCue,
+  WordTiming,
+} from './types';
 
 const FONT = '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
 
@@ -136,6 +147,460 @@ const GradText: React.FC<{ gradient: string; children: React.ReactNode; style?: 
   </span>
 );
 
+const CTA_ENTER_LOCAL_FRAME = 24; // Exact sync with build_audio.py CTA_BUTTON_ENTER_OFFSET_S (24 / 30 = 0.80s)
+
+const LOT_STATUS_PALETTE: Record<
+  'disponible' | 'reservado' | 'vendido',
+  { bg: string; border: string; text: string; dot: string; label: string }
+> = {
+  disponible: { bg: '#DCFCE7', border: '#16A34A', text: '#15803D', dot: '#16A34A', label: 'Disponible' },
+  reservado: { bg: '#FEF3C7', border: '#D97706', text: '#B45309', dot: '#D97706', label: 'Reservado' },
+  vendido: { bg: '#FEE2E2', border: '#DC2626', text: '#B91C1C', dot: '#DC2626', label: 'Vendido' },
+};
+
+function resolveCueTriggerFrame(
+  cue: TimedMotionCue,
+  timings: ReelCompositionProps['timings'],
+  fps: number,
+  outroStartFrame: number,
+): { startFrame: number; endFrame: number } {
+  const off = timings.offset ?? 0.25;
+  const sents = timings.sentences || [];
+  const words = timings.words || [];
+  const scIdx0 = Math.max(0, (cue.scene_index || 1) - 1);
+  const sent = sents[scIdx0];
+  const nextSent = sents[scIdx0 + 1];
+  const sceneStartF = sent ? Math.max(0, Math.round((sent.start + off) * fps)) : 0;
+  const sceneEndF = nextSent
+    ? Math.min(outroStartFrame, Math.round((nextSent.start + off) * fps) + 8)
+    : outroStartFrame;
+
+  const twNorm = norm(cue.trigger_word || '');
+  const sceneWords = words.filter((w) => w.s === scIdx0);
+  if (twNorm && sceneWords.length > 0) {
+    const exact = sceneWords.find((w) => norm(w.text) === twNorm);
+    if (exact) {
+      return { startFrame: Math.max(0, Math.round((exact.start + off) * fps)), endFrame: sceneEndF };
+    }
+    const stem = twNorm.length >= 5 ? twNorm.slice(0, 6) : twNorm;
+    if (stem.length >= 4) {
+      const partial = sceneWords.find((w) => {
+        const wn = norm(w.text);
+        return wn.startsWith(stem) || (wn.length >= 5 && stem.startsWith(wn.slice(0, 5)));
+      });
+      if (partial) {
+        return { startFrame: Math.max(0, Math.round((partial.start + off) * fps)), endFrame: sceneEndF };
+      }
+    }
+  }
+  const orderDelay = Math.max(0, (cue.order || 1) - 1) * Math.round(fps * 0.75);
+  return { startFrame: Math.min(sceneEndF - 12, sceneStartF + orderDelay), endFrame: sceneEndF };
+}
+
+function computeEntranceTransform(
+  entrance: SceneVisualEntrance | undefined,
+  localF: number,
+  fps: number,
+): { opacity: number; transform: string; glow: number } {
+  const kind = entrance || 'slide';
+  if (kind === 'fade') {
+    const t = interpolate(localF, [0, 11], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const ease = 1 - Math.pow(1 - t, 3);
+    return { opacity: ease, transform: `translateY(${(1 - ease) * 14}px)`, glow: 0 };
+  }
+  if (kind === 'highlight') {
+    const sp = spring({ frame: Math.max(0, localF), fps, config: { damping: 11, mass: 0.68, stiffness: 185 } });
+    const glow = interpolate(localF, [0, 8, 24], [0, 1, 0.15], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    return {
+      opacity: clamp01(sp * 1.4),
+      transform: `scale(${0.82 + 0.18 * sp}) translateY(${(1 - sp) * 20}px)`,
+      glow,
+    };
+  }
+  const sp = spring({ frame: Math.max(0, localF), fps, config: { damping: 14, mass: 0.75, stiffness: 150 } });
+  return {
+    opacity: clamp01(sp * 1.35),
+    transform: `translateX(${(1 - sp) * 68}px) scale(${0.95 + 0.05 * sp})`,
+    glow: 0,
+  };
+}
+
+/**
+ * Universal Word-Synchronized Motion Cue Layer:
+ * Renders animated Calendar (entering on "cierre" synced with soft click SFX),
+ * ordered Role/Department Cards (e.g. "Ventas" then "Administración" in exact spoken order),
+ * Lot-Map semantic badge, or crisp status pills — always face-safe & brand-tinted!
+ */
+const TimedSceneCueLayer: React.FC<{
+  brand: ReelBrandKitProps;
+  cues: TimedMotionCue[];
+  sceneDirectives?: ReelSceneDirectiveProps[];
+  timings: ReelCompositionProps['timings'];
+  frame: number;
+  fps: number;
+  outroStartFrame: number;
+  creativeFinish?: CreativeFinish;
+}> = ({ brand, cues, sceneDirectives, timings, frame, fps, outroStartFrame, creativeFinish = 'dinamico_comercial' }) => {
+  if (frame >= outroStartFrame - 2) return null;
+  const primary = brand.primary_color || '#0176D3';
+  const secondary = brand.secondary_color || '#071640';
+  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const isSobrio = creativeFinish === 'sobrio';
+
+  const mergedCues: TimedMotionCue[] = [];
+  const seenIds = new Set<string>();
+  for (const d of sceneDirectives || []) {
+    for (const c of d.motion_cues || []) {
+      const k = c.id || `${c.scene_index}_${c.trigger_word}_${c.kind}`;
+      if (!seenIds.has(k)) {
+        seenIds.add(k);
+        mergedCues.push({ ...c, entrance: c.entrance || d.visual_entrance });
+      }
+    }
+  }
+  for (const c of cues || []) {
+    const k = c.id || `${c.scene_index}_${c.trigger_word}_${c.kind}`;
+    if (!seenIds.has(k)) {
+      seenIds.add(k);
+      mergedCues.push(c);
+    }
+  }
+  if (mergedCues.length === 0) return null;
+
+  const activeItems = mergedCues
+    .map((cue) => {
+      const { startFrame, endFrame } = resolveCueTriggerFrame(cue, timings, fps, outroStartFrame);
+      if (frame < startFrame || frame > endFrame + 6) return null;
+      return { cue, startFrame, endFrame, localF: frame - startFrame };
+    })
+    .filter((x): x is { cue: TimedMotionCue; startFrame: number; endFrame: number; localF: number } => Boolean(x));
+
+  if (activeItems.length === 0) return null;
+
+  const calendarItems = activeItems.filter((a) => a.cue.kind === 'calendar');
+  const roleItems = activeItems
+    .filter((a) => a.cue.kind === 'role_card')
+    .sort((a, b) => (a.cue.order || 0) - (b.cue.order || 0) || a.startFrame - b.startFrame);
+  const otherItems = activeItems.filter((a) => a.cue.kind !== 'calendar' && a.cue.kind !== 'role_card');
+
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 29, pointerEvents: 'none', fontFamily: FONT }}>
+      {/* 1. Word-synced Calendar Card (top-right safe corner — enters right when voice mentions "cierre"!) */}
+      {calendarItems.map(({ cue, localF, startFrame, endFrame }) => {
+        const anim = computeEntranceTransform(cue.entrance, localF, fps);
+        const out = interpolate(frame, [Math.max(startFrame + 12, endFrame - 7), endFrame + 4], [1, 0], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        });
+        const checkPop = spring({ frame: Math.max(0, localF - 6), fps, config: { damping: 12, stiffness: 170 } });
+        return (
+          <div
+            key={cue.id}
+            style={{
+              position: 'absolute',
+              top: 196,
+              right: 48,
+              width: 392,
+              opacity: clamp01(anim.opacity * out),
+              transform: anim.transform,
+              borderRadius: 28,
+              background: isSobrio ? 'rgba(250,249,246,0.97)' : 'rgba(255,255,255,0.97)',
+              border: `2.5px solid ${anim.glow > 0.2 ? primary : `${primary}38`}`,
+              boxShadow:
+                anim.glow > 0.2
+                  ? `0 22px 54px rgba(7,22,64,0.28), 0 0 28px ${primary}66`
+                  : '0 22px 50px rgba(7,22,64,0.24)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                background: isSobrio ? '#111827' : grad,
+                padding: '14px 22px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                color: '#FFFFFF',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="3" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: 1.1, textTransform: 'uppercase' }}>
+                  {truncateWords(cue.badge || 'CIERRE', 18)}
+                </span>
+              </div>
+              <span
+                style={{
+                  background: 'rgba(255,255,255,0.22)',
+                  borderRadius: 999,
+                  padding: '4px 12px',
+                  fontSize: 14,
+                  fontWeight: 800,
+                }}
+              >
+                AL DÍA
+              </span>
+            </div>
+            <div style={{ padding: '16px 20px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+                {['26', '27', '28', '29', '30'].map((day, dIdx) => {
+                  const isTarget = dIdx === 4;
+                  return (
+                    <div
+                      key={day}
+                      style={{
+                        height: 44,
+                        borderRadius: 12,
+                        background: isTarget ? (isSobrio ? primary : grad) : '#F1F5F9',
+                        color: isTarget ? '#FFFFFF' : '#475569',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 19,
+                        fontWeight: 800,
+                        transform: isTarget ? `scale(${0.86 + 0.14 * checkPop})` : 'scale(1)',
+                        boxShadow: isTarget ? `0 8px 18px ${primary}55` : 'none',
+                      }}
+                    >
+                      {isTarget ? '✓ 30' : day}
+                    </div>
+                  );
+                })}
+              </div>
+              <div>
+                <div style={{ fontSize: 23, fontWeight: 800, color: '#0F172A', lineHeight: 1.15 }}>
+                  {truncateWords(cue.title, 28)}
+                </div>
+                {cue.subtitle && (
+                  <div style={{ fontSize: 16, fontWeight: 600, color: '#475569', marginTop: 3 }}>
+                    {truncateWords(cue.subtitle, 40)}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {/* 2. Word-synced Sequential Area/Role Cards (e.g., Ventas FIRST, then Administración SECOND!) */}
+      {roleItems.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: calendarItems.length > 0 ? 452 : 204,
+            right: 48,
+            width: 410,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          {roleItems.map(({ cue, localF, startFrame, endFrame }, rIdx) => {
+            const anim = computeEntranceTransform(cue.entrance, localF, fps);
+            const out = interpolate(frame, [Math.max(startFrame + 12, endFrame - 7), endFrame + 4], [1, 0], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+            });
+            return (
+              <div
+                key={cue.id}
+                style={{
+                  opacity: clamp01(anim.opacity * out),
+                  transform: anim.transform,
+                  borderRadius: 24,
+                  background: isSobrio ? 'rgba(250,249,246,0.97)' : 'rgba(255,255,255,0.97)',
+                  border: `2px solid ${primary}38`,
+                  borderLeft: `9px solid ${rIdx === 0 ? primary : secondary}`,
+                  padding: '16px 22px',
+                  boxShadow:
+                    anim.glow > 0.2
+                      ? `0 18px 42px rgba(7,22,64,0.24), 0 0 24px ${primary}55`
+                      : '0 18px 40px rgba(7,22,64,0.22)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 14,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 800,
+                      color: primary,
+                      letterSpacing: 0.9,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {truncateWords(cue.badge || `0${rIdx + 1}`, 22)}
+                  </div>
+                  <div style={{ fontSize: 27, fontWeight: 800, color: '#0F172A', lineHeight: 1.12, marginTop: 2 }}>
+                    {truncateWords(cue.title, 24)}
+                  </div>
+                  {cue.subtitle && (
+                    <div style={{ fontSize: 16, fontWeight: 600, color: '#475569', marginTop: 3 }}>
+                      {truncateWords(cue.subtitle, 38)}
+                    </div>
+                  )}
+                </div>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 14,
+                    background: rIdx === 0 ? grad : secondary,
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 22,
+                    fontWeight: 800,
+                    flexShrink: 0,
+                  }}
+                >
+                  ✓
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 3. Lot-Map Semantic Pill or Floating Notification Status Pill */}
+      {otherItems.map(({ cue, localF, startFrame, endFrame }) => {
+        const anim = computeEntranceTransform(cue.entrance, localF, fps);
+        const out = interpolate(frame, [Math.max(startFrame + 12, endFrame - 7), endFrame + 4], [1, 0], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        });
+        return (
+          <div
+            key={cue.id}
+            style={{
+              position: 'absolute',
+              top: 204,
+              right: 48,
+              maxWidth: 420,
+              opacity: clamp01(anim.opacity * out),
+              transform: anim.transform,
+              borderRadius: 24,
+              background: isSobrio ? 'rgba(250,249,246,0.97)' : 'rgba(255,255,255,0.97)',
+              border: `2px solid ${primary}33`,
+              padding: '16px 22px',
+              boxShadow: '0 18px 44px rgba(7,22,64,0.22)',
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 0.9 }}>
+              {truncateWords(cue.badge || 'EN VIVO', 22)}
+            </div>
+            <div style={{ fontSize: 24, fontWeight: 800, color: '#0F172A', marginTop: 2 }}>
+              {truncateWords(cue.title, 28)}
+            </div>
+            {cue.kind === 'lot_map' ? (
+              <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                {(['disponible', 'reservado', 'vendido'] as const).map((st) => (
+                  <span
+                    key={st}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      background: LOT_STATUS_PALETTE[st].bg,
+                      border: `1.5px solid ${LOT_STATUS_PALETTE[st].border}`,
+                      color: LOT_STATUS_PALETTE[st].text,
+                      borderRadius: 999,
+                      padding: '4px 12px',
+                      fontSize: 14,
+                      fontWeight: 800,
+                    }}
+                  >
+                    <span style={{ width: 9, height: 9, borderRadius: 999, background: LOT_STATUS_PALETTE[st].dot }} />
+                    {LOT_STATUS_PALETTE[st].label}
+                  </span>
+                ))}
+              </div>
+            ) : cue.subtitle ? (
+              <div style={{ fontSize: 16, fontWeight: 600, color: '#475569', marginTop: 3 }}>
+                {truncateWords(cue.subtitle, 42)}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * SIPLE / Lotificación Semantic Lot-Map Grid Strip (STRICTLY preserves lot status color meaning:
+ * Disponible = Green #16A34A, Reservado = Amber #D97706, Vendido = Red #DC2626).
+ */
+const LotMapSemanticStrip: React.FC<{ items?: LotMapItemProps[]; compact?: boolean }> = ({ items, compact = false }) => {
+  const lots: LotMapItemProps[] =
+    Array.isArray(items) && items.length > 0
+      ? items.slice(0, 6)
+      : [
+          { code: 'L-101', status: 'disponible' },
+          { code: 'L-102', status: 'reservado' },
+          { code: 'L-103', status: 'vendido' },
+          { code: 'L-104', status: 'disponible' },
+          { code: 'L-105', status: 'disponible' },
+          { code: 'L-106', status: 'reservado' },
+        ];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 8 : 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: compact ? 12 : 15, fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+          Mapa de lotes en vivo
+        </span>
+        <div style={{ display: 'flex', gap: compact ? 6 : 10 }}>
+          {(['disponible', 'reservado', 'vendido'] as const).map((st) => (
+            <span
+              key={st}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: compact ? 11 : 13,
+                fontWeight: 800,
+                color: LOT_STATUS_PALETTE[st].text,
+              }}
+            >
+              <span style={{ width: compact ? 8 : 10, height: compact ? 8 : 10, borderRadius: 999, background: LOT_STATUS_PALETTE[st].dot }} />
+              {LOT_STATUS_PALETTE[st].label}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: compact ? 'repeat(3, 1fr)' : 'repeat(6, 1fr)', gap: compact ? 6 : 10 }}>
+        {lots.map((lt) => {
+          const st = LOT_STATUS_PALETTE[lt.status] || LOT_STATUS_PALETTE.disponible;
+          return (
+            <div
+              key={lt.code}
+              style={{
+                borderRadius: compact ? 10 : 14,
+                background: st.bg,
+                border: `2px solid ${st.border}`,
+                padding: compact ? '6px 6px' : '10px 8px',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: compact ? 12 : 16, fontWeight: 800, color: '#0F172A', lineHeight: 1.1 }}>{lt.code}</div>
+              <div style={{ fontSize: compact ? 9.5 : 11.5, fontWeight: 800, color: st.text, marginTop: 2 }}>{st.label}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 function computeKeywordPunch(
   frame: number,
   fps: number,
@@ -174,101 +639,109 @@ const LuminousBrandEndCard: React.FC<{
   totalOutroFrames: number;
   fps: number;
   logoScale?: number;
-}> = ({ brand, kicker, headline, subheadline, bullets, cta, localFrame, totalOutroFrames, fps, logoScale = 1 }) => {
+  creativeFinish?: CreativeFinish;
+}> = ({ brand, headline, subheadline, cta, localFrame, totalOutroFrames, fps, logoScale = 1, creativeFinish = 'dinamico_comercial' }) => {
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
   const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  const isSobrio = creativeFinish === 'sobrio';
+  const isLimpio = creativeFinish === 'limpio';
 
-  // Smooth circular iris wipe reveal (exact src_ic_Reel.tsx clipPath bloom!)
-  const rawBg = interpolate(localFrame, [0, 15], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  // Smooth circular iris wipe reveal (or calm dissolve in Sobrio!)
+  const rawBg = interpolate(localFrame, [0, 14], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const bg = 1 - Math.pow(1 - rawBg, 3);
   const drift = localFrame / Math.max(1, totalOutroFrames);
 
-  // Radiant light-bloom flash peaking cleanly right as the luminous audio chime rings
-  const flashOp =
-    localFrame < 5
-      ? interpolate(localFrame, [0, 4], [0, 0.72], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-      : interpolate(localFrame, [4, 20], [0.72, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const flashOp = isSobrio
+    ? 0
+    : localFrame < 5
+      ? interpolate(localFrame, [0, 4], [0, isLimpio ? 0.42 : 0.65], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : interpolate(localFrame, [4, 18], [isLimpio ? 0.42 : 0.65, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 
-  const logoSp = spring({ frame: Math.max(0, localFrame - 4), fps, config: { damping: 14, mass: 0.8, stiffness: 140 } });
-  const headOp = interpolate(localFrame, [10, 22], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const subOp = interpolate(localFrame, [16, 28], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const calloutSp = spring({ frame: Math.max(0, localFrame - 20), fps, config: { damping: 12, mass: 0.75, stiffness: 150 } });
-  const ctaSp = spring({ frame: Math.max(0, localFrame - 28), fps, config: { damping: 13, mass: 0.7, stiffness: 145 } });
-  const ctaPulse = 1 + Math.sin(Math.max(0, localFrame - 34) / 9) * 0.018;
+  const logoSp = spring({ frame: Math.max(0, localFrame - 4), fps, config: { damping: isSobrio ? 20 : 14, mass: 0.8, stiffness: isSobrio ? 105 : 140 } });
+  const headOp = interpolate(localFrame, [9, 20], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const subOp = interpolate(localFrame, [14, 24], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  // Exact frame 24 (+0.80s) synchronized 1:1 with build_audio.py CTA_BUTTON_ENTER_OFFSET_S!
+  const ctaSp = spring({ frame: Math.max(0, localFrame - CTA_ENTER_LOCAL_FRAME), fps, config: { damping: isSobrio ? 18 : 13, mass: 0.7, stiffness: isSobrio ? 115 : 150 } });
+  const ctaPulse = isSobrio ? 1 : 1 + Math.sin(Math.max(0, localFrame - (CTA_ENTER_LOCAL_FRAME + 8)) / 9) * 0.016;
 
-  // Continuous diagonal specular shine sweep across CTA button (exact src_ic_Reel.tsx shine!)
-  const ctaShine = interpolate(Math.max(0, localFrame - 32) % 66, [0, 38], [-125, 225], {
+  // Continuous diagonal specular shine sweep across CTA button
+  const ctaShine = interpolate(Math.max(0, localFrame - (CTA_ENTER_LOCAL_FRAME + 6)) % 66, [0, 38], [-125, 225], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  // Specular glint sweeping across the brand logo right after arrival
   const logoGlint = interpolate(localFrame, [12, 36], [-160, 680], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
   const heroScale = Math.max(0.85, Math.min(1.65, Number(logoScale) || 1));
-  const darkInk = '#071640';
 
-  // Floating subtle luminous diamond sparkle motes around outer frame (NEVER touching text)
-  const sparkles = [
-    { x: 132, y: 290, size: 22, phase: 0 },
-    { x: 928, y: 360, size: 26, phase: 1.4 },
-    { x: 112, y: 1440, size: 20, phase: 2.8 },
-    { x: 942, y: 1380, size: 24, phase: 4.1 },
-    { x: 860, y: 220, size: 16, phase: 5.0 },
-    { x: 185, y: 1580, size: 18, phase: 0.9 },
-  ];
+  const sparkles = isSobrio
+    ? []
+    : [
+        { x: 132, y: 290, size: 20, phase: 0 },
+        { x: 928, y: 360, size: 24, phase: 1.4 },
+        { x: 112, y: 1440, size: 18, phase: 2.8 },
+        { x: 942, y: 1380, size: 22, phase: 4.1 },
+      ];
 
   return (
     <AbsoluteFill
       style={{
         opacity: clamp01(rawBg * 1.4),
-        clipPath: `circle(${bg * 150}% at 50% 60%)`,
-        backgroundColor: '#F7F8FC',
+        ...(isSobrio ? {} : { clipPath: `circle(${bg * 150}% at 50% 60%)` }),
+        backgroundColor: isSobrio ? '#FAF9F6' : '#F7F8FC',
         fontFamily: FONT,
         overflow: 'hidden',
         zIndex: 38,
       }}
     >
-      {/* Drifting soft brand bokeh light halos (exact Claude luminous atmosphere!) */}
-      <div
-        style={{
-          position: 'absolute',
-          width: 940,
-          height: 940,
-          borderRadius: 470,
-          left: -360 + drift * 75,
-          top: -260,
-          background: `radial-gradient(circle, ${orbLeft}55 0%, ${orbLeft}18 46%, transparent 72%)`,
-          filter: 'blur(42px)',
-          pointerEvents: 'none',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          width: 960,
-          height: 960,
-          borderRadius: 480,
-          right: -390 - drift * 75,
-          bottom: -240,
-          background: `radial-gradient(circle, ${orbRight}50 0%, ${orbRight}16 46%, transparent 72%)`,
-          filter: 'blur(48px)',
-          pointerEvents: 'none',
-        }}
-      />
-      {/* Top-right & subtle bottom-left signature brand corner ribbons */}
-      <BrandRibbonSvg primary={primary} secondary={secondary} drift={drift * 2} variant="finale" />
-      <svg
-        viewBox="0 0 1080 340"
-        style={{ position: 'absolute', bottom: 0, left: 0, width: 1080, height: 340, pointerEvents: 'none', opacity: 0.22 }}
-      >
-        <path d="M 0 130 C 170 215, 340 280, 560 340 L 0 340 Z" fill={orbLeft} />
-        <path d="M 0 215 C 145 268, 280 310, 440 340 L 0 340 Z" fill={orbRight} />
-      </svg>
+      {/* Drifting soft brand bokeh light halos (muted in Sobrio for Swiss editorial restraint!) */}
+      {!isSobrio && (
+        <>
+          <div
+            style={{
+              position: 'absolute',
+              width: 940,
+              height: 940,
+              borderRadius: 470,
+              left: -360 + drift * 75,
+              top: -260,
+              background: `radial-gradient(circle, ${orbLeft}${isLimpio ? '33' : '50'} 0%, ${orbLeft}14 46%, transparent 72%)`,
+              filter: 'blur(42px)',
+              pointerEvents: 'none',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              width: 960,
+              height: 960,
+              borderRadius: 480,
+              right: -390 - drift * 75,
+              bottom: -240,
+              background: `radial-gradient(circle, ${orbRight}${isLimpio ? '30' : '48'} 0%, ${orbRight}12 46%, transparent 72%)`,
+              filter: 'blur(48px)',
+              pointerEvents: 'none',
+            }}
+          />
+          <BrandRibbonSvg primary={primary} secondary={secondary} drift={drift * 2} variant="finale" />
+        </>
+      )}
+      {isSobrio && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 10,
+            background: primary,
+          }}
+        />
+      )}
 
       {/* Subtle twinkling luminous sparkle stars */}
       {sparkles.map((spItem, si) => {
@@ -1083,6 +1556,11 @@ const ProductWorkflowDemoStage: React.FC<{
         </div>
 
         {/* Body: Real Uploaded Product Screenshot OR Animated 3-Step Brief-Driven Operational Workflow */}
+        {workflowDemo?.lot_map_semantic && !realScreenUrl && (
+          <div style={{ padding: '4px 26px 8px' }}>
+            <LotMapSemanticStrip items={workflowDemo.lot_map_items} />
+          </div>
+        )}
         {realScreenUrl ? (
           <div style={{ padding: '6px 26px 24px', flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div
@@ -1457,6 +1935,10 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   photoDataUrls,
   videoClipUrls,
   sceneMedia,
+  workflowDemo,
+  creativeFinish = 'sobrio',
+  sceneDirectives,
+  motionCues,
   logoPosition,
   logoScale,
   timings,
@@ -1590,10 +2072,10 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
             </Sequence>
           );
         })}
-        {/* Ultra-clean broadcast top & bottom edge vignette ONLY — faces & center stay 100% BRIGHT HD! */}
+        {/* Clear daylight footage — minimal whisper edge gradient ONLY behind bottom typography! */}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, rgba(10,14,24,0.30) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 64%, rgba(10,14,24,0.62) 100%)`,
+            background: `linear-gradient(180deg, rgba(10,14,24,0.16) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 68%, rgba(10,14,24,0.38) 100%)`,
           }}
         />
       </AbsoluteFill>
@@ -1679,6 +2161,18 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
+      {/* 4b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
+      <TimedSceneCueLayer
+        brand={brand}
+        cues={motionCues || []}
+        sceneDirectives={sceneDirectives}
+        timings={timings}
+        frame={frame}
+        fps={fps}
+        outroStartFrame={outroStartFrame}
+        creativeFinish={creativeFinish}
+      />
+
       {/* 5. Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
       {frame >= outroStartFrame - 4 && (
         <LuminousBrandEndCard
@@ -1691,6 +2185,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
           totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
           fps={fps}
           logoScale={logoScale}
+          creativeFinish={creativeFinish}
         />
       )}
     </AbsoluteFill>
@@ -1915,6 +2410,9 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   videoClipUrls,
   sceneMedia,
   workflowDemo,
+  creativeFinish = 'limpio',
+  sceneDirectives,
+  motionCues,
   logoPosition,
   logoScale,
   timings,
@@ -2015,13 +2513,13 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
               </Sequence>
             );
           })}
-          {/* Subtle top/bottom edge veil — faces stay 100% sunlit & unobstructed */}
+          {/* Ultra-light clarity veil — preserves bright crisp footage with zero darkening across faces */}
           <AbsoluteFill
             style={{
               background:
                 splitProgress > 0.25
-                  ? 'linear-gradient(180deg, rgba(7,22,64,0.22) 0%, rgba(7,22,64,0) 20%, rgba(7,22,64,0) 80%, rgba(7,22,64,0.30) 100%)'
-                  : 'linear-gradient(180deg, rgba(7,22,64,0.26) 0%, rgba(7,22,64,0) 16%, rgba(7,22,64,0) 56%, rgba(7,22,64,0.40) 100%)',
+                  ? 'linear-gradient(180deg, rgba(7,22,64,0.12) 0%, rgba(7,22,64,0) 20%, rgba(7,22,64,0) 82%, rgba(7,22,64,0.18) 100%)'
+                  : 'linear-gradient(180deg, rgba(7,22,64,0.14) 0%, rgba(7,22,64,0) 18%, rgba(7,22,64,0) 64%, rgba(7,22,64,0.26) 100%)',
             }}
           />
         </AbsoluteFill>
@@ -2113,6 +2611,18 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
         </div>
       )}
 
+      {/* 4b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
+      <TimedSceneCueLayer
+        brand={brand}
+        cues={motionCues || []}
+        sceneDirectives={sceneDirectives}
+        timings={timings}
+        frame={frame}
+        fps={fps}
+        outroStartFrame={outroStartFrame}
+        creativeFinish={creativeFinish}
+      />
+
       {/* 5. Floating Crisp White Karaoke Pill Captions (never overlaps Demo Stage!) */}
       {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
         <KaraokeCaption
@@ -2139,6 +2649,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
           totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
           fps={fps}
           logoScale={logoScale}
+          creativeFinish={creativeFinish}
         />
       )}
     </AbsoluteFill>
@@ -2171,6 +2682,9 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   videoClipUrls,
   sceneMedia,
   workflowDemo,
+  creativeFinish = 'dinamico_comercial',
+  sceneDirectives,
+  motionCues,
   logoPosition,
   logoScale,
   timings,
@@ -2306,13 +2820,13 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
               </Sequence>
             );
           })}
-          {/* Broadcast Bright Clear-Center Veil: ZERO muddy opacity over faces — crisp sunlit look! */}
+          {/* Broadcast Bright Clear-Center Veil: ultra-light edges so video stays vivid & bright! */}
           <AbsoluteFill
             style={{
               background:
                 splitProgress > 0.25
-                  ? `linear-gradient(180deg, rgba(12,16,28,0.22) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 82%, rgba(12,16,28,0.34) 100%)`
-                  : `linear-gradient(180deg, rgba(12,16,28,0.28) 0%, rgba(0,0,0,0) 15%, rgba(0,0,0,0) 68%, rgba(12,16,28,0.58) 100%)`,
+                  ? `linear-gradient(180deg, rgba(12,16,28,0.12) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 84%, rgba(12,16,28,0.20) 100%)`
+                  : `linear-gradient(180deg, rgba(12,16,28,0.16) 0%, rgba(0,0,0,0) 16%, rgba(0,0,0,0) 70%, rgba(12,16,28,0.34) 100%)`,
             }}
           />
         </AbsoluteFill>
@@ -2423,6 +2937,18 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         />
       )}
 
+      {/* 5b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
+      <TimedSceneCueLayer
+        brand={brand}
+        cues={motionCues || []}
+        sceneDirectives={sceneDirectives}
+        timings={timings}
+        frame={frame}
+        fps={fps}
+        outroStartFrame={outroStartFrame}
+        creativeFinish={creativeFinish}
+      />
+
       {/* 6. Claude Floating Crisp White Karaoke Subtitles (sits cleanly below lower deck during split scenes — ZERO overlap!) */}
       {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
         <KaraokeCaption
@@ -2449,6 +2975,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
           totalOutroFrames={Math.max(30, durationInFrames - outroStartFrame)}
           fps={fps}
           logoScale={logoScale}
+          creativeFinish={creativeFinish}
         />
       )}
     </AbsoluteFill>
@@ -2480,7 +3007,7 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
           height: '100%',
           objectFit: 'cover',
           objectPosition: '50% 18%',
-          filter: 'brightness(1.07) contrast(1.04) saturate(1.09)',
+          filter: 'brightness(1.09) contrast(1.05) saturate(1.10)',
           transform: `translateX(${tx}px) scale(${scale})`,
         }}
       />
@@ -2639,6 +3166,9 @@ const CoverPhoneMockup: React.FC<{
             )}
           </div>
 
+          {workflowDemo?.lot_map_semantic && !realScreenUrl && (
+            <LotMapSemanticStrip items={workflowDemo.lot_map_items} compact />
+          )}
           {realScreenUrl ? (
             <div
               style={{
