@@ -2323,3 +2323,38 @@ test('42. v5.3 Single-Copy Real Screen Stage, Animated Brand Border, Multi-word 
   assert.equal(uiSrc.includes('Zoom y desplazamiento'), true, 'Manual focus editor must expose zoom & pan control');
   assert.equal(uiSrc.includes('scene-focus-controls-'), true, 'Per-scene editor must render focus controls inside existing scene cards');
 });
+
+test('43. v5.3.1 Vision Grid Overlay, Meta-CTA Guard, Complete Opening Question & Clean Z-Index Layering', async () => {
+  const helpers = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+
+  // 1) Meta-instruction "Cierre con el texto del campo CTA." MUST NEVER leak into the closing button
+  const ctaMeta = helpers.extractExplicitCtaFromBrief({
+    topic: '¿Cuánto cobró y cuánto sigue pendiente al cierre del mes?',
+    extraNotes: 'Cierre con el texto del campo CTA. Evite cubrir la captura real.',
+    brandDefaultCta: 'Escríbenos LOTES',
+    brandName: 'SIPLE',
+  });
+  assert.equal(ctaMeta.cta, 'Escríbenos LOTES', 'Meta-CTA phrase must fall back to brand CTA, never leak literally');
+
+  // 2) Full 57-char opening question must remain intact (never chop "del mes?")
+  const hook = helpers.extractOpeningHookFromBrief({
+    topic: '¿Cuánto cobró y cuánto sigue pendiente al cierre del mes?',
+    brandName: 'SIPLE',
+  });
+  assert.equal(hook.openingMessage, '¿Cuánto cobró y cuánto sigue pendiente al cierre del mes?');
+  const [l1, l2] = helpers.splitBalancedHookLines(hook.openingMessage, 30);
+  assert.equal(`${l1} ${l2}`.trim(), '¿Cuánto cobró y cuánto sigue pendiente al cierre del mes?');
+
+  // 3) Worker exposes exact-percentage /grid-overlay & clean zIndex ordering
+  const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(serverSrc.includes("app.post('/grid-overlay'"), true, 'Worker must expose /grid-overlay for pixel-accurate Vision localization');
+  assert.equal(serverSrc.includes('vision_grid_overlay: true'), true, 'Worker /health must report vision_grid_overlay');
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes('/grid-overlay'), true, 'Edge function must request coordinate grid before Vision detection');
+  assert.equal(engineSrc.includes("model: 'gpt-4o'"), true, 'Vision UI locator must use gpt-4o for coordinate accuracy');
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('zIndex: 33'), true, 'RealScreenSpotlightStage must sit cleanly above parent ribbon/logo (zIndex 30-32)');
+  assert.equal(reelSrc.includes('zIndex: 36'), true, 'KaraokeCaption must sit cleanly above RealScreenSpotlightStage (zIndex 33)');
+});

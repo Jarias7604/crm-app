@@ -200,10 +200,13 @@ async function searchPixabayPhotosLive(
 }
 
 /**
- * Lightweight Multimodal Vision UI Zone Locator (v5.3):
- * Uses existing OPENAI_API_KEY (gpt-4o-mini, ~$0.001-$0.002/call, ZERO new providers) to locate
- * exact percentage bounding boxes (0..100) of UI cards, buttons, KPIs, or rows visible inside
- * ANY user-uploaded product screenshot that match what the Reel narration mentions.
+ * Coordinate-Ruler Multimodal Vision UI Zone Locator (v5.3.1):
+ * 1. Requests a fast (~100ms) exact 5%/10% numbered coordinate ruler overlay from our existing
+ *    render worker (`POST /grid-overlay`) so Vision reads exact x1/y1/x2/y2 percentages directly
+ *    off the red (10%) and blue (5%) lines — eliminating bounding-box drift on ANY SaaS screenshot.
+ * 2. Calls existing OPENAI_API_KEY (`gpt-4o`, ~$0.005/call, ZERO new providers) with `detail: 'high'`
+ *    and brand-agnostic instructions to locate visible UI cards, buttons, KPIs, or rows matching
+ *    what the Reel narration actually mentions.
  */
 async function detectScreenFocusHighlightsWithVision(params: {
   imageUrl: string;
@@ -217,40 +220,90 @@ async function detectScreenFocusHighlightsWithVision(params: {
   if (!Array.isArray(params.scenes) || params.scenes.length === 0) return [];
 
   try {
-    // Parse exact natural dimensions from PNG IHDR / JPEG SOF header (fast, zero extra deps)
+    let visionImageUrl = url;
+    let hasCoordinateGrid = false;
     let dimHint = '';
-    try {
-      const imgResp = await fetch(url, { headers: { Range: 'bytes=0-32767' } });
-      if (imgResp.ok) {
-        const bytes = new Uint8Array(await imgResp.arrayBuffer());
-        if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-          const w = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
-          const h = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
-          if (w > 50 && h > 50) dimHint = ` Exact image resolution: ${w}x${h} px.`;
+
+    // 1) Try exact 5%/10% numbered coordinate-ruler overlay via existing render worker (~100ms warm)
+    const workerUrl = (Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '').trim().replace(/\/+$/, '');
+    const workerSecret = (Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '').trim();
+    if (workerUrl && workerSecret) {
+      try {
+        const gCtrl = new AbortController();
+        const gTimer = setTimeout(() => gCtrl.abort(), 8500);
+        const gResp = await fetch(`${workerUrl}/grid-overlay`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-creative-worker-secret': workerSecret,
+          },
+          body: JSON.stringify({ image_url: url }),
+          signal: gCtrl.signal,
+        });
+        clearTimeout(gTimer);
+        if (gResp.ok) {
+          const gJson = await gResp.json();
+          if (typeof gJson?.grid_data_url === 'string' && gJson.grid_data_url.startsWith('data:image/')) {
+            visionImageUrl = gJson.grid_data_url;
+            hasCoordinateGrid = true;
+            if (gJson.width && gJson.height) {
+              dimHint = ` Exact screenshot resolution: ${gJson.width}x${gJson.height} px.`;
+            }
+          }
         }
+      } catch (gErr: any) {
+        console.warn('[creative-agent-engine] Grid overlay skipped (using raw screenshot):', gErr?.message || gErr);
       }
-    } catch {
-      // Optional dimension hint
+    }
+
+    if (!dimHint) {
+      try {
+        const imgResp = await fetch(url, { headers: { Range: 'bytes=0-32767' } });
+        if (imgResp.ok) {
+          const bytes = new Uint8Array(await imgResp.arrayBuffer());
+          if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+            const w = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+            const h = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+            if (w > 50 && h > 50) dimHint = ` Exact screenshot resolution: ${w}x${h} px.`;
+          }
+        }
+      } catch {
+        // Optional dimension hint
+      }
     }
 
     const sceneLines = params.scenes
       .map((s, idx) => `Scene ${s.index || idx + 1}: "${String(s.narration || '').slice(0, 180)}"`)
       .join('\n');
 
+    const gridInstructions = hasCoordinateGrid
+      ? `CRITICAL COORDINATE RULER OVERLAY:\n` +
+        `- This image has a 0..100% coordinate ruler drawn on top of it.\n` +
+        `- RED grid lines mark EXACT 10% steps: 10, 20, 30, 40, 50, 60, 70, 80, 90 (labeled in yellow-on-black on all 4 edges).\n` +
+        `- Thin BLUE grid lines mark EXACT 5% midpoints: 5, 15, 25, 35, 45, 55, 65, 75, 85, 95.\n` +
+        `- For EVERY target card, tile, button, or row, carefully read its OUTER border edges directly against the red and blue lines:\n` +
+        `  * x1 = left border % (0..100)\n` +
+        `  * y1 = top border % (0..100)\n` +
+        `  * x2 = right border % (0..100)\n` +
+        `  * y2 = bottom border % (0..100)\n` +
+        `- Verify each full card/button (including its icon, big number/title, label, and corner badge) sits completely INSIDE [x1..x2] x [y1..y2] without clipping the left or right text!\n\n`
+      : `Return tight percentage coordinates [x1, y1, x2, y2] (0..100) relative to the FULL screenshot width and height enclosing each card/button's full outer border cleanly.\n\n`;
+
     const promptText =
-      `You are an expert UI motion director locating visible elements inside a real software screenshot for "${params.brandName || 'SaaS'}".${dimHint}\n` +
-      `Given the Reel narration scenes below, identify ONLY the specific visible UI cards, KPI tiles, action buttons, or table rows that are actually visible in this screenshot AND directly mentioned by the narration (in the exact order mentioned).\n` +
+      `You are an expert UI motion director locating visible interface elements inside a real software screenshot for "${params.brandName || 'SaaS'}".${dimHint}\n` +
+      `Given the Reel narration scenes below, identify ONLY the specific visible UI cards, KPI tiles, action buttons, or table rows that are actually visible in this screenshot AND directly mentioned by the narration (in the exact order spoken).\n` +
       `Creative direction (optional): ${String(params.creativeDirection || '').slice(0, 350)}\n` +
       `Narration scenes:\n${sceneLines}\n\n` +
+      gridInstructions +
       `Rules:\n` +
-      `1. Return tight percentage bounding boxes (0..100) relative to the FULL screenshot width and height, enclosing each card/button's outer border cleanly (no clipping text or icon inside).\n` +
-      `2. Set "trigger_word" to the exact spoken word or 2-word phrase from that scene's narration (e.g. "cobrado", "por cobrar", "vencido", "existencia", "facturar", "turno confirmado").\n` +
-      `3. Assign sequential "order" (1, 2, 3...) matching spoken order. Max 4 highlights total.\n` +
+      `1. Set "trigger_word" to the exact spoken word or 2-word phrase from that scene's narration (e.g. "existencia", "emitir dte", "turno confirmado", "cobrado", "por cobrar").\n` +
+      `2. Assign sequential "order" (1, 2, 3...) matching spoken order. Max 4 highlights total.\n` +
+      `3. For each item return x1, y1, x2, y2 (0..100, with x2 > x1 and y2 > y1) matching the full card/element outer border.\n` +
       `4. If the screenshot is NOT a software UI or none of the narrated elements are visible, return {"highlights":[]}.\n` +
-      `Return ONLY valid JSON: {"highlights":[{"scene_index":3,"order":1,"label":"Cobrado","trigger_word":"cobrado","x":35.0,"y":15.7,"w":20.0,"h":16.4,"zoom_pan":true}]}`;
+      `Return ONLY valid JSON: {"highlights":[{"scene_index":3,"order":1,"label":"Element Name","trigger_word":"spoken phrase","x1":12.0,"y1":40.0,"x2":34.0,"y2":56.0,"zoom_pan":true}]}`;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9500);
+    const timer = setTimeout(() => controller.abort(), 16500);
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -258,16 +311,16 @@ async function detectScreenFocusHighlightsWithVision(params: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model: 'gpt-4o',
         temperature: 0,
-        max_tokens: 520,
+        max_tokens: 620,
         response_format: { type: 'json_object' },
         messages: [
           {
             role: 'user',
             content: [
               { type: 'text', text: promptText },
-              { type: 'image_url', image_url: { url, detail: 'high' } },
+              { type: 'image_url', image_url: { url: visionImageUrl, detail: 'high' } },
             ],
           },
         ],
@@ -283,10 +336,34 @@ async function detectScreenFocusHighlightsWithVision(params: {
     const rawList = Array.isArray(parsed?.highlights) ? parsed.highlights : [];
     const cleaned = rawList
       .slice(0, 5)
-      .map((item: any, idx: number) =>
-        sanitizeFocusHighlight({ ...item, source: 'vision' }, Number(item?.scene_index) || 3, Number(item?.order) || idx + 1),
-      )
+      .map((item: any, idx: number) => {
+        const hasCorners =
+          Number.isFinite(Number(item?.x1)) &&
+          Number.isFinite(Number(item?.y1)) &&
+          Number.isFinite(Number(item?.x2)) &&
+          Number.isFinite(Number(item?.y2)) &&
+          Number(item.x2) > Number(item.x1) &&
+          Number(item.y2) > Number(item.y1);
+        const normalized = hasCorners
+          ? {
+              ...item,
+              x: Number(item.x1),
+              y: Number(item.y1),
+              w: Number(item.x2) - Number(item.x1),
+              h: Number(item.y2) - Number(item.y1),
+            }
+          : item;
+        return sanitizeFocusHighlight(
+          { ...normalized, source: 'vision' },
+          Number(item?.scene_index) || 3,
+          Number(item?.order) || idx + 1,
+        );
+      })
       .filter((h: SceneFocusHighlight | null): h is SceneFocusHighlight => Boolean(h));
+    console.log(
+      `[creative-agent-engine] Vision focus highlights (${hasCoordinateGrid ? 'grid+gpt-4o' : 'raw+gpt-4o'}):`,
+      JSON.stringify(cleaned.map((h) => ({ label: h.label, trigger: h.trigger_word, zone: h.zone }))),
+    );
     return cleaned;
   } catch (err: any) {
     console.warn('[creative-agent-engine] Vision focus locator fallback:', err?.message || err);
@@ -2213,9 +2290,15 @@ Deno.serve(async (req) => {
       Number.isFinite(rawMusicMixVol) && rawMusicMixVol >= 0.05 && rawMusicMixVol <= 0.5
         ? Number(rawMusicMixVol.toFixed(2))
         : 0.16;
-    const requestedExplicitCta =
+    const rawExplicitCtaInput =
       typeof body.explicit_cta === 'string' && body.explicit_cta.trim().length > 0
-        ? truncateWholeWords(stripSensitivePii(body.explicit_cta.replace(/\s+/g, ' ').trim()).clean, 46)
+        ? body.explicit_cta
+        : typeof body.cta === 'string' && body.cta.trim().length > 0
+          ? body.cta
+          : '';
+    const requestedExplicitCta =
+      rawExplicitCtaInput.trim().length > 0
+        ? truncateWholeWords(stripSensitivePii(rawExplicitCtaInput.replace(/\s+/g, ' ').trim()).clean, 46)
         : null;
     const requestedReelStyle =
       typeof body.reel_style === 'string' &&

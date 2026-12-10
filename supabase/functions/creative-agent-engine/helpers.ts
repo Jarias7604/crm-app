@@ -1079,6 +1079,19 @@ export function extractExplicitCtaFromBrief(params: {
     };
   }
 
+  const isMetaCtaReference = (candidate: string): boolean => {
+    const cNorm = String(candidate || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cNorm) return true;
+    return /\b(texto\s+del\s+campo\s+cta|campo\s+cta|campo\s+de\s+cta|cta\s+(?:configurado|existente|del\s+kit|del\s+brand\s+kit|de\s+la\s+marca|seleccionado|guardado)|su\s+propio\s+cta|el\s+cta\s+de\s+(?:la\s+marca|su\s+empresa)|llamado\s+a\s+la\s+accion\s+configurado)\b/.test(
+      cNorm,
+    );
+  };
+
   // 1) Explicit quoted closing/CTA phrase inside extraNotes / objective / topic (e.g. «Escríbanos EQUIPO para una demo»)
   const quotedClosingPatterns = [
     /(?:cierre|cta|llamado\s+a\s+la\s+acci[oó]n|final(?:ice|izar)?|termina(?:r)?|debe\s+decir|que\s+diga)[^\n"«“”']{0,48}[«"“']([^»"”'\n]{6,52})[»"”']/i,
@@ -1088,7 +1101,7 @@ export function extractExplicitCtaFromBrief(params: {
     const m = combinedBrief.match(rx);
     if (m?.[1]) {
       const extracted = enforceExactBrandSpelling(m[1].replace(/\s+/g, ' ').trim(), params.brandName);
-      if (extracted.length >= 6) {
+      if (extracted.length >= 6 && !isMetaCtaReference(extracted)) {
         const kwMatch = extracted.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
         return {
           cta: truncateWholeWords(extracted, 44),
@@ -1106,7 +1119,7 @@ export function extractExplicitCtaFromBrief(params: {
   const labeledMatch = combinedBrief.match(labeledRx);
   if (labeledMatch?.[1]) {
     const rawCta = labeledMatch[1].replace(/^[«"“'\s]+|[»"”'\s]+$/g, '').trim();
-    if (rawCta.length >= 6 && !/^(para|de|el|la|un|una)\s+solicitar\b/i.test(rawCta)) {
+    if (rawCta.length >= 6 && !/^(para|de|el|la|un|una)\s+solicitar\b/i.test(rawCta) && !isMetaCtaReference(rawCta)) {
       const kwMatch = rawCta.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
       return {
         cta: truncateWholeWords(enforceExactBrandSpelling(rawCta, params.brandName), 44),
@@ -2344,7 +2357,7 @@ export function enforceBriefCoherenceOnReel(params: {
   const nextBrief: CreativeBriefPayload = {
     ...brief,
     headline: openingHook.isExplicitQuoteOrQuestion
-      ? truncateWholeWords(openingHook.openingMessage, 54)
+      ? truncateWholeWords(openingHook.openingMessage, 68)
       : cleanText(brief.headline || topic),
     subheadline: cleanText(brief.subheadline || ''),
     kicker: cleanText(brief.kicker || cleanBrand.toUpperCase()),
@@ -2458,7 +2471,7 @@ export function enforceBriefCoherenceOnReel(params: {
     });
 
     const balancedOpening = openingHook.isExplicitQuoteOrQuestion
-      ? splitBalancedHookLines(openingHook.openingMessage, 24)
+      ? splitBalancedHookLines(openingHook.openingMessage, 30)
       : [
           cleanText(nextBrief.reel_script.hook_overlay?.[0] || truncateWholeWords(nextBrief.headline, 24)),
           cleanText(nextBrief.reel_script.hook_overlay?.[1] || truncateWholeWords(cleanBrand.toUpperCase(), 24)),

@@ -995,7 +995,7 @@ const LuminousHookPill: React.FC<{
   const line2 = String(lines[1] || '').trim();
   const maxLen = Math.max(line1.length, line2.length, 10);
   const isNaturalQuestion = line1.includes('¿') || line2.includes('?');
-  const fontSize = Math.min(isNaturalQuestion ? 64 : 72, Math.max(46, Math.floor(860 / (maxLen * 0.62))));
+  const fontSize = Math.min(isNaturalQuestion ? 60 : 70, Math.max(40, Math.floor(880 / (maxLen * 0.58))));
 
   return (
     <div
@@ -1812,7 +1812,7 @@ const RealScreenSpotlightStage: React.FC<{
       style={{
         opacity: stageOp,
         background: 'linear-gradient(180deg, #FAF8F8 0%, #F1F5F9 100%)',
-        zIndex: 24,
+        zIndex: 33,
         fontFamily: FONT,
         overflow: 'hidden',
       }}
@@ -2610,7 +2610,7 @@ const KaraokeCaption: React.FC<{
         bottom,
         display: 'flex',
         justifyContent: 'center',
-        zIndex: 32,
+        zIndex: 36,
         pointerEvents: 'none',
       }}
     >

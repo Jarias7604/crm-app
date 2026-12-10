@@ -1916,7 +1916,7 @@ export async function renderReelJob(body: any): Promise<{
   const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhotoDataUrl);
 
   const hookArr = Array.isArray(brief?.reel_script?.hook_overlay) ? brief.reel_script.hook_overlay : [];
-  const headline = String(brief.headline || brandKit.name || 'Control total').slice(0, 58);
+  const headline = String(brief.headline || brandKit.name || 'Control total').slice(0, 72);
 
   const rawDemo = brief?.workflow_demo && typeof brief.workflow_demo === 'object' ? brief.workflow_demo : null;
   const workflowDemo: ReelWorkflowDemoProps | undefined = rawDemo
@@ -2177,7 +2177,7 @@ export async function renderCoverOnlyJob(body: any): Promise<{
 
   const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhoto);
   const hookArr = Array.isArray(brief?.reel_script?.hook_overlay) ? brief.reel_script.hook_overlay : [];
-  const headline = String(brief.headline || body.topic || brandKit.name || 'Control total').slice(0, 58);
+  const headline = String(brief.headline || body.topic || brandKit.name || 'Control total').slice(0, 72);
 
   const rawCoverDemo = brief?.workflow_demo && typeof brief.workflow_demo === 'object' ? brief.workflow_demo : null;
   const coverWorkflowDemo: ReelWorkflowDemoProps | undefined = rawCoverDemo
@@ -2304,11 +2304,12 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'arias-creative-render-worker',
-    version: '4.7.0',
+    version: '4.7.1',
     full_hd_1080x1920: true,
     creative_finishes_v52: true,
     sequential_focus_highlight: true,
     single_copy_real_screen_stage: true,
+    vision_grid_overlay: true,
     word_synced_motion_cues: true,
     commercial_sfx_library: true,
     lot_map_semantic_colors: true,
@@ -2372,6 +2373,98 @@ app.post('/preview-edge-voice', async (req, res) => {
     res.status(500).json({ ok: false, error: String(err?.message || err).slice(0, 200) });
   } finally {
     try { fs.unlinkSync(tmpOut); } catch {}
+  }
+});
+
+app.post('/grid-overlay', async (req, res) => {
+  const providedSecret = String(req.headers['x-creative-worker-secret'] || '');
+  if (!WORKER_SECRET || !timingSafeSecretEqual(providedSecret, WORKER_SECRET)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized worker secret' });
+    return;
+  }
+
+  const imageUrl = String(req.body?.image_url || '').trim();
+  if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) {
+    res.status(400).json({ ok: false, error: 'Missing valid image_url' });
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arias-grid-'));
+  const inPath = path.join(tmpDir, 'in.img');
+  const outPath = path.join(tmpDir, 'grid.jpg');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const imgResp = await fetch(imageUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!imgResp.ok) {
+      res.status(400).json({ ok: false, error: `Failed to fetch screenshot (${imgResp.status})` });
+      return;
+    }
+    const rawBuf = Buffer.from(await imgResp.arrayBuffer());
+    if (rawBuf.length < 100 || rawBuf.length > 16 * 1024 * 1024) {
+      res.status(400).json({ ok: false, error: 'Unsupported image size' });
+      return;
+    }
+    let width: number | null = null;
+    let height: number | null = null;
+    if (rawBuf.length >= 24 && rawBuf[0] === 0x89 && rawBuf[1] === 0x50 && rawBuf[2] === 0x4e && rawBuf[3] === 0x47) {
+      width = rawBuf.readUInt32BE(16);
+      height = rawBuf.readUInt32BE(20);
+    } else if (rawBuf.length >= 4 && rawBuf[0] === 0xff && rawBuf[1] === 0xd8) {
+      let off = 2;
+      while (off + 9 < rawBuf.length) {
+        if (rawBuf[off] !== 0xff) break;
+        const marker = rawBuf[off + 1];
+        const segLen = rawBuf.readUInt16BE(off + 2);
+        if (marker >= 0xc0 && marker <= 0xc3) {
+          height = rawBuf.readUInt16BE(off + 5);
+          width = rawBuf.readUInt16BE(off + 7);
+          break;
+        }
+        off += 2 + Math.max(2, segLen);
+      }
+    }
+    fs.writeFileSync(inPath, rawBuf);
+
+    const fontCandidates = [
+      '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+      '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+      'C\\:/Windows/Fonts/arialbd.ttf',
+    ];
+    const resolvedFont = fontCandidates.find((p) => !p.includes('\\:') ? fs.existsSync(p) : fs.existsSync(p.replace('\\:', ':')));
+    const fontArg = resolvedFont ? `fontfile='${resolvedFont}':` : '';
+
+    // Exact-percentage drawbox ruler (ZERO integer-modulo drift on any aspect ratio!)
+    const filters: string[] = ['scale=min(1280\\,iw):-2'];
+    for (let p = 5; p <= 95; p += 10) {
+      filters.push(`drawbox=x=round(iw*${p}/100):y=0:w=1:h=ih:color=blue@0.32:t=fill`);
+      filters.push(`drawbox=x=0:y=round(ih*${p}/100):w=iw:h=1:color=blue@0.32:t=fill`);
+    }
+    for (let p = 10; p <= 90; p += 10) {
+      filters.push(`drawbox=x=round(iw*${p}/100):y=0:w=2:h=ih:color=red@0.78:t=fill`);
+      filters.push(`drawbox=x=0:y=round(ih*${p}/100):w=iw:h=2:color=red@0.78:t=fill`);
+      filters.push(`drawtext=${fontArg}text='${p}':x=w*${p}/100-11:y=4:fontsize=16:fontcolor=yellow:box=1:boxcolor=black@0.82:boxborderw=3`);
+      filters.push(`drawtext=${fontArg}text='${p}':x=w*${p}/100-11:y=h-22:fontsize=16:fontcolor=yellow:box=1:boxcolor=black@0.82:boxborderw=3`);
+      filters.push(`drawtext=${fontArg}text='${p}':x=4:y=h*${p}/100-9:fontsize=16:fontcolor=yellow:box=1:boxcolor=black@0.82:boxborderw=3`);
+      filters.push(`drawtext=${fontArg}text='${p}':x=w-28:y=h*${p}/100-9:fontsize=16:fontcolor=yellow:box=1:boxcolor=black@0.82:boxborderw=3`);
+    }
+
+    await execFileAsync(FFMPEG_BIN, ['-y', '-v', 'error', '-i', inPath, '-vf', filters.join(','), '-frames:v', '1', '-q:v', '3', outPath], {
+      timeout: 15_000,
+    });
+
+    const outBytes = fs.readFileSync(outPath);
+    res.json({
+      ok: true,
+      width,
+      height,
+      grid_data_url: `data:image/jpeg;base64,${outBytes.toString('base64')}`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: String(err?.message || err).slice(0, 220) });
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }
 });
 
