@@ -46,7 +46,7 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_PROPS as unknown as Record<string, unknown>}
         calculateMetadata={({ props }) => {
           const p = props as unknown as ReelCompositionProps;
-          const secs = Math.max(8, Math.min(60, Number(p?.timings?.total_duration) || 24));
+          const secs = Math.max(8, Math.min(140, Number(p?.timings?.total_duration) || 24));
           return {
             durationInFrames: Math.max(240, Math.round(secs * 30)),
             fps: 30,

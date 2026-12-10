@@ -1640,8 +1640,8 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
 
   // 7. Glowing Brand-Gradient CTA Pill + Domain beside it (exact Claude HOJA_PORTADAS lockup!)
   const ctaY = height - 150;
-  const cleanCta = normalizeDisplayBrandCopy(p.cta || '30 DÍAS GRATIS').toUpperCase().slice(0, 26);
-  ctx.font = '800 30px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const cleanCta = normalizeDisplayBrandCopy(p.cta || p.brandKit?.default_cta || 'Solicite una demo').toUpperCase().slice(0, 42);
+  ctx.font = `800 ${cleanCta.length > 28 ? 24 : 30}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
   const btnW = Math.min(560, Math.max(320, ctx.measureText(cleanCta).width + 80));
   const btnH = 74;
   ctx.save();
@@ -1806,8 +1806,8 @@ export async function renderReelCover9x16(params: {
 
   // 8. Glowing Brand-Gradient CTA Pill + Domain right beside it (exact Claude Thumb!)
   const ctaY = Math.min(1600, Math.max(afterHeadY + subLines.length * 52 + 46, 1525));
-  const cleanCta = normalizeDisplayBrandCopy(cta || '30 DÍAS GRATIS').toUpperCase().slice(0, 26);
-  ctx.font = '800 35px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const cleanCta = normalizeDisplayBrandCopy(cta || brandKit?.default_cta || 'Solicite una demo').toUpperCase().slice(0, 42);
+  ctx.font = `800 ${cleanCta.length > 28 ? 28 : 35}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
   const btnW = Math.min(600, Math.max(360, ctx.measureText(cleanCta).width + 92));
   const btnH = 82;
 

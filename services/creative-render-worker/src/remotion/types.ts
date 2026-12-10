@@ -47,6 +47,7 @@ export interface ReelCompositionProps {
   keywords: string[];
   photoDataUrls: string[];
   videoClipUrls?: string[];
+  sceneMedia?: Array<{ kind: 'video' | 'photo'; src: string }>;
   reelStyle?:
     | 'editorial_clean_reel'
     | 'executive_focus_reel'

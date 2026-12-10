@@ -94,6 +94,45 @@ export interface CreativeBriefPayload {
   voice_id?: string;
   voice_speed?: number;
   music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+  creative_direction?: string;
+  resolved_cta_source?: 'brief_override' | 'brand_kit' | 'default';
+  avoid_terms?: string[];
+  scene_media_overrides?: SceneMediaOverride[];
+  scene_media_audit?: SceneMediaAuditEntry[];
+  video_metadata?: VideoMetadataProbe;
+  brand_name?: string | null;
+}
+
+export type MediaAssignmentSlot = 'opening' | 'cover' | 'development' | 'closing' | number;
+
+export interface SceneMediaOverride {
+  slot: MediaAssignmentSlot;
+  media_type: 'image' | 'video';
+  url: string;
+  label?: string;
+}
+
+export interface SceneMediaAuditEntry {
+  scene_index: number;
+  scene_role: 'opening' | 'development' | 'closing';
+  narration_excerpt: string;
+  search_query: string;
+  fallback_queries_tried: string[];
+  pixabay_hits_total: number;
+  pixabay_rejected_reasons: string[];
+  selected_source: 'user_assigned_media' | 'pixabay_live' | 'audited_catalog' | 'approved_brand_media';
+  selected_candidate: string;
+  final_mp4_clip: string;
+  fallback_reason?: string | null;
+}
+
+export interface VideoMetadataProbe {
+  width: number;
+  height: number;
+  duration_s: number;
+  aspect_ratio: string;
+  codec?: string;
+  audio_codec?: string;
 }
 
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -229,6 +268,17 @@ export interface SuperAdminCloudBudget {
   };
 }
 
+export interface CreativePlanningAccount {
+  id: string;
+  platform: string;
+  account_id: string;
+  account_name?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  is_default?: boolean | null;
+  is_active?: boolean | null;
+}
+
 export interface CreativeOverviewResponse {
   ok: boolean;
   company: { id: string; name: string; logo_url?: string | null; primary_color?: string | null };
@@ -270,6 +320,7 @@ export interface CreativeOverviewResponse {
     created_at: string;
   }>;
   team_members: CreativeTeamMember[];
+  social_accounts?: CreativePlanningAccount[];
   products: Array<{ id: string; name: string; description?: string | null }>;
   winning_angles?: CreativeWinningAngleChip[];
   custom_photos?: CreativeCustomPhotoItem[];
@@ -311,6 +362,18 @@ export interface CreativeLiveStockPhotoItem {
   large_url: string;
   tags: string;
   photographer: string;
+  width: number;
+  height: number;
+}
+
+export interface CreativeLiveStockVideoItem {
+  id: string;
+  provider: 'pixabay' | 'audited_catalog';
+  preview_url: string;
+  video_url: string;
+  tags: string;
+  photographer: string;
+  duration: number;
   width: number;
   height: number;
 }
@@ -376,6 +439,7 @@ export const creativeAgentService = {
     objective: string;
     extraNotes?: string;
     customPhotoUrl?: string | null;
+    sceneMediaOverrides?: SceneMediaOverride[];
     generateAiBackground?: boolean;
     visualStyle?: string;
     voiceEngine?: 'edge_tts' | 'elevenlabs';
@@ -409,6 +473,9 @@ export const creativeAgentService = {
       objective: params.objective,
       extra_notes: params.extraNotes || '',
       custom_photo_url: params.customPhotoUrl || null,
+      ...(Array.isArray(params.sceneMediaOverrides) && params.sceneMediaOverrides.length > 0
+        ? { scene_media_overrides: params.sceneMediaOverrides }
+        : {}),
       generate_ai_background: params.generateAiBackground === true,
       visual_style: params.visualStyle || 'bright_wave',
       voice_engine: params.voiceEngine || 'edge_tts',
@@ -566,6 +633,30 @@ export const creativeAgentService = {
     });
   },
 
+  async searchRealMedia(params: {
+    companyId: string;
+    query: string;
+    brandName?: string;
+    tagline?: string;
+    avoidTerms?: string[];
+    limit?: number;
+  }): Promise<{
+    query: string;
+    live_stock_configured: boolean;
+    photos: CreativeLiveStockPhotoItem[];
+    videos: CreativeLiveStockVideoItem[];
+  }> {
+    return invokeCreativeEngine({
+      action: 'search_real_media',
+      company_id: params.companyId,
+      query: params.query,
+      brand_name: params.brandName || '',
+      tagline: params.tagline || '',
+      avoid_terms: params.avoidTerms || [],
+      limit: params.limit || 12,
+    });
+  },
+
   async mirrorStockPhoto(companyId: string, remoteUrl: string, photoId: string): Promise<string> {
     const res = await invokeCreativeEngine<{ ok: boolean; url: string }>({
       action: 'mirror_stock_photo',
@@ -619,17 +710,37 @@ export const creativeAgentService = {
   async sendToPlanning(params: {
     companyId: string;
     jobId: string;
-    scheduledFor: string;
+    mode?: 'draft' | 'scheduled';
+    scheduledFor?: string | null;
     caption?: string;
     platforms?: string[];
-  }): Promise<{ planning_post: { id: string; scheduled_for: string; status: string } }> {
+    targetAccounts?: Array<{ platform: string; account_id: string; account_name?: string | null }>;
+    brandName?: string;
+  }): Promise<{
+    planning_post: {
+      id: string;
+      scheduled_at: string | null;
+      status: string;
+      content_url?: string | null;
+      thumbnail_url?: string | null;
+      platforms?: string[];
+      target_account_ids?: Array<{ platform: string; account_id: string; account_name?: string | null }>;
+      editorial_line?: string | null;
+    };
+    matched_brand?: string;
+    matched_by?: 'explicit' | 'brand_match' | 'none_for_brand';
+    matched_accounts_count?: number;
+  }> {
     return invokeCreativeEngine({
       action: 'send_to_planning',
       company_id: params.companyId,
       job_id: params.jobId,
-      scheduled_for: params.scheduledFor,
+      mode: params.mode || 'draft',
+      scheduled_for: params.mode === 'scheduled' ? params.scheduledFor || null : null,
       caption: params.caption,
       platforms: params.platforms || ['facebook', 'instagram'],
+      target_accounts: params.targetAccounts,
+      brand_name: params.brandName,
     });
   },
 
