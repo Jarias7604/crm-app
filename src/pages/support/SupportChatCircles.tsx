@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Search,
   Plus,
@@ -90,7 +91,12 @@ import {
   buildTelHref,
 } from '../../lib/leadStatusSync';
 import { supabase } from '../../services/supabase';
+import { leadsService } from '../../services/leads';
 import { useAuth } from '../../auth/AuthProvider';
+import { useTimezone } from '../../hooks/useTimezone';
+import { getLocalDayKey } from '../../utils/followUpStatus';
+import { localToUtcISO } from '../../utils/timezone';
+import { addDaysToDayKey, formatDateInCompanyZone } from '../../utils/leadFollowUpColumn';
 import { cotizacionesService } from '../../services/cotizaciones';
 import { pdfService } from '../../services/pdfService';
 import { bookingService } from '../../services/bookingService';
@@ -215,6 +221,8 @@ export const SupportChatCircles: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { profile, simulatedCompanyId } = useAuth();
   const activeCompanyId = simulatedCompanyId || profile?.company_id;
+  const queryClient = useQueryClient();
+  const { timezone: companyTimezone } = useTimezone(activeCompanyId);
   const isRealAdmin = Boolean(
     profile?.is_platform_owner === true ||
       profile?.role === 'super_admin' ||
@@ -3360,10 +3368,10 @@ export const SupportChatCircles: React.FC = () => {
     if (!activeCircle || !activeCompanyId) return;
     setSchedulingFollowup(true);
     try {
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + daysFromNow);
-      targetDate.setHours(10, 0, 0, 0);
-      const dateIso = targetDate.toISOString().split('T')[0];
+      const todayKey = getLocalDayKey(new Date(), companyTimezone) || new Date().toISOString().slice(0, 10);
+      const targetDayKey = addDaysToDayKey(todayKey, daysFromNow);
+      const scheduledIso = localToUtcISO(`${targetDayKey}T10:00`, companyTimezone);
+      const formattedTargetDate = formatDateInCompanyZone(scheduledIso, companyTimezone, 'short_upper');
 
       let targetLeadId = activeCircle.leadId;
       if (!targetLeadId && activeCircle.scope === 'por_clasificar') {
@@ -3376,21 +3384,23 @@ export const SupportChatCircles: React.FC = () => {
           .from('leads')
           .update({
             status: 'En seguimiento',
-            next_followup_date: targetDate.toISOString(),
             next_action_assignee: profile?.id || null,
           })
           .eq('id', targetLeadId)
           .eq('company_id', activeCompanyId);
 
-        await supabase.from('follow_ups').insert({
-          lead_id: targetLeadId,
-          company_id: activeCompanyId,
-          date: dateIso,
-          action_type: 'call',
-          notes: `Seguimiento de cotización enviada por WhatsApp (${label}) — resolver dudas y cierre.`,
-          completed: false,
-          created_by: profile?.id || null,
-        });
+        await leadsService.createFollowUp(
+          {
+            lead_id: targetLeadId,
+            company_id: activeCompanyId,
+            date: scheduledIso,
+            action_type: 'call',
+            notes: `Seguimiento de cotización enviada por WhatsApp (${label}) — resolver dudas y cierre.`,
+            completed: false,
+          },
+          profile?.id || undefined,
+          { supersedePendingFuture: true }
+        );
       }
 
       await supabase.from('ticket_comments').insert({
@@ -3398,11 +3408,13 @@ export const SupportChatCircles: React.FC = () => {
         company_id: activeCompanyId,
         author_id: profile?.id || null,
         is_internal: true,
-        body: `[--] 📅 Seguimiento post-cotización agendado: ${label} (${targetDate.toLocaleDateString('es-SV')})`,
+        body: `[--] 📅 Seguimiento post-cotización agendado: ${label} (${formattedTargetDate} · 10:00 a. m.)`,
       });
 
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
       setPostQuoteFollowupCircleId(null);
-      toast.success(`Seguimiento agendado para ${label}`);
+      toast.success(`Seguimiento agendado para ${label} (${formattedTargetDate})`);
       loadThread(false);
       loadSupportData(true);
     } catch (err: any) {
@@ -3495,6 +3507,8 @@ export const SupportChatCircles: React.FC = () => {
         }
       }
 
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
       loadThread(false);
       loadSupportData(true);
     } catch (err: any) {
@@ -7186,7 +7200,7 @@ export const SupportChatCircles: React.FC = () => {
                         <div className="flex items-center justify-between">
                           <span className="font-black text-slate-800">#{ht.id.slice(0, 6).toUpperCase()}</span>
                           <span className="text-[10px] text-slate-400">
-                            {new Date(ht.created_at).toLocaleDateString('es-SV')} · {Number(ht.actual_hours || 0)}h
+                            {formatDateInCompanyZone(ht.created_at, companyTimezone, 'short_upper')} · {Number(ht.actual_hours || 0)}h
                           </span>
                         </div>
                         <p className="text-slate-700 font-semibold line-clamp-2">{stripEmojis(ht.title)}</p>
@@ -7407,7 +7421,7 @@ export const SupportChatCircles: React.FC = () => {
           initialLeadId={activeCircle.leadId || undefined}
           initialLeadName={activeCircle.clientName}
           companyId={activeCompanyId || undefined}
-          companyTimezone={TZ}
+          companyTimezone={companyTimezone || TZ}
           currentUserId={profile?.id}
           teamMembers={agents.map((a) => ({
             id: a.id,
@@ -7426,6 +7440,8 @@ export const SupportChatCircles: React.FC = () => {
             });
           }}
           onSuccess={() => {
+            queryClient.invalidateQueries({ queryKey: ['leads'] });
+            queryClient.invalidateQueries({ queryKey: ['calendar-follow-ups'] });
             loadSupportData(true);
           }}
         />

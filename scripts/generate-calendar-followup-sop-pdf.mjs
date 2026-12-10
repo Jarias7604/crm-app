@@ -600,8 +600,8 @@ const html = `${commonHead('SOP-COM-2026-08 — Calendario Comercial, Seguimient
           <td>Las consultas de <em>Hoy</em>, desgloses diarios y líneas de tiempo agrupan estrictamente por día calendario empresarial (<code>getLocalDayKey</code> y <code>getDayBoundsUtc</code>), eliminando caídas a cero después de las 6:00 p.m. SV.</td>
         </tr>
         <tr>
-          <td><strong>Selectores de Fecha</strong><br/><code>CustomDatePicker.tsx</code> · <code>NewFollowUpModal.tsx</code></td>
-          <td>Botón <strong>Hoy</strong>, indicador azul del día actual y fecha por defecto usan la zona horaria empresarial; normalizan timestamps ISO y sincronizan el mes visible al cambiar el valor.</td>
+          <td><strong>Selectores y Chat WhatsApp</strong><br/><code>CustomDatePicker.tsx</code> · <code>NewFollowUpModal.tsx</code> · <code>SupportChatCircles.tsx</code></td>
+          <td>Botón <strong>Hoy</strong>, fechas por defecto y seguimientos post-cotización desde Chat WhatsApp usan <code>localToUtcISO</code> (10:00 a.m. TZ empresa) vía <code>leadsService.createFollowUp</code> sin duplicar e invalidan caché de Leads/Calendario.</td>
         </tr>
       </tbody>
     </table>

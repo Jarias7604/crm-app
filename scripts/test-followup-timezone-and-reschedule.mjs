@@ -191,4 +191,9 @@ test('All follow-up and date rendering surfaces wire timezone-safe helpers and i
   const dashSrc = fs.readFileSync(path.resolve('src/pages/Dashboard.tsx'), 'utf8');
   assert.ok(dashSrc.includes('formatNextFollowUpDisplay(uf, companyTimezone)'), 'Dashboard focus widget must use formatNextFollowUpDisplay');
   assert.ok(dashSrc.includes('addDaysToDayKey(todayKey, 1)'), 'Dashboard Snooze 24h must compute tomorrow via addDaysToDayKey in companyTimezone');
+
+  const chatSrc = fs.readFileSync(path.resolve('src/pages/support/SupportChatCircles.tsx'), 'utf8');
+  assert.ok(!chatSrc.includes("targetDate.toISOString().split('T')[0]"), 'SupportChatCircles post-quote follow-up must NEVER slice UTC date with toISOString().split');
+  assert.ok(chatSrc.includes('localToUtcISO(`${targetDayKey}T10:00`, companyTimezone)'), 'SupportChatCircles post-quote follow-up must schedule 10:00 in companyTimezone');
+  assert.ok(chatSrc.includes('leadsService.createFollowUp('), 'SupportChatCircles post-quote follow-up must delegate to leadsService.createFollowUp without duplicates');
 });
