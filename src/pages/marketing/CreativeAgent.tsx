@@ -18,6 +18,7 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  Music,
   Palette,
   Play,
   Plus,
@@ -25,6 +26,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -52,6 +54,13 @@ import {
   type SelectedStudioMedia,
 } from '../../components/creative-agent/MediaPickerModal';
 import { ModernSelect } from '../../components/creative-agent/ModernSelect';
+import {
+  ReelAudioPreviewController,
+  buildVoicePreviewCacheKey,
+  clampMusicMixVolume,
+  resolveMusicPreviewTrack,
+  type AudioPreviewMode,
+} from '../../components/creative-agent/reelAudioPreview';
 import { QuotaAndAccessTab } from '../../components/creative-agent/QuotaAndAccessTab';
 import {
   CREATIVE_VISUAL_STYLES,
@@ -153,8 +162,15 @@ export default function CreativeAgent() {
   const [reelElevenLabsVoice, setReelElevenLabsVoice] = useState<string>('alberto_latam');
   const [reelVoiceSpeed, setReelVoiceSpeed] = useState<number>(0.98);
   const [previewingVoice, setPreviewingVoice] = useState(false);
-  const [playingPreview, setPlayingPreview] = useState(false);
-  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [previewingMix, setPreviewingMix] = useState(false);
+  const [audioPreviewMode, setAudioPreviewMode] = useState<AudioPreviewMode>('idle');
+  const [musicMixVolume, setMusicMixVolume] = useState<number>(0.22);
+  const audioPreviewCtrlRef = useRef<ReelAudioPreviewController | null>(null);
+  if (!audioPreviewCtrlRef.current) {
+    audioPreviewCtrlRef.current = new ReelAudioPreviewController({
+      onStateChange: (mode) => setAudioPreviewMode(mode),
+    });
+  }
   const [reelStyle, setReelStyle] = useState<'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel'>('executive_focus_reel');
   const [reelMusicMood, setReelMusicMood] = useState<'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano'>('auto');
   const [reelDuration, setReelDuration] = useState<ReelDurationSeconds>(15);
@@ -766,39 +782,108 @@ export default function CreativeAgent() {
     toast.success(`Ángulo ganador cargado (${chip.badge})`);
   };
 
+  // Stop any audio sample cleanly on unmount or when switching tabs
+  useEffect(() => {
+    return () => {
+      audioPreviewCtrlRef.current?.stopAll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'studio') {
+      audioPreviewCtrlRef.current?.stopAll();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    audioPreviewCtrlRef.current?.stopAll();
+  }, [reelVoiceEngine, reelEdgeVoice, reelElevenLabsVoice, reelVoiceSpeed, reelMusicMood]);
+
+  const resolvedMusicTrack = useMemo(
+    () =>
+      resolveMusicPreviewTrack(
+        reelMusicMood,
+        `${activeBrandKit?.name || ''} ${activeBrandKit?.tagline || ''} ${topic}`,
+      ),
+    [reelMusicMood, activeBrandKit?.name, activeBrandKit?.tagline, topic],
+  );
+
+  const getOrFetchVoicePreviewUrl = useCallback(async (): Promise<string> => {
+    if (!overview) throw new Error('Espere a que cargue el Estudio');
+    const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
+    const cacheKey = buildVoicePreviewCacheKey(reelVoiceEngine, voiceId, reelVoiceSpeed);
+    const cached = audioPreviewCtrlRef.current?.getCachedVoiceUrl(cacheKey);
+    if (cached) return cached;
+    const res = await creativeAgentService.previewVoice({
+      companyId: overview.company.id,
+      voiceEngine: reelVoiceEngine,
+      voiceId,
+      voiceSpeed: reelVoiceSpeed,
+    });
+    if (!res.audio_url) throw new Error('Sin audio de muestra');
+    audioPreviewCtrlRef.current?.setCachedVoiceUrl(cacheKey, res.audio_url);
+    return res.audio_url;
+  }, [overview, reelVoiceEngine, reelElevenLabsVoice, reelEdgeVoice, reelVoiceSpeed]);
+
   const handlePreviewVoice = async () => {
-    if (!overview) return;
-    if (playingPreview && voiceAudioRef.current) {
-      voiceAudioRef.current.pause();
-      voiceAudioRef.current.currentTime = 0;
-      setPlayingPreview(false);
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!overview || !ctrl) return;
+    if (audioPreviewMode === 'voice') {
+      ctrl.stopAll();
       return;
     }
-    const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
+    ctrl.stopAll();
     setPreviewingVoice(true);
     try {
-      const res = await creativeAgentService.previewVoice({
-        companyId: overview.company.id,
-        voiceEngine: reelVoiceEngine,
-        voiceId,
-        voiceSpeed: reelVoiceSpeed,
-      });
-      if (!res.audio_url) throw new Error('Sin audio de muestra');
-      if (voiceAudioRef.current) {
-        voiceAudioRef.current.pause();
-      }
-      const audio = new Audio(res.audio_url);
-      voiceAudioRef.current = audio;
-      audio.onended = () => setPlayingPreview(false);
-      audio.onerror = () => setPlayingPreview(false);
-      setPlayingPreview(true);
-      await audio.play();
+      const voiceUrl = await getOrFetchVoicePreviewUrl();
+      await ctrl.playVoice(voiceUrl);
     } catch (err: any) {
-      setPlayingPreview(false);
+      ctrl.stopAll();
       toast.error(err?.message || 'No se pudo reproducir la muestra de voz');
     } finally {
       setPreviewingVoice(false);
     }
+  };
+
+  const handlePreviewMusic = async () => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!ctrl) return;
+    if (audioPreviewMode === 'music') {
+      ctrl.stopAll();
+      return;
+    }
+    try {
+      await ctrl.playMusic(resolvedMusicTrack.url, 9000);
+    } catch (err: any) {
+      ctrl.stopAll();
+      toast.error(err?.message || 'No se pudo reproducir la muestra musical');
+    }
+  };
+
+  const handlePreviewVoiceWithMusic = async () => {
+    const ctrl = audioPreviewCtrlRef.current;
+    if (!overview || !ctrl) return;
+    if (audioPreviewMode === 'mix') {
+      ctrl.stopAll();
+      return;
+    }
+    ctrl.stopAll();
+    setPreviewingMix(true);
+    try {
+      const voiceUrl = await getOrFetchVoicePreviewUrl();
+      await ctrl.playMix(voiceUrl, resolvedMusicTrack.url, musicMixVolume, 11000);
+    } catch (err: any) {
+      ctrl.stopAll();
+      toast.error(err?.message || 'No se pudo reproducir la mezcla de voz con música');
+    } finally {
+      setPreviewingMix(false);
+    }
+  };
+
+  const handleMusicMixVolumeChange = (pct: number) => {
+    const nextVol = clampMusicMixVolume(pct / 100);
+    setMusicMixVolume(nextVol);
+    audioPreviewCtrlRef.current?.setMixVolume(nextVol);
   };
 
   const handleArchiveJob = async (jobId: string) => {
@@ -2072,21 +2157,21 @@ export default function CreativeAgent() {
                             disabled={previewingVoice}
                             onClick={handlePreviewVoice}
                             data-testid="btn-preview-voice"
-                            title="Escuchar 3 segundos de esta voz y velocidad antes de generar (0 créditos)"
+                            title="Escuchar muestra de esta voz y velocidad antes de generar (0 créditos)"
                             className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition shrink-0 ${
-                              playingPreview
+                              audioPreviewMode === 'voice'
                                 ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
                                 : 'border-[#0176D3]/30 bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFB]'
                             }`}
                           >
                             {previewingVoice ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : playingPreview ? (
+                            ) : audioPreviewMode === 'voice' ? (
                               <Square className="w-3 h-3 fill-current" />
                             ) : (
                               <Volume2 className="w-3.5 h-3.5" />
                             )}
-                            {playingPreview ? 'Parar' : 'Escuchar'}
+                            {audioPreviewMode === 'voice' ? 'Parar voz' : 'Escuchar voz'}
                           </button>
                         </div>
 
@@ -2115,8 +2200,8 @@ export default function CreativeAgent() {
                         </div>
                       </div>
 
-                      {/* 6. Reel Style + Duration (15s Recomendada / 30s / 60s / 120s) + Commercial Music */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {/* 6. Reel Style + Duration (15s Recomendada / 30s / 60s / 120s) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
                             6. Estilo de Reel
@@ -2167,31 +2252,118 @@ export default function CreativeAgent() {
                             ]}
                           />
                         </div>
-                        <div>
-                          <label className="block text-[10.5px] font-bold text-[#032D60] mb-1">
-                            Música
+                      </div>
+
+                      {/* 7. Background Music + Instant 0-Credit Music Preview + Voice+Music Mix with Volume Control */}
+                      <div className="space-y-2 pt-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <label className="text-[10.5px] font-bold text-[#032D60]">
+                            Música de fondo
                           </label>
+                          {reelMusicMood === 'auto' && (
+                            <span className="text-[9.5px] font-semibold text-slate-500 truncate">
+                              Auto → {resolvedMusicTrack.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
                           <ModernSelect
+                            className="flex-1"
                             size="sm"
                             dropUp
                             hideTriggerBadge
-                            menuAlignRight
-                            menuMinWidthClass="min-w-[225px]"
+                            menuMinWidthClass="min-w-[240px]"
                             testId="select-reel-music"
                             value={reelMusicMood}
-                            onChange={(val) =>
+                            onChange={(val) => {
+                              audioPreviewCtrlRef.current?.stopAll();
                               setReelMusicMood(
                                 val as 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano',
-                              )
-                            }
+                              );
+                            }}
                             options={[
-                              { value: 'auto', label: 'Auto (rubro)', subtitle: 'Elige según tu marca', recommended: true },
+                              { value: 'auto', label: 'Auto (rubro)', subtitle: `Resuelve a ${resolvedMusicTrack.label}`, recommended: true },
                               { value: 'corporate_pop', label: 'Pop Corporativo', subtitle: '118 BPM moderno' },
                               { value: 'upbeat_acoustic', label: 'Acústico', subtitle: 'Cercano comercial' },
                               { value: 'warm_inspiring', label: 'Inspirador', subtitle: 'Piano + cuerdas cálidas' },
                               { value: 'clean_piano', label: 'Piano Pro', subtitle: 'Limpio institucional' },
                             ]}
                           />
+                          <button
+                            type="button"
+                            onClick={handlePreviewMusic}
+                            data-testid="btn-preview-music"
+                            title={`Escuchar muestra de ${resolvedMusicTrack.label} antes de generar (0 créditos)`}
+                            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-[10.5px] font-bold cursor-pointer transition shrink-0 ${
+                              audioPreviewMode === 'music'
+                                ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'border-[#0176D3]/30 bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFB]'
+                            }`}
+                          >
+                            {audioPreviewMode === 'music' ? (
+                              <Square className="w-3 h-3 fill-current" />
+                            ) : (
+                              <Music className="w-3.5 h-3.5" />
+                            )}
+                            {audioPreviewMode === 'music' ? 'Parar música' : 'Escuchar música'}
+                          </button>
+                        </div>
+
+                        {/* Mixed Voice + Background Music Preview Bar with Volume Balance Slider (0 credits!) */}
+                        <div
+                          data-testid="audio-mix-preview-bar"
+                          className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={previewingMix || previewingVoice}
+                              onClick={handlePreviewVoiceWithMusic}
+                              data-testid="btn-preview-mix"
+                              title="Escuchar voz locutada con la música de fondo antes de generar (0 créditos, no exporta)"
+                              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer transition shadow-xs disabled:opacity-55 ${
+                                audioPreviewMode === 'mix'
+                                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                  : 'bg-[#032D60] hover:bg-[#0176D3] text-white'
+                              }`}
+                            >
+                              {previewingMix ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : audioPreviewMode === 'mix' ? (
+                                <Square className="w-3 h-3 fill-current" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              )}
+                              {audioPreviewMode === 'mix' ? 'Parar mezcla' : 'Escuchar voz + música'}
+                            </button>
+                            <span className="text-[10px] font-semibold text-emerald-700">
+                              0 cr. · Sin exportar
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 min-w-[165px] flex-1 sm:flex-initial justify-end">
+                            <SlidersHorizontal className="w-3.5 h-3.5 text-[#0176D3] shrink-0" />
+                            <label
+                              htmlFor="slider-music-mix-volume"
+                              className="text-[10px] font-bold text-[#032D60] shrink-0"
+                            >
+                              Música
+                            </label>
+                            <input
+                              id="slider-music-mix-volume"
+                              data-testid="slider-music-mix-volume"
+                              type="range"
+                              min={5}
+                              max={55}
+                              step={1}
+                              value={Math.round(musicMixVolume * 100)}
+                              onChange={(e) => handleMusicMixVolumeChange(Number(e.target.value))}
+                              className="w-24 accent-[#0176D3] cursor-pointer"
+                            />
+                            <span className="text-[10px] font-extrabold text-[#0176D3] w-8 text-right tabular-nums">
+                              {Math.round(musicMixVolume * 100)}%
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>

@@ -1537,3 +1537,111 @@ test('33. Entrega 2 · Professional Studio Form (2-col laptop / 1-col mobile, fu
   assert.equal(svcSrc.includes('search_real_media'), true);
   assert.equal(svcSrc.includes('scene_media_overrides'), true);
 });
+
+test('34. Entrega 3 · Audio Preview Studio (Escuchar voz, Escuchar música, mixed Voz + música with volume slider, strict mutual exclusion & 0-credit reuse)', async () => {
+  const audioMod = await loadTsModule('src/components/creative-agent/reelAudioPreview.ts');
+  const {
+    ReelAudioPreviewController,
+    resolveMusicPreviewTrack,
+    buildVoicePreviewCacheKey,
+    clampMusicMixVolume,
+    STUDIO_MUSIC_PREVIEW_TRACKS,
+  } = audioMod;
+
+  // 1. All 4 reused studio music MP3 files exist locally in public/creative-audio/ ($0 cost!)
+  for (const track of Object.values(STUDIO_MUSIC_PREVIEW_TRACKS)) {
+    const abs = path.resolve('public', track.url.replace(/^\//, ''));
+    assert.equal(fs.existsSync(abs), true, `Expected reused studio music asset at ${abs}`);
+    assert.equal(fs.statSync(abs).size > 100_000, true, `Studio music asset ${abs} must be non-empty MP3`);
+  }
+
+  // 2. Smart "auto" music resolution per brand/industry
+  assert.equal(resolveMusicPreviewTrack('auto', 'iClesia AI pastor voluntarios').mood, 'warm_inspiring');
+  assert.equal(resolveMusicPreviewTrack('auto', 'ARIAS ERP control de ventas y DTE').mood, 'corporate_pop');
+  assert.equal(resolveMusicPreviewTrack('clean_piano', 'ARIAS ERP').mood, 'clean_piano');
+
+  // 3. Volume clamping keeps narration intelligible (5%..55%)
+  assert.equal(clampMusicMixVolume(0.22), 0.22);
+  assert.equal(clampMusicMixVolume(0.01), 0.05);
+  assert.equal(clampMusicMixVolume(0.95), 0.55);
+
+  // 4. Strict mutual exclusion + live mix volume + in-memory cache reuse
+  const instances = [];
+  const modes = [];
+  const ctrl = new ReelAudioPreviewController({
+    createAudio: (src) => {
+      const fake = {
+        src,
+        volume: 1,
+        currentTime: 2.5,
+        loop: false,
+        playing: false,
+        pausedCount: 0,
+        onended: null,
+        onerror: null,
+        play() {
+          this.playing = true;
+          return Promise.resolve();
+        },
+        pause() {
+          this.playing = false;
+          this.pausedCount += 1;
+        },
+      };
+      instances.push(fake);
+      return fake;
+    },
+    onStateChange: (m) => modes.push(m),
+  });
+
+  const cacheKey = buildVoicePreviewCacheKey('edge_tts', 'es-GT-AndresNeural', 0.98);
+  assert.equal(ctrl.getCachedVoiceUrl(cacheKey), null);
+  ctrl.setCachedVoiceUrl(cacheKey, 'https://cached.local/voice_andres.mp3');
+  assert.equal(ctrl.getCachedVoiceUrl(cacheKey), 'https://cached.local/voice_andres.mp3');
+
+  // Play voice -> starts voice
+  await ctrl.playVoice('https://cached.local/voice_andres.mp3');
+  assert.equal(ctrl.getMode(), 'voice');
+  const voice1 = instances[0];
+  assert.equal(voice1.playing, true);
+
+  // Play music -> MUST immediately pause & reset previous voice!
+  await ctrl.playMusic('/creative-audio/music_warm_inspiring.mp3', 0);
+  assert.equal(voice1.playing, false, 'Starting music sample MUST pause prior voice sample');
+  assert.equal(voice1.pausedCount >= 1, true);
+  assert.equal(voice1.currentTime, 0);
+  assert.equal(ctrl.getMode(), 'music');
+  const music1 = instances[1];
+  assert.equal(music1.playing, true);
+
+  // Play mixed voice + music -> MUST pause previous music, play both simultaneously at intelligible ducked volume!
+  await ctrl.playMix('https://cached.local/voice_andres.mp3', '/creative-audio/music_warm_inspiring.mp3', 0.22, 0);
+  assert.equal(music1.playing, false, 'Starting mix MUST pause prior standalone music sample');
+  assert.equal(ctrl.getMode(), 'mix');
+  const mixVoice = instances[2];
+  const mixMusic = instances[3];
+  assert.equal(mixVoice.playing, true);
+  assert.equal(mixMusic.playing, true);
+  assert.equal(mixVoice.volume, 1, 'Narration voice must remain at full clarity (1.0)');
+  assert.equal(mixMusic.volume, 0.22, 'Background music must start ducked at 22%');
+
+  // Live volume slider updates background music without interrupting narration
+  ctrl.setMixVolume(0.14);
+  assert.equal(mixMusic.volume, 0.14);
+  assert.equal(mixVoice.volume, 1);
+
+  ctrl.stopAll();
+  assert.equal(ctrl.getMode(), 'idle');
+  assert.equal(mixVoice.playing, false);
+  assert.equal(mixMusic.playing, false);
+
+  // 5. UI exposes Escuchar voz, Escuchar música, Escuchar voz + música, volume slider & 0-credit guarantee
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('Escuchar voz'), true);
+  assert.equal(uiSrc.includes('Escuchar música'), true);
+  assert.equal(uiSrc.includes('Escuchar voz + música'), true);
+  assert.equal(uiSrc.includes('btn-preview-music'), true);
+  assert.equal(uiSrc.includes('btn-preview-mix'), true);
+  assert.equal(uiSrc.includes('slider-music-mix-volume'), true);
+  assert.equal(uiSrc.includes('0 cr. · Sin exportar'), true);
+});
