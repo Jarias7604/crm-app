@@ -9,12 +9,14 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   CREATIVE_CREDIT_COSTS,
   CREATIVE_EXTRA_REFILL_PACK,
+  CREATIVE_FINISH_CONFIG,
   CREATIVE_PERMISSION_KEYS,
   CREATIVE_SAAS_PLANS,
   EST_REAL_COST_PER_CLOUD_REEL_USD,
   NATIVE_LATAM_ELEVENLABS_VOICES,
   REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
+  buildAutomaticSceneDirectives,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
   buildMemberCreativePermissionSnapshot,
@@ -35,15 +37,19 @@ import {
   isCleanRealStockVideoHit,
   isValidWorkerSecret,
   resolveCommercialVoiceProfile,
+  resolveCreativeFinish,
   resolveEffectiveJobCredits,
   resolvePlanningBrandTargets,
   resolvePlanningPostMode,
   resolveTenantCapabilities,
+  resolveVoiceDeliveryStyle,
   sanitizeAndScoreCreativeBrief,
   stripSensitivePii,
   summarizeMetaWinningSignals,
   truncateWholeWords,
   unwrapCreativeBriefJson,
+  type CommercialSfxId,
+  type CreativeFinish,
   type CreativeFormat,
   type CreativePermissionKey,
   type LogoPosition,
@@ -51,7 +57,10 @@ import {
   type PlatformCloudBudgetRow,
   type ReelDurationSeconds,
   type ReelVoiceEngine,
+  type SceneSfxDirective,
+  type SceneVisualEntrance,
   type TalentRegion,
+  type VoiceDeliveryStyle,
 } from './helpers.ts';
 
 const corsHeaders = {
@@ -580,6 +589,8 @@ async function generateAiBriefAndOptionalPhoto(params: {
   format: CreativeFormat;
   brandKit: Record<string, any>;
   extraNotes?: string;
+  explicitCta?: string | null;
+  creativeFinish?: CreativeFinish;
   generateAiBackground?: boolean;
   visualStyle?: string;
   metaSignals?: string;
@@ -617,6 +628,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     topic: params.topic,
     objective: params.objective,
     extraNotes: params.extraNotes,
+    explicitCta: params.explicitCta,
     brandDefaultCta: safeKit.default_cta,
     brandName: safeBrandName,
   });
@@ -661,7 +673,13 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `- Tagline: ${safeKit.tagline || 'N/A'}\n` +
     `- Tono: ${safeKit.tone || 'corporativo'}\n` +
     `${approvedValueProps.length > 0 ? `- Beneficios / datos aprobados por la marca (ÚNICOS datos permitidos si incluyes cifras): ${approvedValueProps.join(' | ')}\n` : `- Datos numéricos aprobados por la marca: NINGUNO (NO inventes porcentajes ni montos).\n`}` +
-    `- ${ctaDirective.source === 'brief_override' ? 'CTA OBLIGATORIO DEL BRIEF (USAR TEXTUALMENTE EN CIERRE Y ÚLTIMA ESCENA)' : 'CTA preferido'}: ${ctaDirective.cta}\n` +
+    `- ${
+      ctaDirective.source === 'cta_field'
+        ? 'TEXTO DEL BOTÓN CTA DE CIERRE (usar textualmente en el campo JSON "cta"; NO obligues a la locución hablada a repetirlo salvo que el brief pida decirlo en voz alta)'
+        : ctaDirective.source === 'brief_override'
+          ? 'CTA OBLIGATORIO DEL BRIEF (USAR TEXTUALMENTE EN CIERRE Y ÚLTIMA ESCENA)'
+          : 'CTA preferido'
+    }: ${ctaDirective.cta}\n` +
     `- Formato: ${params.format}\n` +
     `- Tema / Oferta: ${params.topic}\n` +
     `- Objetivo comercial: ${params.objective}\n` +
@@ -673,7 +691,10 @@ async function generateAiBriefAndOptionalPhoto(params: {
       subheadline: 'máx 110 chars, beneficio concreto',
       kicker: 'máx 34 chars EN MAYÚSCULAS',
       bullets: ['Beneficio 1 (≤34 chars)', 'Beneficio 2 (≤34 chars)', 'Beneficio 3 (≤34 chars)'],
-      cta: ctaDirective.source === 'brief_override' ? ctaDirective.cta : 'máx 42 chars, coherente con el objetivo del brief',
+      cta:
+        ctaDirective.source === 'cta_field' || ctaDirective.source === 'brief_override'
+          ? ctaDirective.cta
+          : 'máx 42 chars, coherente con el objetivo del brief',
       social_caption: 'copy persuasivo listo para Facebook e Instagram',
       hashtags: ['#Marca', '#ElSalvador', '#EmpresasSV', '#Productividad'],
       meta_ad_headline: 'máx 38 chars',
@@ -1016,6 +1037,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   explicitVoiceId?: string;
   explicitMusicMood?: string;
   explicitVoiceSpeed?: number;
+  explicitVoiceStyle?: VoiceDeliveryStyle;
   topic: string;
   brandName: string;
   tagline?: string;
@@ -1038,12 +1060,15 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   voiceProvider: string;
   nativeEdgeVoice: string;
   edgeRate: string;
+  edgePitch: string;
+  voiceStyle: VoiceDeliveryStyle;
 }> {
   const profile = resolveCommercialVoiceProfile({
     voiceLocale: params.voiceLocale,
     explicitVoiceId: params.explicitVoiceId,
     explicitMusicMood: params.explicitMusicMood,
     explicitVoiceSpeed: params.explicitVoiceSpeed,
+    explicitVoiceStyle: params.explicitVoiceStyle,
     topic: params.topic,
     brandName: params.brandName,
     tagline: params.tagline,
@@ -1064,6 +1089,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
       voiceProvider: `edge_tts:${profile.nativeEdgeVoice}`,
       nativeEdgeVoice: profile.nativeEdgeVoice,
       edgeRate: profile.edgeRate,
+      edgePitch: profile.edgePitch,
+      voiceStyle: profile.voiceStyle,
     };
   }
 
@@ -1101,9 +1128,9 @@ async function synthesizeCommercialReelVoiceScenes(params: {
           body: JSON.stringify({
             text: spokenForElevenLabs,
             voice: voiceId,
-            stability: 0.65,
+            stability: profile.elevenStability,
             similarity_boost: 0.80,
-            style: 0.16,
+            style: profile.elevenStyle,
             apply_text_normalization: 'on',
             speed: profile.speed,
           }),
@@ -1137,7 +1164,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
               text: spokenForElevenLabs,
               voice: profile.elevenLabsFallbackPreset,
               language_code: 'es',
-              stability: 0.64,
+              stability: 0.65,
               similarity_boost: 0.78,
               speed: profile.speed,
             }),
@@ -1205,6 +1232,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
               voiceProvider: `elevenlabs_fal:${usedVoice}`,
               nativeEdgeVoice: profile.nativeEdgeVoice,
               edgeRate: profile.edgeRate,
+              edgePitch: profile.edgePitch,
+              voiceStyle: profile.voiceStyle,
             };
           }
         }
@@ -1222,6 +1251,8 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     voiceProvider: `edge_tts_fallback:${profile.nativeEdgeVoice}`,
     nativeEdgeVoice: profile.nativeEdgeVoice,
     edgeRate: profile.edgeRate,
+    edgePitch: profile.edgePitch,
+    voiceStyle: profile.voiceStyle,
   };
 }
 
@@ -1272,7 +1303,11 @@ Deno.serve(async (req) => {
     if (typeof body.qa_score === 'number') patch.qa_score = Math.max(0, Math.min(100, Math.round(body.qa_score)));
     if (body.error_message) patch.error_message = String(body.error_message).slice(0, 400);
 
-    if (Array.isArray(body.scene_media_audit) || (body.video_metadata && typeof body.video_metadata === 'object')) {
+    if (
+      Array.isArray(body.scene_media_audit) ||
+      Array.isArray(body.sfx_audit) ||
+      (body.video_metadata && typeof body.video_metadata === 'object')
+    ) {
       const { data: existingJob } = await adminClient
         .from('creative_agent_jobs')
         .select('brief_payload')
@@ -1284,6 +1319,7 @@ Deno.serve(async (req) => {
       patch.brief_payload = {
         ...prevBrief,
         ...(Array.isArray(body.scene_media_audit) ? { scene_media_audit: body.scene_media_audit.slice(0, 16) } : {}),
+        ...(Array.isArray(body.sfx_audit) ? { sfx_audit: body.sfx_audit.slice(0, 24) } : {}),
         ...(body.video_metadata && typeof body.video_metadata === 'object' ? { video_metadata: body.video_metadata } : {}),
       };
     }
@@ -1724,18 +1760,32 @@ Deno.serve(async (req) => {
     });
   }
 
-  // ── ACTION: preview_voice (0-credit cached 3-second commercial voice preview!) ──────────
+  // ── ACTION: preview_voice (0-credit cached 3-second commercial voice preview or script opening audition!) ──
   if (action === 'preview_voice') {
     const engine: ReelVoiceEngine = body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
     const voiceId = String(body.voice_id || '').trim() || (engine === 'elevenlabs' ? 'alberto_latam' : 'es-GT-AndresNeural');
     const rawSpd = Number(body.voice_speed);
     const speed = Number.isFinite(rawSpd) && rawSpd >= 0.85 && rawSpd <= 1.15 ? Number(rawSpd.toFixed(2)) : 0.98;
+    const voiceStyle = resolveVoiceDeliveryStyle(body.voice_style);
+    const rawCustomSample = typeof body.sample_text === 'string'
+      ? stripSensitivePii(body.sample_text.replace(/\s+/g, ' ').trim()).clean.slice(0, 180)
+      : '';
     const prof = resolveCommercialVoiceProfile({
       voiceLocale: engine === 'edge_tts' ? voiceId : undefined,
       explicitVoiceId: voiceId,
       explicitVoiceSpeed: speed,
+      explicitVoiceStyle: voiceStyle,
     });
-    const cacheKey = `v44_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${Math.round(speed * 100)}.mp3`;
+    const hashStr = (s: string): string => {
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(36);
+    };
+    const sampleHash = rawCustomSample.length >= 6 ? `_txt${hashStr(rawCustomSample.toLowerCase())}` : '';
+    const cacheKey = `v52_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${voiceStyle}_${Math.round(speed * 100)}${sampleHash}.mp3`;
     const storagePath = `shared/creative-voice-previews/${cacheKey}`;
 
     try {
@@ -1745,7 +1795,15 @@ Deno.serve(async (req) => {
       if (Array.isArray(existingList) && existingList.some((f: any) => f.name === cacheKey)) {
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
         if (pub?.publicUrl) {
-          return json({ ok: true, audio_url: pub.publicUrl, cached: true, label: prof.elevenLabsLabel, speed });
+          return json({
+            ok: true,
+            audio_url: pub.publicUrl,
+            cached: true,
+            label: prof.elevenLabsLabel,
+            speed,
+            voice_style: voiceStyle,
+            used_custom_opening: Boolean(sampleHash),
+          });
         }
       }
     } catch {
@@ -1753,7 +1811,9 @@ Deno.serve(async (req) => {
     }
 
     const sampleText = formatScriptForSpanishTts(
-      'Hola, con Arias ERP e Iclesia controle sus ventas, su inventario y su operación en tiempo real. Solicite su demostración hoy mismo.',
+      rawCustomSample.length >= 6
+        ? rawCustomSample
+        : 'Hola, con Arias ERP e Iclesia controle sus ventas, su inventario y su operación en tiempo real. Solicite su demostración hoy mismo.',
     );
 
     if (engine === 'elevenlabs') {
@@ -1766,9 +1826,9 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             text: sampleText,
             voice: prof.elevenLabsVoice,
-            stability: 0.65,
+            stability: prof.elevenStability,
             similarity_boost: 0.80,
-            style: 0.16,
+            style: prof.elevenStyle,
             apply_text_normalization: 'on',
             speed: prof.speed,
           }),
@@ -1785,7 +1845,15 @@ Deno.serve(async (req) => {
           .from('marketing_assets')
           .upload(storagePath, mp3Bytes, { contentType: 'audio/mpeg', upsert: true });
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
-        return json({ ok: true, audio_url: pub?.publicUrl || remoteUrl, cached: false, label: prof.elevenLabsLabel, speed });
+        return json({
+          ok: true,
+          audio_url: pub?.publicUrl || remoteUrl,
+          cached: false,
+          label: prof.elevenLabsLabel,
+          speed,
+          voice_style: voiceStyle,
+          used_custom_opening: Boolean(sampleHash),
+        });
       } catch (e: any) {
         return json({ ok: false, error: e?.message || 'Error al generar muestra de voz' }, 500);
       }
@@ -1801,6 +1869,7 @@ Deno.serve(async (req) => {
             text: sampleText,
             voice: prof.nativeEdgeVoice,
             rate: prof.edgeRate,
+            pitch: prof.edgePitch,
           }),
         });
         if (!wRes.ok) {
@@ -1811,7 +1880,15 @@ Deno.serve(async (req) => {
           .from('marketing_assets')
           .upload(storagePath, mp3Bytes, { contentType: 'audio/mpeg', upsert: true });
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
-        return json({ ok: true, audio_url: pub?.publicUrl || '', cached: false, label: prof.nativeEdgeVoice, speed });
+        return json({
+          ok: true,
+          audio_url: pub?.publicUrl || '',
+          cached: false,
+          label: prof.nativeEdgeVoice,
+          speed,
+          voice_style: voiceStyle,
+          used_custom_opening: Boolean(sampleHash),
+        });
       } catch (e: any) {
         return json({ ok: false, error: e?.message || 'Error generando muestra Edge-TTS' }, 500);
       }
@@ -2026,11 +2103,26 @@ Deno.serve(async (req) => {
       body.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
     const requestedVoiceId = typeof body.voice_id === 'string' ? body.voice_id.trim() : '';
     const requestedMusicMood = typeof body.music_mood === 'string' ? body.music_mood.trim() : 'auto';
+    const hasExplicitFinish =
+      typeof body.creative_finish === 'string' &&
+      ['limpio', 'dinamico_comercial', 'sobrio'].includes(body.creative_finish.trim().toLowerCase());
+    const requestedCreativeFinish = resolveCreativeFinish(body.creative_finish, body.reel_style);
+    const finishCfg = CREATIVE_FINISH_CONFIG[requestedCreativeFinish];
+    const requestedVoiceStyle = resolveVoiceDeliveryStyle(body.voice_style);
+    const rawMusicMixVol = Number(body.music_mix_volume);
+    const requestedMusicMixVolume =
+      Number.isFinite(rawMusicMixVol) && rawMusicMixVol >= 0.05 && rawMusicMixVol <= 0.5
+        ? Number(rawMusicMixVol.toFixed(2))
+        : 0.16;
+    const requestedExplicitCta =
+      typeof body.explicit_cta === 'string' && body.explicit_cta.trim().length > 0
+        ? truncateWholeWords(stripSensitivePii(body.explicit_cta.replace(/\s+/g, ' ').trim()).clean, 46)
+        : null;
     const requestedReelStyle =
       typeof body.reel_style === 'string' &&
       ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
         ? body.reel_style
-        : 'executive_focus_reel';
+        : finishCfg.reelStyle;
     const rawDurNum = Number(body.duration_seconds);
     const requestedDuration: ReelDurationSeconds =
       rawDurNum === 120 ? 120 : rawDurNum === 60 ? 60 : rawDurNum === 30 ? 30 : 15;
@@ -2134,7 +2226,9 @@ Deno.serve(async (req) => {
         typeof body.visual_style === 'string' &&
         ['cinema_ribbon', 'bright_wave', 'glass_cards', 'editorial_pro'].includes(body.visual_style)
           ? body.visual_style
-          : 'bright_wave';
+          : hasExplicitFinish
+            ? finishCfg.visualStyle
+            : 'bright_wave';
 
       const extraNotes = body.extra_notes ? String(body.extra_notes).trim().slice(0, 2000) : '';
       const sceneMediaOverrides = Array.isArray(body.scene_media_overrides)
@@ -2157,6 +2251,8 @@ Deno.serve(async (req) => {
         format,
         brandKit,
         extraNotes,
+        explicitCta: requestedExplicitCta,
+        creativeFinish: requestedCreativeFinish,
         generateAiBackground: shouldGenerateAiPhoto,
         visualStyle: requestedVisualStyle,
         metaSignals,
@@ -2172,15 +2268,21 @@ Deno.serve(async (req) => {
           ...(requestedLogoPosition ? { logo_position: requestedLogoPosition } : {}),
           logo_scale: requestedLogoScale,
           reel_style: requestedReelStyle as any,
+          creative_finish: requestedCreativeFinish,
           voice_engine: requestedVoiceEngine,
           ...(requestedVoiceId ? { voice_id: requestedVoiceId } : {}),
           voice_speed: requestedVoiceSpeed,
+          voice_style: requestedVoiceStyle,
           music_mood: requestedMusicMood as any,
+          music_mix_volume: requestedMusicMixVolume,
+          ...(body.cta_sfx && typeof body.cta_sfx === 'object' ? { cta_sfx: body.cta_sfx } : {}),
           ...(sceneMediaOverrides.length > 0 ? { scene_media_overrides: sceneMediaOverrides } : {}),
         },
         topic,
         objective,
         extraNotes,
+        explicitCta: requestedExplicitCta,
+        creativeFinish: requestedCreativeFinish,
         brandKit,
         durationSeconds: requestedDuration,
       });
@@ -2336,6 +2438,7 @@ Deno.serve(async (req) => {
                 explicitVoiceId: requestedVoiceId || undefined,
                 explicitMusicMood: requestedMusicMood,
                 explicitVoiceSpeed: requestedVoiceSpeed,
+                explicitVoiceStyle: requestedVoiceStyle,
                 topic,
                 brandName: brandKit.name || 'Arias CRM',
                 tagline: brandKit.tagline || '',
@@ -2365,7 +2468,10 @@ Deno.serve(async (req) => {
                 video_tags: brief.video_tags || inferDefaultVideoTags(topic, brandKit.name, brandKit.tagline),
                 meta_signals: metaSignals || '',
                 music_mood: voiceSynth.musicMood,
+                music_mix_volume: requestedMusicMixVolume,
                 reel_style: reelStyle,
+                creative_finish: requestedCreativeFinish,
+                voice_style: voiceSynth.voiceStyle,
                 duration_seconds: requestedDuration,
                 talent_region: requestedTalentRegion,
                 logo_position: requestedLogoPosition || null,
@@ -2374,6 +2480,10 @@ Deno.serve(async (req) => {
                 pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
                 native_edge_voice: voiceSynth.nativeEdgeVoice,
                 native_edge_rate: voiceSynth.edgeRate,
+                native_edge_pitch: voiceSynth.edgePitch,
+                scene_directives: Array.isArray(brief?.reel_script?.scenes) ? brief.reel_script.scenes : [],
+                motion_cues: Array.isArray(brief?.motion_cues) ? brief.motion_cues : [],
+                cta_sfx: brief?.cta_sfx || null,
                 brand_kit: brandKit,
                 brief,
                 callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,
@@ -2533,22 +2643,116 @@ Deno.serve(async (req) => {
           .slice(0, 3)
       : undefined;
 
-    // If user edited the CTA, also sync the closing scene narration so spoken voice & button match 100%!
+    // Rule #5 Strict CTA Field Fidelity:
+    // Updating `body.cta` updates ONLY the closing button text — NEVER forcibly rewrites the spoken closing narration!
+    // Spoken narration only changes when the user explicitly submits `scene_overrides` editing that scene's narration.
+    const validEntrances: SceneVisualEntrance[] = ['fade', 'slide', 'highlight'];
+    const validSfxIds: CommercialSfxId[] = ['none', 'click', 'notification', 'transition', 'confirm'];
+    const nextCreativeFinish = body.creative_finish
+      ? resolveCreativeFinish(body.creative_finish, prevBrief.reel_style)
+      : resolveCreativeFinish(prevBrief.creative_finish, prevBrief.reel_style);
+    const nextReelStyle =
+      typeof body.reel_style === 'string' &&
+      ['editorial_clean_reel', 'executive_focus_reel', 'glass_cards_reel', 'cinema_kpi_reel'].includes(body.reel_style)
+        ? body.reel_style
+        : body.creative_finish
+          ? CREATIVE_FINISH_CONFIG[nextCreativeFinish].reelStyle
+          : prevBrief.reel_style || 'executive_focus_reel';
+    const nextVoiceStyle = body.voice_style
+      ? resolveVoiceDeliveryStyle(body.voice_style)
+      : resolveVoiceDeliveryStyle(prevBrief.voice_style);
+    const rawRerenderMixVol = Number(body.music_mix_volume);
+    const nextMusicMixVolume =
+      Number.isFinite(rawRerenderMixVol) && rawRerenderMixVol >= 0.05 && rawRerenderMixVol <= 0.5
+        ? Number(rawRerenderMixVol.toFixed(2))
+        : typeof prevBrief.music_mix_volume === 'number'
+          ? prevBrief.music_mix_volume
+          : 0.16;
+
+    const sanitizeSfxDirective = (raw: any, markUserEdited = true): SceneSfxDirective | undefined => {
+      if (!raw || typeof raw !== 'object') return undefined;
+      const rawId = String(raw.sfx_id || '').trim().toLowerCase() as CommercialSfxId;
+      if (!validSfxIds.includes(rawId)) return undefined;
+      const offsetMs = Number(raw.offset_ms);
+      const vol = Number(raw.volume);
+      return {
+        sfx_id: rawId,
+        trigger_word: typeof raw.trigger_word === 'string' && raw.trigger_word.trim() ? raw.trigger_word.trim().slice(0, 32) : null,
+        offset_ms: Number.isFinite(offsetMs) ? Math.max(-600, Math.min(1200, Math.round(offsetMs))) : 0,
+        volume: Number.isFinite(vol) ? Math.max(0.05, Math.min(1.0, Number(vol.toFixed(2)))) : 0.72,
+        enabled: raw.enabled !== false && rawId !== 'none',
+        ...(markUserEdited ? { user_edited: true } : {}),
+      } as SceneSfxDirective & { user_edited?: boolean };
+    };
+
+    const nextCtaSfx = body.cta_sfx
+      ? sanitizeSfxDirective(body.cta_sfx, true)
+      : prevBrief.cta_sfx || undefined;
+
     let nextReelScript = prevBrief.reel_script;
-    if (nextCta && nextReelScript && Array.isArray(nextReelScript.scenes) && nextReelScript.scenes.length > 0) {
-      const oldCta = String(prevBrief.cta || brandKit.default_cta || 'Solicite su demostración').trim();
-      const brandLabel = String(brandKit.name || 'Arias CRM').trim();
-      const updatedScenes = nextReelScript.scenes.map((sc: any, idx: number) => {
-        if (idx !== nextReelScript.scenes.length - 1) return sc;
-        const rawNarr = String(sc?.narration || '');
-        if (oldCta && rawNarr.toLowerCase().includes(oldCta.toLowerCase())) {
-          const escaped = oldCta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          return { ...sc, narration: rawNarr.replace(new RegExp(escaped, 'i'), nextCta) };
-        }
-        return { ...sc, narration: `${nextCta} hoy mismo con ${brandLabel}.` };
+    let nextMotionCues = Array.isArray(prevBrief.motion_cues) ? prevBrief.motion_cues : [];
+    const rawSceneOverrides = Array.isArray(body.scene_overrides) ? body.scene_overrides : [];
+
+    if (nextReelScript && Array.isArray(nextReelScript.scenes) && nextReelScript.scenes.length > 0) {
+      const ovByIndex = new Map<number, any>();
+      for (const ov of rawSceneOverrides) {
+        const idxNum = Number(ov?.index);
+        if (Number.isFinite(idxNum) && idxNum >= 1) ovByIndex.set(idxNum, ov);
+      }
+      const patchedScenes = nextReelScript.scenes.map((sc: any, arrIdx: number) => {
+        const scIdx = Number(sc?.index) || arrIdx + 1;
+        const ov = ovByIndex.get(scIdx);
+        if (!ov) return sc;
+        const nextNarr = typeof ov.narration === 'string' ? sanitizeField(ov.narration, 220) : undefined;
+        const nextCue = typeof ov.visual_cue === 'string' ? sanitizeField(ov.visual_cue, 120) : undefined;
+        const nextEntrance =
+          typeof ov.visual_entrance === 'string' && validEntrances.includes(ov.visual_entrance as SceneVisualEntrance)
+            ? (ov.visual_entrance as SceneVisualEntrance)
+            : sc.visual_entrance;
+        const nextSfx = ov.sfx ? sanitizeSfxDirective(ov.sfx, true) : sc.sfx;
+        const nextSceneCues = Array.isArray(ov.motion_cues) ? ov.motion_cues.slice(0, 4) : sc.motion_cues;
+        return {
+          ...sc,
+          index: scIdx,
+          ...(nextNarr ? { narration: nextNarr } : {}),
+          ...(nextCue ? { visual_cue: nextCue } : {}),
+          ...(nextEntrance ? { visual_entrance: nextEntrance } : {}),
+          ...(nextSfx ? { sfx: nextSfx } : {}),
+          ...(nextSceneCues ? { motion_cues: nextSceneCues } : {}),
+        };
       });
-      nextReelScript = { ...nextReelScript, scenes: updatedScenes };
+
+      const rebuiltDirectives = buildAutomaticSceneDirectives({
+        scenes: patchedScenes,
+        creativeFinish: nextCreativeFinish,
+        brandName: brandKit.name,
+        ctaSfx: nextCtaSfx,
+      });
+      // Re-attach user_edited flag on explicitly overridden scenes so build_audio logs source: 'user_override'
+      const finalScenes = rebuiltDirectives.scenes.map((sc: any) => {
+        const ov = ovByIndex.get(sc.index);
+        if (ov?.sfx && sc.sfx) {
+          return { ...sc, sfx: { ...sc.sfx, user_edited: true } };
+        }
+        return sc;
+      });
+      nextReelScript = { ...nextReelScript, scenes: finalScenes };
+      nextMotionCues = rebuiltDirectives.motionCues;
     }
+
+    const nextSceneMediaOverrides = Array.isArray(body.scene_media_overrides)
+      ? body.scene_media_overrides
+          .filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+          .slice(0, 14)
+          .map((m: any) => ({
+            slot: m.slot ?? 'opening',
+            url: String(m.url).trim(),
+            media_type: m.media_type === 'video' ? ('video' as const) : ('image' as const),
+            ...(m.label ? { label: String(m.label).trim().slice(0, 80) } : {}),
+          }))
+      : Array.isArray(prevBrief.scene_media_overrides)
+        ? prevBrief.scene_media_overrides
+        : [];
 
     const legacyBg = String(prevBrief.background_image_url || '');
     const safePrevBg = legacyBg && !legacyBg.includes('/creative-agent/portraits/') ? legacyBg : null;
@@ -2556,8 +2760,15 @@ Deno.serve(async (req) => {
       ...prevBrief,
       logo_position: logoPos,
       logo_scale: logoScale,
+      creative_finish: nextCreativeFinish,
+      reel_style: nextReelStyle,
+      voice_style: nextVoiceStyle,
+      music_mix_volume: nextMusicMixVolume,
       background_image_url: safePrevBg,
       ai_photo_provider: null,
+      scene_media_overrides: nextSceneMediaOverrides,
+      motion_cues: nextMotionCues,
+      ...(nextCtaSfx ? { cta_sfx: nextCtaSfx } : {}),
       ...(nextCta ? { cta: nextCta } : {}),
       ...(nextHeadline ? { headline: nextHeadline } : {}),
       ...(nextSubheadline ? { subheadline: nextSubheadline } : {}),
@@ -2602,6 +2813,8 @@ Deno.serve(async (req) => {
             voiceLocale: brandKit.voice_locale || updatedBrief?.reel_script?.voice_locale,
             explicitVoiceId: updatedBrief.voice_id || undefined,
             explicitMusicMood: updatedBrief.music_mood || 'auto',
+            explicitVoiceSpeed: typeof updatedBrief.voice_speed === 'number' ? updatedBrief.voice_speed : 0.98,
+            explicitVoiceStyle: nextVoiceStyle,
             topic: jobRow.title || '',
             brandName: brandKit.name || 'Arias CRM',
             tagline: brandKit.tagline || '',
@@ -2628,7 +2841,10 @@ Deno.serve(async (req) => {
             avoid_terms: Array.isArray(updatedBrief.avoid_terms) ? updatedBrief.avoid_terms : [],
             video_tags: updatedBrief.video_tags || inferDefaultVideoTags(jobRow.title || '', brandKit.name, brandKit.tagline),
             music_mood: voiceSynth.musicMood,
+            music_mix_volume: nextMusicMixVolume,
             reel_style: updatedBrief.reel_style || 'executive_focus_reel',
+            creative_finish: nextCreativeFinish,
+            voice_style: voiceSynth.voiceStyle,
             duration_seconds: updatedBrief.duration_seconds || 15,
             talent_region: updatedBrief.talent_region || 'latam',
             logo_position: logoPos,
@@ -2637,6 +2853,10 @@ Deno.serve(async (req) => {
             pre_synthesized_scenes: voiceSynth.preSynthesizedScenes,
             native_edge_voice: voiceSynth.nativeEdgeVoice,
             native_edge_rate: voiceSynth.edgeRate,
+            native_edge_pitch: voiceSynth.edgePitch,
+            scene_directives: Array.isArray(updatedBrief?.reel_script?.scenes) ? updatedBrief.reel_script.scenes : [],
+            motion_cues: Array.isArray(updatedBrief?.motion_cues) ? updatedBrief.motion_cues : [],
+            cta_sfx: updatedBrief?.cta_sfx || null,
             brand_kit: brandKit,
             brief: updatedBrief,
             callback_url: `${supabaseUrl}/functions/v1/creative-agent-engine`,

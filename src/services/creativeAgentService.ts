@@ -44,6 +44,43 @@ export interface CreativeRules {
   default_meta_ad_status: 'PAUSED' | 'ACTIVE';
 }
 
+export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
+export type VoiceDeliveryStyle = 'conversacional' | 'comercial' | 'sobria';
+export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
+export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
+
+export interface SceneSfxDirective {
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  offset_ms?: number;
+  volume?: number;
+  enabled?: boolean;
+}
+
+export interface TimedMotionCue {
+  id: string;
+  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  trigger_word: string;
+  scene_index: number;
+  order?: number;
+  entrance?: SceneVisualEntrance;
+  sfx_id?: CommercialSfxId;
+  accent_variant?: 'brand' | 'available' | 'reserved' | 'sold';
+}
+
+export interface SfxAuditEntry {
+  target: 'scene' | 'motion_cue' | 'cta' | 'opening' | 'transition';
+  scene_index?: number;
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  resolved_s: number;
+  volume: number;
+  source: 'auto' | 'user_override';
+}
+
 export interface CreativeBriefPayload {
   headline: string;
   subheadline: string;
@@ -56,6 +93,7 @@ export interface CreativeBriefPayload {
   meta_ad_primary_text: string;
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
   visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
+  creative_finish?: CreativeFinish;
   photo_art_direction?: string;
   photo_search_query?: string;
   stock_photo_source?: 'pixabay_live' | 'pexels_live' | 'custom_upload' | 'curated_bank' | null;
@@ -83,6 +121,9 @@ export interface CreativeBriefPayload {
       narration: string;
       visual_cue: string;
       video_search_query?: string;
+      visual_entrance?: SceneVisualEntrance;
+      sfx?: SceneSfxDirective;
+      motion_cues?: TimedMotionCue[];
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -93,9 +134,14 @@ export interface CreativeBriefPayload {
   voice_engine?: 'edge_tts' | 'elevenlabs';
   voice_id?: string;
   voice_speed?: number;
+  voice_style?: VoiceDeliveryStyle;
   music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+  music_mix_volume?: number;
+  cta_sfx?: SceneSfxDirective;
+  motion_cues?: TimedMotionCue[];
+  sfx_audit?: SfxAuditEntry[];
   creative_direction?: string;
-  resolved_cta_source?: 'brief_override' | 'brand_kit' | 'default';
+  resolved_cta_source?: 'cta_field' | 'brief_override' | 'brand_kit' | 'default';
   avoid_terms?: string[];
   scene_media_overrides?: SceneMediaOverride[];
   scene_media_audit?: SceneMediaAuditEntry[];
@@ -118,6 +164,8 @@ export interface ReelWorkflowDemo {
   steps: ReelWorkflowDemoStep[];
   approved_stat?: { label: string; value: string } | null;
   real_screen_url?: string | null;
+  lot_map_semantic?: boolean;
+  lot_map_items?: Array<{ code: string; status: 'disponible' | 'reservado' | 'vendido'; label?: string }>;
 }
 
 export type MediaAssignmentSlot = 'opening' | 'cover' | 'development' | 'closing' | number;
@@ -192,6 +240,7 @@ export interface CreativeJob {
   render_worker_job_id?: string | null;
   error_message?: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface CreativeRadarItem {
@@ -458,6 +507,8 @@ export const creativeAgentService = {
     topic: string;
     objective: string;
     extraNotes?: string;
+    explicitCta?: string | null;
+    creativeFinish?: CreativeFinish;
     customPhotoUrl?: string | null;
     sceneMediaOverrides?: SceneMediaOverride[];
     generateAiBackground?: boolean;
@@ -465,8 +516,11 @@ export const creativeAgentService = {
     voiceEngine?: 'edge_tts' | 'elevenlabs';
     voiceId?: string;
     voiceSpeed?: number;
+    voiceStyle?: VoiceDeliveryStyle;
     reelStyle?: 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
     musicMood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
+    musicMixVolume?: number;
+    ctaSfx?: SceneSfxDirective;
     durationSeconds?: ReelDurationSeconds;
     talentRegion?: TalentRegion;
     logoPosition?: LogoPosition;
@@ -492,6 +546,8 @@ export const creativeAgentService = {
       topic: params.topic,
       objective: params.objective,
       extra_notes: params.extraNotes || '',
+      ...(params.explicitCta && params.explicitCta.trim() ? { explicit_cta: params.explicitCta.trim() } : {}),
+      ...(params.creativeFinish ? { creative_finish: params.creativeFinish } : {}),
       custom_photo_url: params.customPhotoUrl || null,
       ...(Array.isArray(params.sceneMediaOverrides) && params.sceneMediaOverrides.length > 0
         ? { scene_media_overrides: params.sceneMediaOverrides }
@@ -501,8 +557,11 @@ export const creativeAgentService = {
       voice_engine: params.voiceEngine || 'edge_tts',
       voice_id: params.voiceId || '',
       ...(typeof params.voiceSpeed === 'number' ? { voice_speed: params.voiceSpeed } : {}),
+      ...(params.voiceStyle ? { voice_style: params.voiceStyle } : {}),
       reel_style: params.reelStyle || 'executive_focus_reel',
       music_mood: params.musicMood || 'auto',
+      ...(typeof params.musicMixVolume === 'number' ? { music_mix_volume: params.musicMixVolume } : {}),
+      ...(params.ctaSfx ? { cta_sfx: params.ctaSfx } : {}),
       duration_seconds: dur,
       talent_region: params.talentRegion || 'latam',
       ...(params.logoPosition ? { logo_position: params.logoPosition } : {}),
@@ -523,6 +582,19 @@ export const creativeAgentService = {
     headline?: string;
     subheadline?: string;
     bullets?: string[];
+    creativeFinish?: CreativeFinish;
+    voiceStyle?: VoiceDeliveryStyle;
+    musicMixVolume?: number;
+    sceneOverrides?: Array<{
+      index: number;
+      narration?: string;
+      visual_cue?: string;
+      visual_entrance?: SceneVisualEntrance;
+      sfx?: SceneSfxDirective;
+      motion_cues?: TimedMotionCue[];
+    }>;
+    sceneMediaOverrides?: SceneMediaOverride[];
+    ctaSfx?: SceneSfxDirective;
   }): Promise<{ job: CreativeJob }> {
     return invokeCreativeEngine({
       action: 'rerender_reel_logo',
@@ -534,6 +606,16 @@ export const creativeAgentService = {
       ...(params.headline ? { headline: params.headline } : {}),
       ...(params.subheadline ? { subheadline: params.subheadline } : {}),
       ...(Array.isArray(params.bullets) ? { bullets: params.bullets } : {}),
+      ...(params.creativeFinish ? { creative_finish: params.creativeFinish } : {}),
+      ...(params.voiceStyle ? { voice_style: params.voiceStyle } : {}),
+      ...(typeof params.musicMixVolume === 'number' ? { music_mix_volume: params.musicMixVolume } : {}),
+      ...(Array.isArray(params.sceneOverrides) && params.sceneOverrides.length > 0
+        ? { scene_overrides: params.sceneOverrides }
+        : {}),
+      ...(Array.isArray(params.sceneMediaOverrides) && params.sceneMediaOverrides.length > 0
+        ? { scene_media_overrides: params.sceneMediaOverrides }
+        : {}),
+      ...(params.ctaSfx ? { cta_sfx: params.ctaSfx } : {}),
     });
   },
 
@@ -692,13 +774,17 @@ export const creativeAgentService = {
     voiceEngine: 'edge_tts' | 'elevenlabs';
     voiceId: string;
     voiceSpeed: number;
-  }): Promise<{ audio_url: string; cached: boolean; label: string; speed: number }> {
+    voiceStyle?: VoiceDeliveryStyle;
+    sampleText?: string;
+  }): Promise<{ audio_url: string; cached: boolean; label: string; speed: number; voice_style?: VoiceDeliveryStyle }> {
     return invokeCreativeEngine({
       action: 'preview_voice',
       company_id: params.companyId,
       voice_engine: params.voiceEngine,
       voice_id: params.voiceId,
       voice_speed: params.voiceSpeed,
+      ...(params.voiceStyle ? { voice_style: params.voiceStyle } : {}),
+      ...(params.sampleText && params.sampleText.trim() ? { sample_text: params.sampleText.trim().slice(0, 220) } : {}),
     });
   },
 

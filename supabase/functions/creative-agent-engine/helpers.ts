@@ -3,11 +3,136 @@
 
 export type CreativeFormat = 'brief_copy' | 'flyer_4_5' | 'carousel_4_5' | 'reel_9_16';
 export type ReelVoiceEngine = 'edge_tts' | 'elevenlabs';
-export type ReelVisualStyle = 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+export type ReelVisualStyle = 'editorial_clean_reel' | 'executive_focus_reel' | 'glass_cards_reel' | 'cinema_kpi_reel';
+export type CreativeFinish = 'limpio' | 'dinamico_comercial' | 'sobrio';
+export type VoiceDeliveryStyle = 'conversacional' | 'comercial' | 'sobria';
+export type SceneVisualEntrance = 'fade' | 'slide' | 'highlight';
+export type CommercialSfxId = 'none' | 'click' | 'notification' | 'transition' | 'confirm';
 export type ReelMusicMood = 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
 export type ReelDurationSeconds = 15 | 30 | 60 | 120;
 export type TalentRegion = 'latam' | 'international';
 export type LogoPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+export interface SceneSfxDirective {
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  offset_ms?: number;
+  volume?: number;
+  enabled?: boolean;
+}
+
+export interface TimedMotionCue {
+  id: string;
+  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  trigger_word: string;
+  scene_index: number;
+  order?: number;
+  entrance?: SceneVisualEntrance;
+  sfx_id?: CommercialSfxId;
+  accent_variant?: 'brand' | 'available' | 'reserved' | 'sold';
+}
+
+export interface SfxAuditEntry {
+  target: 'scene' | 'motion_cue' | 'cta' | 'opening' | 'transition';
+  scene_index?: number;
+  sfx_id: CommercialSfxId;
+  trigger_word?: string | null;
+  resolved_s: number;
+  volume: number;
+  source: 'auto' | 'user_override';
+}
+
+export const CREATIVE_FINISH_CONFIG: Record<
+  CreativeFinish,
+  {
+    label: string;
+    subtitle: string;
+    reelStyle: ReelVisualStyle;
+    visualStyle: 'bright_wave' | 'glass_cards' | 'editorial_pro' | 'cinema_ribbon';
+    defaultEntrance: SceneVisualEntrance;
+  }
+> = {
+  limpio: {
+    label: 'Limpio',
+    subtitle: 'Metraje nítido, jerarquía clara y entradas suaves',
+    reelStyle: 'editorial_clean_reel',
+    visualStyle: 'bright_wave',
+    defaultEntrance: 'fade',
+  },
+  dinamico_comercial: {
+    label: 'Dinámico comercial',
+    subtitle: 'Ritmo ágil, realces con color de marca y tarjetas activas',
+    reelStyle: 'executive_focus_reel',
+    visualStyle: 'glass_cards',
+    defaultEntrance: 'slide',
+  },
+  sobrio: {
+    label: 'Sobrio',
+    subtitle: 'Editorial ejecutivo, contraste sereno y acentos medidos',
+    reelStyle: 'glass_cards_reel',
+    visualStyle: 'editorial_pro',
+    defaultEntrance: 'fade',
+  },
+};
+
+export const VOICE_DELIVERY_STYLE_CONFIG: Record<
+  VoiceDeliveryStyle,
+  {
+    label: string;
+    subtitle: string;
+    edgeRateDelta: number;
+    edgePitch: string;
+    elevenStability: number;
+    elevenStyle: number;
+  }
+> = {
+  conversacional: {
+    label: 'Conversacional',
+    subtitle: 'Natural, cercana y fluida',
+    edgeRateDelta: 0,
+    edgePitch: '+1Hz',
+    elevenStability: 0.56,
+    elevenStyle: 0.24,
+  },
+  comercial: {
+    label: 'Comercial',
+    subtitle: 'Segura, nítida y con energía publicitaria',
+    edgeRateDelta: 2,
+    edgePitch: '+3Hz',
+    elevenStability: 0.65,
+    elevenStyle: 0.18,
+  },
+  sobria: {
+    label: 'Sobria',
+    subtitle: 'Pausada, institucional y ejecutiva',
+    edgeRateDelta: -4,
+    edgePitch: '-1Hz',
+    elevenStability: 0.78,
+    elevenStyle: 0.06,
+  },
+};
+
+export function resolveCreativeFinish(raw?: string | null, fallbackReelStyle?: string | null): CreativeFinish {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean === 'limpio' || clean === 'dinamico_comercial' || clean === 'sobrio') {
+    return clean;
+  }
+  const rs = String(fallbackReelStyle || '').trim().toLowerCase();
+  if (rs === 'editorial_clean_reel') return 'limpio';
+  if (rs === 'glass_cards_reel' || rs === 'editorial_pro') return 'sobrio';
+  return 'dinamico_comercial';
+}
+
+export function resolveVoiceDeliveryStyle(raw?: string | null): VoiceDeliveryStyle {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean === 'conversacional' || clean === 'comercial' || clean === 'sobria') {
+    return clean;
+  }
+  return 'comercial';
+}
 export const REEL_ELEVENLABS_EXTRA_CREDITS = 4;
 
 export function resolveEffectiveJobCredits(
@@ -454,6 +579,8 @@ export interface ReelWorkflowDemo {
   steps: ReelWorkflowDemoStep[];
   approved_stat?: { label: string; value: string } | null;
   real_screen_url?: string | null;
+  lot_map_semantic?: boolean;
+  lot_map_items?: Array<{ code: string; status: 'disponible' | 'reservado' | 'vendido'; label?: string }>;
 }
 
 export interface CreativeBriefPayload {
@@ -468,6 +595,7 @@ export interface CreativeBriefPayload {
   meta_ad_primary_text: string;
   layout_variant: 'hero_split' | 'editorial_cards' | 'showcase_dark';
   visual_style?: 'cinema_ribbon' | 'bright_wave' | 'glass_cards' | 'editorial_pro';
+  creative_finish?: CreativeFinish;
   photo_art_direction?: string;
   photo_search_query?: string;
   stock_photo_source?: 'pixabay_live' | 'pexels_live' | 'custom_upload' | 'curated_bank' | null;
@@ -493,6 +621,9 @@ export interface CreativeBriefPayload {
       narration: string;
       visual_cue: string;
       video_search_query?: string;
+      visual_entrance?: SceneVisualEntrance;
+      sfx?: SceneSfxDirective;
+      motion_cues?: TimedMotionCue[];
     }>;
   };
   duration_seconds?: ReelDurationSeconds;
@@ -503,10 +634,15 @@ export interface CreativeBriefPayload {
   voice_engine?: ReelVoiceEngine;
   voice_id?: string;
   voice_speed?: number;
+  voice_style?: VoiceDeliveryStyle;
   music_mood?: ReelMusicMood;
+  music_mix_volume?: number;
+  cta_sfx?: SceneSfxDirective;
+  motion_cues?: TimedMotionCue[];
+  sfx_audit?: SfxAuditEntry[];
   background_image_url?: string | null;
   creative_direction?: string;
-  resolved_cta_source?: 'brief_override' | 'brand_kit' | 'default';
+  resolved_cta_source?: 'cta_field' | 'brief_override' | 'brand_kit' | 'default';
   avoid_terms?: string[];
   scene_media_overrides?: Array<{
     slot: 'cover' | 'opening' | 'development' | 'closing' | number;
@@ -697,6 +833,29 @@ export function sanitizeAndScoreCreativeBrief(
           narration: cleanStr(sc.narration, maxSceneChars),
           visual_cue: cleanStr(sc.visual_cue, 120),
           ...(sc.video_search_query ? { video_search_query: cleanStr(sc.video_search_query, 80) } : {}),
+          ...(sc.visual_entrance && ['fade', 'slide', 'highlight'].includes(sc.visual_entrance)
+            ? { visual_entrance: sc.visual_entrance }
+            : {}),
+          ...(sc.sfx && typeof sc.sfx === 'object'
+            ? {
+                sfx: {
+                  sfx_id: (['none', 'click', 'notification', 'transition', 'confirm'].includes(String(sc.sfx.sfx_id))
+                    ? sc.sfx.sfx_id
+                    : 'none') as CommercialSfxId,
+                  ...(sc.sfx.trigger_word ? { trigger_word: cleanStr(String(sc.sfx.trigger_word), 32) } : {}),
+                  ...(typeof sc.sfx.offset_ms === 'number' && Number.isFinite(sc.sfx.offset_ms)
+                    ? { offset_ms: Math.max(-1000, Math.min(2000, Math.round(sc.sfx.offset_ms))) }
+                    : {}),
+                  ...(typeof sc.sfx.volume === 'number' && Number.isFinite(sc.sfx.volume)
+                    ? { volume: Math.max(0.1, Math.min(1, Number(sc.sfx.volume.toFixed(2)))) }
+                    : {}),
+                  enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
+                },
+              }
+            : {}),
+          ...(Array.isArray(sc.motion_cues) && sc.motion_cues.length > 0
+            ? { motion_cues: sc.motion_cues.slice(0, 4) }
+            : {}),
         })),
       }
     : undefined;
@@ -716,6 +875,7 @@ export function sanitizeAndScoreCreativeBrief(
     meta_ad_primary_text,
     layout_variant: raw.layout_variant || 'hero_split',
     ...(raw.visual_style ? { visual_style: raw.visual_style } : {}),
+    ...(raw.creative_finish ? { creative_finish: resolveCreativeFinish(raw.creative_finish, raw.reel_style) } : {}),
     ...(raw.duration_seconds ? { duration_seconds: raw.duration_seconds } : {}),
     ...(raw.talent_region ? { talent_region: raw.talent_region } : {}),
     ...(raw.logo_position ? { logo_position: raw.logo_position } : {}),
@@ -724,7 +884,14 @@ export function sanitizeAndScoreCreativeBrief(
     ...(raw.voice_engine ? { voice_engine: raw.voice_engine } : {}),
     ...(raw.voice_id ? { voice_id: raw.voice_id } : {}),
     ...(typeof raw.voice_speed === 'number' ? { voice_speed: Math.max(0.85, Math.min(1.15, Number(raw.voice_speed))) } : {}),
+    ...(raw.voice_style ? { voice_style: resolveVoiceDeliveryStyle(raw.voice_style) } : {}),
     ...(raw.music_mood ? { music_mood: raw.music_mood } : {}),
+    ...(typeof raw.music_mix_volume === 'number' && Number.isFinite(raw.music_mix_volume)
+      ? { music_mix_volume: Math.max(0.05, Math.min(0.55, Number(raw.music_mix_volume.toFixed(2)))) }
+      : {}),
+    ...(raw.cta_sfx && typeof raw.cta_sfx === 'object' ? { cta_sfx: raw.cta_sfx } : {}),
+    ...(Array.isArray(raw.motion_cues) && raw.motion_cues.length > 0 ? { motion_cues: raw.motion_cues.slice(0, 12) } : {}),
+    ...(Array.isArray(raw.sfx_audit) && raw.sfx_audit.length > 0 ? { sfx_audit: raw.sfx_audit.slice(0, 24) } : {}),
     ...(raw.photo_art_direction ? { photo_art_direction: cleanStr(raw.photo_art_direction, 240) } : {}),
     ...(raw.photo_search_query ? { photo_search_query: cleanStr(raw.photo_search_query, 90) } : {}),
     ...(raw.stock_photo_source ? { stock_photo_source: raw.stock_photo_source } : {}),
@@ -776,6 +943,10 @@ export function sanitizeAndScoreCreativeBrief(
                 : null,
             ...(raw.workflow_demo.real_screen_url
               ? { real_screen_url: String(raw.workflow_demo.real_screen_url).trim() }
+              : {}),
+            ...(raw.workflow_demo.lot_map_semantic ? { lot_map_semantic: true } : {}),
+            ...(Array.isArray(raw.workflow_demo.lot_map_items) && raw.workflow_demo.lot_map_items.length > 0
+              ? { lot_map_items: raw.workflow_demo.lot_map_items.slice(0, 9) }
               : {}),
           },
         }
@@ -844,12 +1015,14 @@ export function extractExplicitCtaFromBrief(params: {
   topic?: string;
   objective?: string;
   extraNotes?: string;
+  explicitCta?: string | null;
   brandDefaultCta?: string | null;
   brandName?: string | null;
-}): { cta: string; source: 'brief_override' | 'brand_kit' | 'default'; explicitKeyword?: string; allowFreeTrial: boolean } {
+}): { cta: string; source: 'cta_field' | 'brief_override' | 'brand_kit' | 'default'; explicitKeyword?: string; allowFreeTrial: boolean } {
   const topic = String(params.topic || '').trim();
   const objective = String(params.objective || '').trim();
   const extraNotes = String(params.extraNotes || '').trim();
+  const explicitFieldCta = String(params.explicitCta || '').replace(/\s+/g, ' ').trim();
   const brandDefault = String(params.brandDefaultCta || '').trim();
   const combinedBrief = `${extraNotes}\n${objective}\n${topic}`.trim();
   const combinedNorm = combinedBrief
@@ -862,6 +1035,19 @@ export function extractExplicitCtaFromBrief(params: {
     ' ',
   );
   const allowFreeTrial = /\b(30\s*dias\s*gratis|prueba\s*gratis|mes\s*gratis|free\s*trial)\b/.test(combinedWithoutAvoid);
+
+  // 0) Explicit user-configured CTA field takes absolute precedence for the closing button!
+  //    (Voiceover ONLY speaks it if it is already part of the approved script.)
+  if (explicitFieldCta.length >= 2) {
+    const cleanField = truncateWholeWords(enforceExactBrandSpelling(explicitFieldCta, params.brandName), 46);
+    const kwMatch = cleanField.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
+    return {
+      cta: cleanField,
+      source: 'cta_field',
+      explicitKeyword: kwMatch?.[1],
+      allowFreeTrial: allowFreeTrial || /\b(30\s*d[ií]as\s*gratis|gratis)\b/i.test(cleanField),
+    };
+  }
 
   // 1) Explicit quoted closing/CTA phrase inside extraNotes / objective / topic (e.g. «Escríbanos EQUIPO para una demo»)
   const quotedClosingPatterns = [
@@ -1060,7 +1246,9 @@ export function extractOpeningHookFromBrief(params: {
 
   // Derive situational context badge strictly from the brief's own real-world moment
   let openingContextLabel = 'SITUACIÓN REAL';
-  if (/\bsabado\b/.test(normAll) && /\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
+  if (/\b(siple|lotificadora|lotificacion|mapa de lotes|lote|lotes|cuotas vencidas|prima|amortizacion)\b/.test(normAll)) {
+    openingContextLabel = /\bcierre\b/.test(normAll) ? 'CIERRE DE LOTIFICACIÓN' : 'GESTIÓN DE LOTES';
+  } else if (/\bsabado\b/.test(normAll) && /\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
     openingContextLabel = 'SÁBADO · MENSAJE EN CELULAR';
   } else if (/\b(celular|telefono|whatsapp|mensaje|chat)\b/.test(normAll)) {
     openingContextLabel = 'MENSAJE EN CELULAR';
@@ -1289,8 +1477,19 @@ export function buildWorkflowDemoFromBrief(params: {
 
   let defaultTitle = `Así trabaja ${cleanBrand}`;
   let defaultSteps: ReelWorkflowDemoStep[];
+  const isLotification =
+    /\b(siple|lotificadora|lotificacion|mapa de lotes|lote|lotes|cuotas|cobranza|prima|parcela)\b/.test(
+      `${cleanBrand.toLowerCase()} ${briefHay}`,
+    );
 
-  if (params.industry === 'church' && /\b(turno|voluntari|servir|equipo|domingo|sabado|coordin)\b/.test(briefHay)) {
+  if (isLotification) {
+    defaultTitle = 'Mapa de lotes, ventas y administración';
+    defaultSteps = [
+      { label: 'Mapa de lotes en vivo', detail: 'Disponible, reservado y vendido sin errores', status_badge: 'Disponible' },
+      { label: 'Ventas conectadas', detail: 'Reservas, contratos y primas actualizados al instante', status_badge: 'Ventas' },
+      { label: 'Administración y cierre', detail: 'Cuotas, cartera y cierre mensual en una sola vista', status_badge: 'Al día' },
+    ];
+  } else if (params.industry === 'church' && /\b(turno|voluntari|servir|equipo|domingo|sabado|coordin)\b/.test(briefHay)) {
     defaultTitle = 'Asignación de turnos para el domingo';
     defaultSteps = [
       { label: 'Turno · Alabanza y Sonido', detail: 'Asignado y confirmado desde el celular', status_badge: 'Confirmado' },
@@ -1403,7 +1602,238 @@ export function buildWorkflowDemoFromBrief(params: {
     steps: llmSteps.length === 3 ? llmSteps : defaultSteps,
     approved_stat: approvedStat,
     real_screen_url: params.realScreenUrl || params.rawWorkflowDemo?.real_screen_url || null,
+    ...(isLotification || params.rawWorkflowDemo?.lot_map_semantic
+      ? {
+          lot_map_semantic: true,
+          lot_map_items:
+            Array.isArray(params.rawWorkflowDemo?.lot_map_items) && params.rawWorkflowDemo!.lot_map_items.length > 0
+              ? params.rawWorkflowDemo!.lot_map_items.slice(0, 9)
+              : [
+                  { code: 'L-101', status: 'disponible', label: 'Disponible' },
+                  { code: 'L-102', status: 'reservado', label: 'Reservado' },
+                  { code: 'L-103', status: 'vendido', label: 'Vendido' },
+                  { code: 'L-104', status: 'disponible', label: 'Disponible' },
+                  { code: 'L-105', status: 'disponible', label: 'Disponible' },
+                  { code: 'L-106', status: 'reservado', label: 'Reservado' },
+                ],
+        }
+      : {}),
   };
+}
+
+/**
+ * Universal Automatic Motion-Cue & Commercial SFX Director:
+ * Scans ANY brand's script scenes and automatically proposes synchronized visual entrances,
+ * word-anchored visual cues (e.g. Calendar on "cierre", sequential cards on "ventas" -> "administración"),
+ * and commercial SFX events — while ALWAYS preserving any manual user override per scene!
+ */
+export function buildAutomaticSceneDirectives(params: {
+  scenes: Array<{
+    index: number;
+    narration: string;
+    visual_cue: string;
+    video_search_query?: string;
+    visual_entrance?: SceneVisualEntrance;
+    sfx?: SceneSfxDirective;
+    motion_cues?: TimedMotionCue[];
+  }>;
+  creativeFinish?: CreativeFinish;
+  brandName?: string;
+  ctaSfx?: SceneSfxDirective;
+}): {
+  scenes: Array<{
+    index: number;
+    narration: string;
+    visual_cue: string;
+    video_search_query?: string;
+    visual_entrance: SceneVisualEntrance;
+    sfx: SceneSfxDirective;
+    motion_cues: TimedMotionCue[];
+  }>;
+  motionCues: TimedMotionCue[];
+  ctaSfx: SceneSfxDirective;
+} {
+  const finish = resolveCreativeFinish(params.creativeFinish);
+  const finishMeta = CREATIVE_FINISH_CONFIG[finish];
+  const allCues: TimedMotionCue[] = [];
+  const total = params.scenes.length;
+
+  const normAscii = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  const enrichedScenes = (params.scenes || []).map((sc, idx) => {
+    const sceneIdx1 = idx + 1;
+    const isLast = idx === total - 1 && total > 1;
+    const narrNorm = normAscii(sc.narration);
+
+    // 1. Visual entrance (preserve manual choice, else match finish & scene rhythm)
+    const defaultEntrance: SceneVisualEntrance =
+      finish === 'dinamico_comercial'
+        ? idx === 0
+          ? 'highlight'
+          : idx % 2 === 1
+            ? 'slide'
+            : 'highlight'
+        : finish === 'sobrio'
+          ? 'fade'
+          : idx === 0
+            ? 'fade'
+            : idx % 2 === 1
+              ? 'slide'
+              : finishMeta.defaultEntrance;
+    const visual_entrance: SceneVisualEntrance =
+      sc.visual_entrance && ['fade', 'slide', 'highlight'].includes(sc.visual_entrance)
+        ? sc.visual_entrance
+        : defaultEntrance;
+
+    // 2. Word-anchored visual motion cues (preserve manual cues if already supplied!)
+    const cues: TimedMotionCue[] = Array.isArray(sc.motion_cues) && sc.motion_cues.length > 0 ? [...sc.motion_cues] : [];
+
+    if (cues.length === 0 && !isLast) {
+      // A) Calendar cue whenever narration mentions closing / calendar / schedule / deadline
+      const calMatch = narrNorm.match(/\b(cierre|calendario|mensual|fecha|plazo|agenda|cita|citas|domingo|jornada)\b/);
+      if (calMatch?.[1]) {
+        const trigger = calMatch[1];
+        const isClosing = trigger === 'cierre' || trigger === 'mensual' || trigger === 'jornada';
+        cues.push({
+          id: `cue_cal_s${sceneIdx1}`,
+          kind: 'calendar',
+          title: isClosing ? 'Cierre del mes' : trigger === 'domingo' ? 'Agenda domingo' : 'Calendario al día',
+          subtitle: isClosing ? 'Sin atrasos ni cuadros manuales' : 'Fechas y turnos confirmados',
+          badge: isClosing ? 'CIERRE' : 'AGENDA',
+          trigger_word: trigger,
+          scene_index: sceneIdx1,
+          order: 1,
+          entrance: finish === 'sobrio' ? 'fade' : 'slide',
+          sfx_id: 'click',
+          accent_variant: 'brand',
+        });
+      }
+
+      // B) Ordered department / operational cards in EXACT spoken order! (e.g., Ventas -> Administración)
+      const roleCatalog: Array<{ rx: RegExp; trigger: string; title: string; subtitle: string; badge: string }> = [
+        { rx: /\bventas?\b/, trigger: 'ventas', title: 'Ventas', subtitle: 'Lotes, reservas y cotizaciones', badge: 'ÁREA 01' },
+        { rx: /\badministracion\b/, trigger: 'administracion', title: 'Administración', subtitle: 'Contratos, cuotas y cierre', badge: 'ÁREA 02' },
+        { rx: /\bcobranza\b|\bcuotas?\b|\bcobros?\b/, trigger: 'cobranza', title: 'Cobranza', subtitle: 'Seguimiento de cartera al día', badge: 'CARTERA' },
+        { rx: /\binventario\b|\bexistencias?\b|\bstock\b/, trigger: 'existencia', title: 'Inventario', subtitle: 'Existencia real en vivo', badge: 'STOCK' },
+        { rx: /\bdte\b|\bfactura(?:cion)?\b/, trigger: 'dte', title: 'Facturación DTE', subtitle: 'Emisión validada al instante', badge: 'DTE' },
+        { rx: /\bvoluntarios?\b|\bturnos?\b/, trigger: 'turnos', title: 'Turnos', subtitle: 'Voluntarios confirmados', badge: 'EQUIPO' },
+        { rx: /\bequipo\b/, trigger: 'equipo', title: 'Equipo', subtitle: 'Coordinación en un solo lugar', badge: 'EQUIPO' },
+      ];
+      const matchedRoles: Array<{ pos: number; trigger: string; title: string; subtitle: string; badge: string }> = [];
+      for (const rc of roleCatalog) {
+        const m = rc.rx.exec(narrNorm);
+        if (m && typeof m.index === 'number') {
+          matchedRoles.push({ pos: m.index, trigger: m[0], title: rc.title, subtitle: rc.subtitle, badge: rc.badge });
+        }
+      }
+      matchedRoles.sort((a, b) => a.pos - b.pos);
+      if (matchedRoles.length >= 2) {
+        matchedRoles.slice(0, 3).forEach((mr, rIdx) => {
+          cues.push({
+            id: `cue_role_s${sceneIdx1}_${rIdx + 1}`,
+            kind: 'role_card',
+            title: mr.title,
+            subtitle: mr.subtitle,
+            badge: `0${rIdx + 1} · ${mr.title.toUpperCase()}`,
+            trigger_word: mr.trigger,
+            scene_index: sceneIdx1,
+            order: rIdx + 1,
+            entrance: finish === 'sobrio' ? 'fade' : 'slide',
+            sfx_id: rIdx === 0 ? 'click' : 'notification',
+            accent_variant: 'brand',
+          });
+        });
+      } else if (matchedRoles.length === 1 && cues.length === 0 && /\b(lotes?|mapa|disponible|reservado|vendido)\b/.test(narrNorm)) {
+        cues.push({
+          id: `cue_lot_s${sceneIdx1}`,
+          kind: 'lot_map',
+          title: 'Mapa de lotes',
+          subtitle: 'Disponible · Reservado · Vendido',
+          badge: 'EN VIVO',
+          trigger_word: (narrNorm.match(/\b(lotes?|mapa|disponible|reservado|vendido)\b/) || ['lotes'])[0],
+          scene_index: sceneIdx1,
+          order: 1,
+          entrance: 'highlight',
+          sfx_id: 'click',
+          accent_variant: 'available',
+        });
+      }
+    }
+
+    // 3. Per-scene SFX directive (preserve manual override completely!)
+    let sfx: SceneSfxDirective;
+    if (sc.sfx && typeof sc.sfx === 'object' && sc.sfx.sfx_id) {
+      sfx = {
+        sfx_id: sc.sfx.sfx_id,
+        trigger_word: sc.sfx.trigger_word ?? null,
+        offset_ms: typeof sc.sfx.offset_ms === 'number' ? sc.sfx.offset_ms : 0,
+        volume: typeof sc.sfx.volume === 'number' ? sc.sfx.volume : 0.72,
+        enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
+      };
+    } else if (cues.length > 0 && cues[0].sfx_id && cues[0].sfx_id !== 'none') {
+      sfx = {
+        sfx_id: cues[0].sfx_id,
+        trigger_word: cues[0].trigger_word,
+        offset_ms: 0,
+        volume: cues[0].kind === 'calendar' ? 0.78 : 0.68,
+        enabled: true,
+      };
+    } else if (idx === 0) {
+      sfx = {
+        sfx_id: finish === 'sobrio' ? 'click' : 'transition',
+        trigger_word: null,
+        offset_ms: 80,
+        volume: 0.58,
+        enabled: true,
+      };
+    } else if (isLast) {
+      sfx = {
+        sfx_id: 'transition',
+        trigger_word: null,
+        offset_ms: -180,
+        volume: 0.62,
+        enabled: true,
+      };
+    } else {
+      sfx = {
+        sfx_id: finish === 'dinamico_comercial' ? 'notification' : 'click',
+        trigger_word: null,
+        offset_ms: 60,
+        volume: 0.56,
+        enabled: true,
+      };
+    }
+
+    allCues.push(...cues);
+    return {
+      ...sc,
+      index: sceneIdx1,
+      visual_entrance,
+      sfx,
+      motion_cues: cues,
+    };
+  });
+
+  const ctaSfx: SceneSfxDirective =
+    params.ctaSfx && typeof params.ctaSfx === 'object' && params.ctaSfx.sfx_id
+      ? {
+          sfx_id: params.ctaSfx.sfx_id,
+          offset_ms: typeof params.ctaSfx.offset_ms === 'number' ? params.ctaSfx.offset_ms : 0,
+          volume: typeof params.ctaSfx.volume === 'number' ? params.ctaSfx.volume : 0.74,
+          enabled: params.ctaSfx.enabled !== false && params.ctaSfx.sfx_id !== 'none',
+        }
+      : {
+          sfx_id: 'confirm',
+          offset_ms: 0,
+          volume: 0.74,
+          enabled: true,
+        };
+
+  return { scenes: enrichedScenes, motionCues: allCues, ctaSfx };
 }
 
 export function inferSceneSearchQueryFromText(params: {
@@ -1490,6 +1920,8 @@ export function enforceBriefCoherenceOnReel(params: {
   topic: string;
   objective: string;
   extraNotes?: string;
+  explicitCta?: string | null;
+  creativeFinish?: CreativeFinish;
   brandKit: BrandKitLike;
   durationSeconds?: ReelDurationSeconds;
 }): CreativeBriefPayload {
@@ -1507,11 +1939,13 @@ export function enforceBriefCoherenceOnReel(params: {
     topic,
     objective,
     extraNotes,
+    explicitCta: params.explicitCta,
     brandDefaultCta: brandKit.default_cta,
     brandName: brandKit.name,
   });
   const avoidTerms = extractAvoidTermsFromBrief(extraNotes);
   const resolvedCta = ctaResolution.cta;
+  const resolvedFinish = resolveCreativeFinish(params.creativeFinish || brief.creative_finish, brief.reel_style);
   const cleanBrand =
     brandKit.name && brandKit.name.trim().toLowerCase() !== 'general'
       ? enforceExactBrandSpelling(brandKit.name.trim(), brandKit.name)
@@ -1590,9 +2024,10 @@ export function enforceBriefCoherenceOnReel(params: {
     kicker: cleanText(brief.kicker || cleanBrand.toUpperCase()),
     bullets: nextBullets,
     cta:
-      ctaResolution.source === 'brief_override'
+      ctaResolution.source === 'cta_field' || ctaResolution.source === 'brief_override'
         ? resolvedCta
         : cleanText(brief.cta || resolvedCta) || resolvedCta,
+    creative_finish: resolvedFinish,
     social_caption: cleanText(brief.social_caption || ''),
     meta_ad_headline: cleanText(brief.meta_ad_headline || brief.headline || topic),
     meta_ad_primary_text: cleanText(brief.meta_ad_primary_text || brief.social_caption || ''),
@@ -1644,8 +2079,13 @@ export function enforceBriefCoherenceOnReel(params: {
         }
       }
 
-      // Final closing scene MUST speak the exact locked CTA when brief specifies one (or if LLM drifted away!)
-      if (idx === total - 1) {
+      // Rule #5 CTA Fidelity:
+      // - The closing button ALWAYS renders exact nextBrief.cta (from CTA field / brief / Brand Kit).
+      // - The voice ONLY speaks the CTA if it is part of the approved script (or explicitly requested via
+      //   "Cierre: ..." in extraNotes when the LLM drifted away or leaked an unrequested free trial!).
+      // - When CTA came strictly from the CTA field (ctaResolution.source === 'cta_field'), NEVER overwrite
+      //   the approved closing narration!
+      if (idx === total - 1 && ctaResolution.source === 'brief_override') {
         const hasExactCta = narration.toLowerCase().includes(nextBrief.cta.toLowerCase());
         const hasExplicitKw = ctaResolution.explicitKeyword
           ? narration.toUpperCase().includes(ctaResolution.explicitKeyword)
@@ -1698,12 +2138,21 @@ export function enforceBriefCoherenceOnReel(params: {
           cleanText(nextBrief.reel_script.hook_overlay?.[1] || truncateWholeWords(cleanBrand.toUpperCase(), 24)),
         ] as [string, string];
 
+    const autoDirectives = buildAutomaticSceneDirectives({
+      scenes: syncedScenes,
+      creativeFinish: resolvedFinish,
+      brandName: cleanBrand,
+      ctaSfx: brief.cta_sfx,
+    });
+
     nextBrief.reel_script = {
       ...nextBrief.reel_script,
       estimated_duration_s: dur,
       hook_overlay: balancedOpening,
-      scenes: syncedScenes,
+      scenes: autoDirectives.scenes,
     };
+    nextBrief.motion_cues = autoDirectives.motionCues;
+    nextBrief.cta_sfx = autoDirectives.ctaSfx;
   }
 
   return nextBrief;
@@ -2262,6 +2711,10 @@ export interface CommercialVoiceProfile {
   musicMood: 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
   speed: number;
   edgeRate: string;
+  edgePitch: string;
+  voiceStyle: VoiceDeliveryStyle;
+  elevenStability: number;
+  elevenStyle: number;
 }
 
 // Verified Native Latin American Spanish ElevenLabs Commercial Voice IDs (9 voices — crisp neutral LATAM diction!)
@@ -2311,6 +2764,7 @@ export function resolveCommercialVoiceProfile(params: {
   explicitVoiceId?: string | null;
   explicitMusicMood?: string | null;
   explicitVoiceSpeed?: number | null;
+  explicitVoiceStyle?: string | null;
   topic?: string;
   brandName?: string;
   tagline?: string;
@@ -2388,6 +2842,8 @@ export function resolveCommercialVoiceProfile(params: {
     typeof params.explicitVoiceSpeed === 'number' && Number.isFinite(params.explicitVoiceSpeed)
       ? Math.max(0.85, Math.min(1.15, Number(params.explicitVoiceSpeed)))
       : 0.98;
+  const resolvedVoiceStyle = resolveVoiceDeliveryStyle(params.explicitVoiceStyle);
+  const styleCfg = VOICE_DELIVERY_STYLE_CONFIG[resolvedVoiceStyle];
   const edgePct = Math.round((resolvedSpeed - 1.0) * 100);
   const edgeRate = `${edgePct >= 0 ? '+' : ''}${edgePct}%`;
 
@@ -2402,6 +2858,10 @@ export function resolveCommercialVoiceProfile(params: {
     musicMood,
     speed: resolvedSpeed,
     edgeRate,
+    edgePitch: styleCfg.edgePitch,
+    voiceStyle: resolvedVoiceStyle,
+    elevenStability: styleCfg.elevenStability,
+    elevenStyle: styleCfg.elevenStyle,
   };
 }
 
