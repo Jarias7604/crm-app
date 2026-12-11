@@ -2624,7 +2624,7 @@ Deno.serve(async (req) => {
         `${rawPrompt}\n` +
         `REGLAS ESTRICTAS DE PRECISIÓN VISUAL (PROHIBIDO ALUCINAR O FALSOS POSITIVOS):\n` +
         `1. Cada cuadro en esta hoja 4x2 está reducido a 360×640 px (escala 1/3 de 1080×1920). Los subtítulos karaoke aparecen palabra por palabra (ver 1 a 4 palabras en mitad de frase es 100% normal e intencional), y el botón CTA puede envolverse en 2 líneas.\n` +
-        `2. NO rechaces por OCR borroso en miniatura de 360px ni por palabras normales del titular/tema aprobado por el cliente (como "domingo", "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA). El texto exacto del CTA ya viene validado por código; revisa solo que el botón sea visible y no esté cortado fuera de pantalla ni encimado sobre otro texto.\n` +
+        `2. NO rechaces por OCR borroso en miniatura de 360px, por un brillo diagonal translúcido pasando sobre el botón CTA/logo (es un efecto decorativo intencional), ni por palabras normales del titular/tema aprobado por el cliente (como "domingo", "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA). El texto exacto del CTA ya viene validado por código; revisa solo que el botón sea visible dentro del encuadre y no esté tapado por otro bloque.\n` +
         `3. Marca approved=false (y escribe en blocking_es) ÚNICAMENTE ante un fallo VISUAL REAL e INEQUÍVOCO: caricaturas/ilustraciones/manos sueltas sin personas reales, pantalla negra/corrupta, bloques de texto severamente encimados e ilegibles, pantalla genérica falsa "Paso 1/2/3" o teléfono inventado cuando NO se subió captura real, o una escena visual claramente prohibida por "Qué evitar". Dudas menores van en warnings_es con approved=true.`;
       try {
         const ctrl = new AbortController();

@@ -130,7 +130,7 @@ function buildBrandGradient(
   const hasExplicitEnd = /^#[0-9a-f]{6}$/i.test(endHex);
   const accLum = hexLuminance(acc);
   const hasVividAccent =
-    /^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.22 && accLum <= 0.78 && accL !== primary.toLowerCase();
+    /^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.16 && accLum <= 0.66 && accL !== primary.toLowerCase();
 
   // Pure data-driven 3-stop luminous gradient when Brand Kit specifies gradient_end_color (e.g. cyan -> blue -> violet)
   if (hasExplicitEnd && hasVividAccent) {
