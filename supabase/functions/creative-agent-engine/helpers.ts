@@ -848,6 +848,7 @@ export interface PlannedSceneMedia {
   action_match_verified: boolean;
   needs_review: boolean;
   review_reason?: string | null;
+  clip_key?: string | null;
 }
 
 export interface ReelWorkflowDemo {
@@ -998,10 +999,76 @@ export function enforceExactBrandSpelling(text: string, brandName?: string | nul
   const cleanBrand = String(brandName || '').replace(/™|®/g, '').trim();
   if (cleanBrand.length >= 3 && cleanBrand.toLowerCase() !== 'general') {
     const escaped = cleanBrand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const rx = new RegExp(`\\b${escaped}\\b`, 'gi');
-    out = out.replace(rx, (match) => (match === match.toUpperCase() ? match : cleanBrand));
+    const brandHasAi = /\bai\b/i.test(cleanBrand);
+    // If Brand Kit name does NOT include "AI", also strip unintended "<Brand> AI" drift (e.g. "miMarca AI" -> "MiMarca")
+    if (!brandHasAi) {
+      const rxWithAi = new RegExp(`(?<![a-z0-9@._/-])(${escaped})(?:\\s+ai)(?![a-z0-9._/-])`, 'gi');
+      out = out.replace(rxWithAi, cleanBrand);
+    }
+    // Enforce exact Brand Kit capitalization everywhere EXCEPT inside domains/emails/URLs/hashtags (e.g. mimarca.ai)
+    const rx = new RegExp(`(?<![a-z0-9@._/#-])(${escaped})(?![a-z0-9._/-])`, 'gi');
+    out = out.replace(rx, cleanBrand);
   }
   return out;
+}
+
+/**
+ * Deterministic QA check: detects ANY casing drift or unauthorized "AI" suffix on the brand name
+ * across visible/spoken texts (ignoring domain URLs like brand.ai or hashtags).
+ */
+export function detectBrandNameDrift(
+  texts: Array<string | null | undefined>,
+  expectedBrandName?: string | null,
+): { ok: boolean; driftedMatches: string[] } {
+  const cleanBrand = String(expectedBrandName || '').replace(/™|®/g, '').trim();
+  if (cleanBrand.length < 3 || cleanBrand.toLowerCase() === 'general') {
+    return { ok: true, driftedMatches: [] };
+  }
+  const escaped = cleanBrand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const brandHasAi = /\bai\b/i.test(cleanBrand);
+  const drifted = new Set<string>();
+  const rxBrand = new RegExp(`(?<![a-z0-9@._/#-])(${escaped}(?:\\s+ai)?)(?![a-z0-9._/-])`, 'gi');
+  for (const raw of texts) {
+    const s = String(raw || '');
+    if (!s) continue;
+    let m: RegExpExecArray | null;
+    rxBrand.lastIndex = 0;
+    while ((m = rxBrand.exec(s)) !== null) {
+      const found = m[1];
+      const trailingAi = /\s+ai$/i.test(found);
+      if (trailingAi && !brandHasAi) {
+        drifted.add(found);
+      } else if (!trailingAi && found !== cleanBrand) {
+        drifted.add(found);
+      }
+    }
+  }
+  return { ok: drifted.size === 0, driftedMatches: Array.from(drifted) };
+}
+
+/**
+ * Deterministic QA check: detects mid-sentence cuts between consecutive narration scenes
+ * (e.g. Scene 2 ending without punctuation and Scene 3 starting lowercase).
+ */
+export function detectMidSentenceSceneSplits(
+  scenes: Array<{ index?: number; narration?: string | null }>,
+): { ok: boolean; badSplits: Array<{ scene_index: number; detail: string }> } {
+  const list = Array.isArray(scenes) ? scenes : [];
+  const badSplits: Array<{ scene_index: number; detail: string }> = [];
+  for (let i = 0; i < list.length - 1; i++) {
+    const cur = String(list[i]?.narration || '').replace(/\s+/g, ' ').trim();
+    const nxt = String(list[i + 1]?.narration || '').replace(/\s+/g, ' ').trim();
+    if (!cur || !nxt) continue;
+    const endsSentence = /[.!?…»"']$/.test(cur);
+    const nextStartsLower = /^[a-záéíóúüñ]/.test(nxt);
+    if (!endsSentence || nextStartsLower) {
+      badSplits.push({
+        scene_index: Number(list[i]?.index) || i + 1,
+        detail: `Escena ${Number(list[i]?.index) || i + 1} cortada a mitad de frase ("${cur.slice(-28)}" → "${nxt.slice(0, 28)}")`,
+      });
+    }
+  }
+  return { ok: badSplits.length === 0, badSplits };
 }
 
 export function truncateWholeWords(text: string, maxLen: number, ellipsis = ''): string {
@@ -1469,14 +1536,27 @@ export interface VisionCostAudit {
   rejected_samples: Array<{ clip_key: string; reason_es: string }>;
 }
 
+export function requiresStrictHispanicTalent(
+  extraNotes?: string | null,
+  brandKit?: BrandKitLike | null,
+): boolean {
+  const hay = `${extraNotes || ''} ${(brandKit?.visual_keywords || []).join(' ')}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(solo\s+personas?\s+hispanas?|unicamente\s+personas?\s+hispanas?|personas?\s+hispanas?|talento\s+hispano|rostros?\s+hispanos?|solo\s+latinos?|personas?\s+latinas?)\b/.test(hay);
+}
+
 export function computeVisionCriteriaHash(params: {
   talentRegion?: string;
   visualIndustry?: string;
   avoidTerms?: string[];
+  strictHispanicOnly?: boolean;
 }): string {
   const norm = {
-    v: 2,
+    v: 3,
     r: params.talentRegion === 'international' ? 'international' : 'latam',
+    sh: params.strictHispanicOnly ? 1 : 0,
     i: String(params.visualIndustry || 'business').toLowerCase().trim(),
     a: Array.from(
       new Set(
@@ -1498,7 +1578,15 @@ export function computeVisionCriteriaHash(params: {
     h2 ^= c + ((i + 1) * 31);
     h2 = Math.imul(h2, 16777619);
   }
-  return `v2_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v3_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+}
+
+export function computeGpt4oVisionCostUsd(promptTokens?: number | null, completionTokens?: number | null): number {
+  const pt = Number(promptTokens);
+  const ct = Number(completionTokens);
+  const safePt = Number.isFinite(pt) && pt > 0 ? pt : 360;
+  const safeCt = Number.isFinite(ct) && ct > 0 ? ct : 70;
+  return Number((((safePt / 1_000_000) * 2.5) + ((safeCt / 1_000_000) * 10.0)).toFixed(6));
 }
 
 export function computeGpt4oMiniVisionCostUsd(promptTokens?: number | null, completionTokens?: number | null): number {
@@ -2246,7 +2334,10 @@ export function inferSceneActionIntent(params: {
 }
 
 const UNIVERSAL_LOW_CLARITY_CLIPS_RX =
-  /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|time[\s-]?lapse|pedestrian|pedestrian[\s-]?zone|traffic[\s-]?jam|empty[\s-]?street|mental[\s-]?health|emotional[\s-]?distress|loneliness|sadness|hoodie)\b/i;
+  /\b(silhouette|silhouettes|blur|blurred|blurry|out[\s-]?of[\s-]?focus|bokeh[\s-]?only|shadow[\s-]?only|backlit[\s-]?silhouette|back[\s-]?view|rear[\s-]?view|from[\s-]?behind|back[\s-]?of[\s-]?head|behind[\s-]?view|turned[\s-]?away|looking[\s-]?away|mask|face[\s-]?mask|surgical[\s-]?mask|medical[\s-]?mask|covid|covid-?19|coronavirus|pandemic|quarantine|respirator|spreadsheet|spreadsheet[\s-]?review|financial[\s-]?report|tax[\s-]?documents|paperwork|accounting[\s-]?sheet|balance[\s-]?sheet|number[\s-]?analysis|printed[\s-]?table|newspaper|invoice[\s-]?paper|homeless|scars|beggar|funchal|madeira|landmark|monument|statue|fountain|tourist|tourism|castle|drone|aerial|skyline|cityscape|time[\s-]?lapse|pedestrian|pedestrian[\s-]?zone|traffic[\s-]?jam|empty[\s-]?street|mental[\s-]?health|emotional[\s-]?distress|loneliness|sadness|hoodie)\b/i;
+
+const UNIVERSAL_CONFLICT_CLASSROOM_RX =
+  /\b(classroom|chalkboard|blackboard|schoolroom|school[\s-]?desk|lecture[\s-]?hall|schoolchildren|teacher[\s-]?board|chalk)\b/i;
 
 const UNIVERSAL_CONFLICT_WAREHOUSE_RX =
   /\b(forklift|forklift[\s-]?driver|forklift[\s-]?truck|pallet|pallets|dry[\s-]?mortar|building[\s-]?supply|construction[\s-]?material|cargo|warehouse|warehouse[\s-]?worker|loading[\s-]?dock|shipping[\s-]?container|freight|textile|factory[\s-]?worker|industrial[\s-]?hall|sack)\b/i;
@@ -2271,6 +2362,9 @@ export function evaluateClipActionFit(params: {
 
   if (UNIVERSAL_LOW_CLARITY_CLIPS_RX.test(tagsNorm)) {
     return { ok: false, bonus: 0, reason: `low_action_or_blurry_clip (${tagsRaw.slice(0, 56)})` };
+  }
+  if (ind !== 'education' && UNIVERSAL_CONFLICT_CLASSROOM_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_classroom (${tagsRaw.slice(0, 56)})` };
   }
 
   // Universal Cross-Setting Conflict Guards (work for ANY brief without per-client exception lists!)
@@ -3233,6 +3327,7 @@ export function buildSceneFallbackQueriesFromScene(params: {
   visualCue?: string;
   avoidTerms?: string[];
   brandVisualKeywords?: string[];
+  strictHispanicOnly?: boolean;
 }): string[] {
   const avoid = params.avoidTerms || [];
   const ind = resolveEffectiveVisualIndustry(params.industry || 'business', avoid);
@@ -3244,6 +3339,29 @@ export function buildSceneFallbackQueriesFromScene(params: {
   );
   const qL = sanitizedPrimary.toLowerCase();
   const fallbacks: string[] = [sanitizedPrimary];
+
+  if (params.strictHispanicOnly) {
+    if (ind === 'dental' || ind === 'health') {
+      fallbacks.push(
+        'hispanic woman smiling teeth portrait',
+        'latina woman happy smile portrait',
+        'hispanic doctor smiling clinic',
+        'latino man smiling portrait happy',
+      );
+    } else if (ind === 'consulting' || params.actionIntent === 'office_desk_work' || params.actionIntent === 'product_screen_demo') {
+      fallbacks.push(
+        'hispanic business team meeting laptop office',
+        'latina businesswoman working laptop office',
+        'hispanic man office laptop smiling',
+        'latino colleagues talking bright office',
+      );
+    } else {
+      fallbacks.push(
+        'hispanic people smiling modern office',
+        'latino team working laptop together',
+      );
+    }
+  }
 
   if (ind === 'church') {
     if (params.actionIntent === 'checking_phone' || /\bpastor\b/.test(qL)) {
@@ -4529,7 +4647,7 @@ export function alignScenesToContinuousWords(
 // ── Fase 4.3: Universal Live Real-Media Filter (Pixabay/Pexels) & Meta+CRM Winning Angle Chips ──
 
 const BANNED_SYNTHETIC_MEDIA_TAGS_RX =
-  /\b(ai[\s-]?generated|artificial intelligence|midjourney|dall-?e|illustration|vector|clipart|clip[\s-]?art|cartoon|anime|3d[\s-]?render|drawing|sketch|comic|painting|watercolor|digital[\s-]?art|silhouette|wallpaper|abstract|icon|logo|mockup|template|graphic|cgi|render|fantasy|sci-?fi|robot|cyberpunk|neon|fractal|background[\s-]?pattern|burlap|canvas|fabric[\s-]?texture|texture|pattern|craft|handmade|origami|collage|paper[\s-]?craft|flat[\s-]?lay|painted[\s-]?hands|handprint|handprints|doodle|infographic|stick[\s-]?figure|statue|mannequin|doll|toy|wooden[\s-]?figure|wooden[\s-]?blocks|scrabble|chalkboard|blackboard)\b/i;
+  /\b(ai[\s-]?generated|artificial intelligence|midjourney|dall-?e|illustration|vector|clipart|clip[\s-]?art|cartoon|anime|3d|3d[\s-]?render|3d[\s-]?model|blender|avatar|drawing|sketch|comic|painting|watercolor|digital[\s-]?art|silhouette|wallpaper|abstract|icon|logo|mockup|template|graphic|cgi|render|fantasy|sci-?fi|robot|cyberpunk|neon|fractal|background[\s-]?pattern|burlap|canvas|fabric[\s-]?texture|texture|pattern|craft|handmade|origami|collage|paper[\s-]?craft|flat[\s-]?lay|painted[\s-]?hands|handprint|handprints|doodle|infographic|stick[\s-]?figure|statue|mannequin|dummy|figurine|sculpture|plastic[\s-]?figure|doll|toy|wooden[\s-]?figure|wooden[\s-]?blocks|scrabble|chalkboard|blackboard)\b/i;
 
 const HANDS_ONLY_OR_SYMBOLIC_RX =
   /\b(hands?|palm|palms|fingers?|fist|reaching[\s-]?hands|helping[\s-]?hands|colored[\s-]?hands|colorful[\s-]?hands|painted[\s-]?hands|handprint|handprints|tree|leaves|leaf|puzzle|lightbulb|gears?|heart[\s-]?shape|wooden|burlap|ribbon)\b/i;
@@ -5530,8 +5648,47 @@ export function evaluatePreviewQaGate(params: {
     );
   }
 
+  // Check exact Brand Kit name spelling (zero casing drift or unauthorized "AI" suffix)
+  const brandDrift = detectBrandNameDrift(
+    [
+      params.brief?.headline,
+      params.brief?.subheadline,
+      params.brief?.cta,
+      ...(Array.isArray(params.brief?.reel_script?.hook_overlay) ? params.brief.reel_script.hook_overlay : []),
+      ...scenes.map((s) => s?.narration),
+    ],
+    brandName,
+  );
+  checks.push({
+    id: 'exact_brand_spelling',
+    label: 'Nombre exacto del Brand Kit en textos y guion',
+    ok: brandDrift.ok,
+    detail: brandDrift.ok ? brandName || 'OK' : `Mal escrito: ${brandDrift.driftedMatches.join(', ')}`,
+  });
+  if (!brandDrift.ok) {
+    score = Math.min(score - 18, 84);
+    blocking.push(
+      `El nombre de la marca aparece escrito como "${brandDrift.driftedMatches.join(', ')}" en lugar del nombre exacto "${brandName}".`,
+    );
+  }
+
+  // Check complete sentences across scenes (NEVER split one sentence mid-phrase across 2 scenes!)
+  const splitCheck = detectMidSentenceSceneSplits(scenes);
+  checks.push({
+    id: 'complete_sentences',
+    label: 'Frases completas sin cortes a mitad entre escenas',
+    ok: splitCheck.ok,
+    detail: splitCheck.ok ? 'Oraciones completas' : splitCheck.badSplits[0]?.detail || 'Frase cortada',
+  });
+  if (!splitCheck.ok) {
+    score = Math.min(score - 18, 84);
+    blocking.push(
+      `Hay una frase cortada a mitad entre escenas (${splitCheck.badSplits[0]?.detail || 'revisa el guion'}). Cada escena debe cerrar una idea completa.`,
+    );
+  }
+
   score = Math.max(0, Math.min(100, Math.round(score)));
-  const passed = blocking.length === 0 && score >= 70;
+  const passed = blocking.length === 0 && score >= 80;
   const spanish_summary = passed
     ? warnings.length > 0
       ? `Vista previa lista (${score}/100) con ${warnings.length} recomendación(es) opcional(es) antes de exportar.`
@@ -5626,8 +5783,26 @@ export function evaluateFlyerQaGate(params: {
     }
   }
 
+  const flyerBrandName = String(params.brandKit?.name || '').trim();
+  const flyerBrandDrift = detectBrandNameDrift(
+    [params.brief?.headline, params.brief?.subheadline, params.brief?.cta],
+    flyerBrandName,
+  );
+  if (!flyerBrandDrift.ok) {
+    checks.push({
+      id: 'flyer_exact_brand_spelling',
+      label: 'Nombre exacto del Brand Kit en flyer',
+      ok: false,
+      detail: `Mal escrito: ${flyerBrandDrift.driftedMatches.join(', ')}`,
+    });
+    score = Math.min(score - 18, 84);
+    blocking.push(
+      `El nombre de la marca aparece escrito como "${flyerBrandDrift.driftedMatches.join(', ')}" en lugar de "${flyerBrandName}".`,
+    );
+  }
+
   score = Math.max(0, Math.min(100, Math.round(score)));
-  const passed = blocking.length === 0 && score >= 70;
+  const passed = blocking.length === 0 && score >= 80;
   const spanish_summary = passed
     ? `Flyer verificado (${score}/100): imagen HD íntegra, titular limpio y CTA exacto.`
     : blocking[0] || 'El flyer no superó el control de calidad automático.';

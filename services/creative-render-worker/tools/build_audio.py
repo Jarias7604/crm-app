@@ -297,7 +297,7 @@ def probe_duration(path: str) -> float:
     return max(0.3, float(out))
 
 
-async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path: str, pronunciation_rules=None):
+async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path: str, pronunciation_rules=None, brand_name: str = ""):
     norm_rules = normalize_pronunciation_rules(pronunciation_rules)
     spoken = to_spoken(text, norm_rules)
     comm = edge_tts.Communicate(spoken, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
@@ -315,19 +315,25 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
 
     # Build dynamic reverse map from tenant's pronunciation_rules so karaoke subtitles ALWAYS restore
     # the exact written brand/term spelling even when spoken phonetically across 1..N tokens!
+    # Priority: exact brand_name match & terms actually present in the written sentence come FIRST.
+    clean_brand_name = str(brand_name or "").replace("™", "").replace("®", "").strip()
     reverse_pron_rules = []
     for term, spk in norm_rules:
         spk_toks = [norm(t) for t in re.split(r"[\s\-]+", spk) if norm(t)]
         if spk_toks:
-            reverse_pron_rules.append((spk_toks, term))
-    reverse_pron_rules.sort(key=lambda pair: len(pair[0]), reverse=True)
+            display_term = clean_brand_name if (clean_brand_name and term.lower() == clean_brand_name.lower()) else term
+            in_written_exact = 1 if display_term in text else 0
+            in_written_ci = 1 if display_term.lower() in text.lower() else 0
+            is_exact_brand = 1 if (clean_brand_name and display_term == clean_brand_name) else 0
+            reverse_pron_rules.append((spk_toks, display_term, is_exact_brand, in_written_exact, in_written_ci))
+    reverse_pron_rules.sort(key=lambda item: (item[2], item[3], item[4], len(item[0])), reverse=True)
 
     # Merge spelled-out acronyms & tenant pronunciation tokens back into clean visual words
     merged = []
     j = 0
     while j < len(word_events):
         matched_dynamic = False
-        for spk_toks, orig_term in reverse_pron_rules:
+        for spk_toks, orig_term, *_ in reverse_pron_rules:
             k = len(spk_toks)
             if j + k <= len(word_events):
                 ev_toks = [norm(word_events[j + m]["text"]) for m in range(k)]
@@ -1078,6 +1084,7 @@ async def main():
         raise ValueError("No scenes provided for voiceover synthesis")
 
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
+    brand_name = str(cfg.get("brand_name") or "").strip()
     pronunciation_rules = normalize_pronunciation_rules(cfg.get("pronunciation_rules"))
     creative_finish = str(cfg.get("creative_finish") or "dinamico_comercial").strip().lower()
     music_mood = resolve_music_mood_by_finish(str(cfg.get("music_mood") or "auto"), creative_finish)
@@ -1175,7 +1182,7 @@ async def main():
                 voice_style = str(cfg.get("voice_style") or "comercial").strip().lower()
                 total_sc = len(source_items)
                 rate, pitch = compute_sentence_prosody(idx, total_sc, voice_style, base_rate_num)
-                bw = await synth_sentence(text, voice, rate, pitch, mp3_path, pronunciation_rules=pronunciation_rules)
+                bw = await synth_sentence(text, voice, rate, pitch, mp3_path, pronunciation_rules=pronunciation_rules, brand_name=brand_name)
                 subprocess.run(
                     [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
                     check=True,

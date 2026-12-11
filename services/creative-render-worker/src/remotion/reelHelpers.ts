@@ -21,6 +21,27 @@ export function resolvePunchZoomAmount(finish?: CreativeFinish | string): number
   return 0.075;
 }
 
+/**
+ * Cap active karaoke word scale by word length so wide fonts (e.g. Montserrat) NEVER
+ * expand horizontally across columnGap and visually collide with neighboring words.
+ */
+export function computeSafeKaraokeWordScale(
+  wordText: string,
+  isKw: boolean,
+  isCurrent: boolean,
+  kwSpring = 1,
+): number {
+  const len = String(wordText || '').trim().length;
+  const maxBoost = len >= 10 ? 0.035 : len >= 7 ? 0.055 : 0.085;
+  if (isKw) {
+    return Number((1.0 + maxBoost * (1 - Math.abs(kwSpring - 0.85))).toFixed(4));
+  }
+  if (isCurrent) {
+    return Number((1.0 + Math.min(0.045, maxBoost * 0.75)).toFixed(4));
+  }
+  return 1;
+}
+
 export function chunkKaraokeWords(
   words: WordTiming[],
   maxChars = 26,

@@ -3605,3 +3605,95 @@ test('54. Parte 6: Real Post-Render QA Gate (validate_reel.py + 8 frames + conta
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('55. Strict QA v3 (<90 block): exact brand spelling, full sentences, Montserrat karaoke spacing, stock bans, strict Hispanic hash & account-wide clip history', async () => {
+  const {
+    enforceExactBrandSpelling,
+    detectBrandNameDrift,
+    detectMidSentenceSceneSplits,
+    requiresStrictHispanicTalent,
+    computeVisionCriteriaHash,
+    evaluateClipActionFit,
+    isCleanRealStockVideoHit,
+    evaluatePreviewQaGate,
+  } = await import('../supabase/functions/creative-agent-engine/helpers.ts');
+  const { computeSafeKaraokeWordScale } = await import('../services/creative-render-worker/src/remotion/reelHelpers.ts');
+
+  // 1. Exact brand spelling enforcement (strips wrong casing and unauthorized "AI" suffix, preserves domain)
+  assert.equal(
+    enforceExactBrandSpelling('Organice con iClesia AI en iclesia.ai hoy con ICLESIA', 'Iclesia'),
+    'Organice con Iclesia en iclesia.ai hoy con Iclesia',
+  );
+  const badBrand = detectBrandNameDrift(['iClesia AI organiza todo en minutos', 'Visita iclesia.ai'], 'Iclesia');
+  assert.equal(badBrand.ok, false, 'Must detect "iClesia AI" drift when Brand Kit name is "Iclesia"');
+  assert.equal(badBrand.driftedMatches.includes('iClesia AI'), true);
+  const goodBrand = detectBrandNameDrift(['Iclesia organiza todo en minutos', 'Visita iclesia.ai'], 'Iclesia');
+  assert.equal(goodBrand.ok, true, 'Exact "Iclesia" + lowercase domain iclesia.ai must pass');
+
+  // 2. Mid-sentence scene split detection
+  const badSplit = detectMidSentenceSceneSplits([
+    { index: 1, narration: '¿Te gustaría sonreír?' },
+    { index: 2, narration: 'La incomodidad de los brackets' },
+    { index: 3, narration: 'visibles puede ser frustrante.' },
+  ]);
+  assert.equal(badSplit.ok, false, 'Must catch mid-sentence split across scenes 2 and 3');
+  const goodSentences = detectMidSentenceSceneSplits([
+    { index: 1, narration: '¿Te gustaría sonreír?' },
+    { index: 2, narration: 'Los brackets tradicionales pueden incomodarte cada día.' },
+    { index: 3, narration: 'Con ortodoncia invisible disfrutas resultados sin dolor.' },
+  ]);
+  assert.equal(goodSentences.ok, true, 'Complete sentences across scenes must pass');
+
+  // 3. Montserrat karaoke safe scale & spacing
+  assert.equal(computeSafeKaraokeWordScale('seguimiento', true, true, 0.85) <= 1.04, true, 'Long words must cap scale <= 1.04 so Montserrat never collides across gap');
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('columnGap: 24'), true, 'KaraokeSubtitles must enforce wide columnGap >= 24');
+  assert.equal(reelSrc.includes("margin: '0 3px'"), true, 'Karaoke words must keep explicit horizontal margin');
+
+  // 4. Stock hard-bans: 3D renders, mannequins, back-of-head, masks, classrooms, spreadsheets
+  assert.equal(isCleanRealStockVideoHit({ type: 'film', duration: 8, tags: '3d render, mannequin, office, people', videos: { medium: { url: 'https://cdn.example/a.mp4' } } }), false);
+  assert.equal(evaluateClipActionFit({ tags: 'man, office, desk, back-view, laptop', actionIntent: 'office_desk_work', industry: 'consulting' }).ok, false, 'Must reject back-view person');
+  assert.equal(evaluateClipActionFit({ tags: 'woman, office, face-mask, meeting, laptop', actionIntent: 'office_desk_work', industry: 'consulting' }).ok, false, 'Must reject surgical/COVID face mask');
+  assert.equal(evaluateClipActionFit({ tags: 'people, classroom, chalkboard, meeting', actionIntent: 'team_planning', industry: 'consulting' }).ok, false, 'Must reject classroom outside education');
+  assert.equal(evaluateClipActionFit({ tags: 'accountant, spreadsheet, financial-report, paperwork, office', actionIntent: 'office_desk_work', industry: 'business' }).ok, false, 'Must reject paper spreadsheet background');
+  assert.equal(evaluateClipActionFit({ tags: 'teacher, students, classroom, laptop', actionIntent: 'education_training', industry: 'education' }).ok, true, 'Education industry still allows classroom');
+
+  // 5. Strict Hispanic talent detection & v3 criteria hash separation
+  assert.equal(requiresStrictHispanicTalent('Solo personas hispanas en oficina moderna.'), true);
+  assert.equal(requiresStrictHispanicTalent('Oficina ejecutiva internacional.'), false);
+  const hStrict = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: true });
+  const hNormal = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: false });
+  assert.equal(hStrict.startsWith('v3_'), true);
+  assert.notEqual(hStrict, hNormal, 'strictHispanicOnly MUST produce a distinct Vision cache bucket');
+
+  // 6. Account-wide recent clip history + Preview QA Gate blocking < 90 on brand drift / mid-sentence split
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(edgeSrc.includes('loadBestBrandKitProductCaptureEdge'), true, 'Edge must auto-discover real product captures from Brand Kit');
+  const qaDrift = evaluatePreviewQaGate({
+    brief: {
+      headline: 'Domingos con iClesia AI',
+      cta: 'Escríbanos EQUIPO',
+      reel_script: {
+        scenes: [
+          { index: 1, narration: 'La coordinación de los', planned_media: { url: 'https://cdn.example/1.mp4' } },
+          { index: 2, narration: 'voluntarios con iClesia AI falla.', planned_media: { url: 'https://cdn.example/2.mp4' } },
+          { index: 3, narration: 'Escríbanos EQUIPO hoy.', planned_media: { url: 'https://cdn.example/3.mp4' } },
+        ],
+      },
+    },
+    brandKit: { name: 'Iclesia', default_cta: 'Escríbanos EQUIPO' },
+    missingProductCapture: false,
+    scenesNeedingReview: 0,
+  });
+  assert.equal(qaDrift.passed, false, 'Preview QA must BLOCK on wrong brand name + mid-sentence split');
+  assert.equal(qaDrift.score < 90, true, `Score must drop below 90 (got ${qaDrift.score})`);
+
+  // 7. Worker strict QA gate contract (<90 cap & deterministic brand/split/clip/capture checks)
+  const workerSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(workerSrc.includes('finalScore = blocking.length > 0 ? Math.min(82, penalized) : penalized'), true, 'Worker QA must hard-cap score <= 82 (<90) on any blocking failure');
+  assert.equal(workerSrc.includes('passed = blocking.length === 0 && finalScore >= 90'), true, 'Worker QA must require score >= 90 to pass');
+  assert.equal(workerSrc.includes('detectBrandNameDriftWorker'), true);
+  assert.equal(workerSrc.includes('detectMidSentenceSceneSplitsWorker'), true);
+  assert.equal(workerSrc.includes('no_duplicate_or_reused_clips'), true);
+  assert.equal(workerSrc.includes('real_product_capture_shown'), true);
+});

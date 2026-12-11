@@ -30,10 +30,13 @@ import {
   buildStockPhotoSearchQuery,
   buildWinningAngleChips,
   computeGpt4oMiniVisionCostUsd,
+  computeGpt4oVisionCostUsd,
   computeVisionCriteriaHash,
+  detectBrandNameDrift,
   detectBriefIndustry,
   detectCreativeOpportunities,
   detectMentionedDurationSeconds,
+  detectMidSentenceSceneSplits,
   detectProductCaptureRequirement,
   enforceBriefCoherenceOnReel,
   enforceExactBrandSpelling,
@@ -56,6 +59,7 @@ import {
   normalizeBrandStringList,
   normalizePronunciationRules,
   requireValidBrandName,
+  requiresStrictHispanicTalent,
   resolveBrandLanguageAndCountry,
   resolveCommercialVoiceProfile,
   resolveCreativeFinish,
@@ -139,24 +143,81 @@ const pixabayPhotoCache = new Map<string, { ts: number; items: LiveStockPhotoIte
 const pixabayVideoEdgeCache = new Map<string, { ts: number; items: LiveStockVideoItem[] }>();
 const visionMemoryCacheEdge = new Map<string, VisionCandidateVerdict>();
 
+// Account-wide recent clip history (ALL Brand Kits inside THIS tenant company_id ONLY — zero cross-tenant leakage!)
 async function loadBrandRecentClipKeysEdge(
   adminClient: ReturnType<typeof createClient>,
   companyId: string,
-  brandKitId?: string | null,
+  _brandKitId?: string | null,
 ): Promise<Set<string>> {
-  const safeKit = sanitizeScopeId(brandKitId);
-  if (!safeKit) return new Set();
+  if (!companyId) return new Set();
   try {
     const { data } = await adminClient
       .from('creative_agent_brand_recent_clips')
       .select('clip_key')
       .eq('company_id', companyId)
-      .eq('brand_kit_id', safeKit)
       .order('used_at', { ascending: false })
-      .limit(36);
+      .limit(100);
     return new Set((data || []).map((r: any) => String(r?.clip_key || '').trim()).filter(Boolean));
   } catch {
     return new Set();
+  }
+}
+
+async function loadBestBrandKitProductCaptureEdge(
+  adminClient: ReturnType<typeof createClient>,
+  companyId: string,
+  brandKitId: string | null | undefined,
+  matchText: string,
+): Promise<{ url: string; name: string; count: number } | null> {
+  const safeKit = sanitizeScopeId(brandKitId);
+  if (!companyId || !safeKit) return null;
+  try {
+    const { data } = await adminClient
+      .from('creative_agent_brand_assets')
+      .select('name, storage_path, public_url, created_at')
+      .eq('company_id', companyId)
+      .eq('brand_kit_id', safeKit)
+      .eq('asset_kind', 'capture')
+      .order('created_at', { ascending: false })
+      .limit(24);
+    const rows = (data || []).filter((r: any) => String(r?.public_url || '').startsWith('https://'));
+    if (rows.length === 0) return null;
+
+    const hay = String(matchText || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const tokens = Array.from(new Set(hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 4)));
+    const bansEmpty = /\b(vaci[ao]s?|desiert[ao]s?|nadie\s+llega)\b/.test(hay);
+
+    let best = rows[0];
+    let bestScore = -999;
+    for (const r of rows) {
+      const label = `${r.name || ''} ${r.storage_path || ''}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      let score = 0;
+      for (const tok of tokens) {
+        if (label.includes(tok)) score += 6;
+      }
+      // Match functional UI keywords dynamically without any brand hardcoding
+      if (/\b(voluntari|equipo|turno|calendario|evento|domingo|horario|agenda)\b/.test(hay) && /\b(event|calendario|equipo|chat|turno|hub|mando)\b/.test(label)) score += 12;
+      if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group|asistencia|hub)\b/.test(label)) score += 10;
+      if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 10;
+      if (bansEmpty && /\b(rsvp|auditorio)\b/.test(label)) score -= 12;
+      if (score > bestScore) {
+        bestScore = score;
+        best = r;
+      }
+    }
+    return {
+      url: String(best.public_url).trim(),
+      name: String(best.name || 'Captura real del producto').trim(),
+      count: rows.length,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -194,11 +255,13 @@ async function verifyStockCandidateWithVisionEdge(params: {
   talentRegion: TalentRegion;
   visualIndustry: string;
   avoidTerms: string[];
+  strictHispanicOnly?: boolean;
 }): Promise<{ verdict: VisionCandidateVerdict; cacheHit: boolean; costUsd: number }> {
   const criteriaHash = computeVisionCriteriaHash({
     talentRegion: params.talentRegion,
     visualIndustry: params.visualIndustry,
     avoidTerms: params.avoidTerms,
+    strictHispanicOnly: Boolean(params.strictHispanicOnly),
   });
   const memKey = `${params.clipKey}|${criteriaHash}`;
   const memHit = visionMemoryCacheEdge.get(memKey);
@@ -251,29 +314,35 @@ async function verifyStockCandidateWithVisionEdge(params: {
   }
 
   const avoidSample = (params.avoidTerms || []).slice(0, 28).join(', ') || 'ninguno';
-  const regionRule =
-    params.talentRegion === 'latam'
+  const strictHisp = Boolean(params.strictHispanicOnly);
+  const regionRule = strictHisp
+    ? 'ESTRICTA: el formulario exige SOLO PERSONAS HISPANAS/LATINAS. CADA persona visible en cámara DEBE lucir naturalmente hispana/latina. RECHAZA (approved=false, matches_talent_region=false) si ves personas asiáticas orientales/del sudeste asiático, modelos nórdicos/europeos rubios muy pálidos de ojos azules que no lucen hispanos, o letreros/pizarras en idiomas extranjeros no españoles (vietnamita, chino, cirílico, etc.).'
+    : params.talentRegion === 'latam'
       ? 'Personas reales que encajen de forma natural en Latinoamérica / audiencia hispana moderna.'
       : 'Personas reales profesionales en escena natural.';
 
   const prompt =
-    `Eres auditor visual de B-roll comercial para Reels. Evalúa esta miniatura de video/foto.\n` +
+    `Eres auditor visual ESTRICTO de B-roll comercial para Reels. Evalúa esta miniatura de video/foto.\n` +
     `Tema / contexto general: "${params.sceneContext.slice(0, 180)}"\n` +
     `Rubro visual objetivo: "${params.visualIndustry}"\n` +
     `Perfil de personas: ${regionRule}\n` +
     `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}\n\n` +
-    `RECHAZA (approved=false) SI Y SOLO SI ocurre alguno de estos fallos claros:\n` +
-    `1. Es ilustración, vector, dibujo, pintura, caricatura, ícono, animación 3D, collage o manualidad (no es cámara real).\n` +
-    `2. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros/personas visibles, telas/texturas o salas vacías sin gente.\n` +
-    `3. Muestra claramente un elemento visual de "PROHIBIDO MOSTRAR".\n` +
-    `4. Pertenece a un rubro incompatible (ej. montacargas en oficina contable, templo religioso si está prohibido, playa/paisaje sin personas) o está muy oscura/borrosa.\n\n` +
-    `APRUEBA (approved=true) cualquier toma real, nítida y bien iluminada de personas reales sonriendo, trabajando, conversando, usando laptop/celular o interactuando de forma natural en un entorno coherente con "${params.visualIndustry}" (incluyendo retratos reales de personas sonriendo para rubros como dental, salud, belleza o servicio al cliente). NO rechaces un buen B-roll real solo porque en un solo fotograma no actúe literalmente cada palabra del guion.\n\n` +
+    `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:\n` +
+    `1. Es render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector, dibujo, pintura, caricatura, ícono o animación (NO es persona real filmada en cámara).\n` +
+    `2. La persona principal está DE ESPALDAS, mostrando la nuca o de espaldas a la cámara sin rostro frontal/tres cuartos claramente visible.\n` +
+    `3. Aparecen AULAS escolares / pizarras de escuela (salvo rubro "education"), MASCARILLAS / cubrebocas quirúrgicos o COVID, o DOCUMENTOS IMPRESOS / hojas de números / reportes financieros en papel como fondo principal.\n` +
+    `4. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros visibles, telas/texturas o salas vacías sin gente.\n` +
+    `5. Muestra visualmente cualquier elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro incompatible o está oscura/borrosa.\n` +
+    (strictHisp
+      ? `6. REGLA HISPANA ESTRICTA: alguna persona visible claramente NO luce hispana/latina (ej. rasgos asiáticos orientales, rubia nórdica/escandinava de ojos azules, o entorno con carteles en idiomas asiáticos/extranjeros).\n\n`
+      : `\n`) +
+    `APRUEBA (approved=true) ÚNICAMENTE tomas reales, nítidas y bien iluminadas de personas reales DE FRENTE o tres cuartos (rostros claramente visibles) sonriendo, trabajando, conversando o interactuando de forma natural en un entorno coherente con "${params.visualIndustry}"${strictHisp ? ' y cumpliendo 100% el perfil hispano/latino' : ''}.\n\n` +
     `Devuelve SOLO JSON exacto: ` +
     `{"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"matches_scene_context":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9000);
+    const timer = setTimeout(() => controller.abort(), 12000);
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -281,7 +350,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model: 'gpt-4o',
         temperature: 0,
         max_tokens: 180,
         response_format: { type: 'json_object' },
@@ -315,7 +384,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
     }
 
     const data = await res.json();
-    const costUsd = computeGpt4oMiniVisionCostUsd(data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
+    const costUsd = computeGpt4oVisionCostUsd(data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
     const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
     const isReal = parsed.is_real_camera_people !== false;
     const isHandsOrIllust = Boolean(parsed.is_hands_or_illustration_or_abstract);
@@ -798,7 +867,8 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     };
   }
 
-  // Ensure agile 2-3s visual pacing (6 Vision-verified shots for 15s reels) so every shot is vetted before render
+  // ONLY expand a 5-scene 15s reel to 6 scenes if a scene genuinely contains 2 COMPLETE sentences.
+  // NEVER cut a single sentence in half mid-phrase!
   let scenes = [...brief.reel_script.scenes];
   const anyUserLocked = scenes.some((s: any) => s?.planned_media?.locked_by_preview);
   if (!anyUserLocked && scenes.length === 5) {
@@ -806,24 +876,11 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     let parts: [string, string] | null = null;
     for (const candidateIdx of [scenes.length - 1, 0, 2, 3, 1]) {
       const txt = String(scenes[candidateIdx]?.narration || '').trim();
-      const m = txt.match(/^(.+?[.!?])\s+(.+)$/);
-      if (m && m[1].trim().length >= 8 && m[2].trim().length >= 8) {
+      const m = txt.match(/^(.+?[.!?])\s+([A-ZÁÉÍÓÚÜÑ¿¡].+)$/);
+      if (m && m[1].trim().length >= 10 && m[2].trim().length >= 10) {
         splitIdx = candidateIdx;
         parts = [m[1].trim(), m[2].trim()];
         break;
-      }
-    }
-    if (splitIdx === -1) {
-      let bestIdx = 0;
-      for (let k = 1; k < scenes.length; k++) {
-        if (String(scenes[k]?.narration || '').length > String(scenes[bestIdx]?.narration || '').length) bestIdx = k;
-      }
-      const txt = String(scenes[bestIdx]?.narration || '').trim();
-      const words = txt.split(/\s+/);
-      if (words.length >= 6) {
-        const mid = Math.ceil(words.length / 2);
-        splitIdx = bestIdx;
-        parts = [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
       }
     }
     if (splitIdx >= 0 && parts) {
@@ -853,32 +910,74 @@ async function resolvePlannedSceneMediaOnEdge(params: {
   const brandVisualKeywords = Array.isArray(params.brandKit?.visual_keywords) ? params.brandKit.visual_keywords : [];
   const talentRegion: TalentRegion =
     params.talentRegion === 'international' || brief.talent_region === 'international' ? 'international' : 'latam';
+  const strictHispanicOnly = requiresStrictHispanicTalent(
+    `${params.extraNotes || ''} ${brief.creative_direction || ''}`,
+    params.brandKit,
+  );
   const overrides = Array.isArray(params.sceneMediaOverrides)
     ? params.sceneMediaOverrides
     : Array.isArray(brief.scene_media_overrides)
       ? brief.scene_media_overrides
       : [];
 
-  // Load recent clips used in previous reels for THIS Brand Kit ONLY so consecutive reels avoid repeating clips
-  const recentBrandClipKeys =
+  // Load recent clips used in previous reels across THIS entire tenant account (ALL Brand Kits in company_id!)
+  // AND discover any real product screenshots registered in THIS Brand Kit (asset_kind = 'capture').
+  const [recentBrandClipKeys, bestBrandCapture] = await Promise.all([
+    params.adminClient && params.companyId
+      ? loadBrandRecentClipKeysEdge(params.adminClient, params.companyId, params.brandKit?.id ? String(params.brandKit.id) : null)
+      : Promise.resolve(new Set<string>()),
     params.adminClient && params.companyId && params.brandKit?.id
-      ? await loadBrandRecentClipKeysEdge(params.adminClient, params.companyId, String(params.brandKit.id))
-      : new Set<string>();
+      ? loadBestBrandKitProductCaptureEdge(
+          params.adminClient,
+          params.companyId,
+          String(params.brandKit.id),
+          `${briefText} ${scenes.map((s: any) => s?.narration || '').join(' ')}`,
+        )
+      : Promise.resolve(null),
+  ]);
+
+  // If the selected Brand Kit has real product captures registered, ensure at least 1 solution/demo scene showcases it with zoom!
+  const effectiveBrandCaptureUrl = bestBrandCapture?.url || null;
+  if (
+    effectiveBrandCaptureUrl &&
+    !scenes.some((s: any) => s?.media_requirement === 'real_screen_capture')
+  ) {
+    const brandLow = String(params.brandKit?.name || '').toLowerCase().trim();
+    let bestDemoIdx = Math.min(Math.max(1, total - 2), 2);
+    for (let k = 1; k < total - 1; k++) {
+      const nLow = String(scenes[k]?.narration || '').toLowerCase();
+      if (
+        (brandLow && nLow.includes(brandLow)) ||
+        /\b(organiza|automatiz|panel|plataforma|sistema|app|confirmaci|turno|asistencia|control|tablero)\b/.test(nLow)
+      ) {
+        bestDemoIdx = k;
+        break;
+      }
+    }
+    scenes = scenes.map((s: any, idx: number) =>
+      idx === bestDemoIdx ? { ...s, media_requirement: 'real_screen_capture' } : s,
+    );
+  }
 
   const captureReq = detectProductCaptureRequirement({
     topic: params.topic,
     objective: params.objective,
     extraNotes: params.extraNotes,
     scenes,
-    customPhotoUrl: params.customPhotoUrl || brief.workflow_demo?.real_screen_url || brief.background_image_url || null,
+    customPhotoUrl:
+      params.customPhotoUrl ||
+      brief.workflow_demo?.real_screen_url ||
+      effectiveBrandCaptureUrl ||
+      brief.background_image_url ||
+      null,
     sceneMediaOverrides: overrides,
   });
 
   const cleanCustomUrl = String(params.customPhotoUrl || '').trim();
   const uploadedCustomScreenUrl =
-    cleanCustomUrl && !cleanCustomUrl.includes('/creative-stock/') && !cleanCustomUrl.includes('/portraits/')
+    (cleanCustomUrl && !cleanCustomUrl.includes('/creative-stock/') && !cleanCustomUrl.includes('/portraits/')
       ? cleanCustomUrl
-      : null;
+      : null) || effectiveBrandCaptureUrl;
 
   const findOverrideForScene = (arrIdx: number, scNum: number) => {
     const exactNum = overrides.find((ov) => {
@@ -926,6 +1025,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       actionIntent,
       avoidTerms,
       brandVisualKeywords,
+      strictHispanicOnly,
     });
     return { scNum, actionIntent, queries };
   });
@@ -1032,21 +1132,21 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 3) Preserve already-locked Preview selection ONLY if not already used in an earlier scene (ZERO duplicates!)
+    // 3) Preserve already-locked Preview selection ONLY if not already used in an earlier scene or account history (ZERO duplicates!)
     const extractClipKeyFromUrl = (u: string): string | null => {
-      const mVid = String(u || '').match(/\/(\d+)-\d+_(?:tiny|small|medium|large)\.mp4/i);
+      const mVid = String(u || '').match(/\/(\d+)(?:-\d+)?_(?:tiny|small|medium|large)\.mp4/i);
       if (mVid) return `pixabay_video:${mVid[1]}`;
       return null;
     };
     const lockedUrl = String(sc.planned_media?.url || '').trim();
-    const lockedClipKey = lockedUrl ? extractClipKeyFromUrl(lockedUrl) : null;
+    const lockedClipKey = String(sc.planned_media?.clip_key || '').trim() || (lockedUrl ? extractClipKeyFromUrl(lockedUrl) : null);
     if (
       sc.planned_media &&
       sc.planned_media.locked_by_preview &&
       lockedUrl &&
       sc.planned_media.source !== 'missing_product_capture' &&
       !usedClipKeys.has(`url:${lockedUrl}`) &&
-      (!lockedClipKey || !usedClipKeys.has(lockedClipKey))
+      (!lockedClipKey || (!usedClipKeys.has(lockedClipKey) && !recentBrandClipKeys.has(lockedClipKey)))
     ) {
       usedClipKeys.add(`url:${lockedUrl}`);
       if (lockedClipKey) usedClipKeys.add(lockedClipKey);
@@ -1085,8 +1185,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         for (const h of hits) {
           const clipKey = `pixabay_video:${h.id}`;
           const clipUrl = h.video_url || h.large_video_url;
+          // HARD-SKIP any clip already used in this reel OR recently used by ANY Brand Kit of this same account!
           if (
             usedClipKeys.has(clipKey) ||
+            recentBrandClipKeys.has(clipKey) ||
             (clipUrl && usedClipKeys.has(`url:${clipUrl}`)) ||
             rejectedVisionClipKeys.has(clipKey) ||
             seenCandidateIds.has(clipKey)
@@ -1099,7 +1201,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             query: q,
             clipKey,
             clipUrl,
-            isRecent: recentBrandClipKeys.has(clipKey),
+            isRecent: false,
           });
         }
         // Prefer clips NOT recently used in consecutive reels of this Brand Kit
@@ -1138,6 +1240,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             talentRegion,
             visualIndustry,
             avoidTerms,
+            strictHispanicOnly,
           });
           if (check.cacheHit) {
             visionAudit.cache_hits += 1;
@@ -1185,6 +1288,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         needs_review: false,
         review_reason: null,
         locked_by_preview: true,
+        clip_key: `pixabay_video:${chosenVideo.id}`,
       };
       resolvedScenes.push({ ...sc, video_search_query: chosenQuery, planned_media: planned });
       continue;
@@ -1211,8 +1315,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         for (const p of photoHitsList[qi] || []) {
           const clipKey = `pixabay_photo:${p.id}`;
           const photoUrl = p.large_url || p.preview_url;
+          // HARD-SKIP any photo already used in this reel OR recently used by ANY Brand Kit of this same account!
           if (
             usedClipKeys.has(clipKey) ||
+            recentBrandClipKeys.has(clipKey) ||
             (photoUrl && usedClipKeys.has(`url:${photoUrl}`)) ||
             rejectedVisionClipKeys.has(clipKey) ||
             seenPhotoKeys.has(clipKey)
@@ -1225,7 +1331,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             query: q,
             clipKey,
             photoUrl,
-            isRecent: recentBrandClipKeys.has(clipKey),
+            isRecent: false,
           });
         }
         qCands.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
@@ -1256,6 +1362,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             talentRegion,
             visualIndustry,
             avoidTerms,
+            strictHispanicOnly,
           });
           if (check.cacheHit) {
             visionAudit.cache_hits += 1;
@@ -1303,6 +1410,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         needs_review: false,
         review_reason: null,
         locked_by_preview: true,
+        clip_key: `pixabay_photo:${chosenPhoto.id}`,
       };
       resolvedScenes.push({ ...sc, video_search_query: chosenQuery, planned_media: planned });
       continue;
@@ -1338,11 +1446,16 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     workflow_demo: brief.workflow_demo
       ? {
           ...brief.workflow_demo,
+          ...(effectiveBrandCaptureUrl && !brief.workflow_demo.real_screen_url
+            ? { real_screen_url: effectiveBrandCaptureUrl }
+            : {}),
           missing_product_capture: missingCapture,
           missing_product_capture_message: missingMessage,
           avoid_illustrated_demo: captureReq.avoidIllustratedDemo || Boolean(brief.avoid_illustrated_demo),
         }
       : brief.workflow_demo,
+    brand_has_real_captures: Boolean(effectiveBrandCaptureUrl),
+    strict_hispanic_only: strictHispanicOnly,
     reel_script: {
       ...brief.reel_script,
       scenes: resolvedScenes,
@@ -1761,7 +1874,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
         ? `Para Video/Reel 9:16 de 60 SEGUNDOS (1 minuto · Explicativo Pro) escribe EXACTAMENTE 10 escenas comerciales fluidas (14 a 17 palabras por escena, ~150 a 168 palabras totales = 56 a 63 segundos): 1. Gancho de apertura fiel al brief, 2. Dolor diario, 3. Consecuencia real, 4. Presentación de marca, 5-7. Tres beneficios clave bien explicados, 8. Prueba social / resultado real, 9. Facilidad de arranque, 10. Cierre comercial + CTA EXACTO del brief.`
         : targetDur === 30
           ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fiel al brief, 2. Dolor diario exacto del brief, 3. Presentación de marca, 4. Beneficio clave #1, 5. Beneficio clave #2, 6. Resultado/escena positiva del brief, 7. Cierre comercial memorable + CTA EXACTO del brief.`
-          : `Para Reel 9:16 de 15 SEGUNDOS escribe EXACTAMENTE 6 escenas BREVES y directas (6 a 10 palabras por escena, ~2.2 a 2.8 s por corte, duración total 14 a 17 segundos — NUNCA párrafos largos): 1. Gancho de apertura (0-3 s), 2. Dolor cotidiano, 3. Solución con la marca, 4. Beneficio concreto, 5. Prueba/resultado positivo, 6. Cierre + CTA EXACTO del brief.`;
+          : `Para Reel 9:16 de 15 SEGUNDOS escribe EXACTAMENTE 6 escenas BREVES y directas (6 a 10 palabras por escena, ~2.2 a 2.8 s por corte, duración total 14 a 17 segundos): 1. Gancho de apertura (0-3 s), 2. Dolor cotidiano, 3. Solución con la marca, 4. Beneficio concreto, 5. Prueba/resultado positivo, 6. Cierre + CTA EXACTO del brief. CADA escena DEBE ser 1 oración completa terminada en punto (.), signo de interrogación (?) o exclamación (!); PROHIBIDO cortar una frase a la mitad entre dos escenas.`;
 
   const sysPrompt =
     `Eres director creativo senior multi-industria${brandLocale.country ? ` adaptado al mercado de ${brandLocale.country}` : ' multi-país'}. ` +
@@ -1780,7 +1893,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico, NO metas otros módulos del Tagline que el brief no pidió. ` +
     `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "hispanic team meeting laptop office", "dentist patient dental clinic", "auto mechanic repairing car garage"). ` +
     `PROHIBIDO usar en video_search_query palabras de "Qué evitar", manos sueltas, árboles simbólicos, ilustraciones, "records", "switching", "systems", "logo", "cta", "button", "closing scene", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
-    `Usa idioma ${brandLocale.languageLabel}, trato EXACTO de "${addr}" en TODAS las oraciones${brandLocale.country ? `, contexto natural de ${brandLocale.country}` : ''}, nombre EXACTO de marca "${safeBrandName}", titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
+    `Usa idioma ${brandLocale.languageLabel}, trato EXACTO de "${addr}" en TODAS las oraciones${brandLocale.country ? `, contexto natural de ${brandLocale.country}` : ''}, nombre EXACTO de marca "${safeBrandName}" (respetando exactamente mayúsculas y minúsculas; PROHIBIDO agregar "AI", "App" o cambiar letras del nombre), titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
 
@@ -2520,6 +2633,7 @@ Deno.serve(async (req) => {
       const criteriaHash = String(body.criteria_hash || '').trim();
       const sceneContext = String(body.scene_context || '').slice(0, 180);
       const talentRegion = body.talent_region === 'international' ? 'international' : 'latam';
+      const strictHispanicOnly = Boolean(body.strict_hispanic_only);
       const visualIndustry = String(body.visual_industry || 'business').slice(0, 40);
       const avoidTerms: string[] = Array.isArray(body.avoid_terms) ? body.avoid_terms.map(String).slice(0, 32) : [];
 
@@ -2548,23 +2662,29 @@ Deno.serve(async (req) => {
 
       try {
         const avoidSample = avoidTerms.slice(0, 28).join(', ') || 'ninguno';
-        const regionRule =
-          talentRegion === 'latam'
+        const regionRule = strictHispanicOnly
+          ? 'ESTRICTA: el formulario pide SOLO PERSONAS HISPANAS/LATINAS. RECHAZA si aparecen personas asiáticas orientales/sudeste asiático, rubias nórdicas/escandinavas de ojos azules no hispanas, o letreros en idiomas extranjeros.'
+          : talentRegion === 'latam'
             ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
             : 'Personas reales profesionales.';
         const prompt =
-          `Auditor visual de B-roll comercial. Contexto general: "${sceneContext}". ` +
+          `Auditor visual ESTRICTO de B-roll comercial. Contexto: "${sceneContext}". ` +
           `Rubro visual: "${visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
-          `Rechaza (approved=false) SOLO si es ilustración/vector/pintura/caricatura, si muestra solo manos/teclado/objetos sin rostros reales visibles, si viola visualmente PROHIBIDO, o si el rubro es incompatible u oscuro/borroso. ` +
-          `Aprueba (approved=true) tomas reales y nítidas de personas reales en entorno coherente con "${visualIndustry}" aunque un solo cuadro no actúe literalmente cada verbo. ` +
+          `RECHAZA (approved=false) si ocurre CUALQUIERA: (1) render 3D, maniquí, CGI, ilustración, vector, pintura o caricatura; ` +
+          `(2) persona principal DE ESPALDAS / mostrando la nuca sin rostro visible; ` +
+          `(3) aula escolar/pizarra (salvo rubro education), mascarilla quirúrgica/COVID o documentos/hojas de números como fondo principal; ` +
+          `(4) solo manos/teclado/objetos sin rostros visibles o sala vacía; ` +
+          `(5) viola visualmente PROHIBIDO, rubro incompatible o imagen oscura/borrosa` +
+          `${strictHispanicOnly ? '; (6) cualquier persona visible que claramente NO luzca hispana/latina' : ''}. ` +
+          `Aprueba (approved=true) ÚNICAMENTE tomas reales, nítidas y bien iluminadas de personas reales de frente o tres cuartos coherentes con "${visualIndustry}". ` +
           `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 10_000);
+        const timer = setTimeout(() => ctrl.abort(), 12_000);
         const resp = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'gpt-4o-mini',
+            model: 'gpt-4o',
             temperature: 0,
             max_tokens: 140,
             response_format: { type: 'json_object' },
@@ -2585,9 +2705,9 @@ Deno.serve(async (req) => {
           return json({ ok: true, evaluated: false, approved: true, reason_es: `Visión temporalmente no disponible (${resp.status})`, cache_hit: false, cost_usd: 0 });
         }
         const data = await resp.json();
-        const pt = Number(data?.usage?.prompt_tokens || 280);
+        const pt = Number(data?.usage?.prompt_tokens || 360);
         const ct = Number(data?.usage?.completion_tokens || 60);
-        const costUsd = computeGpt4oMiniVisionCostUsd(pt, ct);
+        const costUsd = computeGpt4oVisionCostUsd(pt, ct);
         const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
         const approved = Boolean(parsed.approved);
         const reasonEs = String(parsed.reason_es || (approved ? 'Personas reales aprobadas' : 'Rechazado por Visión')).slice(0, 140);
@@ -2622,10 +2742,18 @@ Deno.serve(async (req) => {
       }
       const prompt =
         `${rawPrompt}\n` +
-        `REGLAS ESTRICTAS DE PRECISIÓN VISUAL (PROHIBIDO ALUCINAR O FALSOS POSITIVOS):\n` +
-        `1. Cada cuadro en esta hoja 4x2 está reducido a 360×640 px (escala 1/3 de 1080×1920). Los subtítulos karaoke aparecen palabra por palabra (ver 1 a 4 palabras en mitad de frase es 100% normal e intencional), y el botón CTA puede envolverse en 2 líneas.\n` +
-        `2. NO rechaces por OCR borroso en miniatura de 360px, por un brillo diagonal translúcido pasando sobre el botón CTA/logo (es un efecto decorativo intencional), ni por palabras normales del titular/tema aprobado por el cliente (como "domingo", "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA). El texto exacto del CTA ya viene validado por código; revisa solo que el botón sea visible dentro del encuadre y no esté tapado por otro bloque.\n` +
-        `3. Marca approved=false (y escribe en blocking_es) ÚNICAMENTE ante un fallo VISUAL REAL e INEQUÍVOCO: caricaturas/ilustraciones/manos sueltas sin personas reales, pantalla negra/corrupta, bloques de texto severamente encimados e ilegibles, pantalla genérica falsa "Paso 1/2/3" o teléfono inventado cuando NO se subió captura real, o una escena visual claramente prohibida por "Qué evitar". Dudas menores van en warnings_es con approved=true.`;
+        `REGLAS DE AUDITORÍA VISUAL ESTRICTA (SIN PERMISIVIDAD — CUALQUIER FALLO REAL DEBE REPROBAR < 85):\n` +
+        `1. Cada cuadro de esta hoja 4×2 está en 360×640 px. Los subtítulos karaoke muestran palabras progresivas (1 a 5 palabras es normal) y un brillo diagonal translúcido pasando sobre el botón CTA o logo es un efecto decorativo intencional (NO texto cortado).\n` +
+        `2. REPRUEBA OBLIGATORIAMENTE (approved=false, score <= 78, y describe el fallo exacto + número de cuadro en blocking_es) si detectas CUALQUIERA de estos errores visibles reales:\n` +
+        `   a) Render 3D, maniquí, figura plástica, CGI, caricatura, ilustración, vector o manos sueltas sin personas reales.\n` +
+        `   b) Persona principal vista DE ESPALDAS / nuca en cuadros de cuerpo (2–7) sin rostro visible.\n` +
+        `   c) Aula escolar con pizarra, personas usando mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas como fondo.\n` +
+        `   d) Si el brief exige "solo personas hispanas": CUALQUIER cuadro donde la persona visible claramente NO luzca hispana/latina (ej. aula asiática/vietnamita, niño asiático, modelo rubia escandinava/nórdica de ojos azules, o carteles en idioma extranjero).\n` +
+        `   e) Palabras pegadas sin espacio en el subtítulo karaoke (ej. "conseguimientocercano") o textos severamente encimados/ilegibles.\n` +
+        `   f) Nombre de marca visible en texto o subtítulo mal escrito respecto al nombre exacto del Brand Kit (ej. agregar "AI" o cambiar mayúsculas/minúsculas frente al nombre exacto; el dominio web pequeño en minúsculas sí es válido).\n` +
+        `   g) Captura genérica falsa ("Paso 1/2/3" o teléfono inventado) sin captura real, o ausencia total de pantalla real del producto cuando el Brand Kit SÍ exige mostrar captura real.\n` +
+        `   h) Aparición visual clara de un elemento prohibido por "Qué evitar" (ej. jeringas, agujas, sangre, templos/púlpitos si se prohibieron) o pantalla negra/corrupta.\n` +
+        `3. Si NO existe ninguno de los fallos reales anteriores y todos los cuadros cumplen al 100%, aprueba (approved=true, score 90–100).`;
       try {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 22_000);
@@ -4227,18 +4355,34 @@ Deno.serve(async (req) => {
         const devImageOverride = sceneMediaOverrides.find(
           (m) => m.media_type === 'image' && (m.slot === 'development' || (typeof m.slot === 'number' && m.slot >= 2)),
         );
-        const isUploadedRealScreen =
-          Boolean(explicitCustomPhoto && !explicitCustomPhoto.includes('/creative-stock/')) ||
-          Boolean(devImageOverride?.url) ||
-          Boolean(brief.workflow_demo?.real_screen_url);
+        const brandAutoCapture =
+          !devImageOverride?.url && !brief.workflow_demo?.real_screen_url && brandKit.id
+            ? await loadBestBrandKitProductCaptureEdge(
+                adminClient,
+                targetCompanyId,
+                String(brandKit.id),
+                `${topic} ${objective} ${extraNotes || ''} ${brief.reel_script.scenes.map((s: any) => s?.narration || '').join(' ')}`,
+              )
+            : null;
         const resolvedRealScreenUrl =
           devImageOverride?.url ||
           brief.workflow_demo?.real_screen_url ||
+          brandAutoCapture?.url ||
           (explicitCustomPhoto && !explicitCustomPhoto.includes('/creative-stock/') ? explicitCustomPhoto : null);
+        const isUploadedRealScreen = Boolean(resolvedRealScreenUrl);
+        if (brandAutoCapture?.url) {
+          (brief as any).brand_has_real_captures = true;
+        }
 
-        if (resolvedRealScreenUrl && brief.workflow_demo) {
+        if (resolvedRealScreenUrl) {
           brief.workflow_demo = {
-            ...brief.workflow_demo,
+            ...(brief.workflow_demo || {
+              opening_context_label: 'EN LA PLATAFORMA',
+              opening_message: brief.headline || topic.slice(0, 68),
+              demo_badge: `ASÍ FUNCIONA ${String(brandKit.name || '').toUpperCase()}`,
+              demo_title: 'Demostración real de la plataforma',
+              steps: [],
+            }),
             real_screen_url: resolvedRealScreenUrl,
           };
         }
@@ -4388,6 +4532,8 @@ Deno.serve(async (req) => {
                 custom_photo_url: body.custom_photo_url ? String(body.custom_photo_url) : brief.background_image_url || null,
                 scene_media_overrides: sceneMediaOverrides,
                 avoid_terms: brief.avoid_terms || extractAvoidTermsFromBrief(extraNotes, brandKit.default_avoid_terms),
+                strict_hispanic_only: requiresStrictHispanicTalent(`${extraNotes || ''} ${brief.creative_direction || ''}`, brandKit),
+                brand_has_real_captures: Boolean((brief as any).brand_has_real_captures || brief.workflow_demo?.real_screen_url),
                 recent_brand_clip_keys: Array.from(recentBrandClipKeysSet),
                 edge_vision_audit: brief.vision_audit || null,
                 video_tags: brief.video_tags || inferDefaultVideoTags(topic, brandKit.name, brandKit.tagline),

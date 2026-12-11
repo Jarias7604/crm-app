@@ -28,6 +28,7 @@ import type {
 import {
   buildAgileShotSegments,
   chunkKaraokeWords,
+  computeSafeKaraokeWordScale,
   formatExactCtaText,
   resolveClosingStartFrame,
   resolveCoverSingleHeadline,
@@ -38,6 +39,7 @@ import {
 export {
   buildAgileShotSegments,
   chunkKaraokeWords,
+  computeSafeKaraokeWordScale,
   formatExactCtaText,
   resolveClosingStartFrame,
   resolveCoverSingleHeadline,
@@ -1507,12 +1509,21 @@ function resolveRealScreenWindowAndTimeline(params: {
   const list = collectEnabledFocusHighlights(sceneDirectives, focusHighlights);
 
   let stageStartFrame = hookEndFrame + Math.round(Math.max(24, outroStartFrame - hookEndFrame) * 0.2);
+  let stageEndFrame = Math.max(stageStartFrame + 24, outroStartFrame - 4);
   if (list.length > 0 && sents.length > 0) {
     const firstSceneIdx0 = Math.max(0, Math.min(sents.length - 1, (list[0].scene_index || 2) - 1));
+    const lastSceneIdx0 = Math.max(
+      firstSceneIdx0,
+      ...list.map((hl) => Math.max(0, Math.min(sents.length - 1, (hl.scene_index || firstSceneIdx0 + 1) - 1))),
+    );
     const sStart = Math.round(((sents[firstSceneIdx0]?.start ?? 0) + off) * fps);
     stageStartFrame = Math.max(hookEndFrame - 2, Math.min(outroStartFrame - 30, sStart - 4));
+    // If the demo targets middle scene(s) before the final CTA scene, cleanly exit back to real people afterward
+    if (lastSceneIdx0 < sents.length - 1 && sents[lastSceneIdx0]?.end) {
+      const sEnd = Math.round((sents[lastSceneIdx0].end + off) * fps) + 8;
+      stageEndFrame = Math.min(outroStartFrame - 4, Math.max(stageStartFrame + 48, sEnd));
+    }
   }
-  const stageEndFrame = Math.max(stageStartFrame + 24, outroStartFrame - 4);
   const stageSpan = Math.max(24, stageEndFrame - stageStartFrame);
 
   const rawStarts: number[] = [];
@@ -2637,8 +2648,8 @@ const KaraokeCaption: React.FC<{
           flexWrap: 'wrap',
           justifyContent: 'center',
           alignItems: 'center',
-          columnGap: 18,
-          rowGap: 6,
+          columnGap: 24,
+          rowGap: 10,
           maxWidth: 920,
         }}
       >
@@ -2672,14 +2683,15 @@ const KaraokeCaption: React.FC<{
               })
             : 1;
           const highlight = isCurrent || isKw;
-          const popScale = isKw ? 1.0 + 0.14 * (1 - Math.abs(kwSpring - 0.85)) : isCurrent ? 1.06 : 1;
+          const popScale = computeSafeKaraokeWordScale(w.text, isKw, isCurrent, kwSpring);
           const wordStyle: React.CSSProperties = {
             fontFamily: 'inherit',
             fontSize,
             fontWeight: 800,
-            lineHeight: 1.12,
-            letterSpacing: -0.7,
-            padding: highlight ? '0 4px' : '0 1px',
+            lineHeight: 1.15,
+            letterSpacing: -0.15,
+            margin: '0 3px',
+            padding: highlight ? '0 5px' : '0 2px',
             opacity: 0.25 + 0.75 * wordIn,
             transform: `translateY(${(1 - wordIn) * 10}px) scale(${popScale})`,
             display: 'inline-block',
