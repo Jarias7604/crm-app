@@ -523,6 +523,7 @@ function computeVisionCriteriaHashWorker(params: {
   avoidTerms?: string[];
 }): string {
   const norm = {
+    v: 2,
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     i: String(params.visualIndustry || 'business').toLowerCase().trim(),
     a: Array.from(
@@ -651,9 +652,10 @@ async function verifyStockCandidateWithVisionWorker(params: {
       ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
       : 'Personas reales profesionales.';
   const prompt =
-    `Auditor visual estricto de video comercial. Escena: "${params.sceneContext.slice(0, 160)}". ` +
-    `Rubro: "${params.visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
-    `Rechaza (approved=false) si es ilustración/vector/pintura/caricatura, si muestra solo manos/objetos sin personas reales, si viola PROHIBIDO, o si está oscura/borrosa. ` +
+    `Auditor visual de B-roll comercial. Contexto general: "${params.sceneContext.slice(0, 160)}". ` +
+    `Rubro visual: "${params.visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
+    `Rechaza (approved=false) SOLO si es ilustración/vector/pintura/caricatura, si muestra solo manos/teclado/objetos sin rostros reales visibles, si viola visualmente PROHIBIDO, o si el rubro es incompatible u oscuro/borroso. ` +
+    `Aprueba (approved=true) tomas reales y nítidas de personas reales en entorno coherente con "${params.visualIndustry}" aunque un solo cuadro no actúe literalmente cada verbo. ` +
     `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
 
   try {
@@ -2088,7 +2090,7 @@ export async function resolveMovingVideoClips(params: {
       for (const cand of candidatePool) {
         if (sceneVisionChecks >= MAX_VISION_CANDIDATES_PER_SCENE) break;
         const clipKey = `pixabay_video:${cand.id}`;
-        if (params.visionVerifyOverride || (OPENAI_API_KEY && cand.thumbnail)) {
+        if (params.visionVerifyOverride || ((OPENAI_API_KEY || params.visionProxyUrl) && cand.thumbnail)) {
           sceneVisionChecks += 1;
           visionAudit.candidates_evaluated += 1;
           const vRes = await visionVerifyFn({
@@ -3007,8 +3009,8 @@ export async function renderReelJob(body: any): Promise<{
     imageFormat: 'jpeg',
     jpegQuality: 92,
     pixelFormat: 'yuv420p',
-    crf: 19,
-    x264Preset: 'fast',
+    crf: 20,
+    x264Preset: 'veryfast',
     outputLocation: rawVideoPath,
     inputProps: inputProps as unknown as Record<string, unknown>,
     muted: true,
@@ -3142,6 +3144,7 @@ const VISION_QA_SHEET_COST_USD = 0.0018;
 async function auditContactSheetWithVision(params: {
   sheetPath: string;
   brandName: string;
+  approvedHeadline?: string;
   exactCta: string;
   hasSignature: boolean;
   hasRealScreen: boolean;
@@ -3160,25 +3163,30 @@ async function auditContactSheetWithVision(params: {
     const dataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`;
     const avoidClause =
       params.avoidTerms.length > 0
-        ? `Elementos ESTRICTAMENTE PROHIBIDOS por el cliente ("Qué evitar"): ${params.avoidTerms.join(', ')}.`
+        ? `Elementos visuales y términos prohibidos por el cliente ("Qué evitar"): ${params.avoidTerms.join(', ')}.`
         : 'Sin exclusiones adicionales declaradas.';
+    const approvedTopicNote = params.approvedHeadline
+      ? `Titular/tema APROBADO por el cliente (NO lo rechaces ni lo confundas con elementos prohibidos): "${params.approvedHeadline}".`
+      : '';
     const prompt = [
       'Eres un auditor estricto de calidad visual para Reels comerciales 9:16.',
       'Recibes una hoja de contacto 4x2 con 8 fotogramas reales del reel exportado (cuadro 1 = portada, cuadros 2-7 = cuerpo, cuadro 8 = cierre).',
       `Marca: "${params.brandName}". CTA exacto esperado en portada y cierre: "${params.exactCta}".`,
+      approvedTopicNote,
       `Firma gráfica esperada en el cierre: ${params.hasSignature ? 'SÍ (debe verse logo + firma)' : 'NO (NO debe inventarse ninguna firma)'}.`,
       `Captura real del producto subida por el cliente: ${params.hasRealScreen ? 'SÍ' : 'NO (PROHIBIDO mostrar teléfonos genéricos falsos o tarjetas Paso 1/2/3)'}.`,
       avoidClause,
+      'IMPORTANTE: Las palabras que forman parte del titular/tema aprobado por el cliente (como días de la semana, "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA) SON PERMITIDAS; "Qué evitar" solo prohíbe mostrar imágenes o términos explícitamente excluidos.',
       'Evalúa visualmente los 8 cuadros y responde SOLO JSON válido:',
       '{"approved": true|false, "score": 0..100, "blocking_es": ["..."], "warnings_es": ["..."]}',
-      'Marca approved=false y explica en español claro (sin códigos técnicos) SOLO si detectas un fallo real:',
-      '- Caricaturas, ilustraciones, vectores, manos sueltas o texturas de relleno en lugar de personas reales.',
-      '- Aparición evidente de un elemento prohibido de "Qué evitar".',
-      '- Textos encimados, ilegibles o cortados a mitad de palabra en portada, karaoke o cierre.',
+      'Marca approved=false y explica en español claro (sin códigos técnicos) SOLO si detectas un fallo visual o editorial real:',
+      '- Caricaturas, ilustraciones, vectores, manos sueltas sin personas reales o texturas de relleno.',
+      '- Aparición VISUAL evidente de un elemento prohibido de "Qué evitar" (ej. templo/púlpito/altar si se prohibieron, sala completamente vacía, agujas/sangre si se prohibieron).',
+      '- Textos severamente encimados, ilegibles o cortados a mitad de palabra en portada, karaoke o cierre.',
       '- Pantalla genérica falsa ("Paso 1/2/3" o celular inventado) cuando NO se subió captura real.',
       '- Varios cuadros intermedios congelados o completamente negros/blancos por error.',
       'Si el reel luce limpio, real, legible y fiel al brief, responde approved=true y score entre 85 y 100.',
-    ].join('\n');
+    ].filter(Boolean).join('\n');
 
     if (canUseProxy && params.visionProxyUrl) {
       const pCtrl = new AbortController();
@@ -3275,6 +3283,7 @@ export async function runPostRenderQaGate(params: {
   outroDurationS?: number;
   introCoverS?: number;
   brandName: string;
+  approvedHeadline?: string;
   exactCta: string;
   hasSignature: boolean;
   hasRealScreen: boolean;
@@ -3325,6 +3334,7 @@ export async function runPostRenderQaGate(params: {
     visionRes = await auditContactSheetWithVision({
       sheetPath: tech.contact_sheet_path,
       brandName: params.brandName,
+      approvedHeadline: params.approvedHeadline,
       exactCta: params.exactCta,
       hasSignature: params.hasSignature,
       hasRealScreen: params.hasRealScreen,
@@ -3922,6 +3932,7 @@ app.post('/render-reel', async (req, res) => {
       outroDurationS: 1.75,
       introCoverS: 0.9,
       brandName: String(brandObj?.name || 'Marca'),
+      approvedHeadline: String(briefObj?.headline || req.body?.topic || '').slice(0, 140),
       exactCta: String(briefObj?.cta || brandObj?.default_cta || 'Solicite una demo'),
       hasSignature: Boolean(brandObj?.signature_url),
       hasRealScreen: hasRealScreenForQa,

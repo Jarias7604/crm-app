@@ -253,20 +253,21 @@ async function verifyStockCandidateWithVisionEdge(params: {
   const avoidSample = (params.avoidTerms || []).slice(0, 28).join(', ') || 'ninguno';
   const regionRule =
     params.talentRegion === 'latam'
-      ? 'Personas reales que encajen de forma natural en Latinoamérica / audiencia hispana (evitar escenarios exclusivamente asiáticos o nórdicos si hay rostros en primer plano).'
+      ? 'Personas reales que encajen de forma natural en Latinoamérica / audiencia hispana moderna.'
       : 'Personas reales profesionales en escena natural.';
 
   const prompt =
-    `Eres auditor visual estricto de video comercial. Evalúa esta miniatura en 1 segundo.\n` +
-    `Contexto de la escena: "${params.sceneContext.slice(0, 180)}"\n` +
+    `Eres auditor visual de B-roll comercial para Reels. Evalúa esta miniatura de video/foto.\n` +
+    `Tema / contexto general: "${params.sceneContext.slice(0, 180)}"\n` +
     `Rubro visual objetivo: "${params.visualIndustry}"\n` +
     `Perfil de personas: ${regionRule}\n` +
     `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}\n\n` +
-    `RECHAZA SIEMPRE (approved=false) si ocurre CUALQUIERA de estos casos:\n` +
-    `1. Es ilustración, vector, dibujo, pintura, caricatura, ícono, texto grande, collage o manualidad.\n` +
-    `2. Muestra SOLO manos, árboles de manos, telas/yute, objetos abstractos o salas/calles vacías sin personas reales visibles.\n` +
-    `3. Aparece CUALQUIER elemento de la lista "PROHIBIDO MOSTRAR" (por ejemplo pastores, templos, púlpitos, cruces, salones vacíos, animales, café, montacargas si están excluidos).\n` +
-    `4. La foto está oscura, borrosa, fuera de foco o no corresponde al contexto de la escena.\n\n` +
+    `RECHAZA (approved=false) SI Y SOLO SI ocurre alguno de estos fallos claros:\n` +
+    `1. Es ilustración, vector, dibujo, pintura, caricatura, ícono, animación 3D, collage o manualidad (no es cámara real).\n` +
+    `2. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros/personas visibles, telas/texturas o salas vacías sin gente.\n` +
+    `3. Muestra claramente un elemento visual de "PROHIBIDO MOSTRAR".\n` +
+    `4. Pertenece a un rubro incompatible (ej. montacargas en oficina contable, templo religioso si está prohibido, playa/paisaje sin personas) o está muy oscura/borrosa.\n\n` +
+    `APRUEBA (approved=true) cualquier toma real, nítida y bien iluminada de personas reales trabajando, conversando, usando laptop/celular o interactuando de forma natural en un entorno coherente con "${params.visualIndustry}". NO rechaces un buen B-roll real solo porque en un solo fotograma no actúe literalmente cada palabra del guion.\n\n` +
     `Devuelve SOLO JSON exacto: ` +
     `{"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"matches_scene_context":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
 
@@ -2436,9 +2437,10 @@ Deno.serve(async (req) => {
             ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
             : 'Personas reales profesionales.';
         const prompt =
-          `Auditor visual estricto de video comercial. Escena: "${sceneContext}". ` +
-          `Rubro: "${visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
-          `Rechaza (approved=false) si es ilustración/vector/pintura/caricatura, si muestra solo manos/objetos sin personas reales, si viola PROHIBIDO, o si está oscura/borrosa. ` +
+          `Auditor visual de B-roll comercial. Contexto general: "${sceneContext}". ` +
+          `Rubro visual: "${visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
+          `Rechaza (approved=false) SOLO si es ilustración/vector/pintura/caricatura, si muestra solo manos/teclado/objetos sin rostros reales visibles, si viola visualmente PROHIBIDO, o si el rubro es incompatible u oscuro/borroso. ` +
+          `Aprueba (approved=true) tomas reales y nítidas de personas reales en entorno coherente con "${visualIndustry}" aunque un solo cuadro no actúe literalmente cada verbo. ` +
           `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 10_000);

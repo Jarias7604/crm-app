@@ -1475,6 +1475,7 @@ export function computeVisionCriteriaHash(params: {
   avoidTerms?: string[];
 }): string {
   const norm = {
+    v: 2,
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     i: String(params.visualIndustry || 'business').toLowerCase().trim(),
     a: Array.from(
