@@ -4000,6 +4000,11 @@ test('60. Voice dictation microphone + blue pencil inputs AND per-scene dynamic 
   assert.equal(uiSrc.includes('appendDictatedTranscript'), true, 'CreativeAgent must append spoken text cleanly');
   assert.equal(uiSrc.includes('text-[#0176D3]'), true, 'CreativeAgent must style topic & creative direction pencils in blue #0176D3');
 
+  // Ensure Vercel HTTP Permissions-Policy allows same-origin microphone access for voice dictation
+  const vercelCfg = fs.readFileSync(path.resolve('vercel.json'), 'utf8');
+  assert.equal(vercelCfg.includes('microphone=(self)'), true, 'vercel.json must allow microphone=(self) so browser speech recognition is not hard-blocked');
+  assert.equal(vercelCfg.includes('microphone=()'), false, 'vercel.json must NOT hard-block microphone=()');
+
   // 3) Per-scene real capture switching & guaranteed animated zoom/highlight inside RealScreenSpotlightStage
   const typesSrc = fs.readFileSync(
     path.resolve('services/creative-render-worker/src/remotion/types.ts'),
