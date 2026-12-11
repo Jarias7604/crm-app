@@ -886,11 +886,11 @@ export const creativeAgentService = {
               action: 'register_brand_asset',
               company_id: companyId,
               brand_kit_id: safeKit,
-              asset_kind: isVideo ? 'custom_video' : 'custom_photo',
-              bucket,
+              asset_kind: isVideo ? 'video' : 'photo',
+              storage_bucket: bucket,
               storage_path: objPath,
               public_url: data.publicUrl,
-              file_name: label,
+              name: label,
               mime_type: file.type || null,
             });
           } catch {
