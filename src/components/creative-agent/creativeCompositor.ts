@@ -56,7 +56,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'business',
     src: '/creative-stock/executive.jpg',
     subjectSide: 'right',
-    keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa', 'negocio', 'sistema', 'metricas', 'graficas', 'siple', 'lotificadora', 'inmobiliaria', 'cierre', 'administracion'],
+    keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa', 'negocio', 'sistema', 'metricas', 'graficas', 'lotificadora', 'inmobiliaria', 'cierre', 'administracion'],
   },
   {
     id: 'pos_retail',
@@ -68,11 +68,11 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
   },
   {
     id: 'accounting',
-    label: 'Oficina / DTE / Finanzas',
+    label: 'Oficina / Contabilidad / Finanzas',
     category: 'business',
     src: '/creative-stock/accounting.jpg',
     subjectSide: 'left',
-    keywords: ['dte', 'hacienda', 'factura', 'contab', 'contador', 'impuesto', 'iva', 'planilla', 'balance', 'fiscal', 'oficina'],
+    keywords: ['factura', 'facturacion', 'contab', 'contador', 'impuesto', 'iva', 'planilla', 'balance', 'fiscal', 'oficina', 'finanzas'],
   },
   {
     id: 'warehouse',
@@ -112,7 +112,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'business',
     src: '/creative-stock/sales_team.jpg',
     subjectSide: 'left',
-    keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'cliente', 'abono', 'leads', 'whatsapp', 'ventas', 'siple', 'cobranza', 'cuotas', 'lotificadora', 'terreno'],
+    keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'cliente', 'abono', 'leads', 'whatsapp', 'ventas', 'cobranza', 'cuotas', 'lotificadora', 'terreno'],
   },
   {
     id: 'marketing_agency',
@@ -128,7 +128,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_pastor.jpg',
     subjectSide: 'center',
-    keywords: ['iglesia', 'iclesia', 'pastor', 'pastoral', 'ministerio', 'culto', 'visitantes', 'bienvenida', 'eclesiastica', 'congregacion', 'asistencia'],
+    keywords: ['iglesia', 'pastor', 'pastoral', 'ministerio', 'culto', 'visitantes', 'bienvenida', 'eclesiastica', 'congregacion', 'asistencia'],
   },
   {
     id: 'church_kids',
@@ -136,7 +136,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_kids.jpg',
     subjectSide: 'right',
-    keywords: ['iglesia', 'iclesia', 'ninos', 'niños', 'infantil', 'escuela', 'maestra', 'registro', 'seguridad', 'ministerio', 'check-in'],
+    keywords: ['iglesia', 'ninos', 'niños', 'infantil', 'escuela', 'maestra', 'registro', 'seguridad', 'ministerio', 'check-in'],
   },
   {
     id: 'church_families',
@@ -144,7 +144,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_families.jpg',
     subjectSide: 'center',
-    keywords: ['iglesia', 'iclesia', 'familia', 'familias', 'comunidad', 'grupos', 'eventos', 'domingo', 'convivencia', 'congregacion'],
+    keywords: ['iglesia', 'familia', 'familias', 'comunidad', 'grupos', 'eventos', 'domingo', 'convivencia', 'congregacion'],
   },
   {
     id: 'church_worship',
@@ -152,7 +152,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_worship.jpg',
     subjectSide: 'center',
-    keywords: ['iglesia', 'iclesia', 'alabanza', 'culto', 'adoracion', 'domingo', 'oracion', 'oración', 'congregacion', 'ministerio'],
+    keywords: ['iglesia', 'alabanza', 'culto', 'adoracion', 'domingo', 'oracion', 'oración', 'congregacion', 'ministerio'],
   },
   {
     id: 'church_community',
@@ -160,7 +160,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_community.jpg',
     subjectSide: 'center',
-    keywords: ['iglesia', 'iclesia', 'comunidad', 'miembros', 'cuidado', 'seguimiento', 'oracion', 'oración', 'liderazgo', 'ofrendas'],
+    keywords: ['iglesia', 'comunidad', 'miembros', 'cuidado', 'seguimiento', 'oracion', 'oración', 'liderazgo', 'ofrendas'],
   },
   {
     id: 'church_sanctuary',
@@ -168,7 +168,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_sanctuary.jpg',
     subjectSide: 'center',
-    keywords: ['iglesia', 'iclesia', 'templo', 'santuario', 'parroquia', 'asistencia', 'domingo', 'administracion', 'eclesiastica'],
+    keywords: ['iglesia', 'templo', 'santuario', 'parroquia', 'asistencia', 'domingo', 'administracion', 'eclesiastica'],
   },
   {
     id: 'church_children_park',
@@ -176,7 +176,7 @@ export const CURATED_STOCK_BANK: readonly CuratedStockPhotoEntry[] = [
     category: 'church',
     src: '/creative-stock/church_children_park.jpg',
     subjectSide: 'center',
-    keywords: ['iglesia', 'iclesia', 'tranquilidad', 'ninos', 'niños', 'padres', 'hijos', 'familias', 'cuidado', 'seguro'],
+    keywords: ['iglesia', 'tranquilidad', 'ninos', 'niños', 'padres', 'hijos', 'familias', 'cuidado', 'seguro'],
   },
 ];
 
@@ -185,14 +185,14 @@ function isChurchContext(text: string): boolean {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  return /\b(iglesia|iclesia|church|pastor|pastores|pastoral|ministerio|eclesiastica|eclesiastico|culto|diezmo|ofrenda|ofrendas|parroquia|congregacion|oracion)\b/.test(
+  return /\b(iglesia|church|pastor|pastores|pastoral|ministerio|eclesiastica|eclesiastico|culto|diezmo|ofrenda|ofrendas|parroquia|congregacion|oracion)\b/.test(
     hay,
   );
 }
 
 /**
  * Picks a 100% REAL photographic scene matching topic/industry.
- * Supports variationSeed so consecutive Flyers for the same brand (e.g., 4 Iclesia flyers)
+ * Supports variationSeed so consecutive Flyers for the same brand
  * automatically rotate across distinct REAL photographs instead of cloning the same image!
  */
 export function pickCommercialStockPhoto(
@@ -214,7 +214,7 @@ export function pickCommercialStockPhoto(
         item,
         idx,
         score: item.keywords.reduce(
-          (acc, kw) => acc + (kw !== 'iglesia' && kw !== 'iclesia' && hay.includes(kw.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 3 : 0),
+          (acc, kw) => acc + (kw !== 'iglesia' && hay.includes(kw.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 3 : 0),
           0,
         ),
       }))
@@ -288,32 +288,14 @@ function lightenHex(hex: string, factor = 0.25): string {
 }
 
 function normalizeDisplayBrandCopy(text: string): string {
-  return String(text || '')
-    .replace(/\biclesia\.ai\b/gi, 'iclesia.ai')
-    .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-    .replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, p: string) => `${p}Iclesia`);
+  return String(text || '').trim();
 }
-
-function isLotificationContext(text: string): boolean {
-  const hay = String(text || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  return /\b(siple|lotificadora|lotificacion|lotificaciones|lote|lotes|parcela|terreno|terrenos|inmobiliaria|cuotas de lote|mapa de lotes)\b/.test(
-    hay,
-  );
-}
-
-const LOT_MAP_SEMANTIC_COLORS = {
-  available: { fill: '#DCFCE7', stroke: '#16A34A', text: '#166534', label: 'Disponible' },
-  reserved: { fill: '#FEF3C7', stroke: '#D97706', text: '#92400E', label: 'Reservado' },
-  sold: { fill: '#FEE2E2', stroke: '#DC2626', text: '#991B1B', label: 'Vendido' },
-} as const;
 
 function resolveBrandPalette(brandKit: CreativeBrandKit, creativeFinish: CreativeFinish = 'dinamico_comercial') {
-  const rawName = normalizeDisplayBrandCopy(brandKit.name || 'Arias CRM');
-  const cleanName = rawName.toLowerCase() === 'general' ? 'Arias CRM' : rawName;
-  const lower = cleanName.toLowerCase();
+  const cleanName = String(brandKit.name || '').trim();
+  if (!cleanName || cleanName.toLowerCase() === 'general') {
+    throw new Error('Falta configurar el nombre de la empresa o marca en el Brand Kit.');
+  }
   const primary = brandKit.primary_color || '#0176D3';
   const secondary = brandKit.secondary_color || '#071640';
   const accent = brandKit.accent_color || '';
@@ -329,48 +311,32 @@ function resolveBrandPalette(brandKit: CreativeBrandKit, creativeFinish: Creativ
           ? customSurface
           : '#F7F8FC';
 
-  if (lower.includes('iclesia') || accent.toLowerCase() === '#06c7d9' || primary.toLowerCase() === '#06c7d9') {
-    return {
-      cleanName: 'Iclesia',
-      domainLabel: 'iclesia.ai',
-      gradStops: ['#06C7D9', '#2563EB', '#6D4AFF'] as [string, string, string],
-      primary: '#2563EB',
-      secondary: '#071640',
-      orbLeft: '#06C7D9',
-      orbRight: '#6D4AFF',
-      tintBg: '#EEF4FF',
-      canvasBg: creativeFinish === 'sobrio' ? '#FAF9F6' : '#F7F8FC',
-      darkInk: '#071640',
-    };
-  }
-  if (lower.includes('lean') || accent.toLowerCase() === '#38bdf8') {
-    return {
-      cleanName,
-      domainLabel: 'AI + LEAN™',
-      gradStops: ['#0EA5E9', '#2563EB', '#1D4ED8'] as [string, string, string],
-      primary: '#2563EB',
-      secondary: '#0B1736',
-      orbLeft: '#38BDF8',
-      orbRight: '#2563EB',
-      tintBg: '#EFF6FF',
-      canvasBg: finishCanvas,
-      darkInk: '#071640',
-    };
-  }
   const hasVividAccent =
     /^#[0-9a-f]{6}$/i.test(accent) &&
     accent.toLowerCase() !== '#eef5fc' &&
     accent.toLowerCase() !== '#fdf2f3' &&
     accent.toLowerCase() !== '#ffffff';
   const vivid = hasVividAccent ? accent : lightenHex(primary, 0.16);
+  const gradEnd = /^#[0-9a-f]{6}$/i.test(String(brandKit.gradient_end_color || '').trim())
+    ? String(brandKit.gradient_end_color).trim()
+    : secondary;
+  const domainLabel = String(brandKit.website_domain || '').trim() || cleanName;
+  const rawFont = String(brandKit.font_family || '')
+    .replace(/["';<>]/g, '')
+    .trim();
+  const fontFamily =
+    rawFont && rawFont.toLowerCase() !== 'plus jakarta sans'
+      ? `"${rawFont}", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`
+      : '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   return {
     cleanName,
-    domainLabel: cleanName,
-    gradStops: [vivid, primary, secondary] as [string, string, string],
+    domainLabel,
+    fontFamily,
+    gradStops: [vivid, primary, gradEnd] as [string, string, string],
     primary,
     secondary,
     orbLeft: vivid,
-    orbRight: primary,
+    orbRight: gradEnd !== secondary ? gradEnd : primary,
     tintBg: rgba(primary, 0.11),
     canvasBg: finishCanvas,
     darkInk: '#0F172A',
@@ -509,7 +475,7 @@ function drawLuminousOrbs(
   ctx.restore();
 }
 
-type AgencyIconKind = 'store' | 'cart' | 'cube' | 'check_shield' | 'building' | 'document_dte' | 'chart_up' | 'heart' | 'users';
+type AgencyIconKind = 'store' | 'cart' | 'cube' | 'check_shield' | 'building' | 'document_check' | 'chart_up' | 'heart' | 'users';
 
 function drawAgencyIcon(
   ctx: CanvasRenderingContext2D,
@@ -611,7 +577,7 @@ function drawAgencyIcon(
       ctx.fillRect(6, wy, 3, 3.5);
       ctx.fillRect(11, wy, 3, 3.5);
     }
-  } else if (kind === 'document_dte') {
+  } else if (kind === 'document_check') {
     drawRoundedRect(ctx, -15, -18, 26, 34, 4);
     ctx.stroke();
     ctx.beginPath();
@@ -718,7 +684,7 @@ function drawBrandLockup(
       ctx.drawImage(logoImg, (pillW - dw) / 2, (pillH - dh) / 2, dw, dh);
     } else {
       // Clean wordmark fallback (ZERO single-letter initial circles!)
-      ctx.font = '900 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+      ctx.font = `900 28px ${pal.fontFamily}`;
       ctx.fillStyle = pal.darkInk;
       ctx.textAlign = 'center';
       ctx.fillText(pal.cleanName.slice(0, 18), pillW / 2, pillH / 2 + 8, pillW - 36);
@@ -742,9 +708,9 @@ function drawBrandLockup(
     ctx.fill();
   } else {
     const parts = pal.cleanName.trim().split(/\s+/);
-    const first = parts[0] || 'Arias';
+    const first = parts[0] || pal.cleanName;
     const rest = parts.slice(1).join(' ');
-    ctx.font = '900 44px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = `900 44px ${pal.fontFamily}`;
     ctx.fillStyle = pal.darkInk;
     ctx.fillText(first, 0, 42);
     if (rest) {
@@ -784,17 +750,49 @@ function drawCurvedBrandRibbon(
   ctx.restore();
 }
 
+function formatExactFlyerCta(cta?: string | null, fallback = 'Solicite una demo', maxLen = 54): string {
+  const raw = normalizeDisplayBrandCopy(cta || fallback).replace(/\s+/g, ' ').trim();
+  if (raw.length <= maxLen) return raw;
+  const slice = raw.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
+function drawOptionalBrandSignature(
+  ctx: CanvasRenderingContext2D,
+  signatureImg: HTMLImageElement | null | undefined,
+  rightX: number,
+  bottomY: number,
+  maxW = 210,
+  maxH = 58,
+) {
+  if (!signatureImg || !signatureImg.naturalWidth || !signatureImg.naturalHeight) return;
+  const ratio = Math.min(maxW / signatureImg.naturalWidth, maxH / signatureImg.naturalHeight);
+  const dw = Math.max(40, Math.round(signatureImg.naturalWidth * ratio));
+  const dh = Math.max(18, Math.round(signatureImg.naturalHeight * ratio));
+  ctx.save();
+  ctx.globalAlpha = 0.92;
+  ctx.drawImage(signatureImg, rightX - dw, bottomY - dh, dw, dh);
+  ctx.restore();
+}
+
 function drawCleanFooterBar(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   ctaLabel: string,
   pal: ReturnType<typeof resolveBrandPalette>,
+  signatureImg?: HTMLImageElement | null,
 ) {
   const barX = 52;
   const barW = width - 104;
   const barH = 104;
   const barY = height - barH - 42;
+
+  // Optional graphic signature rendered cleanly above right side of footer ONLY when Brand Kit has signature_url
+  if (signatureImg) {
+    drawOptionalBrandSignature(ctx, signatureImg, width - 58, barY - 12, 220, 56);
+  }
 
   ctx.save();
   ctx.shadowColor = 'rgba(7, 22, 64, 0.12)';
@@ -809,12 +807,12 @@ function drawCleanFooterBar(
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Gradient pill CTA button on left — NEVER truncate user CTA at 26 chars! Auto-scales crisply up to 46 chars.
-  const cleanCta = normalizeDisplayBrandCopy(ctaLabel || 'Solicite una demo').trim().slice(0, 46).toUpperCase();
-  const ctaFontSize = cleanCta.length > 34 ? 19 : cleanCta.length > 26 ? 21 : 25;
-  ctx.font = `800 ${ctaFontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  // Gradient pill CTA button on left — EXACT user/Brand Kit casing preserved (ZERO forced uppercase, ZERO mid-word slice!)
+  const cleanCta = formatExactFlyerCta(ctaLabel, 'Solicite una demo', 54);
+  const ctaFontSize = cleanCta.length > 38 ? 18 : cleanCta.length > 28 ? 21 : 25;
+  ctx.font = `800 ${ctaFontSize}px ${pal.fontFamily}`;
   const measuredW = ctx.measureText(cleanCta).width;
-  const btnW = Math.min(620, Math.max(290, measuredW + 68));
+  const btnW = Math.min(640, Math.max(290, measuredW + 68));
   const btnH = 66;
   const btnX = barX + 22;
   const btnY = barY + (barH - btnH) / 2;
@@ -834,11 +832,11 @@ function drawCleanFooterBar(
 
   // Clean brand/domain + subtle caption on right
   ctx.textAlign = 'right';
-  ctx.font = '800 29px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 29px ${pal.fontFamily}`;
   ctx.fillStyle = pal.darkInk;
   ctx.fillText(pal.domainLabel, barX + barW - 28, barY + 52, barW - btnW - 72);
 
-  ctx.font = '600 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `600 16px ${pal.fontFamily}`;
   ctx.fillStyle = '#64748B';
   ctx.fillText(`Imagen ilustrativa · ${pal.cleanName}`, barX + barW - 28, barY + 78, barW - btnW - 72);
   ctx.textAlign = 'left';
@@ -855,7 +853,7 @@ function drawHeadlineWithBrandAccent(
   pal: ReturnType<typeof resolveBrandPalette>,
 ) {
   let y = startY;
-  ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `800 ${fontSize}px ${pal.fontFamily}`;
   lines.forEach((line, idx) => {
     const words = line.split(' ');
     const isLast = idx === lines.length - 1;
@@ -884,7 +882,7 @@ function drawHeadlineWithBrandAccent(
 
 /**
  * Vector-sharp 3D Software Tablet Mockup tinted dynamically to the Brand Kit's palette.
- * Adapts automatically to Church/Iclesia, Clinic/Health, ERP/POS/Commerce, or CRM/Marketing.
+ * Adapts generically to Church/Community, Clinic/Health, ERP/POS/Commerce, or CRM/Marketing.
  * Zero real client/supplier PII — purely illustrative SaaS UI.
  */
 function drawSoftwareTabletMockup(
@@ -899,10 +897,9 @@ function drawSoftwareTabletMockup(
 ) {
   const pal = resolveBrandPalette(brandKit);
   const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
-  const isLotification = isLotificationContext(hay);
-  const isChurch = !isLotification && isChurchContext(hay);
-  const isHealth = !isLotification && /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
-  const isErpOrCommerce = !isLotification && /erp|pos|inventario|bodega|dte|hacienda|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
+  const isChurch = isChurchContext(hay);
+  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+  const isErpOrCommerce = /erp|pos|inventario|bodega|factura|caja|compras|ventas|contab|crm|negocio/.test(hay);
 
   const baseW = 540;
   const baseH = 360;
@@ -956,14 +953,12 @@ function drawSoftwareTabletMockup(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText('Panel en vivo', sx + 18, sy + 59);
 
-  const menuItems = isLotification
-    ? ['Mapa de Lotes', 'Ventas', 'Administración', 'Cobranza', 'Cierre Mensual']
-    : isChurch
+  const menuItems = isChurch
     ? ['Radar Pastoral', 'Familias', 'Niños Check-in', 'Eventos', 'Ofrendas']
     : isHealth
       ? ['Citas hoy', 'Pacientes', 'Expedientes', 'Recetas', 'Seguimiento']
       : isErpOrCommerce
-        ? ['Ventas / POS', 'Inventario', 'Facturación DTE', 'Cuentas x Cobrar', 'Reportes']
+        ? ['Ventas / POS', 'Inventario', 'Facturación', 'Cuentas x Cobrar', 'Reportes']
         : ['Panel Principal', 'Clientes', 'Campañas', 'Agenda', 'Resultados'];
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
@@ -976,13 +971,11 @@ function drawSoftwareTabletMockup(
   ctx.font = '800 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#0F172A';
   ctx.fillText(
-    isLotification
-      ? 'Mapa de Lotes en Vivo'
-      : isChurch
-        ? 'Panel Pastoral en Vivo'
-        : isHealth
-          ? 'Agenda Clínica'
-          : 'Resumen Ejecutivo',
+    isChurch
+      ? 'Panel Pastoral en Vivo'
+      : isHealth
+        ? 'Agenda Clínica'
+        : 'Resumen Ejecutivo',
     mx,
     sy + 30,
   );
@@ -999,12 +992,7 @@ function drawSoftwareTabletMockup(
   const kpiW = (mw - 12) / 2;
   const kpiH = 62;
   // Qualitative operational cards only — ZERO fabricated percentages or unapproved currency figures!
-  const kpis = isLotification
-    ? [
-        { label: 'Ventas', value: 'Al día', delta: 'En vivo', accent: '#16A34A' },
-        { label: 'Administración', value: 'En orden', delta: 'Listo', accent: pal.primary },
-      ]
-    : isChurch
+  const kpis = isChurch
     ? [
         { label: 'Turnos del domingo', value: 'Asignados', delta: 'Al día', accent: pal.primary },
         { label: 'Voluntarios', value: 'Confirmados', delta: 'Listo', accent: '#059669' },
@@ -1017,7 +1005,7 @@ function drawSoftwareTabletMockup(
       : isErpOrCommerce
         ? [
             { label: 'Existencia real', value: 'Disponible', delta: 'En vivo', accent: pal.primary },
-            { label: 'Factura DTE', value: 'Validada', delta: 'Emitida', accent: '#059669' },
+            { label: 'Facturación', value: 'Validada', delta: 'Emitida', accent: '#059669' },
           ]
         : [
             { label: 'Operación diaria', value: 'Centralizada', delta: 'En vivo', accent: pal.primary },
@@ -1058,83 +1046,22 @@ function drawSoftwareTabletMockup(
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    if (isLotification) {
-      // SIPLE Semantic Lot Map Grid: Disponible (#16A34A green), Reservado (#D97706 amber), Vendido (#DC2626 red)
-      const lots: Array<{ code: string; status: 'available' | 'reserved' | 'sold' }> = [
-        { code: 'A-01', status: 'available' },
-        { code: 'A-02', status: 'reserved' },
-        { code: 'A-03', status: 'sold' },
-        { code: 'A-04', status: 'available' },
-        { code: 'B-01', status: 'available' },
-        { code: 'B-02', status: 'sold' },
-        { code: 'B-03', status: 'reserved' },
-        { code: 'B-04', status: 'available' },
-      ];
-      const legendItems: Array<{ status: 'available' | 'reserved' | 'sold' }> = [
-        { status: 'available' },
-        { status: 'reserved' },
-        { status: 'sold' },
-      ];
-      let legX = mx + 12;
-      legendItems.forEach((lg) => {
-        const c = LOT_MAP_SEMANTIC_COLORS[lg.status];
-        ctx.beginPath();
-        ctx.arc(legX + 5, chartY + 18, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = c.stroke;
-        ctx.fill();
-        ctx.font = '700 9.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = '#334155';
-        ctx.fillText(c.label, legX + 13, chartY + 21);
-        legX += ctx.measureText(c.label).width + 26;
-      });
-
-      const cols = 4;
-      const rows = 2;
-      const padX = 12;
-      const gapX = 8;
-      const gapY = 8;
-      const gridTop = chartY + 32;
-      const cellW = (mw - padX * 2 - gapX * (cols - 1)) / cols;
-      const cellH = Math.max(24, (chartH - 44 - gapY * (rows - 1)) / rows);
-      lots.forEach((lt, idx) => {
-        const col = idx % cols;
-        const row = Math.floor(idx / cols);
-        const cx = mx + padX + col * (cellW + gapX);
-        const cy = gridTop + row * (cellH + gapY);
-        const c = LOT_MAP_SEMANTIC_COLORS[lt.status];
-        drawRoundedRect(ctx, cx, cy, cellW, cellH, 8);
-        ctx.fillStyle = c.fill;
-        ctx.fill();
-        ctx.strokeStyle = c.stroke;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        ctx.font = '800 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = c.text;
-        ctx.textAlign = 'center';
-        ctx.fillText(lt.code, cx + cellW / 2, cy + cellH * 0.48);
-        ctx.font = '700 8.5px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(c.label, cx + cellW / 2, cy + cellH * 0.78);
-        ctx.textAlign = 'left';
-      });
-    } else {
-      const bars = [0.40, 0.56, 0.50, 0.72, 0.66, 0.86, 0.96];
-      const barGap = 10;
-      const barAreaW = mw - 28;
-      const barW = (barAreaW - barGap * (bars.length - 1)) / bars.length;
-      const maxBarH = chartH - 34;
-      bars.forEach((ratio, idx) => {
-        const bh = Math.max(12, Math.round(maxBarH * ratio));
-        const bx = mx + 14 + idx * (barW + barGap);
-        const by = chartY + chartH - 14 - bh;
-        drawRoundedRect(ctx, bx, by, barW, bh, 6);
-        ctx.fillStyle =
-          idx >= bars.length - 2
-            ? makeBrandLinearGradient(ctx, bx, by, bx, by + bh, pal.gradStops)
-            : rgba(pal.primary, 0.30);
-        ctx.fill();
-      });
-    }
+    const bars = [0.40, 0.56, 0.50, 0.72, 0.66, 0.86, 0.96];
+    const barGap = 10;
+    const barAreaW = mw - 28;
+    const barW = (barAreaW - barGap * (bars.length - 1)) / bars.length;
+    const maxBarH = chartH - 34;
+    bars.forEach((ratio, idx) => {
+      const bh = Math.max(12, Math.round(maxBarH * ratio));
+      const bx = mx + 14 + idx * (barW + barGap);
+      const by = chartY + chartH - 14 - bh;
+      drawRoundedRect(ctx, bx, by, barW, bh, 6);
+      ctx.fillStyle =
+        idx >= bars.length - 2
+          ? makeBrandLinearGradient(ctx, bx, by, bx, by + bh, pal.gradStops)
+          : rgba(pal.primary, 0.30);
+      ctx.fill();
+    });
   }
 
   ctx.restore();
@@ -1157,9 +1084,8 @@ function drawMobileAppPhoneMockup(
 ) {
   const pal = resolveBrandPalette(brandKit);
   const hay = `${brandKit.name || ''} ${brandKit.tagline || ''} ${contextHints?.topic || ''} ${(contextHints?.bullets || []).join(' ')}`.toLowerCase();
-  const isLotification = isLotificationContext(hay);
-  const isChurch = !isLotification && isChurchContext(hay);
-  const isHealth = !isLotification && /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
+  const isChurch = isChurchContext(hay);
+  const isHealth = /clinic|medic|doctor|dental|dentist|farmacia|salud|paciente/.test(hay);
 
   const bw = 320;
   const bh = 620;
@@ -1210,13 +1136,11 @@ function drawMobileAppPhoneMockup(
   ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#64748B';
   ctx.fillText(
-    isLotification
-      ? 'Mapa de lotes y cobranza'
-      : isChurch
-        ? 'Gestión ministerial en vivo'
-        : isHealth
-          ? 'Agenda clínica en vivo'
-          : 'Control total en vivo',
+    isChurch
+      ? 'Gestión ministerial en vivo'
+      : isHealth
+        ? 'Agenda clínica en vivo'
+        : 'Control total en vivo',
     pad + 20,
     pad + 76,
   );
@@ -1238,40 +1162,31 @@ function drawMobileAppPhoneMockup(
   ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
   ctx.fillText(
-    isLotification ? 'Lotificación en Vivo' : isChurch ? 'Coordinación Ministerial' : isHealth ? 'Agenda Clínica' : 'Flujo en Vivo',
+    isChurch ? 'Coordinación Ministerial' : isHealth ? 'Agenda Clínica' : 'Flujo en Vivo',
     pad + 34,
     pad + 138,
   );
   ctx.font = '900 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText(
-    isLotification ? 'Cierre en orden' : isChurch ? 'Turnos en orden' : isHealth ? 'Citas confirmadas' : 'Stock y DTE al día',
+    isChurch ? 'Turnos en orden' : isHealth ? 'Citas confirmadas' : 'Operación al día',
     pad + 34,
     pad + 178,
   );
   ctx.font = '600 12px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
   ctx.fillText(
-    isLotification
-      ? 'Ventas y administración conectados'
-      : isChurch
-        ? 'Equipos listos antes del domingo'
-        : isHealth
-          ? 'Pacientes atendidos a tiempo'
-          : 'Existencia verificada en tiempo real',
+    isChurch
+      ? 'Equipos listos antes del domingo'
+      : isHealth
+        ? 'Pacientes atendidos a tiempo'
+        : 'Datos verificados en tiempo real',
     pad + 34,
     pad + 206,
   );
 
   // 2x2 clean operational workflow tiles inside app (ZERO fake percentages or dollar amounts!)
-  const tiles = isLotification
-    ? [
-        { t: 'Lote A-01', v: 'Disponible', color: '#16A34A' },
-        { t: 'Lote A-02', v: 'Reservado', color: '#D97706' },
-        { t: 'Lote A-03', v: 'Vendido', color: '#DC2626' },
-        { t: 'Cobranza', v: 'Al día ✓', color: pal.primary },
-      ]
-    : isChurch
+  const tiles = isChurch
     ? [
         { t: 'Turnos Domingo', v: 'Confirmados ✓', color: pal.primary },
         { t: 'Voluntarios', v: 'Asignados', color: pal.primary },
@@ -1288,7 +1203,7 @@ function drawMobileAppPhoneMockup(
       : [
           { t: 'Existencia', v: 'Verificada ✓', color: pal.primary },
           { t: 'Ventas POS', v: 'Conectado', color: pal.primary },
-          { t: 'Factura DTE', v: 'Emitida ✓', color: pal.primary },
+          { t: 'Facturación', v: 'Emitida ✓', color: pal.primary },
           { t: 'Reportes', v: 'En vivo', color: pal.primary },
         ];
   const tileW = (iw - 48) / 2;
@@ -1301,8 +1216,8 @@ function drawMobileAppPhoneMockup(
     drawRoundedRect(ctx, tx, ty, tileW, 88, 16);
     ctx.fillStyle = '#F8FAFC';
     ctx.fill();
-    ctx.strokeStyle = isLotification ? rgba(dotCol, 0.45) : '#E2E8F0';
-    ctx.lineWidth = isLotification ? 1.8 : 1.4;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
     ctx.beginPath();
@@ -1364,6 +1279,8 @@ interface FlyerRenderParams {
   photoImg: HTMLImageElement | null;
   logoImg: HTMLImageElement | null;
   logoWhiteImg: HTMLImageElement | null;
+  signatureImg?: HTMLImageElement | null;
+  realScreenImg?: HTMLImageElement | null;
   slideBadge?: string;
   style: ConcreteVisualStyle;
   creativeFinish?: CreativeFinish;
@@ -1427,7 +1344,7 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
   drawSlideBadge(ctx, width, p.slideBadge);
 
   // 4. Tinted pill kicker
-  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 20px ${pal.fontFamily}`;
   const kW = Math.min(520, Math.max(180, ctx.measureText(kicker).width + 44));
   drawRoundedRect(ctx, 54, 150, kW, 42, 21);
   ctx.fillStyle = pal.tintBg;
@@ -1437,24 +1354,25 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
 
   // 5. Bold dark-navy + brand-gradient headline on left
   const headSize = headline.length > 40 ? 54 : headline.length > 30 ? 60 : 66;
-  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `800 ${headSize}px ${pal.fontFamily}`;
   const headLines = wrapTextLines(ctx, headline, 585, 3);
   const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 54, 256, headSize, 6, pal);
 
   // 6. Crisp slate subheadline
-  ctx.font = '600 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `600 28px ${pal.fontFamily}`;
   ctx.fillStyle = '#475569';
   const subLines = wrapTextLines(ctx, subheadline, 520, 3);
   subLines.forEach((ln, idx) => {
     ctx.fillText(ln, 54, afterHeadY + 12 + idx * 36);
   });
 
-  // 7. 3 Clean white glassmorphism icon pills on lower-left (exact Claude FLY01/FLY05/FLY08!)
+  // 7. 3 Clean white glassmorphism icon pills — wide clean cards when no real screen capture (ZERO fake tablet mockups!)
+  const hasRealScreen = Boolean(p.realScreenImg);
   const rowIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['chart_up', 'cube', 'check_shield'];
   const pillX = 54;
-  const pillW = 455;
-  const pillH = 92;
-  const pillStartY = 694;
+  const pillW = hasRealScreen ? 455 : width - 108;
+  const pillH = hasRealScreen ? 92 : 88;
+  const pillStartY = hasRealScreen ? 694 : 760;
   p.bullets.slice(0, 3).forEach((rawB, idx) => {
     const b = normalizeDisplayBrandCopy(rawB);
     const py = pillStartY + idx * (pillH + 16);
@@ -1471,29 +1389,31 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    drawRoundedRect(ctx, pillX + 16, py + 18, 56, 56, 16);
+    drawRoundedRect(ctx, pillX + 16, py + 16, 56, 56, 16);
     ctx.fillStyle = pal.tintBg;
     ctx.fill();
-    drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], pillX + 44, py + 46, 34, pal.primary);
+    drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], pillX + 44, py + 44, 34, pal.primary);
 
-    const bSize = b.length > 28 ? 22 : 25;
-    ctx.font = `800 ${bSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+    const bSize = b.length > 34 ? 23 : 26;
+    ctx.font = `800 ${bSize}px ${pal.fontFamily}`;
     ctx.fillStyle = pal.darkInk;
-    const bLines = wrapTextLines(ctx, b, pillW - 108, 2);
+    const bLines = wrapTextLines(ctx, b, pillW - 112, 2);
     const step = bSize + 5;
     const ty = py + pillH / 2 - ((bLines.length - 1) * step) / 2 + bSize * 0.34;
     bLines.forEach((bl, li) => ctx.fillText(bl, pillX + 88, ty + li * step));
     ctx.restore();
   });
 
-  // 8. Tilted 3D Software Tablet Mockup on lower-right
-  drawSoftwareTabletMockup(ctx, 540, 720, 520, 355, p.brandKit, -2.4, {
-    topic: `${headline} ${subheadline}`,
-    bullets: p.bullets,
-  });
+  // 8. Tilted 3D Software Tablet ONLY when client provided a real screen capture (ZERO generic invented UI!)
+  if (hasRealScreen && p.realScreenImg) {
+    drawSoftwareTabletMockup(ctx, 540, 720, 520, 355, p.brandKit, -2.4, {
+      topic: `${headline} ${subheadline}`,
+      bullets: p.bullets,
+    });
+  }
 
-  // 9. Crisp white bottom CTA footer bar
-  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+  // 9. Crisp white bottom CTA footer bar (+ optional signature ONLY when Brand Kit has signature_url)
+  drawCleanFooterBar(ctx, width, height, p.cta, pal, p.signatureImg);
 }
 
 /**
@@ -1570,7 +1490,7 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
     drawAgencyIcon(ctx, cardIcons[idx % cardIcons.length], cX + 48, cy + 54, 36, pal.primary);
 
     const bSize = b.length > 26 ? 23 : 27;
-    ctx.font = `800 ${bSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+    ctx.font = `800 ${bSize}px ${pal.fontFamily}`;
     ctx.fillStyle = pal.darkInk;
     const bLines = wrapTextLines(ctx, b, cW - 114, 2);
     const step = bSize + 5;
@@ -1580,7 +1500,7 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
   });
 
   // 4. Pure pearl-white lower typography block (huge crisp readability!)
-  ctx.font = '800 21px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 21px ${pal.fontFamily}`;
   const kW = Math.min(540, Math.max(190, ctx.measureText(kicker).width + 46));
   drawRoundedRect(ctx, 54, 720, kW, 44, 22);
   ctx.fillStyle = pal.tintBg;
@@ -1589,19 +1509,19 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
   ctx.fillText(kicker, 76, 750);
 
   const headSize = headline.length > 38 ? 60 : 70;
-  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `800 ${headSize}px ${pal.fontFamily}`;
   const headLines = wrapTextLines(ctx, headline, width - 112, 2);
   const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 54, 844, headSize, 8, pal);
 
-  ctx.font = '600 31px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `600 31px ${pal.fontFamily}`;
   ctx.fillStyle = '#475569';
   const subLines = wrapTextLines(ctx, subheadline, width - 116, 2);
   subLines.forEach((ln, idx) => {
     ctx.fillText(ln, 54, afterHeadY + 18 + idx * 42);
   });
 
-  // 5. Crisp white bottom CTA footer bar
-  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+  // 5. Crisp white bottom CTA footer bar (+ optional signature ONLY when Brand Kit has signature_url)
+  drawCleanFooterBar(ctx, width, height, p.cta, pal, p.signatureImg);
 }
 
 /**
@@ -1637,7 +1557,7 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
   drawSlideBadge(ctx, width, p.slideBadge);
 
   // 2. Top-left Kicker + Headline + Subtitle alongside Circular Real Human Photo Badge on top-right
-  ctx.font = '800 20px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 20px ${pal.fontFamily}`;
   const kW = Math.min(480, Math.max(170, ctx.measureText(kicker).width + 40));
   drawRoundedRect(ctx, 54, 148, kW, 40, 20);
   ctx.fillStyle = pal.tintBg;
@@ -1646,11 +1566,11 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
   ctx.fillText(kicker, 74, 175);
 
   const headSize = headline.length > 36 ? 52 : 60;
-  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `800 ${headSize}px ${pal.fontFamily}`;
   const headLines = wrapTextLines(ctx, headline, 690, 2);
   const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 54, 248, headSize, 6, pal);
 
-  ctx.font = '600 26px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `600 26px ${pal.fontFamily}`;
   ctx.fillStyle = '#475569';
   const subLines = wrapTextLines(ctx, subheadline, 690, 2);
   subLines.forEach((ln, idx) => {
@@ -1683,14 +1603,36 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
   }
   ctx.restore();
 
-  // 3. Large Razor-Sharp 3D Dashboard Tablet centered
-  drawSoftwareTabletMockup(ctx, 64, 496, 952, 545, p.brandKit, 0, {
-    topic: `${headline} ${subheadline}`,
-    bullets: p.bullets,
-  });
+  // 3. Large Real Product Screen Capture OR Real Photography Hero Card (ZERO fake invented dashboard tablet!)
+  if (p.realScreenImg) {
+    drawSoftwareTabletMockup(ctx, 64, 496, 952, 545, p.brandKit, 0, {
+      topic: `${headline} ${subheadline}`,
+      bullets: p.bullets,
+    });
+  } else if (p.photoImg) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(7, 22, 64, 0.16)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 14;
+    drawRoundedRect(ctx, 64, 496, 952, 545, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    drawRoundedRect(ctx, 64, 496, 952, 545, 28);
+    ctx.clip();
+    drawCoverPhoto(ctx, p.photoImg, 64, 496, 952, 545, 0.5, 0.25);
+    ctx.restore();
+    ctx.save();
+    drawRoundedRect(ctx, 64, 496, 952, 545, 28);
+    ctx.strokeStyle = rgba(pal.primary, 0.18);
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // 4. 3 Horizontal Crisp White Benefit Pills under the tablet
-  const pillIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['check_shield', 'document_dte', 'chart_up'];
+  const pillIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['check_shield', 'document_check', 'chart_up'];
   const gridX = 54;
   const gap = 14;
   const colW = (width - 108 - gap * 2) / 3;
@@ -1713,7 +1655,7 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
     ctx.stroke();
 
     drawAgencyIcon(ctx, pillIcons[idx % pillIcons.length], px + 28, rowY + rowH / 2, 26, pal.primary);
-    ctx.font = '800 19px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+    ctx.font = `800 19px ${pal.fontFamily}`;
     ctx.fillStyle = pal.darkInk;
     const bLines = wrapTextLines(ctx, b, colW - 60, 2);
     const ty = rowY + rowH / 2 - ((bLines.length - 1) * 23) / 2 + 7;
@@ -1721,8 +1663,8 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
     ctx.restore();
   });
 
-  // 5. Crisp white bottom CTA footer bar
-  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+  // 5. Crisp white bottom CTA footer bar (+ optional signature ONLY when Brand Kit has signature_url)
+  drawCleanFooterBar(ctx, width, height, p.cta, pal, p.signatureImg);
 }
 
 /**
@@ -1733,18 +1675,19 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
 function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
   const finish = p.creativeFinish || 'dinamico_comercial';
   const pal = resolveBrandPalette(p.brandKit, finish);
-  const headline = normalizeDisplayBrandCopy(p.headline).toUpperCase();
+  const headline = normalizeDisplayBrandCopy(p.headline);
   const subheadline = normalizeDisplayBrandCopy(p.subheadline);
   const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 28);
   const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
+  const hasRealScreen = Boolean(p.realScreenImg);
 
   ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 1. Top 56% crisp REAL candid human photo fading cleanly into canvas (reduced dulling scrim!)
+  // 1. Top 56% crisp REAL candid human photo fading cleanly into canvas
   const photoH = 770;
   if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, 0.35, 0.2);
+    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, hasRealScreen ? 0.35 : 0.5, 0.2);
     const fade = ctx.createLinearGradient(0, 0, 0, photoH);
     fade.addColorStop(0, 'rgba(7, 22, 64, 0.12)');
     fade.addColorStop(0.35, 'rgba(7, 22, 64, 0)');
@@ -1770,15 +1713,17 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
   });
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  // 3. Angled 3D Mobile App Mockup on upper-right (exact Claude HOJA_PORTADAS_R01_R11!)
-  drawMobileAppPhoneMockup(ctx, 645, 96, 370, 680, p.brandKit, 3.8, {
-    topic: `${headline} ${subheadline}`,
-    bullets: p.bullets,
-  });
+  // 3. Angled 3D Mobile App Mockup ONLY when client provided a real screen capture (ZERO generic fake phones!)
+  if (hasRealScreen && p.realScreenImg) {
+    drawMobileAppPhoneMockup(ctx, 645, 96, 370, 680, p.brandKit, 3.8, {
+      topic: `${headline} ${subheadline}`,
+      bullets: p.bullets,
+    });
+  }
 
   // 4. Floating white topic chip with gradient icon (exact Claude Thumb!)
   const chipY = 738;
-  ctx.font = '800 24px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 24px ${pal.fontFamily}`;
   const chipW = Math.min(540, Math.max(220, ctx.measureText(kicker).width + 92));
   ctx.save();
   ctx.shadowColor = rgba(pal.primary, 0.20);
@@ -1805,23 +1750,26 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
 
   // 5. Huge bold uppercase Navy + Brand-Gradient Headline
   const headSize = headline.length > 36 ? 62 : 74;
-  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `800 ${headSize}px ${pal.fontFamily}`;
   const headLines = wrapTextLines(ctx, headline, width - 116, 2);
   const afterHeadY = drawHeadlineWithBrandAccent(ctx, headLines, 56, 876, headSize, 6, pal);
 
   // 6. Clean slate subtitle
-  ctx.font = '600 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `600 32px ${pal.fontFamily}`;
   ctx.fillStyle = '#475569';
   const subLines = wrapTextLines(ctx, subheadline, width - 116, 2);
   subLines.forEach((ln, idx) => {
     ctx.fillText(ln, 56, afterHeadY + 18 + idx * 42);
   });
 
-  // 7. Glowing Brand-Gradient CTA Pill + Domain beside it (exact Claude HOJA_PORTADAS lockup!)
+  // 7. Glowing Brand-Gradient CTA Pill (EXACT casing, ZERO forced uppercase!) + Domain + Optional Signature
   const ctaY = height - 150;
-  const cleanCta = normalizeDisplayBrandCopy(p.cta || p.brandKit?.default_cta || 'Solicite una demo').toUpperCase().slice(0, 42);
-  ctx.font = `800 ${cleanCta.length > 28 ? 24 : 30}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const btnW = Math.min(560, Math.max(320, ctx.measureText(cleanCta).width + 80));
+  if (p.signatureImg) {
+    drawOptionalBrandSignature(ctx, p.signatureImg, width - 56, ctaY - 12, 220, 56);
+  }
+  const cleanCta = formatExactFlyerCta(p.cta, p.brandKit?.default_cta || 'Solicite una demo', 54);
+  ctx.font = `800 ${cleanCta.length > 34 ? 22 : cleanCta.length > 26 ? 25 : 29}px ${pal.fontFamily}`;
+  const btnW = Math.min(600, Math.max(320, ctx.measureText(cleanCta).width + 80));
   const btnH = 74;
   ctx.save();
   ctx.shadowColor = rgba(pal.primary, 0.36);
@@ -1837,12 +1785,12 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
   ctx.fillText(cleanCta, 56 + btnW / 2, ctaY + 48, btnW - 36);
   ctx.textAlign = 'left';
 
-  ctx.font = '800 34px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 34px ${pal.fontFamily}`;
   ctx.fillStyle = pal.darkInk;
   ctx.fillText(pal.domainLabel, 56 + btnW + 26, ctaY + 49, width - (56 + btnW + 76));
   ctx.restore();
 
-  ctx.font = '600 16px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `600 16px ${pal.fontFamily}`;
   ctx.fillStyle = '#64748B';
   ctx.textAlign = 'right';
   ctx.fillText(`Imagen ilustrativa · ${pal.cleanName}`, width - 56, height - 24);
@@ -1879,7 +1827,7 @@ async function renderStyledFlyer4x5(params: FlyerRenderParams): Promise<Blob> {
 
 /**
  * 1080×1920 Reel Cover (Local fallback & instant 0-credit Reel Cover repair in browser):
- * Exact Claude Thumb.tsx Luminous Pearl-White Standard (HOJA_PORTADAS_R01_R11 & ARIAS_ERP_R01_PORTADA):
+ * Luminous Pearl-White 9:16 Cover Standard:
  * REAL video frame or REAL photograph on upper 58% + angled 3D Mobile App screen + floating white logo pill +
  * luminous pearl-white lower half + badge chip + uppercase navy & brand-gradient headline + glowing CTA pill!
  */
@@ -1892,10 +1840,12 @@ export async function renderReelCover9x16(params: {
   photoImg: HTMLImageElement | null;
   logoImg: HTMLImageElement | null;
   logoWhiteImg: HTMLImageElement | null;
+  signatureImg?: HTMLImageElement | null;
+  realScreenImg?: HTMLImageElement | null;
   logoPosition?: LogoPosition;
   logoScale?: number;
 }): Promise<Blob> {
-  const { brandKit, kicker, headline, subheadline, cta, photoImg, logoImg, logoWhiteImg, logoPosition, logoScale } = params;
+  const { brandKit, kicker, headline, subheadline, cta, photoImg, logoImg, logoWhiteImg, signatureImg, realScreenImg, logoPosition, logoScale } = params;
   const width = 1080;
   const height = 1920;
   const canvas = document.createElement('canvas');
@@ -1905,10 +1855,11 @@ export async function renderReelCover9x16(params: {
   if (!ctx) throw new Error('Canvas 2D unavailable');
 
   const pal = resolveBrandPalette(brandKit);
-  const cleanHead = normalizeDisplayBrandCopy(headline).toUpperCase();
+  const cleanHead = normalizeDisplayBrandCopy(headline);
   const cleanSub = normalizeDisplayBrandCopy(subheadline);
   const cleanKicker = normalizeDisplayBrandCopy(kicker || pal.cleanName).toUpperCase().slice(0, 28);
   const isChurch = isChurchContext(`${pal.cleanName} ${cleanHead} ${cleanSub}`);
+  const hasRealScreen = Boolean(realScreenImg);
 
   // 1. Pearl-white luminous base (#F7F8FC)
   ctx.fillStyle = pal.canvasBg;
@@ -1917,9 +1868,9 @@ export async function renderReelCover9x16(params: {
   // 2. Top 60% REAL photo/video frame fading smoothly into pearl-white
   const photoH = 1150;
   if (photoImg) {
-    drawCoverPhoto(ctx, photoImg, 0, 0, width, photoH, 0.36, 0.18);
+    drawCoverPhoto(ctx, photoImg, 0, 0, width, photoH, hasRealScreen ? 0.36 : 0.5, 0.2);
     const fade = ctx.createLinearGradient(0, 0, 0, photoH);
-    fade.addColorStop(0, 'rgba(7, 22, 64, 0.26)');
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.24)');
     fade.addColorStop(0.28, 'rgba(7, 22, 64, 0)');
     fade.addColorStop(0.62, rgba(pal.canvasBg, 0.12));
     fade.addColorStop(0.86, rgba(pal.canvasBg, 0.90));
@@ -1939,20 +1890,22 @@ export async function renderReelCover9x16(params: {
     logoScale,
   });
 
-  // 4. Angled 3D Mobile App Mockup on upper-right (exact Claude HOJA_PORTADAS_R01_R11!)
-  drawMobileAppPhoneMockup(ctx, 560, 210, 455, 845, brandKit, 3.8, {
-    topic: `${cleanHead} ${cleanSub}`,
-  });
+  // 4. Angled 3D Mobile App Mockup ONLY when client uploaded a real product screen capture (ZERO generic fake phones!)
+  if (hasRealScreen && realScreenImg) {
+    drawMobileAppPhoneMockup(ctx, 560, 210, 455, 845, brandKit, 3.8, {
+      topic: `${cleanHead} ${cleanSub}`,
+    });
+  }
 
   // 5. Floating white chip with gradient shield/heart icon
-  const chipY = 1085;
-  ctx.font = '800 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  const chipY = 1110;
+  ctx.font = `800 30px ${pal.fontFamily}`;
   const chipW = Math.min(620, Math.max(260, ctx.measureText(cleanKicker).width + 114));
   ctx.save();
   ctx.shadowColor = rgba(pal.primary, 0.22);
   ctx.shadowBlur = 28;
   ctx.shadowOffsetY = 10;
-  drawRoundedRect(ctx, 66, chipY, chipW, 74, 37);
+  drawRoundedRect(ctx, 66, chipY, chipW, 72, 36);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.shadowBlur = 0;
@@ -1962,32 +1915,29 @@ export async function renderReelCover9x16(params: {
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(108, chipY + 37, 25, 0, Math.PI * 2);
-  ctx.fillStyle = makeBrandLinearGradient(ctx, 83, chipY + 12, 133, chipY + 62, pal.gradStops);
+  ctx.arc(108, chipY + 36, 24, 0, Math.PI * 2);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 84, chipY + 12, 132, chipY + 60, pal.gradStops);
   ctx.fill();
-  drawAgencyIcon(ctx, isChurch ? 'heart' : 'check_shield', 108, chipY + 37, 28, '#FFFFFF');
+  drawAgencyIcon(ctx, isChurch ? 'heart' : 'check_shield', 108, chipY + 36, 26, '#FFFFFF');
 
-  ctx.fillStyle = makeBrandLinearGradient(ctx, 148, chipY, 148 + chipW - 100, chipY + 74, pal.gradStops);
-  ctx.fillText(cleanKicker, 148, chipY + 48);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 148, chipY, 148 + chipW - 100, chipY + 72, pal.gradStops);
+  ctx.fillText(cleanKicker, 148, chipY + 47);
   ctx.restore();
 
-  // 6. Bold uppercase Navy + Gradient Headline (IG/FB 4:5 Safe Zone!)
-  const headSize = cleanHead.length > 34 ? 76 : 94;
-  ctx.font = `800 ${headSize}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+  // 6. ONE Single Clean Bold Headline (natural casing — ZERO competing stacked subtitle or overlapping copy!)
+  const headSize = cleanHead.length > 38 ? 72 : 88;
+  ctx.font = `800 ${headSize}px ${pal.fontFamily}`;
   const lines = wrapTextLines(ctx, cleanHead, width - 130, 2);
-  const afterHeadY = drawHeadlineWithBrandAccent(ctx, lines, 66, 1266, headSize, 10, pal);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, lines, 66, 1292, headSize, 12, pal);
 
-  // 7. Clean slate subtitle
-  ctx.font = '600 40px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#475569';
-  const subLines = wrapTextLines(ctx, cleanSub, width - 132, 2);
-  subLines.forEach((ln, i) => ctx.fillText(ln, 66, afterHeadY + 24 + i * 52));
-
-  // 8. Glowing Brand-Gradient CTA Pill + Domain right beside it (exact Claude Thumb!)
-  const ctaY = Math.min(1600, Math.max(afterHeadY + subLines.length * 52 + 46, 1525));
-  const cleanCta = normalizeDisplayBrandCopy(cta || brandKit?.default_cta || 'Solicite una demo').toUpperCase().slice(0, 42);
-  ctx.font = `800 ${cleanCta.length > 28 ? 28 : 35}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
-  const btnW = Math.min(600, Math.max(360, ctx.measureText(cleanCta).width + 92));
+  // 7. Glowing Brand-Gradient CTA Pill (EXACT casing preserved!) + Domain + Optional Signature
+  const ctaY = Math.min(1610, Math.max(afterHeadY + 64, 1510));
+  if (signatureImg) {
+    drawOptionalBrandSignature(ctx, signatureImg, width - 66, ctaY - 22, 260, 68);
+  }
+  const cleanCta = formatExactFlyerCta(cta, brandKit?.default_cta || 'Solicite una demo', 54);
+  ctx.font = `800 ${cleanCta.length > 34 ? 26 : cleanCta.length > 26 ? 30 : 34}px ${pal.fontFamily}`;
+  const btnW = Math.min(640, Math.max(360, ctx.measureText(cleanCta).width + 92));
   const btnH = 82;
 
   ctx.save();
@@ -2005,7 +1955,7 @@ export async function renderReelCover9x16(params: {
   ctx.fillText(cleanCta, 66 + btnW / 2, ctaY + 53, btnW - 40);
   ctx.textAlign = 'left';
 
-  ctx.font = '800 38px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = `800 38px ${pal.fontFamily}`;
   ctx.fillStyle = pal.darkInk;
   ctx.fillText(pal.domainLabel, 66 + btnW + 28, ctaY + 54, width - (66 + btnW + 90));
   ctx.restore();
@@ -2114,10 +2064,16 @@ export async function renderCreativeAssetsLocally(
     options?.variationSeed ?? 0,
   );
 
-  const [logoImg, logoWhiteImg, photoImg] = await Promise.all([
+  const realScreenCandidateUrl = String(
+    (brief.workflow_demo as { real_screen_url?: string } | null | undefined)?.real_screen_url || '',
+  ).trim();
+
+  const [logoImg, logoWhiteImg, photoImg, signatureImg, realScreenImg] = await Promise.all([
     loadImgSafe(brandKit.logo_url),
     loadImgSafe(brandKit.logo_white_url),
     loadImgSafe(stockUrl),
+    loadImgSafe(brandKit.signature_url),
+    loadImgSafe(realScreenCandidateUrl || null),
   ]);
 
   const toPreview = (blob: Blob) =>
@@ -2162,6 +2118,8 @@ export async function renderCreativeAssetsLocally(
         photoImg: slideImg,
         logoImg,
         logoWhiteImg,
+        signatureImg: isLast ? signatureImg : null,
+        realScreenImg,
         slideBadge: `${slide.slide_number} / ${total}`,
         style: slideStyle,
         creativeFinish: resolvedFinish,
@@ -2189,6 +2147,8 @@ export async function renderCreativeAssetsLocally(
       photoImg,
       logoImg,
       logoWhiteImg,
+      signatureImg,
+      realScreenImg,
       logoPosition: options?.logoPosition || brief.logo_position,
       logoScale: options?.logoScale ?? brief.logo_scale,
     });
@@ -2214,6 +2174,8 @@ export async function renderCreativeAssetsLocally(
     photoImg,
     logoImg,
     logoWhiteImg,
+    signatureImg,
+    realScreenImg,
     style: chosenStyle,
     creativeFinish: resolvedFinish,
     logoPosition: options?.logoPosition || brief.logo_position,

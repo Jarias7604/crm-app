@@ -3,7 +3,7 @@ import type { CreativeFormat, CreativeSuiteMode } from '../../services/creativeA
 
 /**
  * Clean Swiss-minimalist SVG vector illustrations crafted specifically for
- * CRM Creative Agent (Arias CRM official blue/navy palette: #0176D3, #032D60, #EEF5FC).
+ * CRM Creative Agent (blue/navy SaaS UI palette: #0176D3, #032D60, #EEF5FC).
  */
 
 export function CreativeFlowIllustration({ mode }: { mode: CreativeSuiteMode }) {

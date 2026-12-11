@@ -21,6 +21,7 @@ import {
   Minimize2,
   Music,
   Palette,
+  Pencil,
   Play,
   Plus,
   Radar,
@@ -48,6 +49,16 @@ import {
   FormatVectorBadge,
 } from '../../components/creative-agent/CreativeIllustrations';
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
+import { PreGenerationChecklist } from '../../components/creative-agent/PreGenerationChecklist';
+import {
+  VoiceDictationButton,
+  appendDictatedTranscript,
+} from '../../components/creative-agent/VoiceDictationButton';
+import {
+  evaluatePreGenerationReadiness,
+  type ReadinessActionType,
+  type ReadinessItem,
+} from '../../components/creative-agent/preGenReadiness';
 import {
   MediaPickerModal,
   formatMediaSlotLabel,
@@ -73,6 +84,7 @@ import {
   type RenderedCreativeAsset,
 } from '../../components/creative-agent/creativeCompositor';
 import {
+  createLatestSearchGuard,
   creativeAgentService,
   type CommercialSfxId,
   type CreativeBrandKit,
@@ -82,12 +94,17 @@ import {
   type CreativeJob,
   type CreativeLiveStockPhotoItem,
   type CreativeLiveStockVideoItem,
+  type CreativeServicesHealthResult,
   type CreativeOverviewResponse,
   type CreativeRadarItem,
   type CreativeRules,
   type CreativeWinningAngleChip,
+  type FocusHighlightMode,
   type LogoPosition,
+  type PlannedSceneMedia,
   type ReelDurationSeconds,
+  type ReelPreviewPlanResult,
+  type SceneFocusHighlight,
   type SceneMediaOverride,
   type SceneSfxDirective,
   type SceneVisualEntrance,
@@ -158,6 +175,11 @@ export default function CreativeAgent() {
 
   // Studio generation state
   const [selectedBrandKitId, setSelectedBrandKitId] = useState<string>('');
+  const selectedBrandKitIdRef = useRef<string>('');
+  const prevBrandKitIdRef = useRef<string>('');
+  useEffect(() => {
+    selectedBrandKitIdRef.current = selectedBrandKitId;
+  }, [selectedBrandKitId]);
   const [format, setFormat] = useState<CreativeFormat>('flyer_4_5');
   const [topic, setTopic] = useState('');
   const [objective, setObjective] = useState('Captar clientes potenciales calificados');
@@ -198,16 +220,31 @@ export default function CreativeAgent() {
   const [uploadingCustomPhoto, setUploadingCustomPhoto] = useState(false);
   const [customPhotos, setCustomPhotos] = useState<CreativeCustomPhotoItem[]>([]);
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
+  const [liveSearchAppliedQuery, setLiveSearchAppliedQuery] = useState('');
+  const [liveSearchTranslatedQuery, setLiveSearchTranslatedQuery] = useState('');
+  const [liveSearchHasSearched, setLiveSearchHasSearched] = useState(false);
+  const [liveSearchNoResults, setLiveSearchNoResults] = useState(false);
   const [liveSearchLoading, setLiveSearchLoading] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<CreativeLiveStockPhotoItem[]>([]);
   const [liveVideoResults, setLiveVideoResults] = useState<CreativeLiveStockVideoItem[]>([]);
+  const liveSearchGuardRef = useRef(createLatestSearchGuard());
   const [mirroringPhotoId, setMirroringPhotoId] = useState<string | null>(null);
   // Studio Agency v5.0: Full-width multi-line brief + wide MediaPickerModal (photos & HD clips with slot assignment)
   const [creativeDirExpanded, setCreativeDirExpanded] = useState(false);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [scenePickerTargetIndex, setScenePickerTargetIndex] = useState<number | null>(null);
+  const [preExportPickerSceneIndex, setPreExportPickerSceneIndex] = useState<number | null>(null);
   const [selectedStudioMedia, setSelectedStudioMedia] = useState<SelectedStudioMedia | null>(null);
   const [confirmingMedia, setConfirmingMedia] = useState(false);
+  // Studio Agency v5.4: 0-credit Pre-Export Scene Plan (Preview === MP4 lock + missing capture warning!)
+  const [preExportPlan, setPreExportPlan] = useState<ReelPreviewPlanResult | null>(null);
+  const [planningPreview, setPlanningPreview] = useState(false);
+  const [preExportOverrides, setPreExportOverrides] = useState<SceneMediaOverride[]>([]);
+  const [rewritingSceneIndex, setRewritingSceneIndex] = useState<number | null>(null);
+  // Paso 2: Guided pre-generation readiness checklist + live service health (OpenAI/Vision, Pexels, Pixabay)
+  const [servicesHealth, setServicesHealth] = useState<CreativeServicesHealthResult | null>(null);
+  const [checkingServices, setCheckingServices] = useState(false);
+  const [allowProceedWithRed, setAllowProceedWithRed] = useState(false);
   // Studio Agency v5.2: Automático vs per-scene manual editor (clip, text, entrance, SFX add/move/volume/remove)
   const [sceneEditMode, setSceneEditMode] = useState<'auto' | 'custom'>('auto');
   const [sceneDrafts, setSceneDrafts] = useState<
@@ -217,6 +254,8 @@ export default function CreativeAgent() {
       visual_cue: string;
       visual_entrance: SceneVisualEntrance;
       sfx: SceneSfxDirective;
+      focus_highlight_mode: FocusHighlightMode;
+      focus_highlights: SceneFocusHighlight[];
     }>
   >([]);
   const [ctaSfxDraft, setCtaSfxDraft] = useState<SceneSfxDirective>({
@@ -316,25 +355,32 @@ export default function CreativeAgent() {
   );
 
   const loadOverview = useCallback(
-    async (silent = false) => {
+    async (silent = false, explicitBrandKitId?: string) => {
       if (silent) setRefreshing(true);
       else setLoading(true);
       try {
-        const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
+        const requestedBrandKitId = explicitBrandKitId || selectedBrandKitIdRef.current || undefined;
+        const res = await creativeAgentService.getOverview(
+          profile?.company_id || undefined,
+          requestedBrandKitId,
+        );
         setOverview(res);
         setCustomPhotos(Array.isArray(res.custom_photos) ? res.custom_photos : []);
         setRulesDraft(res.rules);
-        setSelectedBrandKitId((prev) =>
-          prev && res.brand_kits.some((k) => k.id === prev)
-            ? prev
-            : res.brand_kits.find((k) => k.is_default)?.id || res.brand_kits[0]?.id || '',
-        );
+        const resolvedBrandKitId =
+          requestedBrandKitId && res.brand_kits.some((k) => k.id === requestedBrandKitId)
+            ? requestedBrandKitId
+            : res.brand_kits.find((k) => k.is_default)?.id || res.brand_kits[0]?.id || '';
+        setSelectedBrandKitId(resolvedBrandKitId);
         setSelectedJob((prev) => {
+          const kitJobs = resolvedBrandKitId
+            ? res.jobs.filter((j) => j.brand_kit_id === resolvedBrandKitId)
+            : res.jobs;
           if (prev) {
-            const refreshed = res.jobs.find((j) => j.id === prev.id);
+            const refreshed = kitJobs.find((j) => j.id === prev.id);
             if (refreshed) return refreshed;
           }
-          return res.jobs[0] || null;
+          return kitJobs[0] || null;
         });
       } catch (e: any) {
         toast.error(e?.message || 'No se pudo cargar Creative Agent');
@@ -346,9 +392,42 @@ export default function CreativeAgent() {
     [profile?.company_id],
   );
 
+  const runServicesHealthCheck = useCallback(
+    async (force = false, companyIdOverride?: string) => {
+      setCheckingServices(true);
+      try {
+        const res = await creativeAgentService.checkServicesHealth(
+          companyIdOverride || overview?.company?.id || profile?.company_id || undefined,
+          force,
+        );
+        setServicesHealth(res);
+      } catch (err: any) {
+        const errMsg = String(err?.message || 'Error consultando el estado de los servicios');
+        setServicesHealth({
+          checked_at: new Date().toISOString(),
+          all_core_ok: false,
+          services: {
+            openai_vision: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+            pexels: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+            pixabay: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+            render_worker: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+          },
+        });
+      } finally {
+        setCheckingServices(false);
+      }
+    },
+    [overview?.company?.id, profile?.company_id],
+  );
+
   useEffect(() => {
     loadOverview(false);
   }, [loadOverview]);
+
+  useEffect(() => {
+    if (!overview?.company?.id) return;
+    runServicesHealthCheck(false, overview.company.id);
+  }, [overview?.company?.id, runServicesHealthCheck]);
 
   // Automatic 6-second live polling while Google Cloud Run is rendering a 9:16 MP4 Reel
   const renderingJobId = selectedJob?.status === 'rendering_video' ? selectedJob.id : null;
@@ -356,7 +435,10 @@ export default function CreativeAgent() {
     if (!renderingJobId) return;
     const timer = window.setInterval(async () => {
       try {
-        const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
+        const res = await creativeAgentService.getOverview(
+          profile?.company_id || undefined,
+          selectedBrandKitIdRef.current || undefined,
+        );
         setOverview(res);
         const updated = res.jobs.find((j) => j.id === renderingJobId);
         if (updated) {
@@ -383,11 +465,66 @@ export default function CreativeAgent() {
     [overview?.brand_kits, selectedBrandKitId],
   );
 
-  // Sync CTA field automatically whenever user switches Brand Kit (each brand keeps its own CTA!)
+  // Strict multi-Brand-Kit isolation: switching Brand Kit resets ALL transient media/plan state,
+  // syncs this kit's CTA/voice/music defaults, scopes previewed job, and reloads ONLY this kit's assets!
   useEffect(() => {
     if (!activeBrandKit) return;
     setStudioCta(String(activeBrandKit.default_cta || 'Solicite una demo').slice(0, 46));
-  }, [activeBrandKit?.id, activeBrandKit?.default_cta]);
+    setReelMusicMood(activeBrandKit.default_music_mood || 'auto');
+    if (activeBrandKit.voice_locale && /-Neural$/i.test(activeBrandKit.voice_locale)) {
+      setReelEdgeVoice(activeBrandKit.voice_locale);
+    }
+
+    const prevId = prevBrandKitIdRef.current;
+    prevBrandKitIdRef.current = activeBrandKit.id;
+    if (!prevId || prevId === activeBrandKit.id) return;
+
+    // Switching from Brand Kit A -> Brand Kit B: clear EVERY Client-A draft/media immediately!
+    liveSearchGuardRef.current.invalidate();
+    audioPreviewCtrlRef.current?.stopAll();
+    setSelectedStudioMedia(null);
+    setSelectedStockPhoto('');
+    setPreExportPlan(null);
+    setPreExportOverrides([]);
+    setSceneMediaOverridesDraft([]);
+    setLiveSearchResults([]);
+    setLiveVideoResults([]);
+    setLiveSearchHasSearched(false);
+    setLiveSearchNoResults(false);
+    setLiveSearchAppliedQuery('');
+    setLiveSearchTranslatedQuery('');
+    setCoverPhotoDraft('');
+    setLocalPreviews([]);
+    setSlideIdx(0);
+    setCustomPhotos([]);
+
+    // Scope active previewed job strictly to the newly selected Brand Kit
+    setSelectedJob((prevJob) => {
+      if (prevJob && prevJob.brand_kit_id === activeBrandKit.id) return prevJob;
+      const nextKitJobs = (overview?.jobs || []).filter((j) => j.brand_kit_id === activeBrandKit.id);
+      return nextKitJobs[0] || null;
+    });
+
+    if (!overview?.company?.id) return;
+    let cancelled = false;
+    creativeAgentService
+      .listCustomPhotos(overview.company.id, activeBrandKit.id)
+      .then((kitPhotos) => {
+        if (!cancelled) setCustomPhotos(kitPhotos);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomPhotos([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeBrandKit?.id,
+    activeBrandKit?.default_cta,
+    activeBrandKit?.default_music_mood,
+    activeBrandKit?.voice_locale,
+    overview?.company?.id,
+  ]);
 
   // Sync per-scene editor drafts whenever active preview job updates
   useEffect(() => {
@@ -414,6 +551,14 @@ export default function CreativeAgent() {
                 volume: 0.68,
                 enabled: true,
               },
+          focus_highlight_mode: (sc.focus_highlight_mode as FocusHighlightMode) || 'auto',
+          focus_highlights: Array.isArray(sc.focus_highlights)
+            ? sc.focus_highlights
+            : Array.isArray(selectedJob?.brief_payload?.focus_highlights)
+              ? selectedJob.brief_payload.focus_highlights.filter(
+                  (fh) => Number(fh.scene_index) === (Number(sc.index) || idx + 1),
+                )
+              : [],
         })),
       );
       const rawCtaSfx = selectedJob?.brief_payload?.cta_sfx;
@@ -462,11 +607,131 @@ export default function CreativeAgent() {
     toast.success('Brief precargado desde el Radar. Revisa y haz clic en Generar.');
   };
 
+  const hasValidBrandKitName = (kit?: { name?: string | null } | null): boolean => {
+    const clean = String(kit?.name || '').trim();
+    return clean.length >= 2 && clean.toLowerCase() !== 'general';
+  };
+
+  const ensureValidActiveBrandKit = (): boolean => {
+    if (activeBrandKit && hasValidBrandKitName(activeBrandKit)) return true;
+    toast.error('Falta configurar el nombre de tu empresa o marca en el Brand Kit antes de continuar.');
+    if (overview?.viewer?.can_admin) {
+      setEditingKit(activeBrandKit || null);
+      setBrandModalOpen(true);
+    }
+    return false;
+  };
+
+  const preGenReadiness = useMemo(
+    () =>
+      evaluatePreGenerationReadiness({
+        format,
+        brandKit: activeBrandKit,
+        customMedia: customPhotos,
+        servicesHealth,
+        checkingServices,
+        topic,
+        objective,
+        cta: studioCta || activeBrandKit?.default_cta || '',
+        extraNotes,
+        voiceId: reelEdgeVoice,
+        durationSeconds: reelDuration,
+        preExportPlan,
+        preExportOverrides,
+        hasUploadedCustomPhoto: Boolean(selectedStudioMedia?.url || selectedStockPhoto),
+      }),
+    [
+      format,
+      activeBrandKit,
+      customPhotos,
+      servicesHealth,
+      checkingServices,
+      topic,
+      objective,
+      studioCta,
+      extraNotes,
+      reelEdgeVoice,
+      reelDuration,
+      preExportPlan,
+      preExportOverrides,
+      selectedStudioMedia?.url,
+      selectedStockPhoto,
+    ],
+  );
+
+  const canLaunchGenerate = preGenReadiness.allGreen || allowProceedWithRed;
+
+  useEffect(() => {
+    setAllowProceedWithRed(false);
+  }, [selectedBrandKitId, format, reelDuration, topic, preExportPlan]);
+
+  const handleReadinessAction = (actionType: ReadinessActionType, item: ReadinessItem) => {
+    if (actionType === 'edit_brand_kit' || actionType === 'fill_brand_from_url') {
+      if (overview?.viewer?.can_admin) {
+        setEditingKit(activeBrandKit || null);
+        setBrandModalOpen(true);
+      } else {
+        toast.error('Solo un administrador puede editar el Brand Kit de esta marca.');
+      }
+      return;
+    }
+    if (actionType === 'upload_product_capture') {
+      setScenePickerTargetIndex(null);
+      setPreExportPickerSceneIndex(preGenReadiness.firstPendingSceneIndex);
+      setMediaPickerOpen(true);
+      return;
+    }
+    if (actionType === 'recheck_services') {
+      runServicesHealthCheck(true);
+      return;
+    }
+    if (actionType === 'focus_topic') {
+      const el = document.querySelector('[data-testid="studio-topic-input"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      return;
+    }
+    if (actionType === 'focus_objective') {
+      const el = document.querySelector('[data-testid="studio-objective-input"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      return;
+    }
+    if (actionType === 'focus_cta') {
+      const el = document.querySelector('[data-testid="studio-cta-input"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      return;
+    }
+    if (actionType === 'focus_voice_duration') {
+      const el = document.querySelector('[data-testid="btn-preview-mix"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (actionType === 'plan_preview') {
+      const btn = document.querySelector('[data-testid="btn-plan-reel-preview"]') as HTMLButtonElement | null;
+      btn?.click();
+      return;
+    }
+    if (actionType === 'fix_scene') {
+      setScenePickerTargetIndex(null);
+      setPreExportPickerSceneIndex(item.scene_index || preGenReadiness.firstPendingSceneIndex || 1);
+      setMediaPickerOpen(true);
+    }
+  };
+
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!overview || !activeBrandKit) return;
+    if (!overview) return;
+    if (!ensureValidActiveBrandKit() || !activeBrandKit) return;
     if (!topic.trim()) {
       toast.error('Escribe qué producto, oferta o beneficio deseas promocionar');
+      return;
+    }
+    if (!canLaunchGenerate) {
+      toast.error(
+        `Faltan ${preGenReadiness.redCount} punto(s) en rojo en la validación guiada. Corrígelos o marca la casilla para continuar con los pendientes.`,
+      );
       return;
     }
 
@@ -483,16 +748,24 @@ export default function CreativeAgent() {
     const resolvedStyleForRun: Exclude<CreativeVisualStyle, 'auto'> =
       visualStyle === 'auto' ? styleCycle[variationSeed % styleCycle.length] : visualStyle;
 
-    const resolvedOverrides: SceneMediaOverride[] = selectedStudioMedia
+    const baseOverrides: SceneMediaOverride[] = selectedStudioMedia
       ? [
           {
             slot: selectedStudioMedia.slot,
             media_type: selectedStudioMedia.mediaType,
             url: selectedStudioMedia.url,
             label: selectedStudioMedia.label,
+            ...(selectedStudioMedia.previewUrl ? { thumbnail_url: selectedStudioMedia.previewUrl } : {}),
           },
         ]
       : [];
+    // Merge any per-scene picks made inside Pre-Export "Guion y escenas"
+    const mergedOverridesMap = new Map<string, SceneMediaOverride>();
+    for (const ov of baseOverrides) mergedOverridesMap.set(String(ov.slot), ov);
+    if (format === 'reel_9_16') {
+      for (const ov of preExportOverrides) mergedOverridesMap.set(String(ov.slot), ov);
+    }
+    const resolvedOverrides = Array.from(mergedOverridesMap.values());
     const resolvedPhotoUrl =
       selectedStudioMedia?.mediaType === 'image'
         ? selectedStudioMedia.url
@@ -506,9 +779,13 @@ export default function CreativeAgent() {
         topic: topic.trim(),
         objective: objective.trim(),
         extraNotes: extraNotes.trim(),
-        explicitCta: studioCta.trim() || activeBrandKit.default_cta || null,
+        explicitCta:
+          studioCta.trim() && studioCta.trim() !== (activeBrandKit.default_cta || '').trim()
+            ? studioCta.trim()
+            : null,
         customPhotoUrl: resolvedPhotoUrl,
         sceneMediaOverrides: resolvedOverrides,
+        ...(format === 'reel_9_16' && preExportPlan?.brief ? { plannedBrief: preExportPlan.brief } : {}),
         generateAiBackground: false,
         visualStyle: resolvedStyleForRun,
         creativeFinish,
@@ -535,6 +812,8 @@ export default function CreativeAgent() {
 
       let finalJob = res.job;
       setSelectedJob(finalJob);
+      setPreExportPlan(null);
+      setPreExportOverrides([]);
 
       // Deterministic agency-grade HD composition (Flyer 4:5 or 4-slide Carousel — Reels 9:16 NEVER render local fake AI cover!)
       if (format !== 'brief_copy' && finalJob.status !== 'rendering_video') {
@@ -561,6 +840,7 @@ export default function CreativeAgent() {
                 finalJob.id,
                 asset.fileName,
                 asset.blob,
+                finalJob.brand_kit_id || activeBrandKit.id,
               );
               uploadedUrls.push(url);
             }
@@ -665,6 +945,7 @@ export default function CreativeAgent() {
             selectedJob.id,
             asset.fileName,
             asset.blob,
+            selectedJob.brand_kit_id || kit.id,
           );
           uploadedUrls.push(url);
         }
@@ -703,7 +984,7 @@ export default function CreativeAgent() {
       toast.success(`Brand Kit "${res.brand_kit.name}" guardado`);
       setBrandModalOpen(false);
       setSelectedBrandKitId(res.brand_kit.id);
-      await loadOverview(true);
+      await loadOverview(true, res.brand_kit.id);
     } catch (e: any) {
       toast.error(e?.message || 'Error guardando Brand Kit');
     } finally {
@@ -755,7 +1036,7 @@ export default function CreativeAgent() {
       if (planningMode === 'draft') {
         toast.success(`Guardado como borrador en Planning bajo ${brandText}`);
       } else {
-        toast.success(`Programado en Social Planning bajo ${brandText} (hora SV)`);
+        toast.success(`Programado en Social Planning bajo ${brandText}`);
       }
       setPlanningJob(null);
       await loadOverview(true);
@@ -788,6 +1069,10 @@ export default function CreativeAgent() {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0 || !overview) return;
+    if (!activeBrandKit?.id) {
+      toast.error('Guarda o selecciona un Brand Kit antes de subir fotos o capturas.');
+      return;
+    }
     const valid = files.filter((f) => {
       const isVid = f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
       return f.size <= (isVid ? 25 * 1024 * 1024 : 8 * 1024 * 1024);
@@ -800,7 +1085,11 @@ export default function CreativeAgent() {
     try {
       const uploaded: CreativeCustomPhotoItem[] = [];
       for (const file of valid.slice(0, 6)) {
-        const item = await creativeAgentService.uploadCustomPhoto(overview.company.id, file);
+        const item = await creativeAgentService.uploadCustomPhoto(
+          overview.company.id,
+          file,
+          activeBrandKit.id,
+        );
         uploaded.push(item);
       }
       if (uploaded.length > 0) {
@@ -837,9 +1126,13 @@ export default function CreativeAgent() {
   };
 
   const handleDeleteCustomPhoto = async (photo: CreativeCustomPhotoItem) => {
-    if (!overview) return;
+    if (!overview || !activeBrandKit?.id) return;
     try {
-      const remaining = await creativeAgentService.deleteCustomPhoto(overview.company.id, photo.path);
+      const remaining = await creativeAgentService.deleteCustomPhoto(
+        overview.company.id,
+        photo.path,
+        activeBrandKit.id,
+      );
       setCustomPhotos(remaining);
       if (selectedStockPhoto === photo.url) setSelectedStockPhoto('');
       if (selectedStudioMedia?.url === photo.url) setSelectedStudioMedia(null);
@@ -850,43 +1143,123 @@ export default function CreativeAgent() {
     }
   };
 
-  const handleLivePhotoSearch = async (overrideQuery?: string) => {
+  const handlePlanReelPreview = async () => {
     if (!overview) return;
-    const q = String(overrideQuery ?? liveSearchQuery).trim() || topic.trim() || activeBrandKit?.name || '';
-    if (!q) {
-      toast.error('Escribe una palabra clave (ej. pastor checking phone, iglesia, oficina, clínica)');
+    if (!ensureValidActiveBrandKit() || !activeBrandKit) return;
+    if (!topic.trim()) {
+      toast.error('Describe el tema o producto antes de previsualizar las escenas');
       return;
     }
+    setPlanningPreview(true);
+    try {
+      const baseOverrides: SceneMediaOverride[] = selectedStudioMedia
+        ? [
+            {
+              slot: selectedStudioMedia.slot,
+              media_type: selectedStudioMedia.mediaType,
+              url: selectedStudioMedia.url,
+              label: selectedStudioMedia.label,
+              ...(selectedStudioMedia.previewUrl ? { thumbnail_url: selectedStudioMedia.previewUrl } : {}),
+            },
+          ]
+        : [];
+      const mergedMap = new Map<string, SceneMediaOverride>();
+      for (const ov of baseOverrides) mergedMap.set(String(ov.slot), ov);
+      for (const ov of preExportOverrides) mergedMap.set(String(ov.slot), ov);
+      const resolvedPhotoUrl =
+        selectedStudioMedia?.mediaType === 'image'
+          ? selectedStudioMedia.url
+          : selectedStockPhoto || null;
+
+      const res = await creativeAgentService.planReelPreview({
+        companyId: overview.company.id,
+        brandKitId: activeBrandKit.id,
+        topic: topic.trim(),
+        objective: objective.trim(),
+        extraNotes: extraNotes.trim(),
+        explicitCta:
+          studioCta.trim() && studioCta.trim() !== (activeBrandKit.default_cta || '').trim()
+            ? studioCta.trim()
+            : null,
+        creativeFinish,
+        customPhotoUrl: resolvedPhotoUrl,
+        sceneMediaOverrides: Array.from(mergedMap.values()),
+        voiceEngine: reelVoiceEngine,
+        voiceStyle: reelVoiceStyle,
+        reelStyle,
+        durationSeconds: reelDuration,
+        talentRegion,
+      });
+      setPreExportPlan(res.plan);
+      if (res.plan.missing_product_capture) {
+        toast('Falta captura o grabación del producto — revísalo antes de exportar.', { icon: '⚠️' });
+      } else if (res.plan.scenes_needing_review > 0) {
+        toast(`${res.plan.scenes_needing_review} escena(s) requieren revisión antes de exportar.`, { icon: '🔎' });
+      } else {
+        toast.success(`Plan listo (${res.plan.brief.reel_script?.scenes?.length || 0} escenas · ${res.plan.requested_duration_s} s · 0 cr.)`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo previsualizar el guion y escenas');
+    } finally {
+      setPlanningPreview(false);
+    }
+  };
+
+  const handleLivePhotoSearch = async (overrideQuery?: string) => {
+    if (!overview) return;
+    const q = String(overrideQuery ?? liveSearchQuery).trim();
+    if (!q) {
+      toast.error('Escribe qué escena deseas buscar (ej. contadores, clínica dental, almacén, pastor checking phone)');
+      return;
+    }
+    const reqToken = liveSearchGuardRef.current.next();
     setLiveSearchLoading(true);
+    setLiveSearchResults([]);
+    setLiveVideoResults([]);
+    setLiveSearchNoResults(false);
     try {
       try {
         const res = await creativeAgentService.searchRealMedia({
           companyId: overview.company.id,
           query: q,
-          brandName: activeBrandKit?.name || '',
-          tagline: activeBrandKit?.tagline || '',
+          contextHint: topic.trim(),
+          extraNotes: extraNotes.trim(),
           limit: 12,
         });
-        setLiveSearchResults(res.photos || []);
-        setLiveVideoResults(res.videos || []);
-        if ((res.photos?.length || 0) === 0 && (res.videos?.length || 0) === 0) {
-          toast('Sin coincidencias pertinentes en Pixabay; usa el catálogo aprobado o sube tu propio recurso', { icon: '🔎' });
-        }
+        // Discard stale response if a newer search was dispatched while this one was in flight!
+        if (!liveSearchGuardRef.current.isLatest(reqToken)) return;
+        const photos = res.photos || [];
+        const videos = res.videos || [];
+        setLiveSearchAppliedQuery(res.raw_query || q);
+        setLiveSearchTranslatedQuery(res.query || q);
+        setLiveSearchHasSearched(true);
+        setLiveSearchResults(photos);
+        setLiveVideoResults(videos);
+        setLiveSearchNoResults(Boolean(res.no_pertinent_results) || (photos.length === 0 && videos.length === 0));
       } catch {
         const res = await creativeAgentService.searchRealPhotos({
           companyId: overview.company.id,
           query: q,
-          brandName: activeBrandKit?.name || '',
-          tagline: activeBrandKit?.tagline || '',
+          contextHint: topic.trim(),
+          extraNotes: extraNotes.trim(),
           limit: 12,
         });
-        setLiveSearchResults(res.photos || []);
+        if (!liveSearchGuardRef.current.isLatest(reqToken)) return;
+        const photos = res.photos || [];
+        setLiveSearchAppliedQuery(res.raw_query || q);
+        setLiveSearchTranslatedQuery(res.query || q);
+        setLiveSearchHasSearched(true);
+        setLiveSearchResults(photos);
         setLiveVideoResults([]);
+        setLiveSearchNoResults(photos.length === 0);
       }
     } catch (err: any) {
+      if (!liveSearchGuardRef.current.isLatest(reqToken)) return;
       toast.error(err?.message || 'No se pudo consultar el banco en vivo');
     } finally {
-      setLiveSearchLoading(false);
+      if (liveSearchGuardRef.current.isLatest(reqToken)) {
+        setLiveSearchLoading(false);
+      }
     }
   };
 
@@ -917,11 +1290,21 @@ export default function CreativeAgent() {
             volume: sc.sfx.volume ?? 0.72,
             enabled: sc.sfx.enabled !== false && sc.sfx.sfx_id !== 'none',
           },
+          focus_highlight_mode: sc.focus_highlight_mode || 'auto',
+          focus_highlights:
+            sc.focus_highlight_mode === 'off'
+              ? []
+              : sc.focus_highlights.map((h, hIdx) => ({
+                  ...h,
+                  scene_index: sc.index,
+                  order: hIdx + 1,
+                  source: sc.focus_highlight_mode === 'manual' ? 'manual' : h.source || 'auto',
+                })),
         })),
       });
       setSelectedJob(res.job);
       setSceneEditMode('auto');
-      toast.success('Aplicando tus ajustes de escena, entradas y efectos al MP4 (0 cr. extra)…');
+      toast.success('Aplicando tus ajustes de escena, bordes animados y efectos al MP4 (0 cr. extra)…');
     } catch (err: any) {
       toast.error(err?.message || 'No se pudieron aplicar los ajustes de escena');
     } finally {
@@ -930,6 +1313,159 @@ export default function CreativeAgent() {
   };
 
   const handleConfirmStudioMedia = async (selection: SelectedStudioMedia | null) => {
+    // 0) If modal was opened from a specific scene in Pre-Export "Guion y escenas", bind directly to that scene in the plan!
+    if (preExportPickerSceneIndex !== null && preExportPlan) {
+      const targetSlot = preExportPickerSceneIndex;
+      if (!selection) {
+        setPreExportOverrides((prev) => prev.filter((o) => Number(o.slot) !== targetSlot));
+        setPreExportPickerSceneIndex(null);
+        setMediaPickerOpen(false);
+        toast.success(`Escena ${targetSlot} restaurada a Auto Real`);
+        return;
+      }
+      let finalUrl = selection.url;
+      if (selection.source === 'pixabay_photo' && selection.liveLargeUrl && selection.livePhotoId && overview) {
+        setConfirmingMedia(true);
+        try {
+          finalUrl = await creativeAgentService.mirrorStockPhoto(
+            overview.company.id,
+            selection.liveLargeUrl,
+            selection.livePhotoId,
+            activeBrandKit?.id || null,
+          );
+        } catch (err: any) {
+          toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
+          setConfirmingMedia(false);
+          return;
+        } finally {
+          setConfirmingMedia(false);
+        }
+      }
+      const nextOv: SceneMediaOverride = {
+        slot: targetSlot,
+        media_type: selection.mediaType,
+        url: finalUrl,
+        label: selection.label,
+        ...(selection.previewUrl ? { thumbnail_url: selection.previewUrl } : {}),
+      };
+      setPreExportOverrides((prev) => [...prev.filter((o) => Number(o.slot) !== targetSlot), nextOv]);
+      const currentScenesSnapshot = (preExportPlan.brief.reel_script?.scenes || []).map((s) => ({
+        index: Number(s.index),
+        narration: String(s.narration || ''),
+      }));
+      setPreExportPlan((prev) => {
+        if (!prev?.brief?.reel_script?.scenes) return prev;
+        const nextPlanned: PlannedSceneMedia = {
+          url: finalUrl,
+          preview_thumbnail_url: selection.mediaType === 'image' ? finalUrl : selection.previewUrl || null,
+          source: 'user_assigned_media',
+          media_type: selection.mediaType,
+          label: selection.label || (selection.mediaType === 'video' ? 'Clip asignado por ti' : 'Captura asignada por ti'),
+          search_query: '(user_assigned_media)',
+          candidate_tags: selection.whatIsSeenEs || '',
+          action_match_verified: true,
+          needs_review: false,
+          review_reason: null,
+          locked_by_preview: true,
+        };
+        const updatedScenes = prev.brief.reel_script.scenes.map((sc) =>
+          Number(sc.index) === targetSlot
+            ? {
+                ...sc,
+                ...(selection.isProductCapture ? { media_requirement: 'real_screen_capture' as const } : {}),
+                planned_media: nextPlanned,
+              }
+            : sc,
+        );
+        const stillMissingCapture = updatedScenes.some((sc) => sc.planned_media?.source === 'missing_product_capture');
+        const reviewCount = updatedScenes.filter((sc) => sc.planned_media?.needs_review).length;
+        return {
+          ...prev,
+          missing_product_capture: stillMissingCapture,
+          missing_product_capture_message: stillMissingCapture ? 'Falta captura o grabación del producto' : null,
+          scenes_needing_review: reviewCount,
+          brief: {
+            ...prev.brief,
+            missing_product_capture: stillMissingCapture,
+            missing_product_capture_message: stillMissingCapture ? 'Falta captura o grabación del producto' : null,
+            workflow_demo: prev.brief.workflow_demo
+              ? {
+                  ...prev.brief.workflow_demo,
+                  ...(selection.mediaType === 'image' ? { real_screen_url: finalUrl } : {}),
+                  missing_product_capture: stillMissingCapture,
+                  missing_product_capture_message: stillMissingCapture ? 'Falta captura o grabación del producto' : null,
+                }
+              : prev.brief.workflow_demo,
+            reel_script: {
+              ...prev.brief.reel_script,
+              scenes: updatedScenes,
+            },
+          },
+        };
+      });
+      setPreExportPickerSceneIndex(null);
+      setMediaPickerOpen(false);
+
+      // Bloque 3: Automatically rewrite ONLY this scene's phrase so narration matches the newly selected shot!
+      if (overview?.company?.id && activeBrandKit?.id) {
+        setRewritingSceneIndex(targetSlot);
+        toast(`Adaptando la frase de la escena ${targetSlot} a la nueva toma…`, { icon: '✍️' });
+        try {
+          const rw = await creativeAgentService.rewriteSceneForShot({
+            companyId: overview.company.id,
+            brandKitId: activeBrandKit.id,
+            brandName: activeBrandKit.name,
+            topic: topic.trim(),
+            objective: objective.trim(),
+            extraNotes: extraNotes.trim(),
+            durationSeconds: reelDuration,
+            sceneIndex: targetSlot,
+            totalScenes: currentScenesSnapshot.length || 6,
+            scenes: currentScenesSnapshot,
+            newShot: {
+              url: finalUrl,
+              thumbnail_url: selection.previewUrl || (selection.mediaType === 'image' ? finalUrl : undefined),
+              media_type: selection.mediaType,
+              label: selection.label,
+              what_is_seen_es: selection.whatIsSeenEs,
+              is_product_capture: Boolean(selection.isProductCapture),
+            },
+          });
+          setPreExportPlan((prev) => {
+            if (!prev?.brief?.reel_script?.scenes) return prev;
+            return {
+              ...prev,
+              brief: {
+                ...prev.brief,
+                reel_script: {
+                  ...prev.brief.reel_script,
+                  scenes: prev.brief.reel_script.scenes.map((sc) =>
+                    Number(sc.index) === targetSlot
+                      ? {
+                          ...sc,
+                          narration: rw.narration || sc.narration,
+                          visual_cue: rw.visual_cue || sc.visual_cue,
+                          subject: rw.subject || sc.subject,
+                          action: rw.action || sc.action,
+                        }
+                      : sc,
+                  ),
+                },
+              },
+            };
+          });
+          toast.success(`Escena ${targetSlot} actualizada y frase adaptada automáticamente`);
+        } catch {
+          toast.success(`Escena ${targetSlot} fijada con: ${selection.label}`);
+        } finally {
+          setRewritingSceneIndex(null);
+        }
+      } else {
+        toast.success(`Escena ${targetSlot} fijada con: ${selection.label}`);
+      }
+      return;
+    }
+
     // If modal was opened from a specific scene in the Preview Scene Editor, bind directly to that scene slot!
     if (scenePickerTargetIndex !== null) {
       const targetSlot = scenePickerTargetIndex;
@@ -948,6 +1484,7 @@ export default function CreativeAgent() {
             overview.company.id,
             selection.liveLargeUrl,
             selection.livePhotoId,
+            activeBrandKit?.id || null,
           );
         } catch (err: any) {
           toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
@@ -986,6 +1523,7 @@ export default function CreativeAgent() {
           overview.company.id,
           selection.liveLargeUrl,
           selection.livePhotoId,
+          activeBrandKit?.id || null,
         );
         const committed: SelectedStudioMedia = {
           ...selection,
@@ -1026,6 +1564,7 @@ export default function CreativeAgent() {
         overview.company.id,
         item.large_url,
         item.id,
+        activeBrandKit?.id || null,
       );
       if (target === 'cover') {
         setCoverPhotoDraft(mirroredUrl);
@@ -1072,24 +1611,42 @@ export default function CreativeAgent() {
   );
 
   const scriptOpeningPreviewText = useMemo(() => {
+    const planSc0 = preExportPlan?.brief?.reel_script?.scenes?.[0]?.narration;
+    if (planSc0 && planSc0.trim().length >= 6) return planSc0.trim().slice(0, 170);
     const sc0 = selectedJob?.brief_payload?.reel_script?.scenes?.[0]?.narration;
     if (sc0 && sc0.trim().length >= 6) return sc0.trim().slice(0, 170);
     if (topic.trim().length >= 6) return topic.trim().slice(0, 170);
     return '';
-  }, [selectedJob?.brief_payload?.reel_script?.scenes, topic]);
+  }, [preExportPlan?.brief?.reel_script?.scenes, selectedJob?.brief_payload?.reel_script?.scenes, topic]);
+
+  const mentionedBriefDuration = useMemo<ReelDurationSeconds | null>(() => {
+    const n = `${topic} ${extraNotes}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (/\b(?:120\s*segundos?|2\s*minutos?)\b/.test(n)) return 120;
+    if (/\b(?:60\s*segundos?|1\s*minuto)\b/.test(n)) return 60;
+    if (/\b30\s*segundos?\b/.test(n)) return 30;
+    if (/\b15\s*segundos?\b/.test(n)) return 15;
+    return null;
+  }, [topic, extraNotes]);
 
   const getOrFetchVoicePreviewUrl = useCallback(
     async (customSampleText?: string): Promise<string> => {
       if (!overview) throw new Error('Espere a que cargue el Estudio');
       const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
       const cleanSample = String(customSampleText || '').trim().slice(0, 170);
-      const cacheKey = buildVoicePreviewCacheKey(
+      const pronRules = Array.isArray(activeBrandKit?.pronunciation_rules)
+        ? activeBrandKit.pronunciation_rules
+        : [];
+      const pronSig = pronRules.map((r) => `${r.term}=${r.spoken}`).join('|');
+      const cacheKey = `${buildVoicePreviewCacheKey(
         reelVoiceEngine,
         voiceId,
         reelVoiceSpeed,
         reelVoiceStyle,
         cleanSample || undefined,
-      );
+      )}:${activeBrandKit?.name || ''}:${pronSig}`;
       const cached = audioPreviewCtrlRef.current?.getCachedVoiceUrl(cacheKey);
       if (cached) return cached;
       const res = await creativeAgentService.previewVoice({
@@ -1098,13 +1655,24 @@ export default function CreativeAgent() {
         voiceId,
         voiceSpeed: reelVoiceSpeed,
         voiceStyle: reelVoiceStyle,
+        brandKitId: activeBrandKit?.id,
+        brandName: activeBrandKit?.name,
+        pronunciationRules: pronRules,
         ...(cleanSample.length >= 6 ? { sampleText: cleanSample } : {}),
       });
       if (!res.audio_url) throw new Error('Sin audio de muestra');
       audioPreviewCtrlRef.current?.setCachedVoiceUrl(cacheKey, res.audio_url);
       return res.audio_url;
     },
-    [overview, reelVoiceEngine, reelElevenLabsVoice, reelEdgeVoice, reelVoiceSpeed, reelVoiceStyle],
+    [
+      overview,
+      activeBrandKit,
+      reelVoiceEngine,
+      reelElevenLabsVoice,
+      reelEdgeVoice,
+      reelVoiceSpeed,
+      reelVoiceStyle,
+    ],
   );
 
   const handlePreviewScriptOpening = async () => {
@@ -1271,9 +1839,7 @@ export default function CreativeAgent() {
               ? await extractRealVideoFrameDataUrl(existingMp4, opts?.frameSecond ?? 2.4)
               : null;
 
-          const cleanHead = (job.brief_payload?.headline || job.title || '')
-            .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-            .replace(/\biclesia\b/gi, 'Iclesia');
+          const cleanHead = (job.brief_payload?.headline || job.title || '').trim();
           const rendered = await renderCreativeAssetsLocally(
             'reel_9_16',
             { ...job.brief_payload, headline: cleanHead, ai_photo_provider: null },
@@ -1293,6 +1859,7 @@ export default function CreativeAgent() {
             job.id,
             'reel_9_16_cover_real.jpg',
             rendered[0].blob,
+            job.brand_kit_id || kit.id,
           );
           const nextOutputs = existingMp4 ? [existingMp4, coverUrl] : [coverUrl];
           const upd = await creativeAgentService.updateJobAssets(
@@ -1333,9 +1900,7 @@ export default function CreativeAgent() {
           ? opts.visualStyle
           : styleCycle[seed % styleCycle.length];
 
-      const cleanHeadline = (job.brief_payload?.headline || job.title || '')
-        .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-        .replace(/\biclesia\b/gi, 'Iclesia');
+      const cleanHeadline = (job.brief_payload?.headline || job.title || '').trim();
       const patchedBrief = {
         ...job.brief_payload,
         headline: cleanHeadline,
@@ -1361,6 +1926,7 @@ export default function CreativeAgent() {
           job.id,
           asset.fileName,
           asset.blob,
+          job.brand_kit_id || kit.id,
         );
         uploadedUrls.push(url);
       }
@@ -1401,7 +1967,11 @@ export default function CreativeAgent() {
   const handleBatchRepairAllRealCovers = async () => {
     if (!overview || batchRepairProgress) return;
     const repairable = overview.jobs.filter(
-      (j) => j.format !== 'brief_copy' && j.status !== 'rendering_video' && j.status !== 'failed',
+      (j) =>
+        (!activeBrandKit || j.brand_kit_id === activeBrandKit.id) &&
+        j.format !== 'brief_copy' &&
+        j.status !== 'rendering_video' &&
+        j.status !== 'failed',
     );
     if (repairable.length === 0) {
       toast('No hay piezas pendientes para actualizar.');
@@ -1454,21 +2024,24 @@ export default function CreativeAgent() {
   }
 
   const { capabilities, quota, viewer, radar, jobs, brand_kits } = overview;
+  const jobsForActiveBrand = activeBrandKit
+    ? jobs.filter((j) => j.brand_kit_id === activeBrandKit.id)
+    : jobs;
   const allWinningAngles = overview.winning_angles || [];
   const liveStockConfigured = overview.live_stock_configured !== false;
 
-  // Contextualize Meta + CRM winning angle chips strictly to the active Brand Kit (never show unrelated brands like +GAS/+SIPLE on Iclesia!)
+  // Contextualize Meta + CRM winning angle chips strictly to the active Brand Kit
   const contextualWinningChips = (() => {
     const kitText = `${activeBrandKit?.name || ''} ${activeBrandKit?.slug || ''} ${activeBrandKit?.tagline || ''}`
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-    const isChurchKit = /\b(iglesia|iclesia|church|pastor|ministerio)\b/.test(kitText);
-    const kitTokens = new Set(kitText.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== 'arias' && w !== 'group'));
+    const isChurchKit = /\b(iglesia|church|pastor|ministerio)\b/.test(kitText);
+    const kitTokens = new Set(kitText.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== 'group'));
 
     const matched = allWinningAngles.filter((chip) => {
       const chipHay = `${chip.label} ${chip.matchKeywords.join(' ')}`.toLowerCase();
-      const chipIsChurch = /\b(iglesia|iclesia|church|pastor|ministerio)\b/.test(chipHay);
+      const chipIsChurch = /\b(iglesia|church|pastor|ministerio)\b/.test(chipHay);
       if (isChurchKit !== chipIsChurch) return false;
       if (kitTokens.size === 0) return true;
       return chip.matchKeywords.some((kw) => kitTokens.has(kw) || kitText.includes(kw));
@@ -1575,7 +2148,7 @@ export default function CreativeAgent() {
         <div className="max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-7 flex items-center gap-1 overflow-x-auto">
           {[
             { id: 'radar' as AgentTab, label: 'Radar & Cola', icon: Radar, count: radar.length },
-            { id: 'studio' as AgentTab, label: 'Estudio Creativo', icon: Wand2, count: jobs.length },
+            { id: 'studio' as AgentTab, label: 'Estudio Creativo', icon: Wand2, count: jobsForActiveBrand.length },
             { id: 'autopilot' as AgentTab, label: 'Piloto Automático', icon: Bot },
             { id: 'access' as AgentTab, label: 'Consumo & Accesos', icon: ShieldCheck },
           ].map((tab) => {
@@ -1753,14 +2326,44 @@ export default function CreativeAgent() {
             {/* Recent Generated Library */}
             <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-[#032D60]">Biblioteca reciente ({jobs.length})</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold text-[#032D60]">
+                    Biblioteca reciente ({jobsForActiveBrand.length})
+                  </h3>
+                  {activeBrandKit && (
+                    <span
+                      data-testid="library-brand-scope-badge"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EEF5FC] text-[#032D60] border border-[#C6DEF7] text-[10px] font-bold"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: activeBrandKit.primary_color }}
+                      />
+                      Solo {activeBrandKit.name}
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                     100% Gente Real · Cero caras IA
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {viewer.can_generate && jobs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {brand_kits.length > 1 && (
+                    <div className="w-48">
+                      <ModernSelect
+                        size="sm"
+                        hideTriggerBadge
+                        testId="library-brand-kit-filter"
+                        value={selectedBrandKitId}
+                        onChange={(val) => setSelectedBrandKitId(val)}
+                        options={brand_kits.map((k) => ({
+                          value: k.id,
+                          label: k.name,
+                          swatchColor: k.primary_color,
+                        }))}
+                      />
+                    </div>
+                  )}
+                  {viewer.can_generate && jobsForActiveBrand.length > 0 && (
                     <button
                       type="button"
                       data-testid="btn-batch-repair-real-covers"
@@ -1789,11 +2392,13 @@ export default function CreativeAgent() {
                   </button>
                 </div>
               </div>
-              {jobs.length === 0 ? (
+              {jobsForActiveBrand.length === 0 ? (
                 <div className="p-10 text-center text-slate-400 space-y-2">
                   <Sparkles className="w-7 h-7 mx-auto opacity-35" />
                   <p className="text-xs font-semibold text-slate-500">
-                    Aún no has generado piezas con Creative Agent.
+                    {activeBrandKit
+                      ? `Aún no has generado piezas para ${activeBrandKit.name}.`
+                      : 'Aún no has generado piezas con Creative Agent.'}
                   </p>
                   <p className="text-[11px]">
                     Haz clic en «Abrir Estudio Creativo» o elige una oportunidad arriba para crear tu primer Flyer, Carrusel o Reel.
@@ -1801,7 +2406,7 @@ export default function CreativeAgent() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-5">
-                  {jobs.slice(0, 8).map((job) => (
+                  {jobsForActiveBrand.slice(0, 8).map((job) => (
                     <div
                       key={job.id}
                       className="rounded-2xl border border-slate-200/90 overflow-hidden bg-[#FAFBFD] flex flex-col hover:border-[#93C5FD] transition"
@@ -1922,7 +2527,7 @@ export default function CreativeAgent() {
                     <SecurityHelpTip
                       align="left"
                       title="Identidad bloqueada por marca"
-                      text="Cada Brand Kit fija logo oficial, colores y voz. Puedes tener varios Brand Kits dentro de tu empresa (ej. ARIAS ERP, Iclesia, AI + LEAN)."
+                      text="Cada Brand Kit fija logo oficial, colores, pronunciación y voz. Puedes tener varios Brand Kits dentro de tu empresa."
                     />
                   </div>
                   {viewer.can_admin && (
@@ -1968,6 +2573,29 @@ export default function CreativeAgent() {
                   )}
                 </div>
               </div>
+
+                {(!activeBrandKit || !hasValidBrandKitName(activeBrandKit)) && (
+                  <div
+                    data-testid="missing-brand-kit-banner"
+                    className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900 flex items-center justify-between gap-2"
+                  >
+                    <span>
+                      Configura primero el nombre real de tu empresa o marca en tu Brand Kit para generar creatividades.
+                    </span>
+                    {viewer.can_admin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingKit(activeBrandKit || null);
+                          setBrandModalOpen(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[10.5px] shrink-0 cursor-pointer hover:bg-amber-700"
+                      >
+                        Configurar marca
+                      </button>
+                    )}
+                  </div>
+                )}
 
               {/* Format Visual Cards */}
               <div className="space-y-1.5">
@@ -2021,46 +2649,56 @@ export default function CreativeAgent() {
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#EEF5FC] border border-[#0176D3]/25 text-[#0176D3]">
+                      <Pencil className="w-3 h-3" />
+                    </span>
                     <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
                     <SecurityHelpTip
                       align="left"
                       title="¿Debo escribir un prompt o una frase?"
-                      text="No necesitas escribir un prompt técnico: explica en 1 a 3 líneas el dolor de tu cliente + tu oferta o beneficio (ej. 'Ahorre hasta 60% en Meta Ads conectando WhatsApp IA, Planning y CAPI'). La IA crea automáticamente el titular, el guión escena por escena, los clips hispanos y el copy listo para Meta Ads."
+                      text="No necesitas escribir un prompt técnico: explica en 1 a 3 líneas (o díctalo con el botón azul Dictar) el dolor de tu cliente + tu oferta o beneficio. La IA crea automáticamente el titular, el guión escena por escena, los clips hispanos y el copy listo para Meta Ads."
                     />
                   </div>
-                  {contextualWinningChips.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1" data-testid="winning-angle-chips">
-                      {contextualWinningChips.map((chip) => (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          title={`Ángulo ganador real (${chip.badge}) — clic para cargar en el tema`}
-                          onClick={() => handleSelectWinningAngle(chip)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300/90 hover:border-amber-500 text-[10px] font-bold text-amber-950 cursor-pointer transition"
-                        >
-                          <Trophy className="w-2.5 h-2.5 text-amber-600 shrink-0" />
-                          <span>{chip.label}</span>
-                          <span className="text-[9px] font-semibold text-amber-700">· {chip.badge}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : brandKitFallbackAngles.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1" data-testid="brand-angle-chips">
-                      {brandKitFallbackAngles.map((ang) => (
-                        <button
-                          key={ang.id}
-                          type="button"
-                          onClick={() => setTopic(ang.topicPrompt)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10px] font-semibold text-[#032D60] cursor-pointer transition"
-                        >
-                          <Sparkles className="w-2.5 h-2.5 text-[#0176D3]" />
-                          {ang.label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                  <VoiceDictationButton
+                    fieldLabel="Tema, oferta o producto"
+                    lang={activeBrandKit?.language === 'en' ? 'en-US' : 'es-ES'}
+                    testId="btn-dictate-topic"
+                    onAppendText={(chunk) => setTopic((prev) => appendDictatedTranscript(prev, chunk))}
+                  />
                 </div>
+                {contextualWinningChips.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1" data-testid="winning-angle-chips">
+                    {contextualWinningChips.map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        title={`Ángulo ganador real (${chip.badge}) — clic para cargar en el tema`}
+                        onClick={() => handleSelectWinningAngle(chip)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300/90 hover:border-amber-500 text-[10px] font-bold text-amber-950 cursor-pointer transition"
+                      >
+                        <Trophy className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                        <span>{chip.label}</span>
+                        <span className="text-[9px] font-semibold text-amber-700">· {chip.badge}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : brandKitFallbackAngles.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1" data-testid="brand-angle-chips">
+                    {brandKitFallbackAngles.map((ang) => (
+                      <button
+                        key={ang.id}
+                        type="button"
+                        onClick={() => setTopic(ang.topicPrompt)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10px] font-semibold text-[#032D60] cursor-pointer transition"
+                      >
+                        <Sparkles className="w-2.5 h-2.5 text-[#0176D3]" />
+                        {ang.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <textarea
+                  data-testid="studio-topic-input"
                   rows={2}
                   required
                   value={topic}
@@ -2080,7 +2718,7 @@ export default function CreativeAgent() {
                     data-testid="studio-objective-input"
                     value={objective}
                     onChange={(e) => setObjective(e.target.value)}
-                    placeholder="Ej. Generar solicitudes de demo de Iclesia para pastores y líderes de ministerio"
+                    placeholder="Ej. Generar solicitudes de demo o citas calificadas para tu producto o servicio"
                     className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/20 focus:border-[#0176D3]"
                   />
                 </div>
@@ -2109,18 +2747,30 @@ export default function CreativeAgent() {
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#EEF5FC] border border-[#0176D3]/25 text-[#0176D3]">
+                        <Pencil className="w-3 h-3" />
+                      </span>
                       <label className="block text-[11px] font-bold text-[#032D60]">
                         Dirección creativa / Qué evitar
                       </label>
                       <SecurityHelpTip
                         align="left"
                         title="Brief visual completo escena por escena"
-                        text="Escribe aquí la historia completa: qué debe verse en la apertura, desarrollo, cierre exacto (ej. 'Escríbanos EQUIPO para una demo') y qué evitar (ej. animales, café, '30 días gratis'). Se conservan todos tus saltos de línea."
+                        text="Escribe o dicta con el micrófono la historia completa: qué debe verse en apertura, desarrollo, cierre y qué evitar. Si lo dejas vacío, el sistema aplica automáticamente las reglas del Brand Kit y del acabado."
                       />
                     </div>
                     <div className="flex items-center gap-2">
+                      <VoiceDictationButton
+                        fieldLabel="Dirección creativa"
+                        lang={activeBrandKit?.language === 'en' ? 'en-US' : 'es-ES'}
+                        maxLength={2000}
+                        testId="btn-dictate-direction"
+                        onAppendText={(chunk) =>
+                          setExtraNotes((prev) => appendDictatedTranscript(prev, chunk, 2000))
+                        }
+                      />
                       <span className="text-[10px] font-medium text-slate-400">
                         {extraNotes.length} / 2000
                       </span>
@@ -2506,7 +3156,7 @@ export default function CreativeAgent() {
                               onChange={(val) => setReelEdgeVoice(val)}
                               options={[
                                 { value: 'es-GT-AndresNeural', label: 'Andrés — Guatemala', subtitle: 'Locutor comercial centroamericano · Estándar Claude', recommended: true },
-                                { value: 'es-SV-RodrigoNeural', label: 'Rodrigo — El Salvador', subtitle: 'Comercial natural neutro', recommended: true },
+                                { value: 'es-SV-RodrigoNeural', label: 'Rodrigo — Centroamérica', subtitle: 'Comercial natural neutro', recommended: true },
                                 { value: 'es-CO-GonzaloNeural', label: 'Gonzalo — Colombia', subtitle: 'Ejecutivo claro y profesional' },
                                 { value: 'es-MX-JorgeNeural', label: 'Jorge — México', subtitle: 'Locutor dinámico comercial' },
                                 { value: 'es-MX-DaliaNeural', label: 'Dalia — México', subtitle: 'Femenina comercial cálida' },
@@ -2651,7 +3301,7 @@ export default function CreativeAgent() {
                               )
                             }
                             options={[
-                              { value: 'editorial_clean_reel', label: 'Editorial Limpio', subtitle: 'Estilo Iclesia luminoso', recommended: true },
+                              { value: 'editorial_clean_reel', label: 'Editorial Limpio', subtitle: 'Estilo editorial luminoso', recommended: true },
                               { value: 'executive_focus_reel', label: 'Comercial Pro', subtitle: 'Zoom + Tablero 3D', recommended: true },
                               { value: 'glass_cards_reel', label: 'Tarjetas Cristal', subtitle: 'Tarjetas flotantes limpias' },
                               { value: 'cinema_kpi_reel', label: 'Impacto KPIs', subtitle: 'Cifras y resultados' },
@@ -2683,6 +3333,16 @@ export default function CreativeAgent() {
                               { value: '120', label: '120 s (2 min)', subtitle: '14 escenas demo/historia · 24 cr.' },
                             ]}
                           />
+                          {mentionedBriefDuration && mentionedBriefDuration !== reelDuration && (
+                            <button
+                              type="button"
+                              data-testid="btn-sync-brief-duration"
+                              onClick={() => setReelDuration(mentionedBriefDuration)}
+                              className="mt-1.5 w-full text-left px-2 py-1 rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-[10px] font-bold text-amber-900 cursor-pointer transition"
+                            >
+                              Tu brief menciona {mentionedBriefDuration} s → Cambiar a {mentionedBriefDuration} s
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -2849,30 +3509,78 @@ export default function CreativeAgent() {
                 </span>
               </div>
 
-              <button
-                type="submit"
-                disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))}
-                data-testid="creative-generate-btn"
-                className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 shadow-sm"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {format === 'reel_9_16'
-                      ? 'Creando guión y despachando Reel Full HD 1080×1920…'
-                      : 'Componiendo arte luminoso con fotografía real y pasando QA…'}
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4" />{' '}
-                    {format === 'reel_9_16' && !overview.worker_configured
-                      ? 'Generar Portada + Guión Reel 9:16'
-                      : format === 'reel_9_16'
-                        ? `Generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
-                        : `Generar ${overview.credit_costs[format].label} (${effectiveCreditCost(format)} cr.)`}
-                  </>
+              {/* Paso 2: Guided Pre-Generation Readiness Checklist (green/red + inline fixes + Generate lock) */}
+              <PreGenerationChecklist
+                readiness={preGenReadiness}
+                checkingServices={checkingServices}
+                allowProceedWithRed={allowProceedWithRed}
+                onToggleAllowProceedWithRed={setAllowProceedWithRed}
+                onAction={handleReadinessAction}
+                onRecheckServices={() => runServicesHealthCheck(true)}
+              />
+
+              <div className="space-y-2">
+                {format === 'reel_9_16' && (
+                  <button
+                    type="button"
+                    disabled={planningPreview || generating || !topic.trim()}
+                    onClick={handlePlanReelPreview}
+                    data-testid="btn-plan-reel-preview"
+                    className="w-full h-9 rounded-xl border border-[#0176D3]/35 bg-[#EEF5FC] hover:bg-[#DCEBFB] text-[#032D60] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 transition"
+                  >
+                    {planningPreview ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0176D3]" />
+                        Buscando tomas verificadas y armando guion (0 cr.)…
+                      </>
+                    ) : (
+                      <>
+                        <Film className="w-3.5 h-3.5 text-[#0176D3]" />
+                        {preExportPlan
+                          ? `Actualizar guion y escenas (${reelDuration} s · 0 cr.)`
+                          : `Previsualizar guion y escenas (${reelDuration} s · 0 cr.)`}
+                      </>
+                    )}
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="submit"
+                  disabled={
+                    generating ||
+                    !viewer.can_generate ||
+                    !canLaunchGenerate ||
+                    (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))
+                  }
+                  data-testid="creative-generate-btn"
+                  title={
+                    !canLaunchGenerate
+                      ? `Completa los ${preGenReadiness.redCount} punto(s) en rojo o marca la casilla de confirmación para generar`
+                      : undefined
+                  }
+                  className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed shadow-sm"
+                >
+                  {generating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {format === 'reel_9_16'
+                        ? 'Creando guión y despachando Reel Full HD 1080×1920…'
+                        : 'Componiendo arte luminoso con fotografía real y pasando QA…'}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />{' '}
+                      {format === 'reel_9_16' && !overview.worker_configured
+                        ? 'Generar Portada + Guión Reel 9:16'
+                        : format === 'reel_9_16'
+                          ? preExportPlan
+                            ? `Confirmar y generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
+                            : `Generar reel (${reelDuration} s · ${effectiveCreditCost(format)} cr.)`
+                          : `Generar ${overview.credit_costs[format].label} (${effectiveCreditCost(format)} cr.)`}
+                    </>
+                  )}
+                </button>
+              </div>
 
               {!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format) && (
                 <p className="text-[11px] font-semibold text-rose-600 text-center">
@@ -2911,6 +3619,277 @@ export default function CreativeAgent() {
                   )}
                 </div>
               )}
+              {preExportPlan && format === 'reel_9_16' && (
+                <div
+                  data-testid="pre-export-storyboard-preview"
+                  className="rounded-2xl border-2 border-[#0176D3]/35 bg-[#F8FBFF] p-3.5 space-y-3 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#C6DEF7]/80">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-[#0176D3] text-white text-[9.5px] font-extrabold">
+                          Vista previa antes de exportar (0 cr.)
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[#032D60] text-[9.5px] font-bold">
+                          {preExportPlan.requested_duration_s} s · {preExportPlan.brief.reel_script?.scenes?.length || 0} escenas
+                        </span>
+                        {preExportPlan.scenes_needing_review > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[9.5px] font-extrabold">
+                            {preExportPlan.scenes_needing_review} escena(s) requieren revisión
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
+                            ✓ Todas las escenas verificadas
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-xs font-black text-[#032D60] mt-1">
+                        Guion y escenas que entrarán al MP4 ({preExportPlan.brand_kit.name})
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreExportPlan(null)}
+                      className="text-[10.5px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Ocultar plan
+                    </button>
+                  </div>
+
+                  {preExportPlan.preview_qa && (
+                    <div
+                      data-testid="pre-export-qa-gate-banner"
+                      className={`rounded-xl border p-3 space-y-1.5 text-[11px] ${
+                        preExportPlan.preview_qa.passed
+                          ? (preExportPlan.preview_qa.warnings_es?.length || 0) > 0
+                            ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+                            : 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                          : 'border-rose-300 bg-rose-50 text-rose-950'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold">
+                          {preExportPlan.preview_qa.passed
+                            ? `Control de calidad previo: ${preExportPlan.preview_qa.score}/100`
+                            : `Requiere ajuste antes de exportar (${preExportPlan.preview_qa.score}/100)`}
+                        </span>
+                        {typeof preExportPlan.preview_qa.vision_cost_usd === 'number' && (
+                          <span className="text-[10px] font-semibold opacity-80">
+                            Visión: ${preExportPlan.preview_qa.vision_cost_usd.toFixed(4)} USD · caché:{' '}
+                            {preExportPlan.preview_qa.cache_hits || 0}
+                          </span>
+                        )}
+                      </div>
+                      {preExportPlan.preview_qa.spanish_summary && (
+                        <p className="text-[10.5px] leading-snug">{preExportPlan.preview_qa.spanish_summary}</p>
+                      )}
+                      {Array.isArray(preExportPlan.preview_qa.blocking_reasons_es) &&
+                        preExportPlan.preview_qa.blocking_reasons_es.length > 0 && (
+                          <ul className="list-disc pl-4 space-y-0.5 text-[10.5px] font-semibold text-rose-900">
+                            {preExportPlan.preview_qa.blocking_reasons_es.map((reason, idx) => (
+                              <li key={idx}>{reason}</li>
+                            ))}
+                          </ul>
+                        )}
+                      {Array.isArray(preExportPlan.preview_qa.warnings_es) &&
+                        preExportPlan.preview_qa.warnings_es.length > 0 && (
+                          <ul className="list-disc pl-4 space-y-0.5 text-[10.5px] text-amber-900">
+                            {preExportPlan.preview_qa.warnings_es.map((warn, idx) => (
+                              <li key={idx}>{warn}</li>
+                            ))}
+                          </ul>
+                        )}
+                    </div>
+                  )}
+
+                  {preExportPlan.missing_product_capture && (
+                    <div
+                      data-testid="missing-product-capture-alert"
+                      className="rounded-xl border border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-amber-950"
+                    >
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-amber-950">
+                            {preExportPlan.missing_product_capture_message || 'Falta captura o grabación del producto'}
+                          </p>
+                          <p className="text-[10.5px] text-amber-900 leading-snug mt-0.5">
+                            Tu brief pide mostrar la interfaz o grabación real del producto. Sube o asigna tu captura/video a la escena marcada antes de exportar para evitar pantallas genéricas.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="btn-upload-missing-capture"
+                        onClick={() => {
+                          const missingScene = preExportPlan.brief.reel_script?.scenes?.find(
+                            (s) => s.planned_media?.source === 'missing_product_capture' || s.media_requirement === 'real_screen_capture',
+                          );
+                          setScenePickerTargetIndex(null);
+                          setPreExportPickerSceneIndex(missingScene?.index || 3);
+                          setMediaPickerOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-bold cursor-pointer shrink-0 shadow-xs"
+                      >
+                        <Upload className="w-3.5 h-3.5" /> Asignar captura / grabación
+                      </button>
+                    </div>
+                  )}
+
+                  {preExportPlan.mentioned_duration_s && preExportPlan.mentioned_duration_s !== preExportPlan.requested_duration_s && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 flex items-center justify-between gap-2 text-[10.5px] text-sky-950">
+                      <span>
+                        Tu brief menciona <strong>{preExportPlan.mentioned_duration_s} s</strong>, pero seleccionaste <strong>{preExportPlan.requested_duration_s} s</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReelDuration(preExportPlan.mentioned_duration_s!);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#0176D3] text-white text-[10px] font-bold cursor-pointer shrink-0"
+                      >
+                        Cambiar a {preExportPlan.mentioned_duration_s} s
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                    {(preExportPlan.brief.reel_script?.scenes || []).map((sc) => {
+                      const pm = sc.planned_media;
+                      const isMissing = pm?.source === 'missing_product_capture';
+                      const needsReview = Boolean(pm?.needs_review);
+                      const thumbUrl = pm?.preview_thumbnail_url || (pm?.media_type === 'image' ? pm.url : null);
+                      return (
+                        <div
+                          key={`pre-${sc.index}`}
+                          data-testid={`preexport-scene-card-${sc.index}`}
+                          className={`rounded-xl border p-2.5 flex items-start gap-2.5 bg-white ${
+                            isMissing
+                              ? 'border-amber-400 bg-amber-50/40'
+                              : needsReview
+                                ? 'border-amber-300 bg-amber-50/25'
+                                : 'border-slate-200/90'
+                          }`}
+                        >
+                          <div className="w-20 h-14 rounded-lg overflow-hidden border border-slate-200 bg-slate-900 shrink-0 relative flex items-center justify-center">
+                            {thumbUrl ? (
+                              <img src={thumbUrl} alt={pm?.label || `Escena ${sc.index}`} className="w-full h-full object-cover" />
+                            ) : isMissing ? (
+                              <div className="w-full h-full bg-amber-100 flex flex-col items-center justify-center text-amber-800 p-1 text-center">
+                                <AlertTriangle className="w-4 h-4 mb-0.5" />
+                                <span className="text-[8px] font-extrabold leading-tight">Falta captura</span>
+                              </div>
+                            ) : (
+                              <div className="w-full h-full bg-slate-100 flex flex-col items-center justify-center text-slate-500 p-1 text-center">
+                                <Film className="w-4 h-4 mb-0.5" />
+                                <span className="text-[8px] font-bold leading-tight">Revisar</span>
+                              </div>
+                            )}
+                            {pm?.media_type === 'video' && thumbUrl && (
+                              <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-slate-950/80 text-white text-[8px] font-bold">
+                                HD
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                <span className="text-[10px] font-black text-[#032D60] uppercase">Escena {sc.index}</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                    isMissing
+                                      ? 'bg-amber-200 text-amber-950'
+                                      : needsReview
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : pm?.source === 'user_assigned_media'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-[#EEF5FC] text-[#0176D3]'
+                                  }`}
+                                >
+                                  {isMissing
+                                    ? 'Falta captura o grabación del producto'
+                                    : needsReview
+                                      ? 'Requiere revisión'
+                                      : pm?.source === 'user_assigned_media'
+                                        ? 'Captura / archivo asignado'
+                                        : pm?.source === 'pexels_live_video'
+                                          ? 'Pexels HD ✓'
+                                          : pm?.source === 'pexels_live_photo'
+                                            ? 'Foto Pexels ✓'
+                                            : pm?.source === 'pixabay_live_photo'
+                                              ? 'Foto Pixabay ✓'
+                                              : 'Pixabay HD ✓'}
+                                </span>
+                                {rewritingSceneIndex === sc.index && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 text-[#0176D3] text-[9px] font-bold">
+                                    <Loader2 className="w-2.5 h-2.5 animate-spin" /> Reescribiendo frase…
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={`btn-preexport-scene-media-${sc.index}`}
+                                onClick={() => {
+                                  setScenePickerTargetIndex(null);
+                                  setPreExportPickerSceneIndex(sc.index);
+                                  setMediaPickerOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-[#F8FAFC] hover:border-[#0176D3] text-[9.5px] font-bold text-[#032D60] cursor-pointer shrink-0"
+                              >
+                                <ImageIcon className="w-2.5 h-2.5" />
+                                {isMissing ? 'Subir / elegir' : 'Cambiar'}
+                              </button>
+                            </div>
+                            <p className="text-[10.5px] font-semibold text-slate-800 leading-snug">
+                              <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
+                            </p>
+                            <p className="text-[10px] text-slate-600 leading-snug">
+                              <strong className="text-slate-700">Acción visual:</strong>{' '}
+                              {sc.subject ? `${sc.subject} · ` : ''}
+                              {sc.action || sc.visual_cue}
+                            </p>
+                            {pm?.label && !isMissing && (
+                              <p className="text-[9.5px] text-slate-500 truncate">
+                                Recurso: <span className="font-semibold text-slate-700">{pm.label}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-xl bg-[#032D60] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                    <div className="min-w-0">
+                      <span className="text-[9px] uppercase font-bold tracking-wide text-sky-300 block">
+                        Cierre confirmado (CTA)
+                      </span>
+                      <span className="font-extrabold text-xs">
+                        {preExportPlan.brief.cta || studioCta || activeBrandKit?.default_cta || 'Solicite una demo'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={generating || !viewer.can_generate || !canLaunchGenerate}
+                      title={
+                        !canLaunchGenerate
+                          ? `Completa los ${preGenReadiness.redCount} punto(s) en rojo o marca la casilla para generar`
+                          : undefined
+                      }
+                      onClick={() => {
+                        const btn = document.querySelector('[data-testid="creative-generate-btn"]') as HTMLButtonElement | null;
+                        btn?.click();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0176D3] hover:bg-[#0284C7] text-white text-[10.5px] font-extrabold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Generar este MP4 ({reelDuration} s)
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {!selectedJob ? (
                 <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
                   <FormatVectorBadge format={format} active />
@@ -3226,7 +4205,7 @@ export default function CreativeAgent() {
                           ))}
                           {[...CURATED_STOCK_BANK]
                             .sort((a, b) => {
-                              const isChurch = /iglesia|iclesia|church|ministerio|eclesi/i.test(
+                              const isChurch = /iglesia|church|ministerio|eclesi/i.test(
                                 `${selectedJob.title} ${activeBrandKit?.name || ''}`,
                               );
                               const am = isChurch ? a.category === 'church' : a.category !== 'church';
@@ -3644,7 +4623,13 @@ export default function CreativeAgent() {
                           <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
                             {selectedJob.brief_payload.video_metadata.width} × {selectedJob.brief_payload.video_metadata.height} Full HD · {selectedJob.brief_payload.video_metadata.aspect_ratio}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                          <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] font-bold">
+                            Objetivo: {selectedJob.brief_payload.duration_seconds || 15} s
+                          </span>
+                          <span
+                            data-testid="real-mp4-duration-badge"
+                            className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold"
+                          >
                             Duración real: {selectedJob.brief_payload.video_metadata.duration_s} s
                           </span>
                         </div>
@@ -3966,16 +4951,438 @@ export default function CreativeAgent() {
                                           </div>
                                         )}
                                       </div>
+
+                                      {/* Reusable Sequential Animated Focus Border Controls (Auto / Manual / Off) */}
+                                      {(() => {
+                                        const focusMode = draft.focus_highlight_mode || 'auto';
+                                        const focusList = draft.focus_highlights || [];
+                                        const brandBorderHex = activeBrandKit?.primary_color || '#BE0429';
+                                        const realScreenPreview =
+                                          selectedJob?.brief_payload?.workflow_demo?.real_screen_url ||
+                                          (selectedJob?.brief_payload?.stock_photo_source === 'custom_upload'
+                                            ? selectedJob?.brief_payload?.background_image_url || null
+                                            : null);
+                                        const updateSceneFocus = (
+                                          nextMode: FocusHighlightMode,
+                                          nextList: SceneFocusHighlight[],
+                                        ) => {
+                                          setSceneDrafts((prev) =>
+                                            prev.map((row, rIdx) =>
+                                              rIdx === sIdx
+                                                ? {
+                                                    ...row,
+                                                    focus_highlight_mode: nextMode,
+                                                    focus_highlights: nextList,
+                                                  }
+                                                : row,
+                                            ),
+                                          );
+                                        };
+                                        const quickZonePresets: Array<{ label: string; zone: { x: number; y: number; w: number; h: number } }> = [
+                                          { label: 'T1', zone: { x: 13.5, y: 15.7, w: 20.0, h: 16.5 } },
+                                          { label: 'T2', zone: { x: 35.0, y: 15.7, w: 20.0, h: 16.5 } },
+                                          { label: 'T3', zone: { x: 56.2, y: 15.7, w: 20.1, h: 16.5 } },
+                                          { label: 'T4', zone: { x: 77.4, y: 15.7, w: 20.1, h: 16.5 } },
+                                          { label: 'Centro', zone: { x: 25, y: 34, w: 50, h: 30 } },
+                                        ];
+
+                                        return (
+                                          <div
+                                            data-testid={`scene-focus-controls-${sc.index}`}
+                                            className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-2 space-y-1.5 overflow-x-hidden"
+                                          >
+                                            <div className="space-y-1">
+                                              <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold text-[#032D60]">
+                                                <span
+                                                  className="w-2 h-2 rounded-full shrink-0"
+                                                  style={{ backgroundColor: brandBorderHex }}
+                                                />
+                                                Realce con borde animado
+                                              </span>
+                                              <div className="grid grid-cols-3 gap-0.5 w-full">
+                                                {(
+                                                  [
+                                                    { id: 'auto', label: 'Automático' },
+                                                    { id: 'manual', label: 'Manual' },
+                                                    { id: 'off', label: 'Apagado' },
+                                                  ] as Array<{ id: FocusHighlightMode; label: string }>
+                                                ).map((m) => (
+                                                  <button
+                                                    key={m.id}
+                                                    type="button"
+                                                    data-testid={`btn-focus-mode-${sc.index}-${m.id}`}
+                                                    onClick={() => {
+                                                      const seedList =
+                                                        m.id === 'manual' && focusList.length === 0
+                                                          ? [
+                                                              {
+                                                                id: `fh_man_s${sc.index}_1`,
+                                                                label: 'Zona 1',
+                                                                scene_index: sc.index,
+                                                                order: 1,
+                                                                zone: { x: 35, y: 16, w: 20, h: 17 },
+                                                                trigger_word: null,
+                                                                start_offset_ms: null,
+                                                                zoom_pan: Boolean(realScreenPreview),
+                                                                border_style: 'trace_glow' as const,
+                                                                enabled: true,
+                                                                source: 'manual' as const,
+                                                              },
+                                                            ]
+                                                          : focusList;
+                                                      updateSceneFocus(m.id, m.id === 'off' ? [] : seedList);
+                                                    }}
+                                                    className={`px-1 py-0.5 rounded text-[8px] font-bold border text-center truncate cursor-pointer ${
+                                                      focusMode === m.id
+                                                        ? 'border-[#0176D3] bg-[#EEF5FC] text-[#0176D3]'
+                                                        : 'border-slate-200 bg-white text-slate-600'
+                                                    }`}
+                                                  >
+                                                    {m.label}
+                                                  </button>
+                                                ))}
+                                              </div>
+                                            </div>
+
+                                            {focusMode === 'auto' && (
+                                              <div className="flex flex-wrap items-center gap-1">
+                                                {focusList.length > 0 ? (
+                                                  focusList.map((fh, fhIdx) => (
+                                                    <span
+                                                      key={fh.id || fhIdx}
+                                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border text-[8.5px] font-bold text-slate-700"
+                                                      style={{ borderColor: `${brandBorderHex}66` }}
+                                                    >
+                                                      <span style={{ color: brandBorderHex }}>{fhIdx + 1}.</span>
+                                                      {fh.label}
+                                                      {fh.trigger_word ? (
+                                                        <span className="text-slate-400">«{fh.trigger_word}»</span>
+                                                      ) : null}
+                                                    </span>
+                                                  ))
+                                                ) : (
+                                                  <span className="text-[8.5px] text-slate-500">
+                                                    Automático resalta el elemento visible cuando la voz lo menciona (color del Brand Kit).
+                                                  </span>
+                                                )}
+                                              </div>
+                                            )}
+
+                                            {focusMode === 'manual' && (
+                                              <div className="space-y-2">
+                                                {realScreenPreview && focusList.length > 0 && (
+                                                  <div
+                                                    className="relative w-full rounded-md overflow-hidden border border-slate-300 bg-slate-900 cursor-crosshair select-none"
+                                                    title="Haz clic sobre la captura para centrar el último marco en esa zona"
+                                                    onClick={(e) => {
+                                                      const rect = e.currentTarget.getBoundingClientRect();
+                                                      if (!rect.width || !rect.height) return;
+                                                      const clickX = ((e.clientX - rect.left) / rect.width) * 100;
+                                                      const clickY = ((e.clientY - rect.top) / rect.height) * 100;
+                                                      const targetIdx = focusList.length - 1;
+                                                      const nextList = focusList.map((item, idx) => {
+                                                        if (idx !== targetIdx) return item;
+                                                        const nx = Math.max(0, Math.min(100 - item.zone.w, Number((clickX - item.zone.w / 2).toFixed(1))));
+                                                        const ny = Math.max(0, Math.min(100 - item.zone.h, Number((clickY - item.zone.h / 2).toFixed(1))));
+                                                        return { ...item, source: 'manual' as const, zone: { ...item.zone, x: nx, y: ny } };
+                                                      });
+                                                      updateSceneFocus('manual', nextList);
+                                                    }}
+                                                  >
+                                                    <img
+                                                      src={realScreenPreview}
+                                                      alt="Vista previa de zonas de realce"
+                                                      className="w-full h-auto block opacity-95"
+                                                    />
+                                                    {focusList.map((fh, fhIdx) => (
+                                                      <div
+                                                        key={fh.id || fhIdx}
+                                                        style={{
+                                                          position: 'absolute',
+                                                          left: `${fh.zone.x}%`,
+                                                          top: `${fh.zone.y}%`,
+                                                          width: `${fh.zone.w}%`,
+                                                          height: `${fh.zone.h}%`,
+                                                          border: `2px solid ${brandBorderHex}`,
+                                                          background: `${brandBorderHex}1A`,
+                                                          borderRadius: 4,
+                                                          pointerEvents: 'none',
+                                                        }}
+                                                      >
+                                                        <span
+                                                          style={{
+                                                            position: 'absolute',
+                                                            top: -11,
+                                                            left: 0,
+                                                            background: brandBorderHex,
+                                                            color: '#FFFFFF',
+                                                            fontSize: 8,
+                                                            fontWeight: 800,
+                                                            padding: '0 4px',
+                                                            borderRadius: 3,
+                                                            lineHeight: '11px',
+                                                          }}
+                                                        >
+                                                          {fhIdx + 1}
+                                                        </span>
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                )}
+
+                                                {focusList.map((fh, fhIdx) => (
+                                                  <div
+                                                    key={fh.id || fhIdx}
+                                                    className="rounded-md bg-white border border-slate-200 p-1.5 space-y-1.5"
+                                                  >
+                                                    <div className="flex items-center gap-1">
+                                                      <span
+                                                        className="w-4 h-4 rounded-full text-[8.5px] font-black text-white inline-flex items-center justify-center shrink-0"
+                                                        style={{ backgroundColor: brandBorderHex }}
+                                                      >
+                                                        {fhIdx + 1}
+                                                      </span>
+                                                      <input
+                                                        type="text"
+                                                        value={fh.label}
+                                                        placeholder="Etiqueta (ej. Cobrado)"
+                                                        onChange={(e) => {
+                                                          const nextList = focusList.map((it, i) =>
+                                                            i === fhIdx ? { ...it, label: e.target.value, source: 'manual' as const } : it,
+                                                          );
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-200 text-[9.5px] font-semibold text-slate-800"
+                                                      />
+                                                      <button
+                                                        type="button"
+                                                        title="Quitar realce"
+                                                        onClick={() => {
+                                                          const nextList = focusList.filter((_, i) => i !== fhIdx);
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                                      >
+                                                        <Trash2 className="w-3 h-3" />
+                                                      </button>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1">
+                                                      <input
+                                                        type="text"
+                                                        value={fh.trigger_word || ''}
+                                                        placeholder="Palabra (ej. por cobrar)"
+                                                        onChange={(e) => {
+                                                          const nextList = focusList.map((it, i) =>
+                                                            i === fhIdx
+                                                              ? { ...it, trigger_word: e.target.value || null, source: 'manual' as const }
+                                                              : it,
+                                                          );
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-200 text-[9px] text-slate-700"
+                                                      />
+                                                      <input
+                                                        type="number"
+                                                        step={100}
+                                                        min={0}
+                                                        max={15000}
+                                                        placeholder="ms"
+                                                        title="Tiempo manual opcional en ms desde inicio de escena"
+                                                        value={fh.start_offset_ms ?? ''}
+                                                        onChange={(e) => {
+                                                          const val = e.target.value === '' ? null : Number(e.target.value);
+                                                          const nextList = focusList.map((it, i) =>
+                                                            i === fhIdx ? { ...it, start_offset_ms: val, source: 'manual' as const } : it,
+                                                          );
+                                                          updateSceneFocus('manual', nextList);
+                                                        }}
+                                                        className="w-14 shrink-0 h-6 px-1 rounded border border-slate-200 text-[9px] text-center text-slate-700"
+                                                      />
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-center gap-1">
+                                                      {quickZonePresets.map((pr) => (
+                                                        <button
+                                                          key={pr.label}
+                                                          type="button"
+                                                          onClick={() => {
+                                                            const nextList = focusList.map((it, i) =>
+                                                              i === fhIdx ? { ...it, zone: { ...pr.zone }, source: 'manual' as const } : it,
+                                                            );
+                                                            updateSceneFocus('manual', nextList);
+                                                          }}
+                                                          className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[8px] font-bold text-slate-600 cursor-pointer"
+                                                        >
+                                                          {pr.label}
+                                                        </button>
+                                                      ))}
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 gap-1">
+                                                      {(
+                                                        [
+                                                          { k: 'x', lbl: 'X%' },
+                                                          { k: 'y', lbl: 'Y%' },
+                                                          { k: 'w', lbl: 'An%' },
+                                                          { k: 'h', lbl: 'Al%' },
+                                                        ] as const
+                                                      ).map((axis) => (
+                                                        <label key={axis.k} className="block min-w-0">
+                                                          <span className="block text-[8px] font-bold text-slate-400">{axis.lbl}</span>
+                                                          <input
+                                                            type="number"
+                                                            step={1}
+                                                            min={0}
+                                                            max={100}
+                                                            value={Math.round(fh.zone[axis.k])}
+                                                            onChange={(e) => {
+                                                              const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                                              const nextList = focusList.map((it, i) =>
+                                                                i === fhIdx
+                                                                  ? {
+                                                                      ...it,
+                                                                      zone: { ...it.zone, [axis.k]: v },
+                                                                      source: 'manual' as const,
+                                                                    }
+                                                                  : it,
+                                                              );
+                                                              updateSceneFocus('manual', nextList);
+                                                            }}
+                                                            className="w-full min-w-0 h-5 px-1 rounded border border-slate-200 text-[9px] text-center text-slate-800"
+                                                          />
+                                                        </label>
+                                                      ))}
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                                                      <label className="inline-flex items-center gap-1 text-[8.5px] font-bold text-slate-600 cursor-pointer">
+                                                        <input
+                                                          type="checkbox"
+                                                          checked={fh.zoom_pan !== false}
+                                                          onChange={(e) => {
+                                                            const nextList = focusList.map((it, i) =>
+                                                              i === fhIdx
+                                                                ? { ...it, zoom_pan: e.target.checked, source: 'manual' as const }
+                                                                : it,
+                                                            );
+                                                            updateSceneFocus('manual', nextList);
+                                                          }}
+                                                          className="accent-[#0176D3]"
+                                                        />
+                                                        Zoom y desplazamiento
+                                                      </label>
+                                                      {fh.zoom_pan !== false && (
+                                                        <div className="flex items-center gap-1">
+                                                          <input
+                                                            type="range"
+                                                            min={120}
+                                                            max={380}
+                                                            step={10}
+                                                            value={Math.round((fh.zoom_scale ?? 2.8) * 100)}
+                                                            onChange={(e) => {
+                                                              const nextList = focusList.map((it, i) =>
+                                                                i === fhIdx
+                                                                  ? {
+                                                                      ...it,
+                                                                      zoom_scale: Number(e.target.value) / 100,
+                                                                      source: 'manual' as const,
+                                                                    }
+                                                                  : it,
+                                                              );
+                                                              updateSceneFocus('manual', nextList);
+                                                            }}
+                                                            className="w-16 accent-[#0176D3] cursor-pointer"
+                                                          />
+                                                          <span className="text-[8.5px] font-bold text-[#0176D3] tabular-nums">
+                                                            {(fh.zoom_scale ?? 2.8).toFixed(1)}×
+                                                          </span>
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                ))}
+
+                                                {focusList.length < 4 && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      const nextOrd = focusList.length + 1;
+                                                      const preset = quickZonePresets[Math.min(quickZonePresets.length - 1, nextOrd)]?.zone || {
+                                                        x: 35,
+                                                        y: 16,
+                                                        w: 20,
+                                                        h: 17,
+                                                      };
+                                                      updateSceneFocus('manual', [
+                                                        ...focusList,
+                                                        {
+                                                          id: `fh_man_s${sc.index}_${nextOrd}`,
+                                                          label: `Zona ${nextOrd}`,
+                                                          scene_index: sc.index,
+                                                          order: nextOrd,
+                                                          zone: { ...preset },
+                                                          trigger_word: null,
+                                                          start_offset_ms: null,
+                                                          zoom_pan: Boolean(realScreenPreview),
+                                                          border_style: 'trace_glow',
+                                                          enabled: true,
+                                                          source: 'manual',
+                                                        },
+                                                      ]);
+                                                    }}
+                                                    className="w-full py-1 rounded border border-dashed border-[#0176D3]/50 bg-white hover:bg-[#EEF5FC] text-[9px] font-bold text-[#0176D3] cursor-pointer"
+                                                  >
+                                                    + Agregar zona de realce
+                                                  </button>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
                                     </div>
                                   ) : (
-                                    <>
-                                      <p className="text-[10.5px] text-slate-500 leading-snug">
-                                        <strong className="text-slate-700">Se verá:</strong> {sc.visual_cue}
-                                      </p>
-                                      <p className="text-[11px] font-semibold text-slate-800 leading-snug">
-                                        <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
-                                      </p>
-                                    </>
+                                    <div className="flex items-start gap-2">
+                                      {(sc.planned_media?.preview_thumbnail_url ||
+                                        (sc.planned_media?.media_type === 'image' && sc.planned_media?.url)) && (
+                                        <img
+                                          src={sc.planned_media.preview_thumbnail_url || sc.planned_media.url || ''}
+                                          alt={sc.planned_media.label || `Escena ${sc.index}`}
+                                          className="w-14 h-10 rounded-md object-cover border border-slate-200 shrink-0 mt-0.5"
+                                        />
+                                      )}
+                                      <div className="min-w-0 flex-1 space-y-0.5">
+                                        {sc.planned_media?.needs_review && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[8.5px] font-extrabold mb-0.5">
+                                            <AlertTriangle className="w-2.5 h-2.5" />
+                                            {sc.planned_media.review_reason || 'Requiere revisión'}
+                                          </span>
+                                        )}
+                                        <p className="text-[10.5px] text-slate-500 leading-snug">
+                                          <strong className="text-slate-700">Se verá:</strong>{' '}
+                                          {sc.subject ? `${sc.subject} · ` : ''}
+                                          {sc.action || sc.visual_cue}
+                                        </p>
+                                        <p className="text-[11px] font-semibold text-slate-800 leading-snug">
+                                          <strong className="text-[#0176D3]">Se dirá:</strong> «{sc.narration}»
+                                        </p>
+                                        {Array.isArray(sc.focus_highlights) && sc.focus_highlights.length > 0 && sc.focus_highlight_mode !== 'off' && (
+                                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                            <span className="text-[8.5px] font-extrabold text-slate-500">Borde animado:</span>
+                                            {sc.focus_highlights.map((fh, fhIdx) => (
+                                              <span
+                                                key={fh.id || fhIdx}
+                                                className="px-1.5 py-0.5 rounded bg-white border text-[8.5px] font-bold text-slate-700"
+                                                style={{ borderColor: `${activeBrandKit?.primary_color || '#BE0429'}66` }}
+                                              >
+                                                {fhIdx + 1}. {fh.label}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
                                   )}
                                 </div>
                               );
@@ -4060,19 +5467,138 @@ export default function CreativeAgent() {
                       )}
 
                       {selectedJob.qa_report?.checks && (
-                        <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-1.5">
-                          <p className="text-[11px] font-bold text-[#032D60]">Auditoría QA automática</p>
-                          {selectedJob.qa_report.checks.map((ck) => (
-                            <div key={ck.id} className="flex items-center justify-between gap-2 text-[10.5px]">
-                              <span className="flex items-center gap-1.5 text-slate-700">
-                                <Check
-                                  className={`w-3.5 h-3.5 ${ck.ok ? 'text-emerald-600' : 'text-amber-500'}`}
-                                />
-                                {ck.label}
+                        <div
+                          data-testid="job-real-qa-report"
+                          className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-bold text-[#032D60]">Auditoría QA automática</p>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                selectedJob.qa_report.passed
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {selectedJob.qa_report.passed ? 'Aprobado' : 'Bloqueado'} · {selectedJob.qa_report.score}/100
+                            </span>
+                          </div>
+                          {selectedJob.qa_report.spanish_summary && (
+                            <p className="text-[10.5px] text-slate-600 leading-snug">
+                              {selectedJob.qa_report.spanish_summary}
+                            </p>
+                          )}
+                          {Array.isArray(selectedJob.qa_report.blocking_reasons_es) &&
+                            selectedJob.qa_report.blocking_reasons_es.length > 0 && (
+                              <div className="rounded-lg bg-rose-50 border border-rose-200 p-2 space-y-1">
+                                <p className="text-[10px] font-extrabold text-rose-800">Motivos por los que no pasó:</p>
+                                <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-rose-900">
+                                  {selectedJob.qa_report.blocking_reasons_es.map((r, i) => (
+                                    <li key={i}>{r}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          {selectedJob.qa_report.metrics && typeof selectedJob.qa_report.metrics.lufs === 'number' && (
+                            <div className="flex flex-wrap gap-1.5 text-[9.5px] font-semibold text-slate-600">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100">
+                                Audio: {selectedJob.qa_report.metrics.lufs.toFixed(1)} LUFS
                               </span>
-                              <span className="text-slate-400 font-medium">{ck.detail}</span>
+                              {typeof selectedJob.qa_report.metrics.true_peak_dbtp === 'number' && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100">
+                                  Pico: {selectedJob.qa_report.metrics.true_peak_dbtp.toFixed(1)} dBTP
+                                </span>
+                              )}
+                              {typeof selectedJob.qa_report.metrics.max_body_silence_s === 'number' && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100">
+                                  Pausa máx.: {selectedJob.qa_report.metrics.max_body_silence_s.toFixed(2)} s
+                                </span>
+                              )}
                             </div>
-                          ))}
+                          )}
+                          {selectedJob.qa_report.cost_summary && (
+                            <div className="text-[9.5px] text-slate-500 font-medium">
+                              Costo Visión: ${Number(selectedJob.qa_report.cost_summary.total_vision_cost_usd || 0).toFixed(4)} USD ·{' '}
+                              {selectedJob.qa_report.cost_summary.api_calls || 0} llamada(s) ·{' '}
+                              {selectedJob.qa_report.cost_summary.cache_hits || 0} desde caché
+                            </div>
+                          )}
+                          <div className="space-y-1.5">
+                            {selectedJob.qa_report.checks.map((ck) => (
+                              <div key={ck.id} className="flex items-center justify-between gap-2 text-[10.5px]">
+                                <span className="flex items-center gap-1.5 text-slate-700">
+                                  <Check
+                                    className={`w-3.5 h-3.5 ${ck.ok ? 'text-emerald-600' : 'text-rose-500'}`}
+                                  />
+                                  {ck.label}
+                                </span>
+                                <span className="text-slate-400 font-medium">{ck.detail}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Bloque 4: Tabla QA visible frase | qué se ve | ¿coincide? */}
+                          {Array.isArray(selectedJob.qa_report.phrase_match_table) &&
+                            selectedJob.qa_report.phrase_match_table.length > 0 && (
+                              <div
+                                data-testid="qa-phrase-match-table"
+                                className="pt-2 border-t border-slate-100 space-y-1.5"
+                              >
+                                <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#032D60]">
+                                  Auditoría Voz vs. Imagen (frase por frase)
+                                </p>
+                                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                                  <table className="w-full text-left border-collapse text-[10px]">
+                                    <thead>
+                                      <tr className="bg-[#142136] text-white">
+                                        <th className="px-2 py-1.5 font-bold">Frase</th>
+                                        <th className="px-2 py-1.5 font-bold">Qué se ve</th>
+                                        <th className="px-2 py-1.5 font-bold text-center whitespace-nowrap">¿Coincide?</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 bg-white">
+                                      {selectedJob.qa_report.phrase_match_table.map((row) => (
+                                        <tr key={row.n} className="hover:bg-slate-50/70">
+                                          <td className="px-2 py-1.5 font-semibold text-slate-800 align-top">
+                                            <span className="text-[#0176D3] font-black mr-1">{row.n}.</span>
+                                            «{row.phrase}»
+                                          </td>
+                                          <td className="px-2 py-1.5 text-slate-600 align-top">
+                                            {row.seen_es || '—'}
+                                          </td>
+                                          <td className="px-2 py-1.5 text-center align-top whitespace-nowrap">
+                                            {row.matches === true ? (
+                                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[9.5px]">
+                                                ✓ Sí
+                                              </span>
+                                            ) : row.matches === false ? (
+                                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-extrabold text-[9.5px]">
+                                                ✕ No
+                                              </span>
+                                            ) : (
+                                              <span className="text-slate-400">—</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
+
+                          {selectedJob.qa_report.contact_sheet_url && (
+                            <div className="pt-1.5 border-t border-slate-100">
+                              <a
+                                href={selectedJob.qa_report.contact_sheet_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#0176D3] hover:underline"
+                              >
+                                Ver hoja de contacto QA (8 fotogramas reales) →
+                              </a>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -4268,6 +5794,14 @@ export default function CreativeAgent() {
         saving={savingKit}
         onClose={() => setBrandModalOpen(false)}
         onSave={handleSaveBrandKit}
+        onAssetsChanged={() => {
+          if (overview?.company?.id && activeBrandKit?.id) {
+            creativeAgentService
+              .listCustomPhotos(overview.company.id, activeBrandKit.id)
+              .then((list) => setCustomPhotos(list))
+              .catch(() => {});
+          }
+        }}
       />
 
       {/* Send to Social Planning Modal (Draft or Scheduled under exact Brand — NEVER Publish Now) */}
@@ -4417,7 +5951,7 @@ export default function CreativeAgent() {
 
               {planningMode === 'scheduled' && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Fecha y hora de publicación</label>
                   <input
                     type="datetime-local"
                     value={scheduleDatetime}
@@ -4475,14 +6009,24 @@ export default function CreativeAgent() {
         topicHint={topic}
         liveStockConfigured={liveStockConfigured}
         currentSelection={selectedStudioMedia}
+        initialSlot={preExportPickerSceneIndex ?? scenePickerTargetIndex ?? undefined}
         customMedia={customPhotos}
+        verifiedPool={preExportPlan?.verified_pool || []}
         livePhotos={liveSearchResults}
         liveVideos={liveVideoResults}
         liveSearchQuery={liveSearchQuery}
+        liveSearchAppliedQuery={liveSearchAppliedQuery}
+        liveSearchTranslatedQuery={liveSearchTranslatedQuery}
+        liveSearchHasSearched={liveSearchHasSearched}
+        liveSearchNoResults={liveSearchNoResults}
         liveSearchLoading={liveSearchLoading}
         uploadingCustom={uploadingCustomPhoto}
         confirming={confirmingMedia}
-        sceneCount={selectedJob?.brief_payload?.reel_script?.scenes?.length || 0}
+        sceneCount={
+          preExportPlan?.brief?.reel_script?.scenes?.length ||
+          selectedJob?.brief_payload?.reel_script?.scenes?.length ||
+          0
+        }
         onChangeSearchQuery={setLiveSearchQuery}
         onRunLiveSearch={handleLivePhotoSearch}
         onUploadCustomFile={(ev) => handleUploadCustomPhoto(ev, 'studio')}
@@ -4490,6 +6034,7 @@ export default function CreativeAgent() {
         onConfirm={handleConfirmStudioMedia}
         onCancel={() => {
           setScenePickerTargetIndex(null);
+          setPreExportPickerSceneIndex(null);
           setMediaPickerOpen(false);
         }}
       />

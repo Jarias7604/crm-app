@@ -58,7 +58,7 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
   const [warnPctDraft, setWarnPctDraft] = useState<number>(cloudBudget?.warning_threshold_pct ?? 80);
   const [hardStopDraft, setHardStopDraft] = useState<boolean>(cloudBudget?.hard_stop_enabled !== false);
   const [emailAlertsDraft, setEmailAlertsDraft] = useState<boolean>(cloudBudget?.email_alerts_enabled !== false);
-  const [alertEmailDraft, setAlertEmailDraft] = useState<string>(cloudBudget?.alert_email || 'jimmy@ariasdefense.com');
+  const [alertEmailDraft, setAlertEmailDraft] = useState<string>(cloudBudget?.alert_email || '');
   const [savingBudget, setSavingBudget] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
 
@@ -68,7 +68,7 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
     setWarnPctDraft(Number(cloudBudget.warning_threshold_pct ?? 80));
     setHardStopDraft(cloudBudget.hard_stop_enabled !== false);
     setEmailAlertsDraft(cloudBudget.email_alerts_enabled !== false);
-    setAlertEmailDraft(cloudBudget.alert_email || 'jimmy@ariasdefense.com');
+    setAlertEmailDraft(cloudBudget.alert_email || '');
   }, [
     cloudBudget?.monthly_cloud_cap_usd,
     cloudBudget?.warning_threshold_pct,
@@ -78,6 +78,11 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
   ]);
 
   const handleSaveCloudBudget = async (sendTest = false) => {
+    const cleanAlertEmail = alertEmailDraft.trim();
+    if (sendTest && !cleanAlertEmail) {
+      toast.error('Ingresa un correo de alarmas antes de enviar una prueba.');
+      return;
+    }
     if (sendTest) setTestingAlert(true);
     else setSavingBudget(true);
     try {
@@ -86,12 +91,12 @@ export function QuotaAndAccessTab({ overview, onRefresh }: QuotaAndAccessTabProp
         warningThresholdPct: Math.max(50, Math.min(95, Number(warnPctDraft) || 80)),
         hardStopEnabled: hardStopDraft,
         emailAlertsEnabled: emailAlertsDraft,
-        alertEmail: alertEmailDraft.trim() || 'jimmy@ariasdefense.com',
+        alertEmail: cleanAlertEmail,
         sendTestAlert: sendTest,
       });
       if (sendTest) {
         if (res.test_alert_sent) {
-          toast.success(`Alarma de prueba enviada a ${alertEmailDraft.trim() || 'jimmy@ariasdefense.com'}`);
+          toast.success(`Alarma de prueba enviada a ${cleanAlertEmail}`);
         } else {
           toast.error('Límites guardados, pero Resend no confirmó el envío de prueba.');
         }

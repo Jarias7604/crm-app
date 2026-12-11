@@ -21,6 +21,7 @@ import type {
   CreativeLiveStockPhotoItem,
   CreativeLiveStockVideoItem,
   MediaAssignmentSlot,
+  VerifiedPoolShot,
 } from '../../services/creativeAgentService';
 
 export interface SelectedStudioMedia {
@@ -29,9 +30,12 @@ export interface SelectedStudioMedia {
   mediaType: 'image' | 'video';
   slot: MediaAssignmentSlot;
   label: string;
-  source: 'custom' | 'pixabay_photo' | 'pixabay_video' | 'catalog_photo' | 'catalog_video';
+  source: 'custom' | 'pixabay_photo' | 'pixabay_video' | 'pexels_photo' | 'pexels_video' | 'verified_pool' | 'catalog_photo' | 'catalog_video';
   livePhotoId?: string;
   liveLargeUrl?: string;
+  whatIsSeenEs?: string;
+  isProductCapture?: boolean;
+  clipKey?: string;
 }
 
 export const AUDITED_CATALOG_VIDEOS: Array<{
@@ -95,7 +99,7 @@ export const AUDITED_CATALOG_VIDEOS: Array<{
     url: 'https://assets.mixkit.co/videos/42648/42648-720.mp4',
     previewImage: '/creative-stock/accounting.jpg',
     duration: 12,
-    tags: 'finanzas, ventas, dashboard, DTE, ERP',
+    tags: 'finanzas, ventas, dashboard, facturación, ERP',
   },
   {
     id: 'clip-biz-retail',
@@ -137,10 +141,16 @@ interface MediaPickerModalProps {
   topicHint: string;
   liveStockConfigured: boolean;
   currentSelection: SelectedStudioMedia | null;
+  initialSlot?: MediaAssignmentSlot;
   customMedia: CreativeCustomPhotoItem[];
+  verifiedPool?: VerifiedPoolShot[];
   livePhotos: CreativeLiveStockPhotoItem[];
   liveVideos: CreativeLiveStockVideoItem[];
   liveSearchQuery: string;
+  liveSearchAppliedQuery?: string;
+  liveSearchTranslatedQuery?: string;
+  liveSearchHasSearched?: boolean;
+  liveSearchNoResults?: boolean;
   liveSearchLoading: boolean;
   uploadingCustom: boolean;
   confirming: boolean;
@@ -153,7 +163,7 @@ interface MediaPickerModalProps {
   onCancel: () => void;
 }
 
-type ModalTab = 'search' | 'catalog' | 'uploads';
+type ModalTab = 'verified' | 'search' | 'catalog' | 'uploads';
 
 export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   open,
@@ -162,10 +172,16 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   topicHint,
   liveStockConfigured,
   currentSelection,
+  initialSlot,
   customMedia,
+  verifiedPool = [],
   livePhotos,
   liveVideos,
   liveSearchQuery,
+  liveSearchAppliedQuery = '',
+  liveSearchTranslatedQuery = '',
+  liveSearchHasSearched = false,
+  liveSearchNoResults = false,
   liveSearchLoading,
   uploadingCustom,
   confirming,
@@ -177,14 +193,16 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
-  const [activeTab, setActiveTab] = useState<ModalTab>(liveStockConfigured ? 'search' : 'catalog');
+  const [activeTab, setActiveTab] = useState<ModalTab>(
+    verifiedPool.length > 0 ? 'verified' : liveStockConfigured ? 'search' : 'catalog',
+  );
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
   const [draft, setDraft] = useState<SelectedStudioMedia | null>(currentSelection);
-  const [slotDraft, setSlotDraft] = useState<MediaAssignmentSlot>(currentSelection?.slot || 'opening');
+  const [slotDraft, setSlotDraft] = useState<MediaAssignmentSlot>(initialSlot ?? currentSelection?.slot ?? 'opening');
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const isChurchContext = useMemo(
-    () => /iglesia|iclesia|church|pastor|ministerio|culto|voluntario/i.test(`${brandName} ${topicHint}`),
+    () => /iglesia|church|pastor|ministerio|culto|voluntario/i.test(`${brandName} ${topicHint}`),
     [brandName, topicHint],
   );
 
@@ -192,17 +210,19 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   useEffect(() => {
     if (open) {
       setDraft(currentSelection);
-      setSlotDraft(currentSelection?.slot || 'opening');
+      setSlotDraft(initialSlot ?? currentSelection?.slot ?? 'opening');
       setLightboxOpen(false);
-      if (livePhotos.length > 0 || liveVideos.length > 0) {
+      if (verifiedPool.length > 0 && typeof initialSlot === 'number') {
+        setActiveTab('verified');
+      } else if (livePhotos.length > 0 || liveVideos.length > 0) {
         setActiveTab('search');
       } else if (customMedia.length > 0 && !liveStockConfigured) {
         setActiveTab('uploads');
       } else {
-        setActiveTab(liveStockConfigured ? 'search' : 'catalog');
+        setActiveTab(verifiedPool.length > 0 ? 'verified' : liveStockConfigured ? 'search' : 'catalog');
       }
     }
-  }, [open, currentSelection]);
+  }, [open, currentSelection, initialSlot]);
 
   // Close safely on Escape key (Cancel semantics — preserves previous selection & brief!)
   useEffect(() => {
@@ -344,13 +364,12 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
             </div>
             <button
               type="button"
-              disabled={liveSearchLoading}
               onClick={() => {
                 setActiveTab('search');
                 onRunLiveSearch();
               }}
               data-testid="media-picker-search-btn"
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[#032D60] hover:bg-[#0176D3] text-white text-xs font-bold cursor-pointer disabled:opacity-55 shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[#032D60] hover:bg-[#0176D3] text-white text-xs font-bold cursor-pointer shrink-0"
             >
               {liveSearchLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
               Buscar en vivo
@@ -358,7 +377,19 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {verifiedPool.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('verified')}
+                  data-testid="media-tab-verified"
+                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    activeTab === 'verified' ? 'bg-white text-emerald-800 shadow-xs' : 'text-emerald-700 hover:text-emerald-900'
+                  }`}
+                >
+                  ✓ Tomas verificadas ({verifiedPool.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('search')}
@@ -441,45 +472,172 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               </button>
             </div>
 
-            {/* TAB 1: LIVE SEARCH */}
+            {/* TAB 0: VISION-VERIFIED POOL (Bloque 3 — Pexels + Pixabay + Brand Captures already audited by Vision!) */}
+            {activeTab === 'verified' && verifiedPool.length > 0 && (
+              <div className="space-y-2.5" data-testid="verified-pool-grid">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[10.5px] text-emerald-950">
+                  <strong>Tomas ya verificadas por Visión:</strong> al elegir una toma aquí, el motor reescribe automáticamente la frase de esta escena para que coincida con lo que se ve.
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {verifiedPool
+                    .filter((shot) => mediaFilter === 'all' || shot.media_type === mediaFilter)
+                    .map((shot) => {
+                      const selected = draft?.url === shot.url;
+                      const badge =
+                        shot.is_product_capture
+                          ? 'Captura real'
+                          : shot.provider === 'pexels'
+                            ? 'Pexels HD'
+                            : shot.provider === 'pixabay'
+                              ? 'Pixabay HD'
+                              : 'Propio';
+                      return (
+                        <button
+                          key={shot.shot_id}
+                          type="button"
+                          data-testid={`verified-shot-${shot.shot_id}`}
+                          onClick={() =>
+                            selectCandidate({
+                              url: shot.url,
+                              previewUrl: shot.thumbnail_url || shot.url,
+                              mediaType: shot.media_type,
+                              label: shot.label,
+                              source: shot.is_product_capture ? 'custom' : 'verified_pool',
+                              whatIsSeenEs: shot.what_is_seen_es,
+                              isProductCapture: shot.is_product_capture,
+                              clipKey: shot.clip_key,
+                            })
+                          }
+                          className={`group relative rounded-xl overflow-hidden border text-left transition cursor-pointer bg-white ${
+                            selected
+                              ? 'border-[#0176D3] ring-2 ring-[#0176D3]/45'
+                              : 'border-slate-200 hover:border-emerald-500'
+                          }`}
+                        >
+                          <div className="aspect-[4/3] relative bg-slate-900">
+                            <img
+                              src={shot.thumbnail_url || shot.url}
+                              alt={shot.what_is_seen_es}
+                              className="w-full h-full object-cover"
+                            />
+                            <span
+                              className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[9px] font-bold ${
+                                shot.is_product_capture ? 'bg-emerald-600' : 'bg-[#032D60]/90'
+                              }`}
+                            >
+                              ✓ {badge}
+                            </span>
+                            {selected && (
+                              <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#0176D3] text-white flex items-center justify-center">
+                                <Check className="w-3 h-3" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2 space-y-0.5">
+                            <p className="text-[10px] font-bold text-slate-800 line-clamp-2 leading-snug">
+                              {shot.what_is_seen_es}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 1: LIVE MANUAL SEARCH (strictly separated from Auto Real!) */}
             {activeTab === 'search' && (
               <div className="space-y-4">
                 {liveSearchLoading ? (
-                  <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
+                  <div
+                    data-testid="media-picker-loading"
+                    className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500"
+                  >
                     <Loader2 className="w-6 h-6 animate-spin text-[#0176D3]" />
-                    <p className="text-xs font-semibold">Buscando fotos y clips HD verificados…</p>
+                    <p className="text-xs font-semibold">
+                      Buscando «{liveSearchQuery.trim() || 'escena'}» en el banco HD verificado…
+                    </p>
                   </div>
                 ) : livePhotos.length === 0 && liveVideos.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2.5">
-                    <Search className="w-7 h-7 text-slate-400 mx-auto" />
-                    <p className="text-xs font-bold text-[#032D60]">
-                      Busca por escena exacta (en español o inglés)
-                    </p>
-                    <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                      Prueba con escenas concretas como «pastor checking phone», «church volunteer team meeting» o «oficina ejecutiva». Filtramos automáticamente animales, café o arte IA.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                      {(isChurchContext
-                        ? ['pastor checking phone', 'church volunteer team meeting', 'church community welcoming']
-                        : ['business owner office laptop', 'hispanic team meeting', 'retail store customer']
-                      ).map((suggestion) => (
+                  liveSearchHasSearched || liveSearchNoResults ? (
+                    <div
+                      data-testid="media-picker-empty-results"
+                      className="rounded-2xl border border-amber-300 bg-amber-50/75 p-6 text-center space-y-3"
+                    >
+                      <Search className="w-7 h-7 text-amber-600 mx-auto" />
+                      <div className="space-y-1">
+                        <p className="text-xs font-extrabold text-amber-950">
+                          No se encontraron resultados pertinentes para «{liveSearchAppliedQuery || liveSearchQuery}»
+                        </p>
+                        <p className="text-[11px] text-amber-900/85 max-w-md mx-auto">
+                          Bloqueamos automáticamente resultados irrelevantes o de otros rubros. Intenta con otra frase concreta o sube tu propia captura o grabación.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                         <button
-                          key={suggestion}
                           type="button"
-                          onClick={() => {
-                            onChangeSearchQuery(suggestion);
-                            onRunLiveSearch(suggestion);
-                          }}
-                          className="px-2.5 py-1 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10.5px] font-semibold text-[#032D60] cursor-pointer"
+                          onClick={() => onRunLiveSearch()}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 hover:border-[#0176D3] text-[11px] font-bold text-[#032D60] cursor-pointer"
                         >
-                          <Sparkles className="w-3 h-3 inline mr-1 text-[#0176D3]" />
-                          {suggestion}
+                          Buscar de nuevo
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('uploads')}
+                          className="px-3 py-1.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Subir o usar material propio
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2.5">
+                      <Search className="w-7 h-7 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-[#032D60]">
+                        Búsqueda manual por escena exacta (español o inglés)
+                      </p>
+                      <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                        Esta búsqueda respeta exactamente lo que escribas (independiente de Auto Real). Prueba con términos como «contadores», «clínica dental», «taller mecánico» o «pastor checking phone».
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                        {(isChurchContext
+                          ? ['pastor checking phone', 'church volunteer team meeting', 'church community welcoming']
+                          : ['contadores', 'clínica dental', 'reunión oficina', 'almacén']
+                        ).map((suggestion) => (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            onClick={() => {
+                              onChangeSearchQuery(suggestion);
+                              onRunLiveSearch(suggestion);
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10.5px] font-semibold text-[#032D60] cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3 inline mr-1 text-[#0176D3]" />
+                            {suggestion}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <>
+                    {liveSearchAppliedQuery && (
+                      <div
+                        data-testid="media-picker-applied-query"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[10.5px]"
+                      >
+                        <span className="font-bold text-[#032D60]">
+                          Resultados manuales para «{liveSearchAppliedQuery}»
+                        </span>
+                        {liveSearchTranslatedQuery &&
+                          liveSearchTranslatedQuery.toLowerCase() !== liveSearchAppliedQuery.toLowerCase() && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#EEF5FC] text-[#0176D3] font-semibold text-[9.5px]">
+                              Consulta stock: {liveSearchTranslatedQuery}
+                            </span>
+                          )}
+                      </div>
+                    )}
                     {format === 'reel_9_16' && mediaFilter !== 'image' && liveVideos.length > 0 && (
                       <div className="space-y-2">
                         <h3 className="text-[11px] font-bold text-[#032D60] flex items-center gap-1.5">
