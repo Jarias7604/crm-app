@@ -1490,7 +1490,86 @@ function findMultiWordTriggerFrame(
   return null;
 }
 
-function resolveRealScreenWindowAndTimeline(params: {
+function buildFallbackSceneFocusLabel(sentenceText: string, sceneIndex: number): string {
+  const stop = new Set([
+    'para', 'como', 'todo', 'toda', 'todos', 'todas', 'este', 'esta', 'estos', 'estas', 'unos', 'unas',
+    'solo', 'pero', 'desde', 'hasta', 'cada', 'donde', 'cuando', 'sobre', 'entre', 'hacia', 'sin', 'con',
+    'del', 'las', 'los', 'una', 'unos', 'que', 'por', 'sus', 'mas', 'muy', 'hoy', 'mismo', 'ahora', 'aqui',
+  ]);
+  const tokens = String(sentenceText || '')
+    .replace(/[¡!¿?.,;:()«»"']/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 4 && !stop.has(norm(w)));
+  if (tokens.length >= 2) {
+    const pair = `${tokens[0]} ${tokens[1]}`;
+    return pair.charAt(0).toUpperCase() + pair.slice(1);
+  }
+  if (tokens.length === 1) {
+    return tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
+  }
+  return `Vista activa ${sceneIndex}`;
+}
+
+export interface ResolvedRealScreenWindow {
+  stageStartFrame: number;
+  stageEndFrame: number;
+  sceneIndices: number[];
+  items: ResolvedFocusHighlightItem[];
+}
+
+function buildSceneAutoHighlights(params: {
+  sceneIndex: number;
+  sentenceText: string;
+  startFrame: number;
+  endFrame: number;
+  slotOrdinal: number;
+}): ResolvedFocusHighlightItem[] {
+  const { sceneIndex, sentenceText, startFrame, endFrame, slotOrdinal } = params;
+  const span = Math.max(24, endFrame - startFrame);
+  const labelPrimary = buildFallbackSceneFocusLabel(sentenceText, sceneIndex);
+  // Cycle distinct, readable UI zones so consecutive capture scenes zoom & trace different areas dynamically!
+  const presets = [
+    { x: 6, y: 20, w: 46, h: 25, zoom: 1.56, label2: 'Detalle en vivo', z2: { x: 48, y: 20, w: 46, h: 25, zoom: 1.56 } },
+    { x: 8, y: 22, w: 84, h: 26, zoom: 1.52, label2: 'Control en tiempo real', z2: { x: 8, y: 50, w: 84, h: 24, zoom: 1.52 } },
+    { x: 6, y: 16, w: 88, h: 28, zoom: 1.50, label2: 'Resumen listo', z2: { x: 10, y: 46, w: 80, h: 28, zoom: 1.54 } },
+  ];
+  const p = presets[slotOrdinal % presets.length];
+  const hl1: SceneFocusHighlight = {
+    id: `auto_spot_s${sceneIndex}_1`,
+    label: labelPrimary,
+    scene_index: sceneIndex,
+    order: 1,
+    zone: { x: p.x, y: p.y, w: p.w, h: p.h },
+    zoom_pan: true,
+    zoom_scale: p.zoom,
+    border_style: 'trace_glow',
+    enabled: true,
+    source: 'auto',
+  };
+  if (span >= 72) {
+    const mid = startFrame + Math.round(span * 0.52);
+    const hl2: SceneFocusHighlight = {
+      id: `auto_spot_s${sceneIndex}_2`,
+      label: p.label2,
+      scene_index: sceneIndex,
+      order: 2,
+      zone: { x: p.z2.x, y: p.z2.y, w: p.z2.w, h: p.z2.h },
+      zoom_pan: true,
+      zoom_scale: p.z2.zoom,
+      border_style: 'trace_glow',
+      enabled: true,
+      source: 'auto',
+    };
+    return [
+      { hl: hl1, startFrame: startFrame + 4, endFrame: mid },
+      { hl: hl2, startFrame: mid, endFrame },
+    ];
+  }
+  return [{ hl: hl1, startFrame: startFrame + 4, endFrame }];
+}
+
+export function resolveRealScreenWindowsForTimeline(params: {
   timings: ReelCompositionProps['timings'];
   fps: number;
   hookEndFrame: number;
@@ -1498,15 +1577,12 @@ function resolveRealScreenWindowAndTimeline(params: {
   sceneDirectives?: ReelSceneDirectiveProps[];
   focusHighlights?: SceneFocusHighlight[];
   realScreenSceneIndices?: number[] | null;
-}): {
-  stageStartFrame: number;
-  stageEndFrame: number;
-  items: ResolvedFocusHighlightItem[];
-} {
+}): ResolvedRealScreenWindow[] {
   const { timings, fps, hookEndFrame, outroStartFrame, sceneDirectives, focusHighlights, realScreenSceneIndices } = params;
   const off = timings.offset ?? 0.25;
   const sents = timings.sentences || [];
   const words = timings.words || [];
+
   const explicitCaptureScenes = Array.isArray(realScreenSceneIndices)
     ? Array.from(
         new Set(
@@ -1518,79 +1594,114 @@ function resolveRealScreenWindowAndTimeline(params: {
     : [];
 
   const rawList = collectEnabledFocusHighlights(sceneDirectives, focusHighlights);
-  // Keep ONLY highlights belonging to the actual product-capture scene(s) so RealScreenSpotlightStage
-  // NEVER bleeds across subsequent real-people scenes (e.g. Scenes 4-6)!
-  const list =
+  const targetScenes =
     explicitCaptureScenes.length > 0
-      ? rawList.filter((hl) => explicitCaptureScenes.includes(Math.round(Number(hl.scene_index || 0))))
-      : rawList;
+      ? explicitCaptureScenes
+      : rawList.length > 0
+        ? Array.from(new Set(rawList.map((h) => Math.max(1, Math.round(Number(h.scene_index || 3)))))).sort((a, b) => a - b)
+        : sents.length >= 3
+          ? [Math.min(sents.length - 1, 3)]
+          : [1];
 
-  let stageStartFrame = hookEndFrame + Math.round(Math.max(24, outroStartFrame - hookEndFrame) * 0.2);
-  let stageEndFrame = Math.max(stageStartFrame + 24, outroStartFrame - 4);
-  if (explicitCaptureScenes.length > 0 && sents.length > 0) {
-    const firstIdx0 = Math.max(0, Math.min(sents.length - 1, explicitCaptureScenes[0] - 1));
-    const lastIdx0 = Math.max(firstIdx0, Math.min(sents.length - 1, explicitCaptureScenes[explicitCaptureScenes.length - 1] - 1));
-    const sStart = Math.round(((sents[firstIdx0]?.start ?? 0) + off) * fps);
-    stageStartFrame = Math.max(firstIdx0 === 0 ? 0 : hookEndFrame - 2, Math.min(outroStartFrame - 30, sStart - 2));
-    if (sents[lastIdx0]?.end) {
-      const nextSentStart = lastIdx0 + 1 < sents.length && sents[lastIdx0 + 1]?.start
-        ? Math.round((sents[lastIdx0 + 1].start + off) * fps) - 2
-        : outroStartFrame - 4;
-      const sEnd = Math.round((sents[lastIdx0].end + off) * fps) + 4;
-      stageEndFrame = Math.min(outroStartFrame - 4, Math.min(nextSentStart, Math.max(stageStartFrame + 36, sEnd)));
-    }
-  } else if (list.length > 0 && sents.length > 0) {
-    const firstSceneIdx0 = Math.max(0, Math.min(sents.length - 1, (list[0].scene_index || 2) - 1));
-    const lastSceneIdx0 = Math.max(
-      firstSceneIdx0,
-      ...list.map((hl) => Math.max(0, Math.min(sents.length - 1, (hl.scene_index || firstSceneIdx0 + 1) - 1))),
-    );
-    const sStart = Math.round(((sents[firstSceneIdx0]?.start ?? 0) + off) * fps);
-    stageStartFrame = Math.max(hookEndFrame - 2, Math.min(outroStartFrame - 30, sStart - 4));
-    // If the demo targets middle scene(s) before the final CTA scene, cleanly exit back to real people afterward
-    if (lastSceneIdx0 < sents.length - 1 && sents[lastSceneIdx0]?.end) {
-      const sEnd = Math.round((sents[lastSceneIdx0].end + off) * fps) + 8;
-      stageEndFrame = Math.min(outroStartFrame - 4, Math.max(stageStartFrame + 48, sEnd));
-    }
-  } else if (sents.length >= 3) {
-    // Default single middle demo scene (Scene 3) instead of covering the entire remainder of the reel!
-    const midIdx0 = Math.min(sents.length - 2, 2);
-    const sStart = Math.round(((sents[midIdx0]?.start ?? 0) + off) * fps);
-    const sEnd = Math.round(((sents[midIdx0]?.end ?? (sents[midIdx0]?.start ?? 0) + 3.0) + off) * fps);
-    stageStartFrame = Math.max(hookEndFrame - 2, Math.min(outroStartFrame - 36, sStart - 2));
-    stageEndFrame = Math.min(outroStartFrame - 4, Math.max(stageStartFrame + 36, sEnd + 4));
+  // Partition into contiguous scene blocks (e.g. [3, 5, 6] -> [[3], [5, 6]]) so intervening real-people scenes (Scene 4) are NEVER hidden!
+  const blocks: number[][] = [];
+  for (const sIdx of targetScenes) {
+    const prev = blocks[blocks.length - 1];
+    if (prev && prev[prev.length - 1] + 1 === sIdx) prev.push(sIdx);
+    else blocks.push([sIdx]);
   }
-  const stageSpan = Math.max(24, stageEndFrame - stageStartFrame);
 
-  const rawStarts: number[] = [];
-  list.forEach((hl, idx) => {
-    const scIdx0 = Math.max(0, (hl.scene_index || 1) - 1);
-    const sentStartF =
-      sents[scIdx0] !== undefined
-        ? Math.max(stageStartFrame, Math.round((sents[scIdx0].start + off) * fps))
-        : stageStartFrame;
-    let startF: number | null = null;
-    if (typeof hl.start_offset_ms === 'number' && Number.isFinite(hl.start_offset_ms) && hl.start_offset_ms >= 0) {
-      startF = sentStartF + Math.round((hl.start_offset_ms / 1000) * fps);
-    } else {
-      startF = findMultiWordTriggerFrame(hl.trigger_word, words, scIdx0, off, fps);
+  let ordinalCounter = 0;
+  return blocks.map((blockScenes) => {
+    const firstIdx0 = Math.max(0, Math.min(Math.max(0, sents.length - 1), blockScenes[0] - 1));
+    const lastIdx0 = Math.max(firstIdx0, Math.min(Math.max(0, sents.length - 1), blockScenes[blockScenes.length - 1] - 1));
+    let stageStartFrame = hookEndFrame + Math.round(Math.max(24, outroStartFrame - hookEndFrame) * 0.2);
+    let stageEndFrame = Math.max(stageStartFrame + 24, outroStartFrame - 4);
+
+    if (sents.length > 0) {
+      const sStart = Math.round(((sents[firstIdx0]?.start ?? 0) + off) * fps);
+      stageStartFrame = Math.max(firstIdx0 === 0 ? 0 : hookEndFrame - 2, Math.min(outroStartFrame - 28, sStart - 2));
+      const nextSentStart =
+        lastIdx0 + 1 < sents.length && sents[lastIdx0 + 1]?.start
+          ? Math.round((sents[lastIdx0 + 1].start + off) * fps) - 2
+          : outroStartFrame - 4;
+      const sEnd = sents[lastIdx0]?.end ? Math.round((sents[lastIdx0].end + off) * fps) + 4 : nextSentStart;
+      stageEndFrame = Math.min(outroStartFrame - 4, Math.min(nextSentStart, Math.max(stageStartFrame + 30, sEnd)));
     }
-    if (startF === null) {
-      const slotW = Math.max(14, Math.floor((stageSpan - 8) / Math.max(1, list.length)));
-      startF = stageStartFrame + 6 + idx * slotW;
+
+    const items: ResolvedFocusHighlightItem[] = [];
+    for (const sIdx of blockScenes) {
+      const scIdx0 = Math.max(0, Math.min(Math.max(0, sents.length - 1), sIdx - 1));
+      const scStartF =
+        sents[scIdx0] !== undefined
+          ? Math.max(stageStartFrame, Math.round((sents[scIdx0].start + off) * fps))
+          : stageStartFrame;
+      const scNextStartF =
+        scIdx0 + 1 < sents.length && sents[scIdx0 + 1]?.start
+          ? Math.min(stageEndFrame, Math.round((sents[scIdx0 + 1].start + off) * fps) - 1)
+          : stageEndFrame;
+      const scEndF = Math.max(scStartF + 18, scNextStartF);
+
+      const scHighlights = rawList.filter((hl) => Math.round(Number(hl.scene_index || 0)) === sIdx);
+      if (scHighlights.length > 0) {
+        const rawStarts: number[] = [];
+        scHighlights.forEach((hl, idx) => {
+          let startF: number | null = null;
+          if (typeof hl.start_offset_ms === 'number' && Number.isFinite(hl.start_offset_ms) && hl.start_offset_ms >= 0) {
+            startF = scStartF + Math.round((hl.start_offset_ms / 1000) * fps);
+          } else {
+            startF = findMultiWordTriggerFrame(hl.trigger_word, words, scIdx0, off, fps);
+          }
+          if (startF === null) {
+            const slotW = Math.max(12, Math.floor((scEndF - scStartF - 6) / Math.max(1, scHighlights.length)));
+            startF = scStartF + 4 + idx * slotW;
+          }
+          const prevF = idx > 0 ? rawStarts[idx - 1] : scStartF - 10;
+          rawStarts.push(Math.max(scStartF + 2, Math.min(scEndF - 8, Math.max(prevF + 10, startF))));
+        });
+        scHighlights.forEach((hl, idx) => {
+          items.push({
+            hl,
+            startFrame: rawStarts[idx],
+            endFrame: idx + 1 < rawStarts.length ? rawStarts[idx + 1] : scEndF,
+          });
+        });
+      } else {
+        // Guarantee dynamic animated zoom & glowing highlight border on EVERY capture scene!
+        items.push(
+          ...buildSceneAutoHighlights({
+            sceneIndex: sIdx,
+            sentenceText: sents[scIdx0]?.text || '',
+            startFrame: scStartF,
+            endFrame: scEndF,
+            slotOrdinal: ordinalCounter,
+          }),
+        );
+      }
+      ordinalCounter += 1;
     }
-    const prev = idx > 0 ? rawStarts[idx - 1] : stageStartFrame - 10;
-    const clamped = Math.max(stageStartFrame + 2, Math.min(stageEndFrame - 10, Math.max(prev + 10, startF)));
-    rawStarts.push(clamped);
+
+    return { stageStartFrame, stageEndFrame, sceneIndices: blockScenes, items };
   });
+}
 
-  const items: ResolvedFocusHighlightItem[] = list.map((hl, idx) => ({
-    hl,
-    startFrame: rawStarts[idx],
-    endFrame: idx + 1 < rawStarts.length ? rawStarts[idx + 1] : stageEndFrame,
-  }));
-
-  return { stageStartFrame, stageEndFrame, items };
+function resolveRealScreenWindowAndTimeline(params: {
+  timings: ReelCompositionProps['timings'];
+  fps: number;
+  hookEndFrame: number;
+  outroStartFrame: number;
+  sceneDirectives?: ReelSceneDirectiveProps[];
+  focusHighlights?: SceneFocusHighlight[];
+  realScreenSceneIndices?: number[] | null;
+  frame?: number;
+}): ResolvedRealScreenWindow | null {
+  const windows = resolveRealScreenWindowsForTimeline(params);
+  if (windows.length === 0) return null;
+  if (typeof params.frame === 'number') {
+    const active = windows.find((w) => params.frame! >= w.stageStartFrame - 4 && params.frame! <= w.stageEndFrame + 4);
+    return active || null;
+  }
+  return windows[0];
 }
 
 /**
@@ -1743,7 +1854,17 @@ const RealScreenSpotlightStage: React.FC<{
   logoPosition,
   logoScale,
 }) => {
-  const realScreenUrl = workflowDemo.real_screen_data_url;
+  let activeIdx = -1;
+  for (let i = 0; i < items.length; i++) {
+    if (frame >= items[i].startFrame) activeIdx = i;
+  }
+  const activeSceneForScreen =
+    (activeIdx >= 0 ? items[activeIdx]?.hl?.scene_index : items[0]?.hl?.scene_index) || null;
+  const perSceneScreen =
+    activeSceneForScreen && workflowDemo.real_screen_by_scene
+      ? workflowDemo.real_screen_by_scene[String(activeSceneForScreen)] || null
+      : null;
+  const realScreenUrl = perSceneScreen?.data_url || workflowDemo.real_screen_data_url;
   if (!realScreenUrl) return null;
 
   const enterOp = interpolate(frame, [stageStartFrame - 4, stageStartFrame + 6], [0, 1], {
@@ -1762,8 +1883,8 @@ const RealScreenSpotlightStage: React.FC<{
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
 
-  const natW = workflowDemo.real_screen_size?.width || 1600;
-  const natH = workflowDemo.real_screen_size?.height || 757;
+  const natW = perSceneScreen?.width || workflowDemo.real_screen_size?.width || 1600;
+  const natH = perSceneScreen?.height || workflowDemo.real_screen_size?.height || 757;
   const natAR = Math.max(0.38, Math.min(3.5, natW / Math.max(1, natH)));
   const isPortraitPhoneCapture = natH > natW * 1.15;
 
@@ -1774,11 +1895,6 @@ const RealScreenSpotlightStage: React.FC<{
   const phoneEnterSpring = isPortraitPhoneCapture
     ? spring({ frame: Math.max(0, frame - stageStartFrame), fps, config: { damping: 16, stiffness: 170, mass: 0.85 } })
     : 1;
-
-  let activeIdx = -1;
-  for (let i = 0; i < items.length; i++) {
-    if (frame >= items[i].startFrame) activeIdx = i;
-  }
 
   const computePose = (hl: SceneFocusHighlight | null): { tx: number; ty: number; scale: number } => {
     if (!hl || hl.zoom_pan === false) {
@@ -1817,7 +1933,15 @@ const RealScreenSpotlightStage: React.FC<{
   let cam = overviewPose;
   if (activeIdx >= 0) {
     const curItem = items[activeIdx];
-    const fromPose = activeIdx === 0 ? overviewPose : computePose(items[activeIdx - 1].hl);
+    const prevItem = activeIdx > 0 ? items[activeIdx - 1] : null;
+    const prevSceneKey = prevItem?.hl?.scene_index ? String(prevItem.hl.scene_index) : '';
+    const curSceneKey = curItem?.hl?.scene_index ? String(curItem.hl.scene_index) : '';
+    const prevScreenUrl =
+      prevSceneKey && workflowDemo.real_screen_by_scene?.[prevSceneKey]?.data_url
+        ? workflowDemo.real_screen_by_scene[prevSceneKey].data_url
+        : workflowDemo.real_screen_data_url;
+    const switchedCapture = Boolean(prevItem && prevScreenUrl !== realScreenUrl);
+    const fromPose = !prevItem || switchedCapture ? overviewPose : computePose(prevItem.hl);
     const toPose = computePose(curItem.hl);
     const glideLocal = Math.max(0, frame - curItem.startFrame);
     const tGlide = spring({ frame: glideLocal, fps, config: { damping: 20, mass: 0.62, stiffness: 230 } });
@@ -2837,6 +2961,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         sceneDirectives,
         focusHighlights,
         realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
+        frame,
       })
     : null;
   const isRealScreenActiveGlass = Boolean(
@@ -2993,6 +3118,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         sceneDirectives,
         focusHighlights,
         realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
+        frame,
       })
     : null;
   const isRealScreenActiveCinema = Boolean(
@@ -3175,6 +3301,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
         sceneDirectives,
         focusHighlights,
         realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
+        frame,
       })
     : null;
   const isRealScreenActiveEd = Boolean(
@@ -3381,6 +3508,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         sceneDirectives,
         focusHighlights,
         realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
+        frame,
       })
     : null;
   const isRealScreenActiveExec = Boolean(

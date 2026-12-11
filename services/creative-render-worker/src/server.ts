@@ -3048,39 +3048,85 @@ export async function renderReelJob(body: any): Promise<{
   const headline = String(brief.headline || brandKit.name || 'Control total').slice(0, 72);
 
   const rawDemo = brief?.workflow_demo && typeof brief.workflow_demo === 'object' ? brief.workflow_demo : null;
-  // Determine the exact 1-based scene index(es) that own the real product capture so RealScreenSpotlightStage
-  // ONLY plays during those scene(s) and NEVER bleeds over subsequent real-people video shots!
+  // Build per-scene real product capture map (data URL + natural dimensions) so RealScreenSpotlightStage:
+  // 1) switches seamlessly to EACH scene's own assigned capture,
+  // 2) NEVER bleeds over intervening real-people video/photo scenes (e.g. Scene 4),
+  // 3) zooms & highlights interactive regions inside EVERY capture scene synced to what the voice says!
   const realScreenSceneIndices: number[] = [];
-  if (realScreenDataUrl && rawWorkflowScreenUrl) {
-    for (const ov of sceneMediaOverrides) {
-      if (ov.url === rawWorkflowScreenUrl) {
-        const sNum =
-          typeof ov.slot === 'number'
-            ? ov.slot
-            : /^\d+$/.test(String(ov.slot || ''))
-              ? Number(ov.slot)
-              : ov.slot === 'opening'
-                ? 1
-                : ov.slot === 'closing'
-                  ? Math.max(1, rawScenes.length)
-                  : Math.min(Math.max(1, rawScenes.length - 1), 3);
-        if (sNum >= 1 && !realScreenSceneIndices.includes(sNum)) realScreenSceneIndices.push(sNum);
+  const captureUrlByScene = new Map<number, { url: string; label?: string }>();
+  const isImageCaptureUrl = (u?: string | null) =>
+    Boolean(u && /^https?:\/\//i.test(u) && !/\.(mp4|webm|mov)(\?|$)/i.test(u));
+
+  for (const ov of sceneMediaOverrides) {
+    const looksLikeCapture =
+      ov.url === rawWorkflowScreenUrl ||
+      /captura|screen|dashboard|panel|mando|app|ios|web_desktop|web_mobile|ui/i.test(`${ov.label || ''} ${ov.url || ''}`);
+    if (ov.media_type === 'image' && isImageCaptureUrl(ov.url) && looksLikeCapture) {
+      const sNum =
+        typeof ov.slot === 'number'
+          ? ov.slot
+          : /^\d+$/.test(String(ov.slot || ''))
+            ? Number(ov.slot)
+            : ov.slot === 'opening'
+              ? 1
+              : ov.slot === 'closing'
+                ? Math.max(1, rawScenes.length)
+                : Math.min(Math.max(1, rawScenes.length - 1), 3);
+      if (sNum >= 1 && !captureUrlByScene.has(sNum)) {
+        captureUrlByScene.set(sNum, { url: ov.url, label: ov.label });
       }
     }
-    if (realScreenSceneIndices.length === 0) {
-      rawScenes.forEach((sc: any, idx: number) => {
-        if (
-          sc?.planned_media?.url === rawWorkflowScreenUrl ||
-          sc?.media_requirement === 'real_screen_capture'
-        ) {
-          realScreenSceneIndices.push(Number(sc?.index) || idx + 1);
-        }
-      });
-    }
-    if (realScreenSceneIndices.length === 0 && rawScenes.length >= 3) {
-      realScreenSceneIndices.push(Math.min(rawScenes.length - 1, 3));
-    }
   }
+  rawScenes.forEach((sc: any, idx: number) => {
+    const sNum = Number(sc?.index) || idx + 1;
+    if (captureUrlByScene.has(sNum)) return;
+    const pUrl = String(sc?.planned_media?.url || '').trim();
+    const isRealCapScene =
+      sc?.media_requirement === 'real_screen_capture' ||
+      pUrl === rawWorkflowScreenUrl ||
+      (sc?.planned_media?.source === 'user_assigned_media' &&
+        isImageCaptureUrl(pUrl) &&
+        /\/captures\/|captura|panel|mando|calendario|asistencia|dashboard|ios-/i.test(`${sc?.planned_media?.label || ''} ${pUrl}`));
+    if (isRealCapScene && isImageCaptureUrl(pUrl)) {
+      captureUrlByScene.set(sNum, { url: pUrl, label: String(sc?.planned_media?.label || '').trim() || undefined });
+    }
+  });
+  if (captureUrlByScene.size === 0 && realScreenDataUrl && rawWorkflowScreenUrl && rawScenes.length >= 3) {
+    captureUrlByScene.set(Math.min(rawScenes.length - 1, 3), { url: rawWorkflowScreenUrl });
+  }
+
+  const realScreenByScene: Record<string, { data_url: string; width: number; height: number; label?: string }> = {};
+  const uniqueExtraCaptureUrls = Array.from(
+    new Set(
+      Array.from(captureUrlByScene.values())
+        .map((e) => e.url)
+        .filter((u) => u && u !== rawWorkflowScreenUrl),
+    ),
+  );
+  const fetchedExtraByUrl = new Map<string, string | null>();
+  if (uniqueExtraCaptureUrls.length > 0) {
+    const extraDataUrls = await Promise.all(uniqueExtraCaptureUrls.map((u) => fetchImageAsDataUrl(u)));
+    uniqueExtraCaptureUrls.forEach((u, i) => fetchedExtraByUrl.set(u, extraDataUrls[i]));
+  }
+  for (const [sNum, entry] of Array.from(captureUrlByScene.entries()).sort((a, b) => a[0] - b[0])) {
+    const dataUrl = entry.url === rawWorkflowScreenUrl ? realScreenDataUrl : fetchedExtraByUrl.get(entry.url) || null;
+    if (!dataUrl) continue;
+    const sz = parseDataUrlImageSize(dataUrl) || realScreenSize || { width: 1600, height: 757 };
+    realScreenByScene[String(sNum)] = {
+      data_url: dataUrl,
+      width: sz.width,
+      height: sz.height,
+      ...(entry.label ? { label: entry.label } : {}),
+    };
+    if (!realScreenSceneIndices.includes(sNum)) realScreenSceneIndices.push(sNum);
+  }
+  const primaryFallbackScreenDataUrl =
+    realScreenDataUrl || Object.values(realScreenByScene)[0]?.data_url || null;
+  const primaryFallbackScreenSize =
+    realScreenSize ||
+    (Object.values(realScreenByScene)[0]
+      ? { width: Object.values(realScreenByScene)[0].width, height: Object.values(realScreenByScene)[0].height }
+      : null);
 
   const workflowDemo: ReelWorkflowDemoProps | undefined = rawDemo
     ? {
@@ -3102,9 +3148,10 @@ export async function renderReelJob(body: any): Promise<{
                 value: String(rawDemo.approved_stat.value).slice(0, 18),
               }
             : null,
-        real_screen_data_url: realScreenDataUrl,
-        real_screen_size: realScreenSize,
+        real_screen_data_url: primaryFallbackScreenDataUrl,
+        real_screen_size: primaryFallbackScreenSize,
         real_screen_scene_indices: realScreenSceneIndices.length > 0 ? realScreenSceneIndices : null,
+        real_screen_by_scene: Object.keys(realScreenByScene).length > 0 ? realScreenByScene : null,
         ...(brief?.avoid_illustrated_demo || rawDemo.avoid_illustrated_demo || sceneMediaOverrides.some((m) => m.media_type === 'video' && (m.slot === 'development' || Number(m.slot) >= 2))
           ? { avoid_illustrated_demo: true }
           : {}),

@@ -21,6 +21,7 @@ import {
   Minimize2,
   Music,
   Palette,
+  Pencil,
   Play,
   Plus,
   Radar,
@@ -49,6 +50,10 @@ import {
 } from '../../components/creative-agent/CreativeIllustrations';
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
 import { PreGenerationChecklist } from '../../components/creative-agent/PreGenerationChecklist';
+import {
+  VoiceDictationButton,
+  appendDictatedTranscript,
+} from '../../components/creative-agent/VoiceDictationButton';
 import {
   evaluatePreGenerationReadiness,
   type ReadinessActionType,
@@ -2644,45 +2649,54 @@ export default function CreativeAgent() {
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#EEF5FC] border border-[#0176D3]/25 text-[#0176D3]">
+                      <Pencil className="w-3 h-3" />
+                    </span>
                     <label className="block text-xs font-bold text-[#032D60]">3. Tema, oferta o producto *</label>
                     <SecurityHelpTip
                       align="left"
                       title="¿Debo escribir un prompt o una frase?"
-                      text="No necesitas escribir un prompt técnico: explica en 1 a 3 líneas el dolor de tu cliente + tu oferta o beneficio (ej. 'Ahorre hasta 60% en Meta Ads conectando WhatsApp IA, Planning y CAPI'). La IA crea automáticamente el titular, el guión escena por escena, los clips hispanos y el copy listo para Meta Ads."
+                      text="No necesitas escribir un prompt técnico: explica en 1 a 3 líneas (o díctalo con el botón azul Dictar) el dolor de tu cliente + tu oferta o beneficio. La IA crea automáticamente el titular, el guión escena por escena, los clips hispanos y el copy listo para Meta Ads."
                     />
                   </div>
-                  {contextualWinningChips.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1" data-testid="winning-angle-chips">
-                      {contextualWinningChips.map((chip) => (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          title={`Ángulo ganador real (${chip.badge}) — clic para cargar en el tema`}
-                          onClick={() => handleSelectWinningAngle(chip)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300/90 hover:border-amber-500 text-[10px] font-bold text-amber-950 cursor-pointer transition"
-                        >
-                          <Trophy className="w-2.5 h-2.5 text-amber-600 shrink-0" />
-                          <span>{chip.label}</span>
-                          <span className="text-[9px] font-semibold text-amber-700">· {chip.badge}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : brandKitFallbackAngles.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1" data-testid="brand-angle-chips">
-                      {brandKitFallbackAngles.map((ang) => (
-                        <button
-                          key={ang.id}
-                          type="button"
-                          onClick={() => setTopic(ang.topicPrompt)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10px] font-semibold text-[#032D60] cursor-pointer transition"
-                        >
-                          <Sparkles className="w-2.5 h-2.5 text-[#0176D3]" />
-                          {ang.label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                  <VoiceDictationButton
+                    fieldLabel="Tema, oferta o producto"
+                    lang={activeBrandKit?.language === 'en' ? 'en-US' : 'es-ES'}
+                    testId="btn-dictate-topic"
+                    onAppendText={(chunk) => setTopic((prev) => appendDictatedTranscript(prev, chunk))}
+                  />
                 </div>
+                {contextualWinningChips.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1" data-testid="winning-angle-chips">
+                    {contextualWinningChips.map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        title={`Ángulo ganador real (${chip.badge}) — clic para cargar en el tema`}
+                        onClick={() => handleSelectWinningAngle(chip)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300/90 hover:border-amber-500 text-[10px] font-bold text-amber-950 cursor-pointer transition"
+                      >
+                        <Trophy className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                        <span>{chip.label}</span>
+                        <span className="text-[9px] font-semibold text-amber-700">· {chip.badge}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : brandKitFallbackAngles.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1" data-testid="brand-angle-chips">
+                    {brandKitFallbackAngles.map((ang) => (
+                      <button
+                        key={ang.id}
+                        type="button"
+                        onClick={() => setTopic(ang.topicPrompt)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF5FC] border border-[#0176D3]/25 hover:border-[#0176D3] text-[10px] font-semibold text-[#032D60] cursor-pointer transition"
+                      >
+                        <Sparkles className="w-2.5 h-2.5 text-[#0176D3]" />
+                        {ang.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <textarea
                   data-testid="studio-topic-input"
                   rows={2}
@@ -2733,18 +2747,30 @@ export default function CreativeAgent() {
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#EEF5FC] border border-[#0176D3]/25 text-[#0176D3]">
+                        <Pencil className="w-3 h-3" />
+                      </span>
                       <label className="block text-[11px] font-bold text-[#032D60]">
                         Dirección creativa / Qué evitar
                       </label>
                       <SecurityHelpTip
                         align="left"
                         title="Brief visual completo escena por escena"
-                        text="Escribe aquí la historia completa: qué debe verse en la apertura, desarrollo, cierre exacto (ej. 'Escríbanos EQUIPO para una demo') y qué evitar (ej. animales, café, '30 días gratis'). Se conservan todos tus saltos de línea."
+                        text="Escribe o dicta con el micrófono la historia completa: qué debe verse en apertura, desarrollo, cierre y qué evitar. Si lo dejas vacío, el sistema aplica automáticamente las reglas del Brand Kit y del acabado."
                       />
                     </div>
                     <div className="flex items-center gap-2">
+                      <VoiceDictationButton
+                        fieldLabel="Dirección creativa"
+                        lang={activeBrandKit?.language === 'en' ? 'en-US' : 'es-ES'}
+                        maxLength={2000}
+                        testId="btn-dictate-direction"
+                        onAppendText={(chunk) =>
+                          setExtraNotes((prev) => appendDictatedTranscript(prev, chunk, 2000))
+                        }
+                      />
                       <span className="text-[10px] font-medium text-slate-400">
                         {extraNotes.length} / 2000
                       </span>

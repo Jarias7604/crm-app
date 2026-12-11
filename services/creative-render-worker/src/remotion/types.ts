@@ -128,6 +128,7 @@ export interface ReelWorkflowDemoProps {
   real_screen_data_url?: string | null;
   real_screen_size?: { width: number; height: number } | null;
   real_screen_scene_indices?: number[] | null;
+  real_screen_by_scene?: Record<string, { data_url: string; width: number; height: number; label?: string }> | null;
   avoid_illustrated_demo?: boolean;
 }
 

@@ -3965,3 +3965,58 @@ test('59. Bloque 4 Final Video Polish: animated smartphone frame for mobile capt
   assert.equal(edgeSrc.includes("rewrite_scene_for_shot: 'creative_agent.view'"), true);
   assert.equal(edgeSrc.includes("analyze_brand_url: 'creative_agent.admin'"), true);
 });
+
+test('60. Voice dictation microphone + blue pencil inputs AND per-scene dynamic capture zoom/highlight in smartphone stage', async () => {
+  const voiceSrc = fs.readFileSync(
+    path.resolve('src/components/creative-agent/VoiceDictationButton.tsx'),
+    'utf8',
+  );
+  // 1) Voice dictation component uses Web Speech API, Mic + blue (#0176D3) Pencil styling, and clean transcript appending
+  assert.equal(voiceSrc.includes('webkitSpeechRecognition'), true, 'VoiceDictationButton must support Web Speech API');
+  assert.equal(voiceSrc.includes('export function appendDictatedTranscript'), true, 'Must export appendDictatedTranscript helper');
+  assert.equal(voiceSrc.includes('#0176D3'), true, 'VoiceDictationButton must use Salesforce-blue (#0176D3) accent');
+  assert.equal(voiceSrc.includes('<Mic '), true, 'Must render microphone icon');
+  assert.equal(voiceSrc.includes('<Pencil '), true, 'Must render blue pencil icon');
+
+  // Verify appendDictatedTranscript logic directly by loading pure function body
+  const fnMatch = voiceSrc.match(/export function appendDictatedTranscript\([\s\S]*?\n\}/);
+  assert.ok(fnMatch, 'appendDictatedTranscript implementation must be present');
+  const appendDictated = new Function(
+    'prev',
+    'spoken',
+    'maxLength',
+    fnMatch[0]
+      .replace(/export function appendDictatedTranscript\([^)]*\):\s*string\s*\{/, '')
+      .replace(/\}$/, ''),
+  );
+  assert.equal(appendDictated('', '   organizar   turnos   '), 'organizar turnos');
+  assert.equal(appendDictated('Tema base.', 'sin improvisaciones'), 'Tema base. sin improvisaciones');
+  assert.equal(appendDictated('ABC', 'DEFGHI', 6), 'ABC DE', 'Must respect maxLength truncation');
+
+  // 2) CreativeAgent wires VoiceDictationButton + blue pencil badge on BOTH Topic and Creative Direction fields
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('btn-dictate-topic'), true, 'Topic field must expose voice dictation button');
+  assert.equal(uiSrc.includes('btn-dictate-direction'), true, 'Creative Direction field must expose voice dictation button');
+  assert.equal(uiSrc.includes('appendDictatedTranscript'), true, 'CreativeAgent must append spoken text cleanly');
+  assert.equal(uiSrc.includes('text-[#0176D3]'), true, 'CreativeAgent must style topic & creative direction pencils in blue #0176D3');
+
+  // 3) Per-scene real capture switching & guaranteed animated zoom/highlight inside RealScreenSpotlightStage
+  const typesSrc = fs.readFileSync(
+    path.resolve('services/creative-render-worker/src/remotion/types.ts'),
+    'utf8',
+  );
+  const serverSrc = fs.readFileSync(
+    path.resolve('services/creative-render-worker/src/server.ts'),
+    'utf8',
+  );
+  const reelSrc = fs.readFileSync(
+    path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'),
+    'utf8',
+  );
+  assert.equal(typesSrc.includes('real_screen_by_scene?:'), true, 'ReelWorkflowDemoProps must support per-scene capture map');
+  assert.equal(serverSrc.includes('real_screen_by_scene:'), true, 'Render worker must populate per-scene real captures');
+  assert.equal(reelSrc.includes('export function resolveRealScreenWindowsForTimeline'), true, 'CreativeReel must partition capture scenes into contiguous windows so intervening real-people scenes stay visible');
+  assert.equal(reelSrc.includes('function buildSceneAutoHighlights'), true, 'CreativeReel must auto-generate animated zoom & trace_glow focus boxes for every capture scene');
+  assert.equal(reelSrc.includes('workflowDemo.real_screen_by_scene[String(activeSceneForScreen)]'), true, 'RealScreenSpotlightStage must switch active capture per scene');
+  assert.equal(reelSrc.includes('switchedCapture'), true, 'Camera glide must smoothly zoom in from overview when switching to a different capture screen');
+});
