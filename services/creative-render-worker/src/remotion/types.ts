@@ -19,6 +19,7 @@ export interface NarrationTimings {
   voice_duration: number;
   total_duration: number;
   end_from_s: number;
+  cut_times_s?: number[];
   sentences: SentenceTiming[];
   words: WordTiming[];
 }

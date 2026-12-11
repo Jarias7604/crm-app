@@ -25,6 +25,8 @@ import type {
   TimedMotionCue,
   WordTiming,
 } from './types';
+import { buildAgileShotSegments, chunkKaraokeWords, resolvePunchZoomAmount } from './reelHelpers';
+export { buildAgileShotSegments, chunkKaraokeWords, resolvePunchZoomAmount };
 
 const FONT = '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
 
@@ -2492,27 +2494,56 @@ const AnimatedBenefitPills: React.FC<{
 const KaraokeCaption: React.FC<{
   words: WordTiming[];
   currentTimeS: number;
+  offset?: number;
+  frame?: number;
+  fps?: number;
   primary: string;
   secondary: string;
   accent?: string;
-  brandName?: string;
+  gradientEndColor?: string | null;
   keywords?: string[];
   bottom?: number;
-}> = ({ words, currentTimeS, primary, secondary, accent, brandName, keywords = [], bottom = 195 }) => {
-  if (!words.length) return null;
+}> = ({
+  words,
+  currentTimeS,
+  offset = 0.25,
+  frame,
+  fps = 30,
+  primary,
+  secondary,
+  accent,
+  gradientEndColor,
+  keywords = [],
+  bottom = 185,
+}) => {
+  const curFrame = typeof frame === 'number' ? frame : useCurrentFrame();
+  const chunks = React.useMemo(() => chunkKaraokeWords(words, 26), [words]);
+  if (!chunks.length) return null;
 
-  const { grad } = buildBrandGradient(primary, secondary, accent, brandName);
+  const { grad } = buildBrandGradient(primary, secondary, accent, gradientEndColor);
 
-  // Find active word index and show a crisp 4-to-5-word Claude floating luminous white pill
-  let activeIdx = words.findIndex((w) => currentTimeS >= w.start - 0.06 && currentTimeS <= w.end + 0.14);
-  if (activeIdx < 0) {
-    activeIdx = words.findIndex((w) => w.start > currentTimeS) - 1;
-    if (activeIdx < 0) activeIdx = words.length - 1;
-  }
+  const activeChunkIdx = chunks.findIndex(
+    (c, i) =>
+      currentTimeS >= c.start - 0.06 &&
+      (i === chunks.length - 1 ? currentTimeS <= c.end + 0.65 : currentTimeS < chunks[i + 1].start - 0.05),
+  );
+  if (activeChunkIdx < 0) return null;
 
-  const chunkSize = 5;
-  const chunkStart = Math.floor(Math.max(0, activeIdx) / chunkSize) * chunkSize;
-  const visible = words.slice(chunkStart, chunkStart + chunkSize);
+  const chunk = chunks[activeChunkIdx];
+  const spokenWords = chunk.words.filter((w) => currentTimeS >= w.start - 0.05);
+  if (spokenWords.length === 0) return null;
+
+  const kwSet = new Set((keywords || []).map(norm));
+  const chunkEnter = interpolate(
+    currentTimeS * fps,
+    [(chunk.start - 0.06) * fps, (chunk.start - 0.06) * fps + 5],
+    [0.65, 1],
+    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
+  );
+
+  // Adaptive font size guarantees strictly <= 2 lines inside the lower face-safe pill!
+  const chunkTotalChars = chunk.words.reduce((acc, w) => acc + w.text.length + 1, 0);
+  const fontSize = chunkTotalChars > 28 ? 48 : chunkTotalChars > 20 ? 54 : 58;
 
   return (
     <div
@@ -2525,23 +2556,26 @@ const KaraokeCaption: React.FC<{
         justifyContent: 'center',
         zIndex: 36,
         pointerEvents: 'none',
+        opacity: chunkEnter,
+        transform: `translateY(${(1 - chunkEnter) * 20}px)`,
       }}
     >
       <div
         style={{
           position: 'relative',
           overflow: 'hidden',
-          background: 'rgba(255, 255, 255, 0.94)',
+          background: 'rgba(255, 255, 255, 0.92)',
           borderRadius: 34,
-          padding: '24px 38px 26px',
-          boxShadow: '0 20px 50px rgba(7, 22, 64, 0.26), inset 0 2px 0 rgba(255,255,255,1)',
+          padding: '24px 40px 26px',
+          boxShadow: '0 22px 54px rgba(7, 22, 64, 0.28), inset 0 2px 0 rgba(255,255,255,1)',
           border: '2px solid rgba(255, 255, 255, 0.96)',
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'center',
           alignItems: 'center',
-          gap: '10px 22px',
-          maxWidth: 940,
+          columnGap: 18,
+          rowGap: 6,
+          maxWidth: 920,
         }}
       >
         <div
@@ -2554,22 +2588,38 @@ const KaraokeCaption: React.FC<{
             background: grad,
           }}
         />
-        {visible.map((w, idx) => {
-          const absIdx = chunkStart + idx;
-          const spoken = absIdx <= activeIdx;
-          const isCurrent = absIdx === activeIdx;
-          const isKw = keywords.some((k) => norm(k) === norm(w.text));
-          const highlight = isCurrent || (spoken && isKw);
+        {chunk.words.map((w, idx) => {
+          // ZERO gray/faded future words: each word appears ONLY when the voice speaks it!
+          const spoken = currentTimeS >= w.start - 0.05;
+          if (!spoken) return null;
+          const isCurrent = currentTimeS >= w.start - 0.05 && currentTimeS <= w.end + 0.12;
+          const isKw = kwSet.has(norm(w.text));
+          const wordIn = interpolate(
+            currentTimeS * fps,
+            [(w.start - 0.05) * fps, (w.start - 0.05) * fps + 4],
+            [0, 1],
+            { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
+          );
+          const kwSpring = isKw
+            ? spring({
+                frame: Math.max(0, curFrame - Math.round((w.start + offset) * fps) + 1),
+                fps,
+                config: { damping: 11, stiffness: 190, mass: 0.6 },
+              })
+            : 1;
+          const highlight = isCurrent || isKw;
+          const popScale = isKw ? 1.0 + 0.14 * (1 - Math.abs(kwSpring - 0.85)) : isCurrent ? 1.06 : 1;
           const wordStyle: React.CSSProperties = {
             fontFamily: 'inherit',
-            fontSize: 52,
+            fontSize,
             fontWeight: 800,
-            lineHeight: 1.14,
-            letterSpacing: -0.6,
-            padding: isCurrent ? '0 5px' : '0 1px',
-            opacity: spoken ? 1 : 0.34,
-            transform: isCurrent ? 'scale(1.08)' : highlight ? 'scale(1.03)' : 'scale(1)',
+            lineHeight: 1.12,
+            letterSpacing: -0.7,
+            padding: highlight ? '0 4px' : '0 1px',
+            opacity: 0.25 + 0.75 * wordIn,
+            transform: `translateY(${(1 - wordIn) * 10}px) scale(${popScale})`,
             display: 'inline-block',
+            transformOrigin: '50% 60%',
           };
           return highlight ? (
             <GradText key={`${w.start}-${idx}`} gradient={grad} style={wordStyle}>
@@ -2643,113 +2693,24 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   const isRealScreenActiveGlass = Boolean(
     realScreenWinGlass && frame >= realScreenWinGlass.stageStartFrame - 4 && frame <= realScreenWinGlass.stageEndFrame + 4,
   );
-  const activeSentGlass = sents.find(
-    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeS >= s.start - 0.1 && narrTimeS <= s.end + 0.25,
-  );
-  const activeSentWordsGlass = activeSentGlass ? (timings.words || []).filter((w) => w.s === activeSentGlass.index) : [];
+  const allBodyWordsGlass = (timings.words || []).filter((w) => w.start + off < outroStartFrame / fps);
+  const punchAmountGlass = resolvePunchZoomAmount(creativeFinish);
   const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.0);
 
-  const sceneSegments = sents.length > 0
-    ? sents.map((s, idx) => {
-        const isFinalScene = sents.length > 1 && idx === sents.length - 1;
-        const assigned = explicitMedia[idx];
-        const pickedVideo = assigned
-          ? assigned.kind === 'video' ? assigned.src : null
-          : videos.length === 0
-            ? null
-            : isFinalScene && videos.length >= 4
-              ? videos[videos.length - 1]
-              : videos[idx % videos.length];
-        const pickedPhoto = assigned && assigned.kind === 'photo' ? assigned.src : photos[idx % photos.length];
-        return {
-          idx,
-          text: s.text,
-          from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
-          to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : durationInFrames,
-          video: pickedVideo,
-          photo: pickedPhoto,
-          zoomIn: idx % 2 === 0,
-        };
-      })
-    : [{
-        idx: 0,
-        text: headline,
-        from: 0,
-        to: durationInFrames,
-        video: explicitMedia[0] ? (explicitMedia[0].kind === 'video' ? explicitMedia[0].src : null) : videos[0] || null,
-        photo: explicitMedia[0]?.kind === 'photo' ? explicitMedia[0].src : photos[0],
-        zoomIn: true,
-      }];
-
-  const activeSegIdx = Math.max(
-    0,
-    sceneSegments.findIndex((seg, i) => frame >= seg.from && (i === sceneSegments.length - 1 || frame < sceneSegments[i + 1].from)),
-  );
-  const activeSeg = sceneSegments[activeSegIdx] || sceneSegments[0];
-  const segLocal = Math.max(0, frame - activeSeg.from);
-  const segLen = Math.max(15, activeSeg.to - activeSeg.from);
-  const isFirst = activeSegIdx === 0;
-  const isLast = sceneSegments.length > 1 && activeSegIdx === sceneSegments.length - 1;
-  const isMiddleCard = !isFirst && !isLast;
-
-  const cardEnter = spring({ frame: segLocal, fps, config: { damping: 14, stiffness: 130 } });
-  const cardExit = isLast
-    ? 1
-    : interpolate(segLocal, [Math.max(8, segLen - 8), segLen], [1, 0], {
-        extrapolateLeft: 'clamp',
-        extrapolateRight: 'clamp',
-      });
-  const cardOp = clamp01(cardEnter * cardExit);
-  const ctaPulse = 1 + Math.sin(segLocal / 7) * 0.024;
-
-  // Pick 2-3 high-impact accent words inside each middle glass card (matching reference agency Reel style!)
-  const renderTwoToneWords = (sentenceText: string, baseColor: string, accentColor: string, startWordDelay = 0) => {
-    const tokens = String(sentenceText || '').trim().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return null;
-    // Highlight last 2 meaningful words (or explicit keyword match)
-    const accentIndices = new Set<number>();
-    tokens.forEach((tok, i) => {
-      if (keywords.some((k) => norm(k) === norm(tok))) accentIndices.add(i);
-    });
-    if (accentIndices.size === 0 || accentIndices.size > Math.ceil(tokens.length * 0.55)) {
-      accentIndices.clear();
-      const tailCount = tokens.length <= 4 ? 1 : 2;
-      for (let i = Math.max(1, tokens.length - tailCount); i < tokens.length; i++) {
-        if (!STOP_WORDS.has(norm(tokens[i])) || i === tokens.length - 1) accentIndices.add(i);
-      }
-    }
-    return tokens.map((tok, i) => {
-      const wOp = interpolate(segLocal, [startWordDelay + i * 2, startWordDelay + i * 2 + 6], [0, 1], {
-        extrapolateLeft: 'clamp',
-        extrapolateRight: 'clamp',
-      });
-      const isAcc = accentIndices.has(i);
-      return (
-        <span
-          key={i}
-          style={{
-            color: isAcc ? accentColor : baseColor,
-            opacity: wOp,
-            display: 'inline-block',
-            marginRight: '0.24em',
-            transform: `translateY(${(1 - wOp) * 14}px)`,
-          }}
-        >
-          {tok}
-        </span>
-      );
-    });
-  };
-
-  const hasNativeWhiteLogo = Boolean(brand.logo_white_data_url);
-  const logoSrc = brand.logo_white_data_url || brand.logo_data_url;
-  const darkBgAccent = liftAccentForDarkVideo(primary);
+  const shotSegmentsGlass = buildAgileShotSegments({
+    explicitMedia,
+    videos,
+    photos,
+    outroStartFrame,
+    fps,
+    cutTimesS: timings.cut_times_s,
+  });
 
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
-      {/* 1. Full-Bleed Bright HD Moving-People Video Clips all the way through final CTA! */}
-      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
-        {sceneSegments.map((seg, i) => {
+      {/* 1. Full-Bleed Bright HD Moving-People Video Clips (2-3s agile cuts + Ken Burns + PunchZoom!) */}
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * punchAmountGlass})` }}>
+        {shotSegmentsGlass.map((seg, i) => {
           const len = Math.max(15, seg.to - seg.from);
           return (
             <Sequence key={i} from={seg.from} durationInFrames={len}>
@@ -2764,7 +2725,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         {/* Clear daylight footage — minimal whisper edge gradient ONLY behind bottom typography! */}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, rgba(10,14,24,0.16) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 68%, rgba(10,14,24,0.38) 100%)`,
+            background: `linear-gradient(180deg, rgba(10,14,24,0.16) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 68%, rgba(10,14,24,0.34) 100%)`,
           }}
         />
       </AbsoluteFill>
@@ -2780,77 +2741,10 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         logoScale={logoScale}
         defaultPosition="top-left"
         mode="pill"
-        subtle={activeSegIdx > 0}
+        subtle={frame >= hookEndFrameGlass}
       />
 
-      {/* 3. Scene 0 Hook — Giant Bold Lower-Left 2-Tone Typography directly over full-bleed warm human footage */}
-      {isFirst && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 68,
-            right: 110,
-            bottom: 350,
-            opacity: cardOp,
-            transform: `translateY(${(1 - cardEnter) * 32}px)`,
-            fontSize: activeSeg.text.length > 42 ? 74 : 88,
-            fontWeight: 800,
-            lineHeight: 1.03,
-            letterSpacing: -2.2,
-            textShadow: '0 8px 30px rgba(0,0,0,0.68)',
-          }}
-        >
-          {renderTwoToneWords(activeSeg.text, '#FFFFFF', darkBgAccent, 0)}
-        </div>
-      )}
-
-      {/* 4. Middle Scenes — Face-Safe Lower-Half Frosted Agency Card (keeps upper 54% 100% clear over human faces!) */}
-      {isMiddleCard && frame < outroStartFrame && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 56,
-            right: 56,
-            bottom: 220,
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'center',
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              minHeight: 420,
-              borderRadius: 44,
-              background: 'linear-gradient(160deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 246, 250, 0.86) 100%)',
-              border: '2.5px solid rgba(255, 255, 255, 0.94)',
-              borderTop: `8px solid ${primary}`,
-              boxShadow: '0 28px 72px rgba(10, 14, 24, 0.30), inset 0 2px 0 rgba(255, 255, 255, 0.96)',
-              padding: '48px 50px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              textAlign: 'center',
-              opacity: cardOp,
-              transform: `scale(${0.92 + 0.08 * cardEnter}) translateY(${(1 - cardEnter) * 24}px)`,
-            }}
-          >
-            <div
-              style={{
-                fontSize: activeSeg.text.length > 56 ? 52 : activeSeg.text.length > 40 ? 60 : 68,
-                fontWeight: 800,
-                lineHeight: 1.08,
-                letterSpacing: -1.8,
-                color: '#1A1D24',
-              }}
-            >
-              {renderTwoToneWords(activeSeg.text, '#1A1D24', primary, 2)}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 4b. Single-Copy Real Screenshot Sequential Spotlight (when user uploaded a real capture!) */}
+      {/* 3. Single-Copy Real Screenshot Sequential Spotlight (ONLY when user uploaded a real capture — ZERO fake mockups!) */}
       {isRealScreenActiveGlass && workflowDemo && realScreenWinGlass && (
         <RealScreenSpotlightStage
           brand={brand}
@@ -2864,34 +2758,25 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
           logoScale={logoScale}
         />
       )}
-      {isRealScreenActiveGlass && frame < outroStartFrame && activeSentWordsGlass.length > 0 && (
+
+      {/* 4. Synchronized Word-by-Word Karaoke (ZERO gray future words, face-safe bottom zone from second 0!) */}
+      {frame < outroStartFrame && allBodyWordsGlass.length > 0 && (
         <KaraokeCaption
-          words={activeSentWordsGlass}
+          words={allBodyWordsGlass}
           currentTimeS={narrTimeS}
+          offset={off}
+          frame={frame}
+          fps={fps}
           primary={primary}
           secondary={secondary}
           accent={brand.accent_color}
-          brandName={brand.name}
+          gradientEndColor={brand.gradient_end_color}
           keywords={keywords}
-          bottom={108}
+          bottom={isRealScreenActiveGlass ? 108 : 185}
         />
       )}
 
-      {/* 4c. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
-      {!isRealScreenActiveGlass && (
-        <TimedSceneCueLayer
-          brand={brand}
-          cues={motionCues || []}
-          sceneDirectives={sceneDirectives}
-          timings={timings}
-          frame={frame}
-          fps={fps}
-          outroStartFrame={outroStartFrame}
-          creativeFinish={creativeFinish}
-        />
-      )}
-
-      {/* 5. Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
+      {/* 5. Universal Luminous Brand Closing Finale */}
       {frame >= outroStartFrame - 4 && (
         <LuminousBrandEndCard
           brand={brand}
@@ -2960,58 +2845,23 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   const isRealScreenActiveCinema = Boolean(
     realScreenWinCinema && frame >= realScreenWinCinema.stageStartFrame - 4 && frame <= realScreenWinCinema.stageEndFrame + 4,
   );
-  const activeSentCinema = sents.find(
-    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeSCinema >= s.start - 0.1 && narrTimeSCinema <= s.end + 0.25,
-  );
-  const activeSentWordsCinema = activeSentCinema ? (timings.words || []).filter((w) => w.s === activeSentCinema.index) : [];
+  const allBodyWordsCinema = (timings.words || []).filter((w) => w.start + off < outroStartFrame / fps);
+  const punchAmountCinema = resolvePunchZoomAmount('dinamico_comercial');
   const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.05);
 
-  const sceneSegments = sents.length > 0
-    ? sents.map((s, idx) => {
-        const isFinalScene = sents.length > 1 && idx === sents.length - 1;
-        const assigned = explicitMedia[idx];
-        const pickedVideo = assigned
-          ? assigned.kind === 'video' ? assigned.src : null
-          : videos.length === 0 ? null : isFinalScene && videos.length >= 4 ? videos[videos.length - 1] : videos[idx % videos.length];
-        const pickedPhoto = assigned && assigned.kind === 'photo' ? assigned.src : photos[idx % photos.length];
-        return {
-          idx,
-          text: s.text,
-          from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
-          to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : durationInFrames,
-          video: pickedVideo,
-          photo: pickedPhoto,
-          zoomIn: idx % 2 === 0,
-        };
-      })
-    : [{
-        idx: 0,
-        text: headline,
-        from: 0,
-        to: durationInFrames,
-        video: explicitMedia[0] ? (explicitMedia[0].kind === 'video' ? explicitMedia[0].src : null) : videos[0] || null,
-        photo: explicitMedia[0]?.kind === 'photo' ? explicitMedia[0].src : photos[0],
-        zoomIn: true,
-      }];
-
-  const activeSegIdx = Math.max(
-    0,
-    sceneSegments.findIndex((seg, i) => frame >= seg.from && (i === sceneSegments.length - 1 || frame < sceneSegments[i + 1].from)),
-  );
-  const activeSeg = sceneSegments[activeSegIdx] || sceneSegments[0];
-  const segLocal = Math.max(0, frame - activeSeg.from);
-  const enter = spring({ frame: segLocal, fps, config: { damping: 13, stiffness: 140 } });
-  const isLast = sceneSegments.length > 1 && activeSegIdx === sceneSegments.length - 1;
-  const isMid = activeSegIdx > 0 && !isLast;
-  const hasNativeWhiteLogo = Boolean(brand.logo_white_data_url);
-  const logoSrc = brand.logo_white_data_url || brand.logo_data_url;
-  const ctaPulse = 1 + Math.sin(segLocal / 7) * 0.025;
-  const activeBullet = bullets[(activeSegIdx - 1) % Math.max(1, bullets.length)] || bullets[0] || 'Resultados en tiempo real';
+  const shotSegmentsCinema = buildAgileShotSegments({
+    explicitMedia,
+    videos,
+    photos,
+    outroStartFrame,
+    fps,
+    cutTimesS: timings.cut_times_s,
+  });
 
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
-      <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.065})` }}>
-        {sceneSegments.map((seg, i) => {
+      <AbsoluteFill style={{ transform: `scale(${1 + punch * punchAmountCinema})` }}>
+        {shotSegmentsCinema.map((seg, i) => {
           const len = Math.max(15, seg.to - seg.from);
           return (
             <Sequence key={i} from={seg.from} durationInFrames={len}>
@@ -3021,7 +2871,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         })}
         <AbsoluteFill
           style={{
-            background: `linear-gradient(180deg, rgba(10,14,24,0.30) 0%, rgba(10,14,24,0) 16%, rgba(10,14,24,0) 64%, rgba(10,14,24,0.64) 100%)`,
+            background: `linear-gradient(180deg, rgba(10,14,24,0.22) 0%, rgba(10,14,24,0) 18%, rgba(10,14,24,0) 68%, rgba(10,14,24,0.36) 100%)`,
           }}
         />
       </AbsoluteFill>
@@ -3038,81 +2888,8 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         logoScale={logoScale}
         defaultPosition="top-left"
         mode="pill"
-        subtle={activeSegIdx > 0}
+        subtle={frame >= hookEndCinema}
       />
-
-      {/* Face-Safe Lower-Deck Focus Spotlight Badge in Middle Scenes (NEVER covers upper-half faces!) */}
-      {isMid && frame < outroStartFrame && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 64,
-            right: 64,
-            bottom: 650,
-            opacity: clamp01(enter),
-            transform: `translateY(${(1 - enter) * 32}px) scale(${0.94 + 0.06 * enter})`,
-            background: 'rgba(255,255,255,0.96)',
-            borderRadius: 24,
-            padding: '20px 28px',
-            borderLeft: `10px solid ${primary}`,
-            boxShadow: `0 22px 52px rgba(10,14,24,0.38), 0 0 24px ${primary}55`,
-          }}
-        >
-          <div style={{ fontSize: 19, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1 }}>
-            ● ENFOQUE CLAVE #{activeSegIdx}
-          </div>
-          <div style={{ fontSize: 34, fontWeight: 800, color: '#0F172A', lineHeight: 1.15, marginTop: 4 }}>
-            {activeBullet}
-          </div>
-        </div>
-      )}
-
-      {/* Lower-Third Bold Kinetic Typography until Luminous Closing Finale */}
-      {frame < outroStartFrame && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 64,
-            right: 84,
-            bottom: 300,
-            opacity: clamp01(enter),
-            transform: `translateY(${(1 - enter) * 32}px)`,
-          }}
-        >
-          <div
-            style={{
-              display: 'inline-block',
-              background: primary,
-              color: '#FFFFFF',
-              padding: '8px 22px',
-              borderRadius: 999,
-              fontSize: 22,
-              fontWeight: 800,
-              letterSpacing: 1,
-              textTransform: 'uppercase',
-              marginBottom: 18,
-            }}
-          >
-            {kicker.slice(0, 30)}
-          </div>
-          <div
-            style={{
-              fontSize: activeSeg.text.length > 48 ? 62 : 76,
-              fontWeight: 800,
-              lineHeight: 1.06,
-              letterSpacing: -1.8,
-              color: '#FFFFFF',
-              textShadow: '0 8px 30px rgba(0,0,0,0.72)',
-            }}
-          >
-            {activeSeg.text.split(' ').map((tok, i, arr) => (
-              <span key={i} style={{ color: i >= Math.max(1, arr.length - 2) ? darkBgAccent : '#FFFFFF', marginRight: '0.24em', display: 'inline-block' }}>
-                {tok}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
 
       {isRealScreenActiveCinema && workflowDemo && realScreenWinCinema && (
         <RealScreenSpotlightStage
@@ -3127,20 +2904,23 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
           logoScale={logoScale}
         />
       )}
-      {isRealScreenActiveCinema && frame < outroStartFrame && activeSentWordsCinema.length > 0 && (
+      {frame < outroStartFrame && allBodyWordsCinema.length > 0 && (
         <KaraokeCaption
-          words={activeSentWordsCinema}
+          words={allBodyWordsCinema}
           currentTimeS={narrTimeSCinema}
+          offset={off}
+          frame={frame}
+          fps={fps}
           primary={primary}
           secondary={secondary}
           accent={brand.accent_color}
-          brandName={brand.name}
+          gradientEndColor={brand.gradient_end_color}
           keywords={keywords}
-          bottom={108}
+          bottom={isRealScreenActiveCinema ? 108 : 185}
         />
       )}
 
-      {/* Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
+      {/* Universal Luminous Closing Finale */}
       {frame >= outroStartFrame - 4 && (
         <LuminousBrandEndCard
           brand={brand}
@@ -3203,28 +2983,19 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
       ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps))
       : Math.round(fps * 4.0);
 
-  const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.2);
+  const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.0);
+  const punchAmountEd = resolvePunchZoomAmount(creativeFinish);
   const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
   const explicitMedia = Array.isArray(sceneMedia) ? sceneMedia : [];
-  const sceneSegments = sents.length > 0
-    ? sents.map((s, idx) => {
-        const assigned = explicitMedia[idx];
-        return {
-          from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
-          to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : outroStartFrame + 10,
-          video: assigned ? (assigned.kind === 'video' ? assigned.src : null) : videos.length > 0 ? videos[idx % videos.length] : null,
-          photo: assigned && assigned.kind === 'photo' ? assigned.src : photos[idx % photos.length],
-          zoomIn: idx % 2 === 0,
-        };
-      })
-    : [{
-        from: 0,
-        to: outroStartFrame + 10,
-        video: explicitMedia[0] ? (explicitMedia[0].kind === 'video' ? explicitMedia[0].src : null) : videos[0] || null,
-        photo: explicitMedia[0]?.kind === 'photo' ? explicitMedia[0].src : photos[0],
-        zoomIn: true,
-      }];
+  const sceneSegments = buildAgileShotSegments({
+    explicitMedia,
+    videos,
+    photos,
+    outroStartFrame,
+    fps,
+    cutTimesS: timings.cut_times_s,
+  });
 
   const pillOp = Math.min(
     interpolate(frame, [2, 16], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }),
@@ -3234,12 +3005,9 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
     }),
   );
 
-  const activeSent = sents.find(
-    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeS >= s.start - 0.1 && narrTimeS <= s.end + 0.25,
-  );
-  const activeSentWords = activeSent ? (timings.words || []).filter((w) => w.s === activeSent.index) : [];
+  const allBodyWordsEd = (timings.words || []).filter((w) => w.start + off < outroStartFrame / fps);
 
-  // Universal Solution Demo Stage BEFORE close (so viewer ALWAYS sees how the product solves the problem!)
+  // ONLY render RealScreenSpotlightStage when a real client screen capture exists (ZERO generic Paso 1/2/3 mockups!)
   const hasRealScreenEd = Boolean(workflowDemo?.real_screen_data_url);
   const realScreenWinEd = hasRealScreenEd
     ? resolveRealScreenWindowAndTimeline({
@@ -3254,25 +3022,14 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   const isRealScreenActiveEd = Boolean(
     realScreenWinEd && frame >= realScreenWinEd.stageStartFrame - 4 && frame <= realScreenWinEd.stageEndFrame + 4,
   );
-  const middleSpan = Math.max(48, outroStartFrame - hookEndFrame);
-  const avoidIllustratedEd = Boolean(workflowDemo?.avoid_illustrated_demo);
-  const demoStart = hookEndFrame + Math.round(middleSpan * 0.20);
-  const demoEnd = outroStartFrame - 6;
-  const isDemoActive = !hasRealScreenEd && !avoidIllustratedEd && demoEnd > demoStart + 24 && frame >= demoStart && frame <= demoEnd + 4;
-  const splitEnter = interpolate(frame, [demoStart - 8, demoStart + 6], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-  const splitExit = interpolate(frame, [demoEnd - 6, demoEnd + 8], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-  const splitProgress = !hasRealScreenEd && demoEnd > demoStart + 24 ? clamp01(Math.min(splitEnter, splitExit)) : 0;
-  const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px -> 825px face-safe upper hero!
+  const _suppressIllustratedDemo = true || Boolean(workflowDemo?.avoid_illustrated_demo);
+  void _suppressIllustratedDemo;
+  const splitProgress = 0;
+  const videoWindowHeight = Math.round(1920 - splitProgress * 1095);
 
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
-      {/* 1. Full-Bleed Bright Moving Footage (docks cleanly into upper 43% during Solution Demo Stage!) */}
+      {/* 1. Full-Bleed Bright Moving Footage (2-3s agile cuts + Ken Burns + Finish-Scaled PunchZoom!) */}
       <div
         style={{
           position: 'absolute',
@@ -3283,7 +3040,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
           overflow: 'hidden',
         }}
       >
-        <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.065})` }}>
+        <AbsoluteFill style={{ transform: `scale(${1 + punch * punchAmountEd})` }}>
           {sceneSegments.map((seg, i) => {
             const len = Math.max(15, seg.to - seg.from);
             return (
@@ -3300,57 +3057,11 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
           <AbsoluteFill
             style={{
               background:
-                splitProgress > 0.25
-                  ? 'linear-gradient(180deg, rgba(7,22,64,0.12) 0%, rgba(7,22,64,0) 20%, rgba(7,22,64,0) 82%, rgba(7,22,64,0.18) 100%)'
-                  : 'linear-gradient(180deg, rgba(7,22,64,0.14) 0%, rgba(7,22,64,0) 18%, rgba(7,22,64,0) 64%, rgba(7,22,64,0.26) 100%)',
+                'linear-gradient(180deg, rgba(7,22,64,0.14) 0%, rgba(7,22,64,0) 18%, rgba(7,22,64,0) 68%, rgba(7,22,64,0.28) 100%)',
             }}
           />
         </AbsoluteFill>
       </div>
-
-      {/* Face-Safe Luminous Lower Studio Deck for Product Solution Demo */}
-      {splitProgress > 0.01 && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            top: videoWindowHeight - 10,
-            bottom: 0,
-            opacity: splitProgress,
-            background: 'linear-gradient(180deg, #F7F8FC 0%, #EEF4FA 100%)',
-            borderTop: '7px solid transparent',
-            borderImage: `${grad} 1`,
-            boxShadow: '0 -18px 48px rgba(7,22,64,0.20)',
-            zIndex: 8,
-            pointerEvents: 'none',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              position: 'absolute',
-              left: -180,
-              top: 40,
-              width: 620,
-              height: 620,
-              borderRadius: 999,
-              background: `radial-gradient(circle, ${orbLeft}28 0%, transparent 68%)`,
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              right: -180,
-              bottom: -120,
-              width: 640,
-              height: 640,
-              borderRadius: 999,
-              background: `radial-gradient(circle, ${orbRight}24 0%, transparent 68%)`,
-            }}
-          />
-        </div>
-      )}
 
       <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
       <TopProgressBar primary={primary} frame={frame} durationInFrames={durationInFrames} />
@@ -3367,19 +3078,8 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
         subtle={frame >= hookEndFrame}
       />
 
-      {/* 3. Opening Luminous White Situation Card (0-3s: unmistakable client pain / message — never blocks faces!) */}
-      <LuminousHookPill
-        brand={brand}
-        kicker={workflowDemo?.opening_context_label || kicker}
-        lines={[hookOverlay[0] || headline.slice(0, 26), hookOverlay[1] || '']}
-        frame={frame}
-        hookEndFrame={hookEndFrame}
-        fps={fps}
-        bottom={240}
-      />
-
-      {/* 4. Brief-Driven Product Solution Demo Stage (Single-Copy Real Screen Spotlight OR Illustrated 3-Step Panel!) */}
-      {isRealScreenActiveEd && workflowDemo && realScreenWinEd ? (
+      {/* 3. Single-Copy Real Screen Spotlight ONLY when real_screen_data_url exists (ZERO generic mockups!) */}
+      {isRealScreenActiveEd && workflowDemo && realScreenWinEd && (
         <RealScreenSpotlightStage
           brand={brand}
           workflowDemo={workflowDemo}
@@ -3391,54 +3091,26 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
           logoPosition={logoPosition}
           logoScale={logoScale}
         />
-      ) : isDemoActive ? (
-        <div style={{ position: 'absolute', inset: 0, zIndex: 20, pointerEvents: 'none' }}>
-          <ProductWorkflowDemoStage
-            brand={brand}
-            workflowDemo={workflowDemo}
-            bullets={bullets}
-            localFrame={frame - demoStart}
-            fps={fps}
-            durationFrames={demoEnd - demoStart}
-            top={846}
-            contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
-            frame={frame}
-            timings={timings}
-            sceneDirectives={sceneDirectives}
-            focusHighlights={focusHighlights}
-          />
-        </div>
-      ) : null}
-
-      {/* 4b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
-      {!isRealScreenActiveEd && (
-        <TimedSceneCueLayer
-          brand={brand}
-          cues={motionCues || []}
-          sceneDirectives={sceneDirectives}
-          timings={timings}
-          frame={frame}
-          fps={fps}
-          outroStartFrame={outroStartFrame}
-          creativeFinish={creativeFinish}
-        />
       )}
 
-      {/* 5. Floating Crisp White Karaoke Pill Captions (never overlaps Demo Stage!) */}
-      {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
+      {/* 4. Synchronized Word-by-Word Karaoke from second 0 (ZERO gray future words, face-safe bottom zone!) */}
+      {frame < outroStartFrame && allBodyWordsEd.length > 0 && (
         <KaraokeCaption
-          words={activeSentWords}
+          words={allBodyWordsEd}
           currentTimeS={narrTimeS}
+          offset={off}
+          frame={frame}
+          fps={fps}
           primary={primary}
           secondary={secondary}
           accent={brand.accent_color}
-          brandName={brand.name}
+          gradientEndColor={brand.gradient_end_color}
           keywords={keywords}
-          bottom={isRealScreenActiveEd ? 108 : splitProgress > 0.25 ? 88 : 200}
+          bottom={isRealScreenActiveEd ? 108 : 185}
         />
       )}
 
-      {/* 6. Simplified Luminous Brand + CTA Closing Finale */}
+      {/* 5. Simplified Luminous Brand + CTA Closing Finale */}
       {frame >= outroStartFrame - 4 && (
         <LuminousBrandEndCard
           brand={brand}
@@ -3504,59 +3176,27 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
     Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
   );
 
-  // Subtle camera punch on keywords
-  let punch = 0;
-  for (const w of timings.words || []) {
-    if (!keywords.some((k) => norm(k) === norm(w.text))) continue;
-    const atF = Math.round((w.start + off) * fps) - 2;
-    const d = frame - atF;
-    if (d >= 0 && d < 20) {
-      punch += Math.sin((Math.min(d, 5) / 5) * (Math.PI / 2)) * Math.exp(-Math.max(0, d - 5) / 6);
-    }
-  }
-  punch = Math.min(punch, 1.0);
+  // Finish-scaled PunchZoom on every spoken keyword
+  const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.0);
+  const punchAmountExec = resolvePunchZoomAmount(creativeFinish);
 
-  // Scene segments for REAL HD moving-people commercial video clips (honoring user-assigned scene media slots first!)
+  // Agile 2-3s multi-shot segments across ALL resolved unique HD clips (with alternating Ken Burns!)
   const videos = Array.isArray(videoClipUrls) ? videoClipUrls.filter(Boolean) : [];
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
   const explicitMedia = Array.isArray(sceneMedia) ? sceneMedia : [];
-  const sceneSegments = sents.length > 0
-    ? sents.map((s, idx) => {
-        const assigned = explicitMedia[idx];
-        return {
-          from: idx === 0 ? 0 : Math.max(0, Math.round((s.start + off) * fps) - 5),
-          to: idx + 1 < sents.length ? Math.round((sents[idx + 1].start + off) * fps) + 5 : outroStartFrame + 10,
-          video: assigned ? (assigned.kind === 'video' ? assigned.src : null) : videos.length > 0 ? videos[idx % videos.length] : null,
-          photo: assigned && assigned.kind === 'photo' ? assigned.src : photos[idx % photos.length],
-          zoomIn: idx % 2 === 0,
-        };
-      })
-    : [{
-        from: 0,
-        to: outroStartFrame + 10,
-        video: explicitMedia[0] ? (explicitMedia[0].kind === 'video' ? explicitMedia[0].src : null) : videos[0] || null,
-        photo: explicitMedia[0]?.kind === 'photo' ? explicitMedia[0].src : photos[0],
-        zoomIn: true,
-      }];
+  const sceneSegments = buildAgileShotSegments({
+    explicitMedia,
+    videos,
+    photos,
+    outroStartFrame,
+    fps,
+    cutTimesS: timings.cut_times_s,
+  });
 
   const hookEndFrame =
     sents.length > 1
       ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps))
       : Math.round(fps * 4.0);
-
-  // Give moving-people opening problem breathing room, then focus cleanly on the Brief-Driven Product Solution Demo before close!
-  const middleSpan = Math.max(48, outroStartFrame - hookEndFrame);
-  const openFootageEnd = hookEndFrame + Math.round(middleSpan * 0.20);
-  const tabletStart = openFootageEnd;
-  const tabletEnd = outroStartFrame - 6;
-  const pillsStart = outroStartFrame;
-  const pillsEnd = outroStartFrame;
-
-  const hookSpring = spring({ frame, fps, config: { damping: 14, stiffness: 115 } });
-  const hookFadeOut = interpolate(frame, [hookEndFrame - 10, hookEndFrame], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
 
   const pillOp = Math.min(
     interpolate(frame, [2, 16], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }),
@@ -3566,22 +3206,10 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
     }),
   );
 
-  // Active sentence words for karaoke captions (from sentence 1 until outro)
-  const activeSent = sents.find(
-    (s, idx) => idx > 0 && idx < sents.length - 1 && narrTimeS >= s.start - 0.1 && narrTimeS <= s.end + 0.25,
-  );
-  const activeSentWords = activeSent
-    ? (timings.words || []).filter((w) => w.s === activeSent.index)
-    : [];
+  // Word-by-word karaoke covers the ENTIRE spoken body from second 0 until outro (no double-hook clash!)
+  const allBodyWordsExec = (timings.words || []).filter((w) => w.start + off < outroStartFrame / fps);
 
-  const outroLocal = Math.max(0, frame - outroStartFrame);
-  const outroEnter = spring({ frame: outroLocal, fps, config: { damping: 15, stiffness: 100 } });
-  const outroFade = interpolate(frame, [outroStartFrame - 10, outroStartFrame + 6], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-  const ctaPulse = 1 + Math.sin(outroLocal / 8) * 0.022;
-
+  // ONLY render RealScreenSpotlightStage when a real client screen capture exists (ZERO generic Paso 1/2/3 mockups!)
   const hasRealScreenExec = Boolean(workflowDemo?.real_screen_data_url);
   const realScreenWinExec = hasRealScreenExec
     ? resolveRealScreenWindowAndTimeline({
@@ -3596,27 +3224,12 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   const isRealScreenActiveExec = Boolean(
     realScreenWinExec && frame >= realScreenWinExec.stageStartFrame - 4 && frame <= realScreenWinExec.stageEndFrame + 4,
   );
-  const avoidIllustratedExec = Boolean(workflowDemo?.avoid_illustrated_demo);
-  const isTabletActive = !hasRealScreenExec && !avoidIllustratedExec && tabletEnd > tabletStart + 15 && frame >= tabletStart && frame <= tabletEnd + 4;
-  const isPillsActive = !hasRealScreenExec && !avoidIllustratedExec && pillsEnd > pillsStart + 15 && frame >= pillsStart && frame < pillsEnd + 4;
-  // Face-Safe Split-Screen Broadcast Stage: smoothly docks human video into the upper 44% window whenever 3D Tablet or Advantage Cards appear so ZERO graphics EVER cover a person's face!
-  const splitEnter = interpolate(frame, [tabletStart - 8, tabletStart + 6], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-  const splitExit = interpolate(frame, [tabletEnd - 6, tabletEnd + 8], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-  const splitProgress =
-    !hasRealScreenExec && !avoidIllustratedExec && tabletEnd > tabletStart + 20
-      ? clamp01(Math.min(splitEnter, splitExit))
-      : 0;
-  const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px full-screen -> 825px clean upper face hero!
+  const splitProgress = 0;
+  const videoWindowHeight = Math.round(1920 - splitProgress * 1095);
 
   return (
     <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
-      {/* 1. Background REAL HD Moving-People Video Clips — Face-Safe Upper Window during Graphic Acts! */}
+      {/* 1. Background REAL HD Moving-People Video Clips (100% full-bleed, 2-3s agile cuts, Ken Burns + PunchZoom!) */}
       <div
         style={{
           position: 'absolute',
@@ -3627,7 +3240,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
           overflow: 'hidden',
         }}
       >
-        <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
+        <AbsoluteFill style={{ transform: `scale(${1 + punch * punchAmountExec})` }}>
           {sceneSegments.map((seg, i) => {
             const len = Math.max(15, seg.to - seg.from);
             return (
@@ -3644,60 +3257,11 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
           <AbsoluteFill
             style={{
               background:
-                splitProgress > 0.25
-                  ? `linear-gradient(180deg, rgba(12,16,28,0.12) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 84%, rgba(12,16,28,0.20) 100%)`
-                  : `linear-gradient(180deg, rgba(12,16,28,0.16) 0%, rgba(0,0,0,0) 16%, rgba(0,0,0,0) 70%, rgba(12,16,28,0.34) 100%)`,
+                `linear-gradient(180deg, rgba(12,16,28,0.16) 0%, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 70%, rgba(12,16,28,0.32) 100%)`,
             }}
           />
         </AbsoluteFill>
       </div>
-
-      {/* Face-Safe Luminous Pearl-White Broadcast Studio Deck (slides up cleanly under the video window when 3D Tablet / Advantage Cards show!) */}
-      {splitProgress > 0.01 && (() => {
-        const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
-        return (
-          <div
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: videoWindowHeight - 10,
-              bottom: 0,
-              opacity: splitProgress,
-              background: 'linear-gradient(180deg, #F7F8FC 0%, #EEF4FA 100%)',
-              borderTop: '7px solid transparent',
-              borderImage: `${grad} 1`,
-              boxShadow: '0 -18px 48px rgba(7,22,64,0.22)',
-              zIndex: 8,
-              pointerEvents: 'none',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                position: 'absolute',
-                left: -180,
-                top: 40,
-                width: 620,
-                height: 620,
-                borderRadius: 999,
-                background: `radial-gradient(circle, ${orbLeft}28 0%, transparent 68%)`,
-              }}
-            />
-            <div
-              style={{
-                position: 'absolute',
-                right: -180,
-                bottom: -120,
-                width: 640,
-                height: 640,
-                borderRadius: 999,
-                background: `radial-gradient(circle, ${orbRight}24 0%, transparent 68%)`,
-              }}
-            />
-          </div>
-        );
-      })()}
 
       {/* Broadcast Opening Stinger Wipe + Animated Top Progress Bar */}
       <OpeningLightWipe primary={primary} secondary={secondary} frame={frame} />
@@ -3718,19 +3282,8 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         />
       </div>
 
-      {/* 3. Scene 0 Luminous Situation Card (0-3s: unmistakable client problem — NEVER blocks faces!) */}
-      <LuminousHookPill
-        brand={brand}
-        kicker={workflowDemo?.opening_context_label || kicker}
-        lines={[hookOverlay[0] || headline.slice(0, 26), hookOverlay[1] || '']}
-        frame={frame}
-        hookEndFrame={hookEndFrame}
-        fps={fps}
-        bottom={200}
-      />
-
-      {/* 4. Brief-Driven Product Solution Demo Stage — Single-Copy Real Screen Spotlight OR Illustrated 3-Step Panel! */}
-      {isRealScreenActiveExec && workflowDemo && realScreenWinExec ? (
+      {/* 3. Real Product Screen Spotlight — rendered ONLY when real_screen_data_url is uploaded (ZERO fake mockups!) */}
+      {isRealScreenActiveExec && workflowDemo && realScreenWinExec && (
         <RealScreenSpotlightStage
           brand={brand}
           workflowDemo={workflowDemo}
@@ -3742,66 +3295,26 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
           logoPosition={logoPosition}
           logoScale={logoScale}
         />
-      ) : isTabletActive ? (
-        <div style={{ position: 'absolute', inset: 0, zIndex: 20, pointerEvents: 'none' }}>
-          <ProductWorkflowDemoStage
-            brand={brand}
-            workflowDemo={workflowDemo}
-            bullets={bullets}
-            localFrame={frame - tabletStart}
-            fps={fps}
-            durationFrames={tabletEnd - tabletStart}
-            top={846}
-            contextText={`${headline} ${subheadline} ${bullets.join(' ')}`}
-            frame={frame}
-            timings={timings}
-            sceneDirectives={sceneDirectives}
-            focusHighlights={focusHighlights}
-          />
-        </div>
-      ) : null}
-
-      {/* 5. Animated Glassmorphic Benefit Pills — cleanly inside Face-Safe Lower Studio Deck! */}
-      {isPillsActive && (
-        <AnimatedBenefitPills
-          bullets={bullets}
-          primary={primary}
-          localFrame={frame - pillsStart}
-          fps={fps}
-          durationFrames={pillsEnd - pillsStart}
-          top={885}
-        />
       )}
 
-      {/* 5b. Word-Synchronized Motion Cues (Calendar on "cierre", Ventas -> Administración cards, etc.) */}
-      {!isRealScreenActiveExec && (
-        <TimedSceneCueLayer
-          brand={brand}
-          cues={motionCues || []}
-          sceneDirectives={sceneDirectives}
-          timings={timings}
+      {/* 4. Synchronized Word-by-Word Karaoke from second 0 (ZERO gray future words, strictly <= 2 lines, face-safe bottom!) */}
+      {frame < outroStartFrame && allBodyWordsExec.length > 0 && (
+        <KaraokeCaption
+          words={allBodyWordsExec}
+          currentTimeS={narrTimeS}
+          offset={off}
           frame={frame}
           fps={fps}
-          outroStartFrame={outroStartFrame}
-          creativeFinish={creativeFinish}
-        />
-      )}
-
-      {/* 6. Claude Floating Crisp White Karaoke Subtitles (sits cleanly below lower deck during split scenes — ZERO overlap!) */}
-      {frame >= hookEndFrame && frame < outroStartFrame && activeSentWords.length > 0 && (
-        <KaraokeCaption
-          words={activeSentWords}
-          currentTimeS={narrTimeS}
           primary={primary}
           secondary={secondary}
           accent={brand.accent_color}
-          brandName={brand.name}
+          gradientEndColor={brand.gradient_end_color}
           keywords={keywords}
-          bottom={isRealScreenActiveExec ? 108 : splitProgress > 0.25 ? 88 : 188}
+          bottom={isRealScreenActiveExec ? 108 : 185}
         />
       )}
 
-      {/* 7. Universal Claude Luminous White Closing Finale (STANDARD ON 100% OF REELS!) */}
+      {/* 5. Universal Luminous Brand Closing Finale */}
       {frame >= outroStartFrame - 4 && (
         <LuminousBrandEndCard
           brand={brand}
@@ -3828,8 +3341,9 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
 }) => {
   const f = useCurrentFrame();
   const k = f / Math.max(1, len);
-  const scale = zoomIn ? 1.03 + 0.08 * k : 1.11 - 0.07 * k;
-  const tx = (zoomIn ? -1 : 1) * 14 * k;
+  // Smooth continuous Ken Burns + subtle horizontal pan on EVERY video shot!
+  const scale = zoomIn ? 1.04 + 0.11 * k : 1.15 - 0.11 * k;
+  const tx = (zoomIn ? -1 : 1) * 22 * k;
   const fadeIn = first ? 1 : interpolate(f, [0, 8], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const fadeOut = interpolate(f, [Math.max(10, len - 8), len], [1, 0], {
     extrapolateLeft: 'clamp',
@@ -3845,7 +3359,7 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
           height: '100%',
           objectFit: 'cover',
           objectPosition: '50% 18%',
-          filter: 'brightness(1.09) contrast(1.05) saturate(1.10)',
+          filter: 'brightness(1.08) contrast(1.05) saturate(1.10)',
           transform: `translateX(${tx}px) scale(${scale})`,
         }}
       />
@@ -3861,10 +3375,11 @@ const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: bo
 }) => {
   const f = useCurrentFrame();
   const k = f / Math.max(1, len);
-  const scale = zoomIn ? 1.04 + 0.11 * k : 1.15 - 0.10 * k;
-  const tx = (zoomIn ? -1 : 1) * 18 * k;
-  const fadeIn = first ? 1 : interpolate(f, [0, 10], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const fadeOut = interpolate(f, [Math.max(10, len - 10), len], [1, 0], {
+  // Smooth continuous Ken Burns + horizontal pan on EVERY real photograph!
+  const scale = zoomIn ? 1.04 + 0.12 * k : 1.16 - 0.12 * k;
+  const tx = (zoomIn ? -1 : 1) * 24 * k;
+  const fadeIn = first ? 1 : interpolate(f, [0, 8], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const fadeOut = interpolate(f, [Math.max(10, len - 8), len], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -3877,7 +3392,7 @@ const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: bo
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            objectPosition: '50% 25%',
+            objectPosition: '50% 22%',
             transform: `translateX(${tx}px) scale(${scale})`,
           }}
         />

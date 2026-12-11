@@ -3218,3 +3218,65 @@ console.log('PART2_WORKER_OK');
     fs.rmSync(tmpDirB, { recursive: true, force: true });
   }
 });
+
+test('51. Parte 3 · Karaoke sin palabras grises, cortes ágiles 2-3s, Ken Burns, Punch Zoom por acabado y cero maquetas genéricas', async () => {
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+
+  // 1) ZERO gray/faded upcoming words (opacity: 0.34 completely purged; words appear ONLY when spoken!)
+  assert.equal(reelSrc.includes('opacity: spoken ? 1 : 0.34'), false, 'Karaoke MUST NOT render upcoming words in faded gray');
+  assert.equal(reelSrc.includes('if (!spoken) return null;'), true, 'Karaoke MUST reveal words strictly word-by-word as spoken');
+  assert.equal(reelSrc.includes('chunkKaraokeWords'), true, 'Karaoke MUST use balanced <=2-line word chunking');
+
+  // 2) ZERO generic fake Paso 1/2/3 mockups rendered in ANY of the 4 reel styles!
+  for (const styleName of ['EditorialCleanReel916', 'ExecutiveTabletReel916', 'GlassCardsAgencyReel916', 'CinemaKpiReel916']) {
+    const startIdx = reelSrc.indexOf(`const ${styleName}:`);
+    assert.equal(startIdx > 0, true, `${styleName} must exist`);
+    const nextComp = reelSrc.indexOf('\nconst ', startIdx + 20);
+    const body = reelSrc.slice(startIdx, nextComp > startIdx ? nextComp : undefined);
+    assert.equal(body.includes('<ProductWorkflowDemoStage'), false, `${styleName} MUST NEVER render fake ProductWorkflowDemoStage mockups`);
+    assert.equal(body.includes('buildAgileShotSegments'), true, `${styleName} MUST cut crisply every 2-3s across unique shots`);
+    assert.equal(body.includes('resolvePunchZoomAmount'), true, `${styleName} MUST scale PunchZoom by creative finish`);
+    assert.equal(body.includes('<KaraokeCaption'), true, `${styleName} MUST use synchronized KaraokeCaption`);
+  }
+
+  // 3) Live execution of chunkKaraokeWords, buildAgileShotSegments & resolvePunchZoomAmount (pure zero-CSS reelHelpers.ts)
+  const { chunkKaraokeWords, buildAgileShotSegments, resolvePunchZoomAmount } = await loadTsModule(
+    'services/creative-render-worker/src/remotion/reelHelpers.ts',
+  );
+  assert.equal(resolvePunchZoomAmount('dinamico_comercial') > resolvePunchZoomAmount('limpio'), true);
+  assert.equal(resolvePunchZoomAmount('limpio') > resolvePunchZoomAmount('sobrio'), true);
+
+  const sampleWords = [
+    { s: 0, text: 'Organice', start: 0.0, end: 0.35 },
+    { s: 0, text: 'equipos,', start: 0.35, end: 0.7 },
+    { s: 0, text: 'voluntarios', start: 0.72, end: 1.15 },
+    { s: 0, text: 'y', start: 1.16, end: 1.24 },
+    { s: 0, text: 'turnos', start: 1.25, end: 1.55 },
+    { s: 0, text: 'en', start: 1.56, end: 1.66 },
+    { s: 0, text: 'minutos', start: 1.67, end: 2.05 },
+  ];
+  const chunks = chunkKaraokeWords(sampleWords, 26);
+  assert.equal(chunks.length >= 2, true, 'Long sentence must split cleanly into <=2-line chunks');
+  for (const c of chunks) {
+    const txt = c.words.map((w) => w.text).join(' ');
+    assert.equal(txt.length <= 36, true, 'Each karaoke chunk must stay concise for <=2 lines');
+  }
+
+  const shots = buildAgileShotSegments({
+    explicitMedia: [
+      { kind: 'video', src: 'v1.mp4' },
+      { kind: 'video', src: 'v2.mp4' },
+      { kind: 'video', src: 'v3.mp4' },
+      { kind: 'video', src: 'v4.mp4' },
+      { kind: 'video', src: 'v5.mp4' },
+      { kind: 'video', src: 'v6.mp4' },
+    ],
+    videos: [],
+    photos: ['p1.jpg'],
+    outroStartFrame: 450,
+    fps: 30,
+  });
+  assert.equal(shots.length, 6, '15s body with 6 unique clips MUST cut into 6 agile ~2.5s shots');
+  assert.equal(shots[0].zoomIn !== shots[1].zoomIn, true, 'Ken Burns MUST alternate zoom-in / zoom-out');
+  assert.equal(new Set(shots.map((s) => s.video)).size, 6, 'Every shot MUST display a distinct clip');
+});
