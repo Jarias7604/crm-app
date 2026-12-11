@@ -27,6 +27,7 @@ export interface ReadinessItem {
   group: ReadinessGroupId;
   label: string;
   ok: boolean;
+  optional?: boolean;
   detail_es: string;
   action_label?: string;
   action_type?: ReadinessActionType;
@@ -192,11 +193,14 @@ export function evaluatePreGenerationReadiness(params: {
       group: 'services',
       label: 'Pexels (video y foto HD)',
       ok: pexelsOk,
+      optional: !pexelsOk && !svc?.pexels?.configured && pixabayOk,
       detail_es: checking
         ? 'Verificando conexión en vivo…'
         : pexelsOk
           ? `Conectado (${svc?.pexels?.latency_ms ?? 0} ms)`
-          : svc?.pexels?.error_es || 'Pexels no está conectado o falta PEXELS_API_KEY en el servidor.',
+          : !svc?.pexels?.configured && pixabayOk
+            ? 'Opcional · Sin PEXELS_API_KEY (operando con Pixabay activo)'
+            : svc?.pexels?.error_es || 'Pexels no está conectado o falta PEXELS_API_KEY en el servidor.',
       action_label: 'Reprobar',
       action_type: 'recheck_services',
     },
@@ -339,7 +343,7 @@ export function evaluatePreGenerationReadiness(params: {
     {
       id: 'services',
       title: '2. Servicios conectados',
-      ok: serviceItems.every((i) => i.ok),
+      ok: serviceItems.every((i) => i.ok || i.optional),
       items: serviceItems,
     },
     {
@@ -361,8 +365,8 @@ export function evaluatePreGenerationReadiness(params: {
   ];
 
   const items = groups.flatMap((g) => g.items);
-  const greenCount = items.filter((i) => i.ok).length;
-  const redCount = items.length - greenCount;
+  const redCount = items.filter((i) => !i.ok && !i.optional).length;
+  const greenCount = items.length - redCount;
 
   return {
     allGreen: redCount === 0,

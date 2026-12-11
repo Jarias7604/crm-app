@@ -81,28 +81,34 @@ export const PreGenerationChecklist: React.FC<PreGenerationChecklistProps> = ({
             </div>
 
             <div className="space-y-1">
-              {grp.items.map((item) => (
+              {grp.items.map((item) => {
+                const isWarn = !item.ok && Boolean(item.optional);
+                return (
                 <div
                   key={item.id}
                   data-testid={`readiness-item-${item.id}`}
-                  data-status={item.ok ? 'green' : 'red'}
+                  data-status={item.ok ? 'green' : isWarn ? 'warning' : 'red'}
                   className={`flex items-start justify-between gap-2 rounded-md px-2 py-1.5 ${
                     item.ok
                       ? 'bg-white/90 border border-emerald-100'
-                      : 'bg-rose-50/75 border border-rose-200'
+                      : isWarn
+                        ? 'bg-amber-50/75 border border-amber-200'
+                        : 'bg-rose-50/75 border border-rose-200'
                   }`}
                 >
                   <div className="flex items-start gap-1.5 min-w-0 flex-1">
                     {item.ok ? (
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : isWarn ? (
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                     ) : (
                       <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
                     )}
                     <div className="min-w-0">
-                      <p className={`text-[10.5px] font-bold leading-tight ${item.ok ? 'text-slate-800' : 'text-rose-950'}`}>
+                      <p className={`text-[10.5px] font-bold leading-tight ${item.ok ? 'text-slate-800' : isWarn ? 'text-amber-950' : 'text-rose-950'}`}>
                         {item.label}
                       </p>
-                      <p className={`text-[10px] leading-snug ${item.ok ? 'text-slate-500' : 'text-rose-800'}`}>
+                      <p className={`text-[10px] leading-snug ${item.ok ? 'text-slate-500' : isWarn ? 'text-amber-800' : 'text-rose-800'}`}>
                         {item.detail_es}
                       </p>
                     </div>
@@ -119,7 +125,8 @@ export const PreGenerationChecklist: React.FC<PreGenerationChecklistProps> = ({
                     </button>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}
