@@ -255,6 +255,13 @@ export interface SceneMediaOverride {
 export interface ReelPreviewPlanResult {
   brief: CreativeBriefPayload;
   qa: CreativeQaReport;
+  preview_qa?: CreativeQaReport | null;
+  vision_audit?: {
+    candidates_evaluated?: number;
+    cache_hits?: number;
+    api_calls?: number;
+    estimated_cost_usd?: number;
+  } | null;
   missing_product_capture: boolean;
   missing_product_capture_message: string | null;
   scenes_needing_review: number;
@@ -302,8 +309,32 @@ export type ReelDurationSeconds = 15 | 30 | 60 | 120;
 export interface CreativeQaReport {
   score: number;
   passed: boolean;
+  spanish_summary?: string;
+  blocking_reasons_es?: string[];
+  warnings_es?: string[];
   checks: Array<{ id: string; label: string; ok: boolean; detail: string }>;
-  piiRedactedCount: number;
+  piiRedactedCount?: number;
+  metrics?: {
+    width?: number;
+    height?: number;
+    fps?: number;
+    duration_s?: number;
+    lufs?: number | null;
+    true_peak_dbtp?: number | null;
+    max_body_silence_s?: number;
+    faststart?: boolean;
+  };
+  cost_summary?: {
+    total_vision_cost_usd?: number;
+    clip_checks_cost_usd?: number;
+    qa_sheet_cost_usd?: number;
+    cache_hits?: number;
+    api_calls?: number;
+  };
+  contact_sheet_url?: string | null;
+  attempts?: number;
+  vision_cost_usd?: number;
+  cache_hits?: number;
 }
 
 export interface CreativeJob {

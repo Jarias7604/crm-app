@@ -18,6 +18,7 @@ const STOCK_DIR = path.join(ROOT_DIR, 'assets', 'stock');
 const BRAND_LOGOS_DIR = path.join(ROOT_DIR, 'assets', 'brand-logos');
 const AUDIO_SCRIPT = path.join(ROOT_DIR, 'tools', 'build_audio.py');
 const SNAP_ZONES_SCRIPT = path.join(ROOT_DIR, 'tools', 'snap_ui_zones.py');
+const VALIDATE_REEL_SCRIPT = path.join(ROOT_DIR, 'tools', 'validate_reel.py');
 
 const PORT = Number(process.env.PORT || 8080);
 const WORKER_SECRET = String(process.env.CREATIVE_RENDER_WORKER_SECRET || '').trim();
@@ -550,6 +551,7 @@ async function verifyStockCandidateWithVisionWorker(params: {
   talentRegion: 'latam' | 'international';
   visualIndustry: string;
   avoidTerms: string[];
+  visionProxyUrl?: string | null;
 }): Promise<{ approved: boolean; reason_es: string; cacheHit: boolean; costUsd: number }> {
   const criteriaHash = computeVisionCriteriaHashWorker({
     talentRegion: params.talentRegion,
@@ -559,6 +561,53 @@ async function verifyStockCandidateWithVisionWorker(params: {
   const memKey = `${params.clipKey}|${criteriaHash}`;
   const mem = workerVisionMemCache.get(memKey);
   if (mem) return { ...mem, cacheHit: true, costUsd: 0 };
+
+  const thumb = String(params.thumbnailUrl || '').trim();
+
+  // 0) Authenticated Edge Function Vision + persistent DB cache proxy (works with zero duplicated Cloud Run secrets!)
+  if (!OPENAI_API_KEY && params.visionProxyUrl && params.visionProxyUrl.startsWith('https://') && WORKER_SECRET && thumb.startsWith('https://')) {
+    try {
+      const pCtrl = new AbortController();
+      const pTimer = setTimeout(() => pCtrl.abort(), 12_000);
+      const pRes = await fetch(params.visionProxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-creative-worker-secret': WORKER_SECRET,
+        },
+        body: JSON.stringify({
+          action: 'worker_vision_eval',
+          kind: 'clip_candidate',
+          clip_key: params.clipKey,
+          criteria_hash: criteriaHash,
+          thumbnail_url: thumb,
+          scene_context: params.sceneContext,
+          talent_region: params.talentRegion,
+          visual_industry: params.visualIndustry,
+          avoid_terms: params.avoidTerms,
+        }),
+        signal: pCtrl.signal,
+      });
+      clearTimeout(pTimer);
+      if (pRes.ok) {
+        const pj: any = await pRes.json();
+        if (pj?.evaluated) {
+          const hit = {
+            approved: Boolean(pj.approved),
+            reason_es: String(pj.reason_es || 'Verificado por Visión'),
+          };
+          workerVisionMemCache.set(memKey, hit);
+          return {
+            ...hit,
+            cacheHit: Boolean(pj.cache_hit),
+            costUsd: Number(pj.cost_usd || 0),
+          };
+        }
+      }
+    } catch {
+      // Fall through gracefully
+    }
+  }
 
   // 1) Persistent DB cache lookup via Supabase REST
   if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
@@ -592,7 +641,6 @@ async function verifyStockCandidateWithVisionWorker(params: {
     }
   }
 
-  const thumb = String(params.thumbnailUrl || '').trim();
   if (!OPENAI_API_KEY || !thumb.startsWith('https://')) {
     return { approved: true, reason_es: 'Verificación visual omitida (sin miniatura o llave)', cacheHit: false, costUsd: 0 };
   }
@@ -1661,6 +1709,7 @@ export async function resolveMovingVideoClips(params: {
     visualIndustry: string;
     avoidTerms: string[];
   }) => Promise<{ approved: boolean; reason_es: string; cacheHit: boolean; costUsd: number }>;
+  visionProxyUrl?: string | null;
   disableNetworkCatalogFallback?: boolean;
 }): Promise<{
   clipUrls: string[];
@@ -1750,7 +1799,16 @@ export async function resolveMovingVideoClips(params: {
         estimated_cost_usd: 0,
         rejected_samples: [],
       };
-  const visionVerifyFn = params.visionVerifyOverride || verifyStockCandidateWithVisionWorker;
+  const visionVerifyFn =
+    params.visionVerifyOverride ||
+    ((args: {
+      clipKey: string;
+      thumbnailUrl?: string | null;
+      sceneContext: string;
+      talentRegion: 'latam' | 'international';
+      visualIndustry: string;
+      avoidTerms: string[];
+    }) => verifyStockCandidateWithVisionWorker({ ...args, visionProxyUrl: params.visionProxyUrl || null }));
 
   const sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }> = [];
   const clipUrls: string[] = [];
@@ -2606,13 +2664,9 @@ export async function renderReelJob(body: any): Promise<{
   const brandFallbackText = `${brandKit.name || ''} ${brandKit.tagline || ''}`;
   const topicComposite = `${briefIndustryText} ${brandFallbackText}`;
   const detectedInd = String(brief.detected_industry || '').trim() || detectStrictIndustry(briefIndustryText, brandFallbackText);
+  void detectedInd;
   const rawMood = String(body.music_mood || 'auto').trim().toLowerCase();
-  const resolvedMusicMood =
-    !rawMood || rawMood === 'auto'
-      ? detectedInd === 'church' || detectedInd === 'health'
-        ? 'warm_inspiring'
-        : 'corporate_pop'
-      : rawMood;
+  const resolvedMusicMood = !rawMood || rawMood === 'auto' ? 'auto' : rawMood;
 
   // 1. Studio audio mastering (Commercial SFX library + word-synced cues + voice delivery style + sidechain ducking)
   const audioInputPath = path.join(workDir, 'audio_input.json');
@@ -2828,6 +2882,7 @@ export async function renderReelJob(body: any): Promise<{
     listenPort: Number(body._listen_port) || PORT,
     pixabaySearchOverride: typeof body._pixabay_search_override === 'function' ? body._pixabay_search_override : undefined,
     visionVerifyOverride: typeof body._vision_verify_override === 'function' ? body._vision_verify_override : undefined,
+    visionProxyUrl: typeof body.callback_url === 'string' && body.callback_url.startsWith('https://') ? body.callback_url : null,
     disableNetworkCatalogFallback: Boolean(body._disable_network_catalog_fallback),
   });
   const videoClipUrls = clipResult.clipUrls;
@@ -3051,6 +3106,294 @@ export async function renderReelJob(body: any): Promise<{
     videoMetadata,
     usedClipKeys: clipResult.usedClipKeys,
     visionAudit: clipResult.visionAudit,
+  };
+}
+
+export interface PostRenderQaReport {
+  passed: boolean;
+  score: number;
+  spanish_summary: string;
+  blocking_reasons_es: string[];
+  warnings_es: string[];
+  checks: Array<{ id: string; label: string; ok: boolean; detail: string }>;
+  metrics: Record<string, any>;
+  frame_paths: string[];
+  contact_sheet_path: string | null;
+  contact_sheet_url?: string | null;
+  vision_qa: {
+    evaluated: boolean;
+    approved: boolean;
+    score: number | null;
+    reasons_es: string[];
+    cost_usd: number;
+  };
+  cost_summary: {
+    total_vision_cost_usd: number;
+    clip_checks_cost_usd: number;
+    qa_sheet_cost_usd: number;
+    cache_hits: number;
+    api_calls: number;
+  };
+  attempts: number;
+}
+
+const VISION_QA_SHEET_COST_USD = 0.0018;
+
+async function auditContactSheetWithVision(params: {
+  sheetPath: string;
+  brandName: string;
+  exactCta: string;
+  hasSignature: boolean;
+  hasRealScreen: boolean;
+  avoidTerms: string[];
+  visionProxyUrl?: string | null;
+}): Promise<{ evaluated: boolean; approved: boolean; score: number | null; blocking_es: string[]; warnings_es: string[]; cost_usd: number }> {
+  if (!fs.existsSync(params.sheetPath)) {
+    return { evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 };
+  }
+  const canUseProxy = !OPENAI_API_KEY && Boolean(params.visionProxyUrl && params.visionProxyUrl.startsWith('https://') && WORKER_SECRET);
+  if (!OPENAI_API_KEY && !canUseProxy) {
+    return { evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 };
+  }
+  try {
+    const buf = fs.readFileSync(params.sheetPath);
+    const dataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`;
+    const avoidClause =
+      params.avoidTerms.length > 0
+        ? `Elementos ESTRICTAMENTE PROHIBIDOS por el cliente ("Qué evitar"): ${params.avoidTerms.join(', ')}.`
+        : 'Sin exclusiones adicionales declaradas.';
+    const prompt = [
+      'Eres un auditor estricto de calidad visual para Reels comerciales 9:16.',
+      'Recibes una hoja de contacto 4x2 con 8 fotogramas reales del reel exportado (cuadro 1 = portada, cuadros 2-7 = cuerpo, cuadro 8 = cierre).',
+      `Marca: "${params.brandName}". CTA exacto esperado en portada y cierre: "${params.exactCta}".`,
+      `Firma gráfica esperada en el cierre: ${params.hasSignature ? 'SÍ (debe verse logo + firma)' : 'NO (NO debe inventarse ninguna firma)'}.`,
+      `Captura real del producto subida por el cliente: ${params.hasRealScreen ? 'SÍ' : 'NO (PROHIBIDO mostrar teléfonos genéricos falsos o tarjetas Paso 1/2/3)'}.`,
+      avoidClause,
+      'Evalúa visualmente los 8 cuadros y responde SOLO JSON válido:',
+      '{"approved": true|false, "score": 0..100, "blocking_es": ["..."], "warnings_es": ["..."]}',
+      'Marca approved=false y explica en español claro (sin códigos técnicos) SOLO si detectas un fallo real:',
+      '- Caricaturas, ilustraciones, vectores, manos sueltas o texturas de relleno en lugar de personas reales.',
+      '- Aparición evidente de un elemento prohibido de "Qué evitar".',
+      '- Textos encimados, ilegibles o cortados a mitad de palabra en portada, karaoke o cierre.',
+      '- Pantalla genérica falsa ("Paso 1/2/3" o celular inventado) cuando NO se subió captura real.',
+      '- Varios cuadros intermedios congelados o completamente negros/blancos por error.',
+      'Si el reel luce limpio, real, legible y fiel al brief, responde approved=true y score entre 85 y 100.',
+    ].join('\n');
+
+    if (canUseProxy && params.visionProxyUrl) {
+      const pCtrl = new AbortController();
+      const pTimer = setTimeout(() => pCtrl.abort(), 20_000);
+      const pRes = await fetch(params.visionProxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-creative-worker-secret': WORKER_SECRET,
+        },
+        body: JSON.stringify({
+          action: 'worker_vision_eval',
+          kind: 'qa_contact_sheet',
+          sheet_data_url: dataUrl,
+          prompt,
+        }),
+        signal: pCtrl.signal,
+      });
+      clearTimeout(pTimer);
+      if (pRes.ok) {
+        const pj: any = await pRes.json();
+        return {
+          evaluated: Boolean(pj?.evaluated),
+          approved: pj?.approved !== false,
+          score: typeof pj?.score === 'number' ? pj.score : null,
+          blocking_es: Array.isArray(pj?.blocking_es) ? pj.blocking_es : [],
+          warnings_es: Array.isArray(pj?.warnings_es) ? pj.warnings_es : [],
+          cost_usd: Number(pj?.cost_usd || 0),
+        };
+      }
+      return { evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 16_000);
+    const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0,
+        max_tokens: 280,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } },
+            ],
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      return { evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 };
+    }
+    const payload = await resp.json();
+    const content = String(payload?.choices?.[0]?.message?.content || '{}');
+    const parsed = JSON.parse(content);
+    const approved = parsed?.approved !== false;
+    const scoreVal = typeof parsed?.score === 'number' && Number.isFinite(parsed.score)
+      ? Math.max(0, Math.min(100, Math.round(parsed.score)))
+      : approved ? 92 : 55;
+    const blocking = Array.isArray(parsed?.blocking_es)
+      ? parsed.blocking_es.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+      : [];
+    const warnings = Array.isArray(parsed?.warnings_es)
+      ? parsed.warnings_es.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+      : [];
+    return {
+      evaluated: true,
+      approved: approved && blocking.length === 0,
+      score: scoreVal,
+      blocking_es: blocking,
+      warnings_es: warnings,
+      cost_usd: VISION_QA_SHEET_COST_USD,
+    };
+  } catch (err: any) {
+    console.warn('[render-worker] Vision QA contact-sheet audit skipped:', err?.message || err);
+    return { evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 };
+  }
+}
+
+export async function runPostRenderQaGate(params: {
+  mp4Path: string;
+  workDir: string;
+  targetDurationS: number;
+  outroDurationS?: number;
+  introCoverS?: number;
+  brandName: string;
+  exactCta: string;
+  hasSignature: boolean;
+  hasRealScreen: boolean;
+  avoidTerms: string[];
+  visionAudit: WorkerVisionCostAudit;
+  attempts: number;
+  visionProxyUrl?: string | null;
+  skipVisionSheetAudit?: boolean;
+}): Promise<PostRenderQaReport> {
+  const qaOutDir = path.join(params.workDir, `qa_attempt_${params.attempts}`);
+  const { stdout } = await execFileAsync(
+    PYTHON_BIN,
+    [
+      '-B',
+      VALIDATE_REEL_SCRIPT,
+      params.mp4Path,
+      qaOutDir,
+      '--target-duration',
+      String(params.targetDurationS || 15),
+      '--outro-duration',
+      String(params.outroDurationS ?? 1.75),
+      '--intro-cover',
+      String(params.introCoverS ?? 0.9),
+    ],
+    {
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 120_000,
+    },
+  );
+  const tech = JSON.parse(String(stdout || '{}').trim());
+  const checks: Array<{ id: string; label: string; ok: boolean; detail: string }> = Array.isArray(tech.checks)
+    ? [...tech.checks]
+    : [];
+  const blocking: string[] = Array.isArray(tech.blocking_reasons_es) ? [...tech.blocking_reasons_es] : [];
+  const warnings: string[] = Array.isArray(tech.warnings_es) ? [...tech.warnings_es] : [];
+
+  let visionRes: {
+    evaluated: boolean;
+    approved: boolean;
+    score: number | null;
+    blocking_es: string[];
+    warnings_es: string[];
+    cost_usd: number;
+  } = { evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 };
+
+  if (!params.skipVisionSheetAudit && tech.contact_sheet_path) {
+    visionRes = await auditContactSheetWithVision({
+      sheetPath: tech.contact_sheet_path,
+      brandName: params.brandName,
+      exactCta: params.exactCta,
+      hasSignature: params.hasSignature,
+      hasRealScreen: params.hasRealScreen,
+      avoidTerms: params.avoidTerms,
+      visionProxyUrl: params.visionProxyUrl || null,
+    });
+  }
+
+  if (visionRes.evaluated) {
+    params.visionAudit.qa_sheet_calls = (params.visionAudit.qa_sheet_calls || 0) + 1;
+    params.visionAudit.qa_sheet_cost_usd = Number(
+      ((params.visionAudit.qa_sheet_cost_usd || 0) + visionRes.cost_usd).toFixed(5),
+    );
+    params.visionAudit.estimated_cost_usd = Number(
+      ((params.visionAudit.estimated_cost_usd || 0) + visionRes.cost_usd).toFixed(5),
+    );
+    checks.push({
+      id: 'vision_contact_sheet',
+      label: 'Inspección visual de 8 fotogramas reales',
+      ok: visionRes.approved,
+      detail: visionRes.approved
+        ? `Aprobada (${visionRes.score ?? 92}/100)`
+        : visionRes.blocking_es[0] || 'Detectó un problema visual',
+    });
+    blocking.push(...visionRes.blocking_es);
+    warnings.push(...visionRes.warnings_es);
+  }
+
+  const techScore = typeof tech.score === 'number' ? tech.score : 0;
+  const finalScore =
+    visionRes.evaluated && typeof visionRes.score === 'number'
+      ? Math.max(0, Math.min(100, Math.round(techScore * 0.65 + visionRes.score * 0.35)))
+      : Math.max(0, Math.min(100, Math.round(techScore)));
+
+  const passed = blocking.length === 0 && finalScore >= 70;
+  const spanishSummary = passed
+    ? `Control de calidad real aprobado (${finalScore}/100): formato 9:16 Full HD, audio ${tech?.metrics?.lufs ?? '-14'} LUFS y ritmo verificado.`
+    : blocking[0] || 'El video no superó el control de calidad automático.';
+
+  const clipCostUsd = Number(
+    Math.max(0, (params.visionAudit.estimated_cost_usd || 0) - (params.visionAudit.qa_sheet_cost_usd || 0)).toFixed(5),
+  );
+  const qaSheetCostUsd = Number((params.visionAudit.qa_sheet_cost_usd || 0).toFixed(5));
+
+  return {
+    passed,
+    score: finalScore,
+    spanish_summary: spanishSummary,
+    blocking_reasons_es: Array.from(new Set(blocking)),
+    warnings_es: Array.from(new Set(warnings)),
+    checks,
+    metrics: tech.metrics || {},
+    frame_paths: Array.isArray(tech.frame_paths) ? tech.frame_paths : [],
+    contact_sheet_path: tech.contact_sheet_path || null,
+    vision_qa: {
+      evaluated: visionRes.evaluated,
+      approved: visionRes.approved,
+      score: visionRes.score,
+      reasons_es: [...visionRes.blocking_es, ...visionRes.warnings_es],
+      cost_usd: visionRes.cost_usd,
+    },
+    cost_summary: {
+      total_vision_cost_usd: Number((params.visionAudit.estimated_cost_usd || 0).toFixed(5)),
+      clip_checks_cost_usd: clipCostUsd,
+      qa_sheet_cost_usd: qaSheetCostUsd,
+      cache_hits: params.visionAudit.cache_hits || 0,
+      api_calls: (params.visionAudit.api_calls || 0) + (params.visionAudit.qa_sheet_calls || 0),
+    },
+    attempts: params.attempts,
   };
 }
 
@@ -3545,14 +3888,116 @@ app.post('/render-reel', async (req, res) => {
     return;
   }
 
-  let workDirToClean: string | null = null;
+  const dirsToClean: string[] = [];
   const startedAt = Date.now();
   try {
     console.log(`[render-worker] Starting 9:16 Reel job=${job_id} company=${company_id}`);
-    const rendered = await renderReelJob(req.body);
-    workDirToClean = rendered.workDir;
+    const briefObj = req.body?.brief || {};
+    const brandObj = req.body?.brand_kit || {};
+    const targetDurationS = Number(req.body?.duration_seconds || briefObj?.duration_seconds || 15);
+    const avoidTermsForQa: string[] = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(req.body?.avoid_terms) ? req.body.avoid_terms : []),
+          ...(Array.isArray(briefObj?.avoid_terms) ? briefObj.avoid_terms : []),
+          ...(Array.isArray(brandObj?.default_avoid_terms) ? brandObj.default_avoid_terms : []),
+        ]
+          .map((t: any) => String(t || '').trim())
+          .filter(Boolean),
+      ),
+    );
+    const hasRealScreenForQa = Boolean(
+      briefObj?.workflow_demo?.real_screen_url ||
+        (Array.isArray(req.body?.scene_media_overrides) &&
+          req.body.scene_media_overrides.some((o: any) => /screen|captura|dashboard|ui/i.test(String(o?.label || '')))),
+    );
+
+    let rendered = await renderReelJob(req.body);
+    dirsToClean.push(rendered.workDir);
+
+    let qaReport = await runPostRenderQaGate({
+      mp4Path: rendered.mp4Path,
+      workDir: rendered.workDir,
+      targetDurationS,
+      outroDurationS: 1.75,
+      introCoverS: 0.9,
+      brandName: String(brandObj?.name || 'Marca'),
+      exactCta: String(briefObj?.cta || brandObj?.default_cta || 'Solicite una demo'),
+      hasSignature: Boolean(brandObj?.signature_url),
+      hasRealScreen: hasRealScreenForQa,
+      avoidTerms: avoidTermsForQa,
+      visionAudit: rendered.visionAudit,
+      visionProxyUrl: typeof callback_url === 'string' && callback_url.startsWith('https://') ? callback_url : null,
+      attempts: 1,
+    });
+
+    // Real QA Gate: auto-retry ONCE with fresh alternative clips if attempt 1 fails!
+    if (!qaReport.passed) {
+      console.warn(
+        `[render-worker] QA Gate attempt 1 failed for job=${job_id} (score=${qaReport.score}): ${qaReport.blocking_reasons_es.join(' | ')}. Retrying once with fresh clips...`,
+      );
+      const retryBody = {
+        ...req.body,
+        recent_brand_clip_keys: Array.from(
+          new Set([
+            ...(Array.isArray(req.body?.recent_brand_clip_keys) ? req.body.recent_brand_clip_keys : []),
+            ...(rendered.usedClipKeys || []),
+          ]),
+        ),
+        edge_vision_audit: rendered.visionAudit,
+      };
+      const retryRendered = await renderReelJob(retryBody);
+      dirsToClean.push(retryRendered.workDir);
+      rendered = retryRendered;
+      qaReport = await runPostRenderQaGate({
+        mp4Path: rendered.mp4Path,
+        workDir: rendered.workDir,
+        targetDurationS,
+        outroDurationS: 1.75,
+        introCoverS: 0.9,
+        brandName: String(brandObj?.name || 'Marca'),
+        exactCta: String(briefObj?.cta || brandObj?.default_cta || 'Solicite una demo'),
+        hasSignature: Boolean(brandObj?.signature_url),
+        hasRealScreen: hasRealScreenForQa,
+        avoidTerms: avoidTermsForQa,
+        visionAudit: rendered.visionAudit,
+        visionProxyUrl: typeof callback_url === 'string' && callback_url.startsWith('https://') ? callback_url : null,
+        attempts: 2,
+      });
+    }
 
     const resolvedKitId = String(req.body?.brand_kit_id || req.body?.brand_kit?.id || '').trim() || null;
+
+    // If STILL failing after automatic retry, NEVER deliver a broken reel — fail cleanly with plain Spanish explanation & refund!
+    if (!qaReport.passed) {
+      const plainSpanishError = (
+        qaReport.blocking_reasons_es.join(' ') ||
+        qaReport.spanish_summary ||
+        'El video no superó el control de calidad automático. Revisa el guion o asigna tus propios clips antes de reintentar.'
+      ).slice(0, 380);
+      console.error(`[render-worker] QA Gate BLOCKED delivery for job=${job_id} after 2 attempts: ${plainSpanishError}`);
+      await notifyCallback(String(callback_url || ''), {
+        job_id,
+        success: false,
+        qa_score: qaReport.score,
+        qa_report: qaReport,
+        error_message: plainSpanishError,
+        scene_media_audit: rendered.sceneMediaAudit,
+        sfx_audit: rendered.sfxAudit,
+        video_metadata: rendered.videoMetadata,
+        vision_audit: rendered.visionAudit,
+      });
+      res.status(422).json({
+        ok: false,
+        qa_blocked: true,
+        error: plainSpanishError,
+        qa_score: qaReport.score,
+        qa_report: qaReport,
+        vision_audit: rendered.visionAudit,
+      });
+      return;
+    }
+
     const targets = req.body?.upload_targets || {};
     const [mp4Url, coverUrl] = await Promise.all([
       uploadAssetFile({
@@ -3577,12 +4022,29 @@ app.post('/render-reel', async (req, res) => {
       }),
     ]);
 
+    // Optional non-blocking upload of 4x2 QA contact sheet when Supabase service creds are configured
+    if (qaReport.contact_sheet_path && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        qaReport.contact_sheet_url = await uploadAssetFile({
+          companyId: company_id,
+          brandKitId: resolvedKitId,
+          jobId: job_id,
+          fileName: 'reel_9_16_qa_sheet.jpg',
+          filePath: qaReport.contact_sheet_path,
+          contentType: 'image/jpeg',
+        });
+      } catch {
+        // Non-blocking audit artifact
+      }
+    }
+
     await notifyCallback(String(callback_url || ''), {
       job_id,
       success: true,
       output_urls: [mp4Url, coverUrl],
       thumbnail_url: coverUrl,
-      qa_score: 100,
+      qa_score: qaReport.score,
+      qa_report: qaReport,
       scene_media_audit: rendered.sceneMediaAudit,
       sfx_audit: rendered.sfxAudit,
       video_metadata: rendered.videoMetadata,
@@ -3591,13 +4053,15 @@ app.post('/render-reel', async (req, res) => {
     });
 
     const elapsedS = Math.round((Date.now() - startedAt) / 1000);
-    console.log(`[render-worker] Finished job=${job_id} in ${elapsedS}s -> ${mp4Url}`);
+    console.log(`[render-worker] Finished job=${job_id} QA=${qaReport.score}/100 (attempts=${qaReport.attempts}) in ${elapsedS}s -> ${mp4Url}`);
     res.json({
       ok: true,
       worker_job_id: job_id,
       mp4_url: mp4Url,
       cover_url: coverUrl,
       duration_s: rendered.durationS,
+      qa_score: qaReport.score,
+      qa_report: qaReport,
       video_metadata: rendered.videoMetadata,
       scene_media_audit: rendered.sceneMediaAudit,
       sfx_audit: rendered.sfxAudit,
@@ -3606,20 +4070,24 @@ app.post('/render-reel', async (req, res) => {
       elapsed_s: elapsedS,
     });
   } catch (err: any) {
-    const msg = String(err?.message || err || 'Unknown render error').slice(0, 380);
-    console.error(`[render-worker] Failed job=${job_id}:`, msg);
+    const rawMsg = String(err?.message || err || '').trim();
+    const friendlyMsg =
+      rawMsg && !/^[A-Z0-9_]+$/.test(rawMsg)
+        ? `No se pudo completar el video automáticamente: ${rawMsg}`.slice(0, 380)
+        : 'No se pudo completar el render del video. Tus créditos fueron reembolsados automáticamente.';
+    console.error(`[render-worker] Failed job=${job_id}:`, rawMsg);
     await notifyCallback(String(callback_url || ''), {
       job_id,
       success: false,
-      error_message: msg,
+      error_message: friendlyMsg,
     });
-    res.status(500).json({ ok: false, error: msg });
+    res.status(500).json({ ok: false, error: friendlyMsg });
   } finally {
     const cleanJobId = String(job_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
     activeClipDirs.delete(cleanJobId);
-    if (workDirToClean) {
+    for (const d of dirsToClean) {
       try {
-        fs.rmSync(workDirToClean, { recursive: true, force: true });
+        fs.rmSync(d, { recursive: true, force: true });
       } catch {}
     }
   }

@@ -49,26 +49,21 @@ END $$;
 -- 2. Vision Verification Cache (reduces Vision API cost to $0 on approved clips)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.creative_agent_clip_vision_cache (
-  id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  provider               text NOT NULL DEFAULT 'pixabay',
-  clip_id                text NOT NULL,
-  media_type             text NOT NULL CHECK (media_type IN ('video', 'photo')),
-  profile_key            text NOT NULL DEFAULT 'default',
-  approved               boolean NOT NULL,
-  is_real_human          boolean NOT NULL DEFAULT false,
-  matches_talent         boolean NOT NULL DEFAULT false,
-  matches_action         boolean NOT NULL DEFAULT false,
-  has_illustration_hands boolean NOT NULL DEFAULT false,
-  reason                 text NOT NULL DEFAULT '',
-  thumbnail_url          text,
-  model                  text NOT NULL DEFAULT 'gpt-4o-mini',
-  estimated_cost_usd     numeric(10, 6) NOT NULL DEFAULT 0,
-  created_at             timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (provider, clip_id, media_type, profile_key)
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  clip_key        text NOT NULL,
+  criteria_hash   text NOT NULL DEFAULT 'default',
+  approved        boolean NOT NULL,
+  reason          text NOT NULL DEFAULT '',
+  vision_cost_usd numeric(10, 6) NOT NULL DEFAULT 0,
+  metadata        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  model           text NOT NULL DEFAULT 'gpt-4o-mini',
+  checked_at      timestamptz NOT NULL DEFAULT now(),
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (clip_key, criteria_hash)
 );
 
 CREATE INDEX IF NOT EXISTS idx_creative_clip_vision_cache_lookup
-  ON public.creative_agent_clip_vision_cache (provider, clip_id, media_type, profile_key);
+  ON public.creative_agent_clip_vision_cache (clip_key, criteria_hash);
 
 ALTER TABLE public.creative_agent_clip_vision_cache ENABLE ROW LEVEL SECURITY;
 

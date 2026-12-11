@@ -38,8 +38,10 @@ import {
   enforceBriefCoherenceOnReel,
   enforceExactBrandSpelling,
   evaluateCreativeAgentAccess,
+  evaluateFlyerQaGate,
   evaluatePixabayMediaRelevance,
   evaluatePlatformCloudBudget,
+  evaluatePreviewQaGate,
   evaluateQuotaStatus,
   extractAvoidTermsFromBrief,
   extractExplicitCtaFromBrief,
@@ -2384,6 +2386,173 @@ Deno.serve(async (req) => {
     return json({ ok: true, job_id: updated.id, status });
   }
 
+  // ── ACTION: worker_vision_eval (Authenticated Worker → Edge Vision & DB Cache Proxy) ──
+  if (action === 'worker_vision_eval') {
+    const expectedSecret = Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '';
+    const providedSecret = req.headers.get('x-creative-worker-secret') || '';
+    if (!isValidWorkerSecret(providedSecret, expectedSecret)) {
+      return json({ ok: false, error: 'Unauthorized worker vision call' }, 401);
+    }
+
+    const openaiKey = Deno.env.get('OPENAI_API_KEY') || '';
+    const kind = String(body.kind || 'clip_candidate');
+
+    if (kind === 'clip_candidate') {
+      const clipKey = String(body.clip_key || '').trim();
+      const thumbUrl = String(body.thumbnail_url || '').trim();
+      const criteriaHash = String(body.criteria_hash || '').trim();
+      const sceneContext = String(body.scene_context || '').slice(0, 180);
+      const talentRegion = body.talent_region === 'international' ? 'international' : 'latam';
+      const visualIndustry = String(body.visual_industry || 'business').slice(0, 40);
+      const avoidTerms: string[] = Array.isArray(body.avoid_terms) ? body.avoid_terms.map(String).slice(0, 32) : [];
+
+      if (clipKey && criteriaHash) {
+        const { data: cached } = await adminClient
+          .from('creative_agent_clip_vision_cache')
+          .select('approved, reason')
+          .eq('clip_key', clipKey)
+          .eq('criteria_hash', criteriaHash)
+          .maybeSingle();
+        if (cached && typeof cached.approved === 'boolean') {
+          return json({
+            ok: true,
+            evaluated: true,
+            approved: Boolean(cached.approved),
+            reason_es: String(cached.reason || 'Aprobado desde caché de Visión'),
+            cache_hit: true,
+            cost_usd: 0,
+          });
+        }
+      }
+
+      if (!openaiKey || !thumbUrl.startsWith('https://')) {
+        return json({ ok: true, evaluated: false, approved: true, reason_es: 'Sin llave de Visión', cache_hit: false, cost_usd: 0 });
+      }
+
+      try {
+        const avoidSample = avoidTerms.slice(0, 28).join(', ') || 'ninguno';
+        const regionRule =
+          talentRegion === 'latam'
+            ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
+            : 'Personas reales profesionales.';
+        const prompt =
+          `Auditor visual estricto de video comercial. Escena: "${sceneContext}". ` +
+          `Rubro: "${visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
+          `Rechaza (approved=false) si es ilustración/vector/pintura/caricatura, si muestra solo manos/objetos sin personas reales, si viola PROHIBIDO, o si está oscura/borrosa. ` +
+          `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10_000);
+        const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            temperature: 0,
+            max_tokens: 140,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: prompt },
+                  { type: 'image_url', image_url: { url: thumbUrl, detail: 'low' } },
+                ],
+              },
+            ],
+          }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!resp.ok) {
+          return json({ ok: true, evaluated: false, approved: true, reason_es: `Visión temporalmente no disponible (${resp.status})`, cache_hit: false, cost_usd: 0 });
+        }
+        const data = await resp.json();
+        const pt = Number(data?.usage?.prompt_tokens || 280);
+        const ct = Number(data?.usage?.completion_tokens || 60);
+        const costUsd = computeGpt4oMiniVisionCostUsd(pt, ct);
+        const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+        const approved = Boolean(parsed.approved);
+        const reasonEs = String(parsed.reason_es || (approved ? 'Personas reales aprobadas' : 'Rechazado por Visión')).slice(0, 140);
+
+        if (clipKey && criteriaHash) {
+          await adminClient
+            .from('creative_agent_clip_vision_cache')
+            .upsert(
+              {
+                clip_key: clipKey,
+                criteria_hash: criteriaHash,
+                approved,
+                reason: reasonEs,
+                vision_cost_usd: costUsd,
+                metadata: { approved, reason_es: reasonEs },
+                checked_at: new Date().toISOString(),
+              },
+              { onConflict: 'clip_key,criteria_hash' },
+            );
+        }
+        return json({ ok: true, evaluated: true, approved, reason_es: reasonEs, cache_hit: false, cost_usd: costUsd });
+      } catch {
+        return json({ ok: true, evaluated: false, approved: true, reason_es: 'Tiempo de espera en Visión', cache_hit: false, cost_usd: 0 });
+      }
+    }
+
+    if (kind === 'qa_contact_sheet') {
+      const sheetDataUrl = String(body.sheet_data_url || '').trim();
+      const prompt = String(body.prompt || '').trim();
+      if (!openaiKey || !sheetDataUrl.startsWith('data:image/') || !prompt) {
+        return json({ ok: true, evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 });
+      }
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 18_000);
+        const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            temperature: 0,
+            max_tokens: 280,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: prompt },
+                  { type: 'image_url', image_url: { url: sheetDataUrl, detail: 'high' } },
+                ],
+              },
+            ],
+          }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!resp.ok) {
+          return json({ ok: true, evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 });
+        }
+        const data = await resp.json();
+        const pt = Number(data?.usage?.prompt_tokens || 1200);
+        const ct = Number(data?.usage?.completion_tokens || 120);
+        const costUsd = computeGpt4oMiniVisionCostUsd(pt, ct);
+        const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+        const blocking = Array.isArray(parsed?.blocking_es)
+          ? parsed.blocking_es.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+          : [];
+        const warnings = Array.isArray(parsed?.warnings_es)
+          ? parsed.warnings_es.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+          : [];
+        const approved = parsed?.approved !== false && blocking.length === 0;
+        const score = typeof parsed?.score === 'number' && Number.isFinite(parsed.score)
+          ? Math.max(0, Math.min(100, Math.round(parsed.score)))
+          : approved ? 92 : 55;
+        return json({ ok: true, evaluated: true, approved, score, blocking_es: blocking, warnings_es: warnings, cost_usd: costUsd });
+      } catch {
+        return json({ ok: true, evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 });
+      }
+    }
+
+    return json({ ok: false, error: 'Unsupported worker_vision_eval kind' }, 400);
+  }
+
   // ── Authenticate User via JWT (callerClient.auth.getUser()) ────────────────────────────
   const authHeader = req.headers.get('Authorization') || '';
   if (!authHeader.startsWith('Bearer ')) {
@@ -3417,11 +3586,22 @@ Deno.serve(async (req) => {
         durationSeconds: requestedDuration,
       });
 
+      const previewQa = evaluatePreviewQaGate({
+        brief: resolved.brief,
+        brandKit,
+        extraNotes,
+        missingProductCapture: resolved.missing_product_capture,
+        missingProductCaptureMessage: resolved.missing_product_capture_message,
+        scenesNeedingReview: resolved.scenes_needing_review,
+        visionAudit: resolved.vision_audit,
+      });
+
       return json({
         ok: true,
         plan: {
           brief: resolved.brief,
           qa,
+          preview_qa: previewQa,
           vision_audit: resolved.vision_audit,
           missing_product_capture: resolved.missing_product_capture,
           missing_product_capture_message: resolved.missing_product_capture_message,
@@ -4810,7 +4990,7 @@ Deno.serve(async (req) => {
 
     const { data: existingRow } = await adminClient
       .from('creative_agent_jobs')
-      .select('id, format, title, output_urls, planning_post_id, brief_payload')
+      .select('id, company_id, brand_kit_id, created_by, credits_charged, format, title, output_urls, planning_post_id, brief_payload, qa_report')
       .eq('id', jobId)
       .eq('company_id', targetCompanyId)
       .maybeSingle();
@@ -4820,11 +5000,12 @@ Deno.serve(async (req) => {
       thumbnail_url: thumbnailUrl,
       updated_at: new Date().toISOString(),
     };
+    let effectiveBriefForQa = (existingRow?.brief_payload || {}) as Record<string, any>;
     if (body.brief_patch && typeof body.brief_patch === 'object') {
       const baseBrief = (existingRow?.brief_payload || {}) as Record<string, any>;
       const bp = body.brief_patch as Record<string, any>;
       const cleanPatch: Record<string, any> = {};
-      if (typeof bp.cta === 'string' && bp.cta.trim()) cleanPatch.cta = truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(bp.cta)).clean, 40);
+      if (typeof bp.cta === 'string' && bp.cta.trim()) cleanPatch.cta = truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(bp.cta)).clean, 54);
       if (typeof bp.headline === 'string' && bp.headline.trim()) {
         cleanPatch.headline = truncateWholeWords(stripSensitivePii(enforceExactBrandSpelling(bp.headline)).clean, 54);
         updatePatch.title = cleanPatch.headline;
@@ -4845,7 +5026,109 @@ Deno.serve(async (req) => {
       if (bp.ai_photo_provider === null) {
         cleanPatch.ai_photo_provider = null;
       }
-      updatePatch.brief_payload = { ...baseBrief, ...cleanPatch };
+      effectiveBriefForQa = { ...baseBrief, ...cleanPatch };
+      updatePatch.brief_payload = effectiveBriefForQa;
+    }
+
+    // Real Post-Render QA Gate for 4:5 Flyers & Carousels (image integrity + optional Vision check in clear Spanish)
+    if (existingRow && (existingRow.format === 'flyer_4_5' || existingRow.format === 'carousel_4_5')) {
+      let flyerBrandKit: any = null;
+      if (existingRow.brand_kit_id) {
+        const { data: bk } = await adminClient
+          .from('creative_agent_brand_kits')
+          .select('name, default_cta, default_avoid_terms')
+          .eq('id', existingRow.brand_kit_id)
+          .eq('company_id', targetCompanyId)
+          .maybeSingle();
+        flyerBrandKit = bk || null;
+      }
+
+      const imageChecks = await Promise.all(
+        outputUrls.slice(0, 4).map(async (url: string) => {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 6000);
+            const resp = await fetch(url, { method: 'HEAD', signal: ctrl.signal });
+            clearTimeout(t);
+            const len = Number(resp.headers.get('content-length') || 0);
+            const ctype = String(resp.headers.get('content-type') || '');
+            return { url, ok: resp.ok && /^image\//i.test(ctype), bytes: len || (resp.ok ? 20_000 : 0), contentType: ctype };
+          } catch {
+            return { url, ok: false, bytes: 0, contentType: '' };
+          }
+        }),
+      );
+
+      let visionResult: { evaluated: boolean; approved: boolean; score: number | null; blocking_es: string[]; warnings_es: string[] } | null = null;
+      const openaiKey = Deno.env.get('OPENAI_API_KEY') || '';
+      if (openaiKey && imageChecks[0]?.ok) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 12_000);
+          const vResp = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'gpt-4o-mini',
+              temperature: 0,
+              max_tokens: 200,
+              response_format: { type: 'json_object' },
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    {
+                      type: 'text',
+                      text: `Revisa este flyer comercial 4:5 de "${flyerBrandKit?.name || 'la marca'}". CTA esperado: "${effectiveBriefForQa?.cta || flyerBrandKit?.default_cta || ''}". Responde JSON: {"approved":true|false,"score":0..100,"blocking_es":[],"warnings_es":[]}. Marca approved=false en español claro SOLO si la imagen está rota/en blanco, tiene textos severamente encimados/ilegibles o contiene caricaturas en lugar de foto real.`,
+                    },
+                    { type: 'image_url', image_url: { url: outputUrls[0], detail: 'low' } },
+                  ],
+                },
+              ],
+            }),
+            signal: ctrl.signal,
+          });
+          clearTimeout(t);
+          if (vResp.ok) {
+            const vp = await vResp.json();
+            const parsed = JSON.parse(String(vp?.choices?.[0]?.message?.content || '{}'));
+            const b = Array.isArray(parsed?.blocking_es) ? parsed.blocking_es.map(String).filter(Boolean).slice(0, 3) : [];
+            const w = Array.isArray(parsed?.warnings_es) ? parsed.warnings_es.map(String).filter(Boolean).slice(0, 3) : [];
+            visionResult = {
+              evaluated: true,
+              approved: parsed?.approved !== false && b.length === 0,
+              score: typeof parsed?.score === 'number' ? Math.max(0, Math.min(100, Math.round(parsed.score))) : 92,
+              blocking_es: b,
+              warnings_es: w,
+            };
+          }
+        } catch {
+          // Non-blocking fallback when Vision endpoint times out
+        }
+      }
+
+      const flyerQa = evaluateFlyerQaGate({
+        brief: effectiveBriefForQa,
+        brandKit: flyerBrandKit,
+        outputUrls,
+        imageChecks,
+        visionResult,
+      });
+      updatePatch.qa_score = flyerQa.score;
+      updatePatch.qa_report = flyerQa;
+      if (!flyerQa.passed) {
+        updatePatch.status = 'failed';
+        updatePatch.error_message = (flyerQa.blocking_reasons_es.join(' ') || flyerQa.spanish_summary).slice(0, 380);
+        if (Number(existingRow.credits_charged) > 0) {
+          await adminClient.rpc('refund_creative_agent_credits', {
+            p_company_id: existingRow.company_id,
+            p_user_id: existingRow.created_by,
+            p_credits: Number(existingRow.credits_charged),
+            p_job_id: existingRow.id,
+            p_reason: updatePatch.error_message,
+          });
+        }
+      }
     }
 
     const { data, error } = await adminClient

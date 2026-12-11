@@ -3393,6 +3393,52 @@ export default function CreativeAgent() {
                     </button>
                   </div>
 
+                  {preExportPlan.preview_qa && (
+                    <div
+                      data-testid="pre-export-qa-gate-banner"
+                      className={`rounded-xl border p-3 space-y-1.5 text-[11px] ${
+                        preExportPlan.preview_qa.passed
+                          ? (preExportPlan.preview_qa.warnings_es?.length || 0) > 0
+                            ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+                            : 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                          : 'border-rose-300 bg-rose-50 text-rose-950'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold">
+                          {preExportPlan.preview_qa.passed
+                            ? `Control de calidad previo: ${preExportPlan.preview_qa.score}/100`
+                            : `Requiere ajuste antes de exportar (${preExportPlan.preview_qa.score}/100)`}
+                        </span>
+                        {typeof preExportPlan.preview_qa.vision_cost_usd === 'number' && (
+                          <span className="text-[10px] font-semibold opacity-80">
+                            Visión: ${preExportPlan.preview_qa.vision_cost_usd.toFixed(4)} USD · caché:{' '}
+                            {preExportPlan.preview_qa.cache_hits || 0}
+                          </span>
+                        )}
+                      </div>
+                      {preExportPlan.preview_qa.spanish_summary && (
+                        <p className="text-[10.5px] leading-snug">{preExportPlan.preview_qa.spanish_summary}</p>
+                      )}
+                      {Array.isArray(preExportPlan.preview_qa.blocking_reasons_es) &&
+                        preExportPlan.preview_qa.blocking_reasons_es.length > 0 && (
+                          <ul className="list-disc pl-4 space-y-0.5 text-[10.5px] font-semibold text-rose-900">
+                            {preExportPlan.preview_qa.blocking_reasons_es.map((reason, idx) => (
+                              <li key={idx}>{reason}</li>
+                            ))}
+                          </ul>
+                        )}
+                      {Array.isArray(preExportPlan.preview_qa.warnings_es) &&
+                        preExportPlan.preview_qa.warnings_es.length > 0 && (
+                          <ul className="list-disc pl-4 space-y-0.5 text-[10.5px] text-amber-900">
+                            {preExportPlan.preview_qa.warnings_es.map((warn, idx) => (
+                              <li key={idx}>{warn}</li>
+                            ))}
+                          </ul>
+                        )}
+                    </div>
+                  )}
+
                   {preExportPlan.missing_product_capture && (
                     <div
                       data-testid="missing-product-capture-alert"
@@ -5144,19 +5190,75 @@ export default function CreativeAgent() {
                       )}
 
                       {selectedJob.qa_report?.checks && (
-                        <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-1.5">
-                          <p className="text-[11px] font-bold text-[#032D60]">Auditoría QA automática</p>
-                          {selectedJob.qa_report.checks.map((ck) => (
-                            <div key={ck.id} className="flex items-center justify-between gap-2 text-[10.5px]">
-                              <span className="flex items-center gap-1.5 text-slate-700">
-                                <Check
-                                  className={`w-3.5 h-3.5 ${ck.ok ? 'text-emerald-600' : 'text-amber-500'}`}
-                                />
-                                {ck.label}
+                        <div
+                          data-testid="job-real-qa-report"
+                          className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-bold text-[#032D60]">Auditoría QA automática</p>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                selectedJob.qa_report.passed
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {selectedJob.qa_report.passed ? 'Aprobado' : 'Bloqueado'} · {selectedJob.qa_report.score}/100
+                            </span>
+                          </div>
+                          {selectedJob.qa_report.spanish_summary && (
+                            <p className="text-[10.5px] text-slate-600 leading-snug">
+                              {selectedJob.qa_report.spanish_summary}
+                            </p>
+                          )}
+                          {Array.isArray(selectedJob.qa_report.blocking_reasons_es) &&
+                            selectedJob.qa_report.blocking_reasons_es.length > 0 && (
+                              <div className="rounded-lg bg-rose-50 border border-rose-200 p-2 space-y-1">
+                                <p className="text-[10px] font-extrabold text-rose-800">Motivos por los que no pasó:</p>
+                                <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-rose-900">
+                                  {selectedJob.qa_report.blocking_reasons_es.map((r, i) => (
+                                    <li key={i}>{r}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          {selectedJob.qa_report.metrics && typeof selectedJob.qa_report.metrics.lufs === 'number' && (
+                            <div className="flex flex-wrap gap-1.5 text-[9.5px] font-semibold text-slate-600">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100">
+                                Audio: {selectedJob.qa_report.metrics.lufs.toFixed(1)} LUFS
                               </span>
-                              <span className="text-slate-400 font-medium">{ck.detail}</span>
+                              {typeof selectedJob.qa_report.metrics.true_peak_dbtp === 'number' && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100">
+                                  Pico: {selectedJob.qa_report.metrics.true_peak_dbtp.toFixed(1)} dBTP
+                                </span>
+                              )}
+                              {typeof selectedJob.qa_report.metrics.max_body_silence_s === 'number' && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100">
+                                  Pausa máx.: {selectedJob.qa_report.metrics.max_body_silence_s.toFixed(2)} s
+                                </span>
+                              )}
                             </div>
-                          ))}
+                          )}
+                          {selectedJob.qa_report.cost_summary && (
+                            <div className="text-[9.5px] text-slate-500 font-medium">
+                              Costo Visión: ${Number(selectedJob.qa_report.cost_summary.total_vision_cost_usd || 0).toFixed(4)} USD ·{' '}
+                              {selectedJob.qa_report.cost_summary.api_calls || 0} llamada(s) ·{' '}
+                              {selectedJob.qa_report.cost_summary.cache_hits || 0} desde caché
+                            </div>
+                          )}
+                          <div className="space-y-1.5">
+                            {selectedJob.qa_report.checks.map((ck) => (
+                              <div key={ck.id} className="flex items-center justify-between gap-2 text-[10.5px]">
+                                <span className="flex items-center gap-1.5 text-slate-700">
+                                  <Check
+                                    className={`w-3.5 h-3.5 ${ck.ok ? 'text-emerald-600' : 'text-rose-500'}`}
+                                  />
+                                  {ck.label}
+                                </span>
+                                <span className="text-slate-400 font-medium">{ck.detail}</span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>

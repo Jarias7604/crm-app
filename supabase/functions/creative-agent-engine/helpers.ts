@@ -5354,3 +5354,262 @@ export function resolvePlanningBrandTargets(params: {
     hasOtherBrandAccounts: publishable.length > 0,
   };
 }
+
+export interface SpanishQaGateResult {
+  passed: boolean;
+  score: number;
+  spanish_summary: string;
+  blocking_reasons_es: string[];
+  warnings_es: string[];
+  checks: Array<{ id: string; label: string; ok: boolean; detail: string }>;
+  vision_cost_usd?: number;
+  cache_hits?: number;
+}
+
+/**
+ * Plain-Spanish QA gate for Pre-Export Reel Preview (never shows cryptic error codes).
+ */
+export function evaluatePreviewQaGate(params: {
+  brief: Record<string, any>;
+  brandKit: { name?: string | null; default_cta?: string | null; default_avoid_terms?: string[] | null };
+  extraNotes?: string;
+  missingProductCapture: boolean;
+  missingProductCaptureMessage?: string | null;
+  scenesNeedingReview: number;
+  visionAudit?: VisionCostAudit | null;
+}): SpanishQaGateResult {
+  const checks: Array<{ id: string; label: string; ok: boolean; detail: string }> = [];
+  const blocking: string[] = [];
+  const warnings: string[] = [];
+  let score = 100;
+
+  const brandName = String(params.brandKit?.name || '').trim();
+  const hasBrand = isValidBrandName(brandName);
+  checks.push({
+    id: 'brand_name',
+    label: 'Identidad de marca configurada',
+    ok: hasBrand,
+    detail: hasBrand ? brandName : 'Falta nombre real de marca',
+  });
+  if (!hasBrand) {
+    score -= 30;
+    blocking.push('Falta configurar el nombre real de la empresa en el Brand Kit seleccionado.');
+  }
+
+  const ctaText = String(params.brief?.cta || params.brandKit?.default_cta || '').trim();
+  const hasCta = ctaText.length >= 4;
+  checks.push({
+    id: 'exact_cta',
+    label: 'Llamado a la acción (CTA) definido',
+    ok: hasCta,
+    detail: hasCta ? ctaText : 'Sin texto de botón',
+  });
+  if (!hasCta) {
+    score -= 20;
+    blocking.push('Falta escribir el texto del llamado a la acción (CTA) para el cierre.');
+  }
+
+  const scenes: any[] = Array.isArray(params.brief?.reel_script?.scenes)
+    ? params.brief.reel_script.scenes
+    : [];
+  const hasEnoughScenes = scenes.length >= 3;
+  checks.push({
+    id: 'script_structure',
+    label: 'Guion con estructura gancho → valor → CTA',
+    ok: hasEnoughScenes,
+    detail: `${scenes.length} escenas`,
+  });
+  if (!hasEnoughScenes) {
+    score -= 25;
+    blocking.push('El guion quedó demasiado corto (se necesitan al menos 3 escenas con gancho, desarrollo y cierre).');
+  }
+
+  // Check for missing real product capture when brief requested product screen
+  checks.push({
+    id: 'real_product_capture',
+    label: 'Pantallas reales del producto (sin maquetas genéricas)',
+    ok: !params.missingProductCapture,
+    detail: params.missingProductCapture ? 'Falta subir captura real' : 'Sin pantallas pendientes',
+  });
+  if (params.missingProductCapture) {
+    score -= 20;
+    blocking.push(
+      params.missingProductCaptureMessage ||
+        'Tu tema pide mostrar la pantalla del producto, pero todavía no subiste una captura real. Súbela en la escena marcada antes de exportar.',
+    );
+  }
+
+  // Check for duplicate scene URLs in preview plan
+  const sceneUrls = scenes
+    .map((s) => String(s?.planned_media?.url || '').trim())
+    .filter((u) => u.length > 0);
+  const uniqueUrls = new Set(sceneUrls);
+  const noDuplicateClips = sceneUrls.length <= 1 || uniqueUrls.size === sceneUrls.length;
+  checks.push({
+    id: 'no_duplicate_clips',
+    label: 'Clips únicos sin repeticiones en el mismo reel',
+    ok: noDuplicateClips,
+    detail: noDuplicateClips ? `${uniqueUrls.size} clips distintos` : 'Hay clips repetidos',
+  });
+  if (!noDuplicateClips) {
+    score -= 18;
+    blocking.push('Detectamos un clip repetido en más de una escena. Cambia el clip duplicado antes de exportar.');
+  }
+
+  // Check scenes needing visual review against "Qué evitar"
+  const reviewOk = params.scenesNeedingReview === 0;
+  checks.push({
+    id: 'visual_match_verified',
+    label: 'Escenas verificadas con personas reales',
+    ok: reviewOk,
+    detail: reviewOk ? 'Todas aprobadas' : `${params.scenesNeedingReview} escena(s) por revisar`,
+  });
+  if (!reviewOk) {
+    const reviewIndices = scenes
+      .filter((s) => s?.planned_media?.needs_user_media_review && s?.planned_media?.source !== 'missing_product_capture')
+      .map((s, idx) => Number(s?.index) || idx + 1);
+    const label = reviewIndices.length > 0 ? `escena(s) ${reviewIndices.join(', ')}` : 'algunas escenas';
+    score -= 10;
+    warnings.push(
+      `No encontramos una coincidencia exacta en stock para ${label} respetando tus exclusiones; puedes elegir otro clip en la galería o subir una foto/video propio.`,
+    );
+  }
+
+  // Check if any explicit "Qué evitar" Spanish word leaked into spoken narration
+  const avoidTerms = extractAvoidTermsFromBrief(params.extraNotes, params.brandKit?.default_avoid_terms);
+  const fullNarrationNorm = scenes
+    .map((s) => String(s?.narration || ''))
+    .join(' ')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const leakedAvoid = avoidTerms.filter((t) => {
+    const cleanT = String(t || '').trim();
+    if (cleanT.length < 5) return false;
+    return new RegExp(`\\b${cleanT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(fullNarrationNorm);
+  });
+  const avoidRespected = leakedAvoid.length === 0;
+  checks.push({
+    id: 'avoid_terms_respected',
+    label: 'Respeto a "Qué evitar" en guion',
+    ok: avoidRespected,
+    detail: avoidRespected ? 'Sin términos prohibidos' : `Aparece: ${leakedAvoid.slice(0, 2).join(', ')}`,
+  });
+  if (!avoidRespected) {
+    score -= 22;
+    blocking.push(
+      `El guion todavía menciona palabras que pediste evitar (${leakedAvoid.slice(0, 3).join(', ')}). Ajusta esa frase antes de exportar.`,
+    );
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  const passed = blocking.length === 0 && score >= 70;
+  const spanish_summary = passed
+    ? warnings.length > 0
+      ? `Vista previa lista (${score}/100) con ${warnings.length} recomendación(es) opcional(es) antes de exportar.`
+      : `Vista previa aprobada (${score}/100): guion, escenas reales y CTA listos para renderizar.`
+    : blocking[0] || 'Revisa los puntos marcados antes de exportar el video.';
+
+  return {
+    passed,
+    score,
+    spanish_summary,
+    blocking_reasons_es: blocking,
+    warnings_es: warnings,
+    checks,
+    vision_cost_usd: Number((params.visionAudit?.estimated_cost_usd || 0).toFixed(5)),
+    cache_hits: params.visionAudit?.cache_hits || 0,
+  };
+}
+
+/**
+ * Plain-Spanish QA gate for rendered 4:5 Flyers & Carousels (never blind qa_score=100).
+ */
+export function evaluateFlyerQaGate(params: {
+  brief: Record<string, any>;
+  brandKit: { name?: string | null; default_cta?: string | null; default_avoid_terms?: string[] | null } | null;
+  outputUrls: string[];
+  imageChecks: Array<{ url: string; ok: boolean; bytes: number; contentType: string }>;
+  visionResult?: { evaluated: boolean; approved: boolean; score: number | null; blocking_es: string[]; warnings_es: string[] } | null;
+}): SpanishQaGateResult {
+  const checks: Array<{ id: string; label: string; ok: boolean; detail: string }> = [];
+  const blocking: string[] = [];
+  const warnings: string[] = [];
+  let score = 100;
+
+  const hasOutputs = params.outputUrls.length > 0;
+  const validImages = params.imageChecks.filter((c) => c.ok && c.bytes >= 12_000);
+  const allImagesValid = hasOutputs && validImages.length === params.imageChecks.length && params.imageChecks.length > 0;
+  checks.push({
+    id: 'flyer_image_integrity',
+    label: 'Imagen HD exportada y legible',
+    ok: allImagesValid,
+    detail: allImagesValid
+      ? `${validImages.length} archivo(s) HD (${Math.round((validImages[0]?.bytes || 0) / 1024)} KB)`
+      : 'Archivo dañado o incompleto',
+  });
+  if (!allImagesValid) {
+    score -= 40;
+    blocking.push('La imagen del flyer no se exportó correctamente o quedó vacía. Intenta generar nuevamente.');
+  }
+
+  const headline = String(params.brief?.headline || '').trim();
+  const hasHeadline = headline.length >= 4;
+  checks.push({
+    id: 'flyer_headline',
+    label: 'Titular principal presente',
+    ok: hasHeadline,
+    detail: hasHeadline ? `${headline.length} caracteres` : 'Sin titular',
+  });
+  if (!hasHeadline) {
+    score -= 25;
+    blocking.push('El flyer no tiene titular principal definido.');
+  }
+
+  const cta = String(params.brief?.cta || params.brandKit?.default_cta || '').trim();
+  const hasCta = cta.length >= 4;
+  checks.push({
+    id: 'flyer_cta',
+    label: 'Botón CTA exacto',
+    ok: hasCta,
+    detail: hasCta ? cta : 'Sin llamado a la acción',
+  });
+  if (!hasCta) {
+    score -= 20;
+    blocking.push('Falta el texto del llamado a la acción (CTA) en el flyer.');
+  }
+
+  if (params.visionResult?.evaluated) {
+    const vOk = params.visionResult.approved;
+    checks.push({
+      id: 'flyer_vision_audit',
+      label: 'Inspección visual automática del flyer',
+      ok: vOk,
+      detail: vOk
+        ? `Aprobado (${params.visionResult.score ?? 92}/100)`
+        : params.visionResult.blocking_es[0] || 'Detectó un defecto visual',
+    });
+    if (!vOk) {
+      blocking.push(...params.visionResult.blocking_es);
+    }
+    warnings.push(...params.visionResult.warnings_es);
+    if (typeof params.visionResult.score === 'number') {
+      score = Math.round(score * 0.65 + params.visionResult.score * 0.35);
+    }
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  const passed = blocking.length === 0 && score >= 70;
+  const spanish_summary = passed
+    ? `Flyer verificado (${score}/100): imagen HD íntegra, titular limpio y CTA exacto.`
+    : blocking[0] || 'El flyer no superó el control de calidad automático.';
+
+  return {
+    passed,
+    score,
+    spanish_summary,
+    blocking_reasons_es: Array.from(new Set(blocking)),
+    warnings_es: Array.from(new Set(warnings)),
+    checks,
+  };
+}

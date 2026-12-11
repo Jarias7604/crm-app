@@ -3460,3 +3460,148 @@ test('53. Parte 5: Single-headline cover (zero fake phone), <=2.0s closing card,
   assert.equal(compSrc.includes('.slice(0, 46).toUpperCase()'), false, 'Footer CTA must NOT force .toUpperCase()');
   assert.equal(compSrc.includes('.toUpperCase().slice(0, 42)'), false, 'Cover/Cinema CTA must NOT force .toUpperCase()');
 });
+
+test('54. Parte 6: Real Post-Render QA Gate (validate_reel.py + 8 frames + contact sheet + Preview QA + Flyer QA in plain Spanish)', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os');
+
+  const helpers = await loadTsModule('supabase/functions/creative-agent-engine/helpers.ts');
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+
+  // 1. Hardcoded qa_score: 100 is GONE from render worker; real QA gate + auto-retry + Spanish blocking wired
+  assert.equal(srvSrc.includes('qa_score: 100'), false, 'Render worker MUST NEVER hardcode qa_score: 100');
+  assert.equal(srvSrc.includes('runPostRenderQaGate('), true, 'Render worker must run real post-render QA gate');
+  assert.equal(srvSrc.includes('VALIDATE_REEL_SCRIPT'), true, 'Render worker must execute validate_reel.py');
+  assert.equal(srvSrc.includes('qa_blocked: true'), true, 'Render worker must block delivery if QA still fails after retry');
+  assert.equal(uiSrc.includes('pre-export-qa-gate-banner'), true, 'UI must display plain-Spanish QA gate in Pre-Export Preview');
+  assert.equal(uiSrc.includes('job-real-qa-report'), true, 'UI must display real QA metrics and Spanish reasons in job card');
+
+  // 2. Preview QA Gate in plain Spanish (ZERO raw technical codes) across 2 Brand Kits
+  const previewFail = helpers.evaluatePreviewQaGate({
+    brief: {
+      cta: 'Agenda tu cita hoy',
+      reel_script: {
+        scenes: [
+          { index: 1, narration: 'Conoce nuestra clínica sin pastores', planned_media: { url: 'https://cdn.example/clip1.mp4' } },
+          { index: 2, narration: 'Agenda rápida en minutos', planned_media: { url: 'https://cdn.example/clip1.mp4' } }, // duplicate!
+          { index: 3, narration: 'Mira tu calendario real', planned_media: { source: 'missing_product_capture', url: '' } },
+        ],
+      },
+    },
+    brandKit: { name: 'Clínica Dental Sonrisa', default_cta: 'Agenda tu cita hoy' },
+    extraNotes: 'Evitar mostrar pastores ni templos.',
+    missingProductCapture: true,
+    missingProductCaptureMessage: 'Falta subir la captura real de la agenda en la escena 3.',
+    scenesNeedingReview: 1,
+    visionAudit: { estimated_cost_usd: 0.0012, cache_hits: 2 },
+  });
+  assert.equal(previewFail.passed, false, 'Preview with missing capture + duplicate clip + leaked avoid term MUST fail QA');
+  assert.equal(previewFail.blocking_reasons_es.length >= 3, true, 'Must list all 3 blocking Spanish reasons clearly');
+  assert.equal(
+    previewFail.blocking_reasons_es.every((r) => !/^[A-Z0-9_]+$/.test(r)),
+    true,
+    'Blocking reasons MUST be plain Spanish sentences, never raw error codes',
+  );
+
+  const previewPass = helpers.evaluatePreviewQaGate({
+    brief: {
+      cta: 'Escriba DIAGNÓSTICO para empezar',
+      reel_script: {
+        scenes: [
+          { index: 1, narration: 'Su equipo pierde horas cada semana en reportes manuales.', planned_media: { url: 'https://cdn.example/a.mp4' } },
+          { index: 2, narration: 'Con procesos claros automatizamos cada paso.', planned_media: { url: 'https://cdn.example/b.mp4' } },
+          { index: 3, narration: 'Escriba DIAGNÓSTICO para empezar.', planned_media: { url: 'https://cdn.example/c.mp4' } },
+        ],
+      },
+    },
+    brandKit: { name: 'Consultora Procesos Pro', default_cta: 'Escriba DIAGNÓSTICO para empezar' },
+    extraNotes: 'Evitar oficinas oscuras.',
+    missingProductCapture: false,
+    scenesNeedingReview: 0,
+    visionAudit: { estimated_cost_usd: 0.0008, cache_hits: 3 },
+  });
+  assert.equal(previewPass.passed, true, 'Clean preview plan must pass QA');
+  assert.equal(previewPass.score, 100);
+  assert.equal(previewPass.cache_hits, 3);
+
+  // 3. Flyer 4:5 QA Gate in plain Spanish
+  const flyerBad = helpers.evaluateFlyerQaGate({
+    brief: { headline: 'Oferta de valor', cta: 'Solicite su demo' },
+    brandKit: { name: 'Consultora Procesos Pro', default_cta: 'Solicite su demo' },
+    outputUrls: ['https://cdn.example/flyer.jpg'],
+    imageChecks: [{ url: 'https://cdn.example/flyer.jpg', ok: false, bytes: 0, contentType: '' }],
+  });
+  assert.equal(flyerBad.passed, false, 'Broken/empty flyer image MUST fail QA gate');
+  assert.equal(flyerBad.blocking_reasons_es[0].includes('flyer'), true);
+
+  const flyerGood = helpers.evaluateFlyerQaGate({
+    brief: { headline: 'Control total en minutos', cta: 'Solicite su demo' },
+    brandKit: { name: 'Consultora Procesos Pro', default_cta: 'Solicite su demo' },
+    outputUrls: ['https://cdn.example/flyer.jpg'],
+    imageChecks: [{ url: 'https://cdn.example/flyer.jpg', ok: true, bytes: 185000, contentType: 'image/jpeg' }],
+    visionResult: { evaluated: true, approved: true, score: 94, blocking_es: [], warnings_es: [] },
+  });
+  assert.equal(flyerGood.passed, true);
+  assert.equal(flyerGood.score >= 90 && flyerGood.score < 100, true, `Flyer score should reflect real blended score (got ${flyerGood.score})`);
+
+  // 4. LIVE Python execution of validate_reel.py on real FFmpeg-generated MP4s (pass + fail)
+  const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-part6-qa-'));
+  try {
+    const goodMp4 = path.join(tmpDir, 'good_9_16.mp4');
+    const badMp4 = path.join(tmpDir, 'bad_lowres_silent.mp4');
+    // Good 1080x1920 30fps H.264 yuv420p AAC faststart -14 LUFS 10s MP4
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y', '-v', 'error',
+        '-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=30:duration=10',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=10',
+        '-af', 'loudnorm=I=-14:TP=-1.5:LRA=9',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k',
+        '-movflags', '+faststart',
+        goodMp4,
+      ],
+      { timeout: 30_000 },
+    );
+    const goodOut = execFileSync(
+      pyBin,
+      ['-B', path.resolve('services/creative-render-worker/tools/validate_reel.py'), goodMp4, path.join(tmpDir, 'qa_good'), '--target-duration', '10'],
+      { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', timeout: 45_000 },
+    );
+    const goodRep = JSON.parse(goodOut.trim());
+    assert.equal(goodRep.passed, true, `Good 1080x1920 -14 LUFS MP4 must pass validate_reel.py: ${JSON.stringify(goodRep.blocking_reasons_es)}`);
+    assert.equal(goodRep.frame_paths.length, 8, 'validate_reel.py must extract 8 evenly distributed frames');
+    assert.equal(Boolean(goodRep.contact_sheet_path && fs.existsSync(goodRep.contact_sheet_path)), true, 'validate_reel.py must build 4x2 contact sheet');
+    assert.equal(typeof goodRep.metrics.lufs === 'number' && goodRep.metrics.lufs >= -16.5 && goodRep.metrics.lufs <= -11.5, true, `Expected ~-14 LUFS, got ${goodRep.metrics.lufs}`);
+    assert.equal(goodRep.metrics.faststart, true, 'Good MP4 must verify moov<mdat faststart');
+
+    // Bad 640x480 MP4 with silent audio → MUST fail with plain Spanish reasons!
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y', '-v', 'error',
+        '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=24:duration=8',
+        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=8',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-shortest',
+        badMp4,
+      ],
+      { timeout: 30_000 },
+    );
+    const badOut = execFileSync(
+      pyBin,
+      ['-B', path.resolve('services/creative-render-worker/tools/validate_reel.py'), badMp4, path.join(tmpDir, 'qa_bad'), '--target-duration', '15'],
+      { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', timeout: 45_000 },
+    );
+    const badRep = JSON.parse(badOut.trim());
+    assert.equal(badRep.passed, false, 'Broken 640x480 24fps silent MP4 MUST FAIL validate_reel.py');
+    assert.equal(badRep.blocking_reasons_es.length >= 3, true, 'Must report multiple clear Spanish blocking reasons');
+    assert.equal(badRep.blocking_reasons_es.some((r) => /1080×1920/i.test(r)), true, 'Must report resolution failure in plain Spanish');
+    assert.equal(badRep.blocking_reasons_es.some((r) => /pausa|silencio|audio/i.test(r)), true, 'Must report silent audio failure in plain Spanish');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
