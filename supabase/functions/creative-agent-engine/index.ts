@@ -287,6 +287,8 @@ async function verifyStockCandidateWithVisionEdge(params: {
         matches_talent_region: meta.matches_talent_region !== false,
         violates_avoid_terms: Boolean(meta.violates_avoid_terms),
         matches_scene_context: meta.matches_scene_context !== false,
+        match_score: typeof meta.match_score === 'number' ? meta.match_score : undefined,
+        quality_ok: typeof meta.quality_ok === 'boolean' ? meta.quality_ok : undefined,
         reason_es: String(cachedRow.reason || (cachedRow.approved ? 'Aprobado desde caché de Visión' : 'Rechazado desde caché de Visión')),
       };
       visionMemoryCacheEdge.set(memKey, cachedVerdict);
@@ -336,17 +338,18 @@ async function verifyStockCandidateWithVisionEdge(params: {
 ` +
     `PASO 1: describe en what_is_seen_es SOLO lo que realmente se ve (sin suponer).
 ` +
-    `PASO 2: matches_scene_context=true ÚNICAMENTE si un espectador que oye esa frase y ve esta imagen entiende de inmediato la relación (la imagen muestra literalmente la acción, objeto o situación que dice la frase). ` +
-    `Ejemplos de NO coincide: la frase habla de mensajes/WhatsApp y se ve una hoja de números; la frase habla de citas o recordatorios y se ve gente en una reunión genérica; la frase habla de un equipo feliz y se ve un aula.
-
+    `PASO 2: match_score de 0 a 10 = qué tan claro ilustra la toma lo que dice la frase: 10 = muestra literalmente la acción/objeto; 7-8 = misma situación claramente relacionada (ej. frase sobre mensajes repetidos → persona escribiendo en su celular); 4-5 = mismo rubro pero genérico; 0-2 = no tiene relación (ej. frase sobre mensajes y se ve una hoja de números o un aula). matches_scene_context = match_score >= 6.
 ` +
+    `PASO 3: quality_ok=false si falla CUALQUIERA de las reglas 1-6 de abajo; si no, quality_ok=true.
+
+`;
     `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:
 ` +
-    `0. matches_scene_context=false (la toma NO ilustra lo que dice la frase).
+    `0. match_score < 6 (la toma NO ilustra lo que dice la frase).
 ` +
     `1. Es render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector, dibujo, pintura, caricatura, ícono o animación (NO es persona real filmada en cámara).
 ` +
-    `2. La persona principal está DE ESPALDAS, mostrando la nuca o de espaldas a la cámara sin rostro frontal/tres cuartos claramente visible.
+    `2. La persona principal está totalmente DE ESPALDAS (solo se ve la nuca, ningún rostro visible). Perfil o tres cuartos SÍ está bien.
 ` +
     `3. Aparecen AULAS escolares / pizarras de escuela (salvo rubro "education"), MASCARILLAS / cubrebocas quirúrgicos o COVID, o DOCUMENTOS IMPRESOS / hojas de números / reportes financieros en papel como fondo principal (salvo que la frase hable exactamente de eso).
 ` +
@@ -364,7 +367,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
 
 ` +
     `Devuelve SOLO JSON exacto: ` +
-    `{"what_is_seen_es":"máximo 14 palabras","matches_scene_context":boolean,"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
+    `{"what_is_seen_es":"máximo 14 palabras","match_score":0,"matches_scene_context":boolean,"quality_ok":boolean,"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
 
   try {
     const controller = new AbortController();
@@ -416,9 +419,13 @@ async function verifyStockCandidateWithVisionEdge(params: {
     const isHandsOrIllust = Boolean(parsed.is_hands_or_illustration_or_abstract);
     const violatesAvoid = Boolean(parsed.violates_avoid_terms);
     const matchesRegion = parsed.matches_talent_region !== false;
-    const matchesCtx = parsed.matches_scene_context !== false;
-    // v4: a beautiful clip that does NOT show what the voice is saying is a FAIL (voice/image mismatch).
-    const approved = Boolean(parsed.approved) && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion && matchesCtx;
+    const matchScore = Number.isFinite(Number(parsed.match_score))
+      ? Math.max(0, Math.min(10, Number(parsed.match_score)))
+      : parsed.matches_scene_context === false ? 2 : 6;
+    const matchesCtx = matchScore >= 6;
+    const qualityOk = parsed.quality_ok !== false && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion;
+    // v5: approve only shots that pass every quality rule AND clearly illustrate the spoken phrase.
+    const approved = qualityOk && matchesCtx;
 
     const verdict: VisionCandidateVerdict = {
       approved,
@@ -427,6 +434,8 @@ async function verifyStockCandidateWithVisionEdge(params: {
       matches_talent_region: matchesRegion,
       violates_avoid_terms: violatesAvoid,
       matches_scene_context: matchesCtx,
+      match_score: matchScore,
+      quality_ok: qualityOk,
       reason_es: String(
         (!matchesCtx && parsed.what_is_seen_es ? `No ilustra la frase: se ve ${parsed.what_is_seen_es}` : '') ||
           parsed.reason_es ||
@@ -1191,6 +1200,9 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     let chosenVideo: LiveStockVideoItem | null = null;
     let chosenQuery = meta.queries[0] || '';
     let sceneVisionApiCalls = 0;
+    // v5: best quality-clean candidate that is related to the phrase (score 5) when none reaches a clear match (6+).
+    let bestRelatedVideo: { item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; score: number } | null = null;
+    let bestRelatedPhoto: { item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; score: number } | null = null;
 
     if (hasPixabay) {
       const seenCandidateIds = new Set<string>();
@@ -1283,6 +1295,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
           visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
 
           if (!check.verdict.approved) {
+            const relScore = Number(check.verdict.match_score ?? 0);
+            if (check.verdict.quality_ok && relScore >= 5 && (!bestRelatedVideo || relScore > bestRelatedVideo.score)) {
+              bestRelatedVideo = { item: cand.item, query: cand.query, clipKey: cand.clipKey, clipUrl: cand.clipUrl, score: relScore };
+            }
             rejectedVisionClipKeys.add(cand.clipKey);
             visionAudit.rejected_count += 1;
             if (visionAudit.rejected_samples.length < 10) {
@@ -1299,6 +1315,13 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         if (cand.clipUrl) usedClipKeys.add(`url:${cand.clipUrl}`);
         break;
       }
+    }
+
+    if (!chosenVideo && bestRelatedVideo && !usedClipKeys.has(bestRelatedVideo.clipKey)) {
+      chosenVideo = bestRelatedVideo.item;
+      chosenQuery = bestRelatedVideo.query;
+      usedClipKeys.add(bestRelatedVideo.clipKey);
+      if (bestRelatedVideo.clipUrl) usedClipKeys.add(`url:${bestRelatedVideo.clipUrl}`);
     }
 
     if (chosenVideo) {
@@ -1405,6 +1428,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
           visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
 
           if (!check.verdict.approved) {
+            const relScore = Number(check.verdict.match_score ?? 0);
+            if (check.verdict.quality_ok && relScore >= 5 && (!bestRelatedPhoto || relScore > bestRelatedPhoto.score)) {
+              bestRelatedPhoto = { item: cand.item, query: cand.query, clipKey: cand.clipKey, photoUrl: cand.photoUrl, score: relScore };
+            }
             rejectedVisionClipKeys.add(cand.clipKey);
             visionAudit.rejected_count += 1;
             if (visionAudit.rejected_samples.length < 10) {
@@ -1421,6 +1448,13 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         usedClipKeys.add(`url:${cand.item.large_url || cand.item.preview_url}`);
         break;
       }
+    }
+
+    if (!chosenPhoto && bestRelatedPhoto && !usedClipKeys.has(bestRelatedPhoto.clipKey)) {
+      chosenPhoto = bestRelatedPhoto.item;
+      chosenQuery = bestRelatedPhoto.query;
+      usedClipKeys.add(bestRelatedPhoto.clipKey);
+      usedClipKeys.add(`url:${bestRelatedPhoto.photoUrl}`);
     }
 
     if (chosenPhoto) {

@@ -1522,6 +1522,10 @@ export interface VisionCandidateVerdict {
   violates_avoid_terms: boolean;
   matches_scene_context: boolean;
   reason_es: string;
+  /** v5: 0-10 how clearly the shot illustrates the spoken phrase (10 literal, 6+ clearly related). */
+  match_score?: number;
+  /** v5: passes every hard quality rule (real people, not 3D, not back-turned, region, avoid terms). */
+  quality_ok?: boolean;
 }
 
 export interface VisionCostAudit {
@@ -1557,7 +1561,7 @@ export function computeVisionCriteriaHash(params: {
   sceneContext?: string;
 }): string {
   const norm = {
-    v: 4,
+    v: 5,
     sc: String(params.sceneContext || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 240),
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     sh: params.strictHispanicOnly ? 1 : 0,
@@ -1582,7 +1586,7 @@ export function computeVisionCriteriaHash(params: {
     h2 ^= c + ((i + 1) * 31);
     h2 = Math.imul(h2, 16777619);
   }
-  return `v4_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v5_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 export function computeGpt4oVisionCostUsd(promptTokens?: number | null, completionTokens?: number | null): number {
@@ -3343,6 +3347,18 @@ export function buildSceneFallbackQueriesFromScene(params: {
   );
   const qL = sanitizedPrimary.toLowerCase();
   const fallbacks: string[] = [sanitizedPrimary];
+
+  // v5: phrase-specific BROADER variants of the scene's own query FIRST (drop ethnicity/adjectives so Pixabay
+  // returns more of the SAME action). Vision still enforces Hispanic talent and the phrase match.
+  const coreWords = qL
+    .split(/\s+/)
+    .filter((w) => w && !/^(hispanic|latino|latina|latin|latinx|modern|bright|happy|young|professional|beautiful)$/.test(w));
+  if (coreWords.length >= 2) {
+    const broad = coreWords.join(' ');
+    if (broad !== qL) fallbacks.push(broad);
+    if (coreWords.length >= 4) fallbacks.push(coreWords.slice(0, 3).join(' '));
+    if (coreWords.length >= 3) fallbacks.push(coreWords.slice(-3).join(' '));
+  }
 
   if (params.strictHispanicOnly) {
     if (ind === 'dental' || ind === 'health') {

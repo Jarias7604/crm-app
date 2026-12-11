@@ -3663,7 +3663,7 @@ test('55. Strict QA v3 (<90 block): exact brand spelling, full sentences, Montse
   assert.equal(requiresStrictHispanicTalent('Oficina ejecutiva internacional.'), false);
   const hStrict = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: true });
   const hNormal = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: false });
-  assert.equal(hStrict.startsWith('v4_'), true);
+  assert.equal(hStrict.startsWith('v5_'), true);
   // v4: the same clip judged for two different phrases MUST land in different Vision cache buckets
   const hPhraseA = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: [], sceneContext: 'FRASE: «mensajes repetitivos»' });
   const hPhraseB = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: [], sceneContext: 'FRASE: «agenda llena»' });

@@ -584,7 +584,7 @@ function computeVisionCriteriaHashWorker(params: {
   sceneContext?: string;
 }): string {
   const norm = {
-    v: 4,
+    v: 5,
     sc: String(params.sceneContext || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 240),
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     sh: params.strictHispanicOnly ? 1 : 0,
@@ -605,7 +605,7 @@ function computeVisionCriteriaHashWorker(params: {
     h2 ^= c + (i + 1) * 31;
     h2 = Math.imul(h2, 16777619);
   }
-  return `v4_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v5_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 async function verifyStockCandidateWithVisionWorker(params: {
