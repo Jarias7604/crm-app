@@ -25,8 +25,26 @@ import type {
   TimedMotionCue,
   WordTiming,
 } from './types';
-import { buildAgileShotSegments, chunkKaraokeWords, resolvePunchZoomAmount } from './reelHelpers';
-export { buildAgileShotSegments, chunkKaraokeWords, resolvePunchZoomAmount };
+import {
+  buildAgileShotSegments,
+  chunkKaraokeWords,
+  formatExactCtaText,
+  resolveClosingStartFrame,
+  resolveCoverSingleHeadline,
+  resolvePunchZoomAmount,
+  shouldRenderClosingSignature,
+  shouldRenderCoverPhone,
+} from './reelHelpers';
+export {
+  buildAgileShotSegments,
+  chunkKaraokeWords,
+  formatExactCtaText,
+  resolveClosingStartFrame,
+  resolveCoverSingleHeadline,
+  resolvePunchZoomAmount,
+  shouldRenderClosingSignature,
+  shouldRenderCoverPhone,
+};
 
 const FONT = '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
 
@@ -170,7 +188,7 @@ const GradText: React.FC<{ gradient: string; children: React.ReactNode; style?: 
   </span>
 );
 
-const CTA_ENTER_LOCAL_FRAME = 24; // Exact sync with build_audio.py CTA_BUTTON_ENTER_OFFSET_S (24 / 30 = 0.80s)
+const CTA_ENTER_LOCAL_FRAME = 15; // Exact sync with build_audio.py CTA_BUTTON_ENTER_OFFSET_S (15 / 30 = 0.50s inside <=2.0s closing)
 
 function resolveCueTriggerFrame(
   cue: TimedMotionCue,
@@ -574,23 +592,26 @@ const LuminousBrandEndCard: React.FC<{
   const isSobrio = creativeFinish === 'sobrio';
   const isLimpio = creativeFinish === 'limpio';
 
-  // Smooth circular iris wipe reveal (or calm dissolve in Sobrio!)
-  const rawBg = interpolate(localFrame, [0, 14], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  // Smooth circular iris wipe reveal (or calm dissolve in Sobrio!) — crisp timing inside <= 2.0 s closing
+  const rawBg = interpolate(localFrame, [0, 10], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const bg = 1 - Math.pow(1 - rawBg, 3);
   const drift = localFrame / Math.max(1, totalOutroFrames);
 
   const flashOp = isSobrio
     ? 0
-    : localFrame < 5
-      ? interpolate(localFrame, [0, 4], [0, isLimpio ? 0.42 : 0.65], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-      : interpolate(localFrame, [4, 18], [isLimpio ? 0.42 : 0.65, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    : localFrame < 4
+      ? interpolate(localFrame, [0, 3], [0, isLimpio ? 0.36 : 0.58], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : interpolate(localFrame, [3, 14], [isLimpio ? 0.36 : 0.58, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 
-  const logoSp = spring({ frame: Math.max(0, localFrame - 4), fps, config: { damping: isSobrio ? 20 : 14, mass: 0.8, stiffness: isSobrio ? 105 : 140 } });
-  const headOp = interpolate(localFrame, [9, 20], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const subOp = interpolate(localFrame, [14, 24], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  // Exact frame 24 (+0.80s) synchronized 1:1 with build_audio.py CTA_BUTTON_ENTER_OFFSET_S!
-  const ctaSp = spring({ frame: Math.max(0, localFrame - CTA_ENTER_LOCAL_FRAME), fps, config: { damping: isSobrio ? 18 : 13, mass: 0.7, stiffness: isSobrio ? 115 : 150 } });
-  const ctaPulse = isSobrio ? 1 : 1 + Math.sin(Math.max(0, localFrame - (CTA_ENTER_LOCAL_FRAME + 8)) / 9) * 0.016;
+  const logoSp = spring({ frame: Math.max(0, localFrame - 2), fps, config: { damping: isSobrio ? 20 : 14, mass: 0.72, stiffness: isSobrio ? 120 : 165 } });
+  const headOp = interpolate(localFrame, [6, 15], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const subOp = interpolate(localFrame, [10, 19], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const sigWipe = interpolate(localFrame, [7, 23], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  // Exact frame 15 (+0.50s) synchronized 1:1 with build_audio.py CTA_BUTTON_ENTER_OFFSET_S!
+  const ctaSp = spring({ frame: Math.max(0, localFrame - CTA_ENTER_LOCAL_FRAME), fps, config: { damping: isSobrio ? 18 : 13, mass: 0.65, stiffness: isSobrio ? 125 : 165 } });
+  const ctaPulse = isSobrio ? 1 : 1 + Math.sin(Math.max(0, localFrame - (CTA_ENTER_LOCAL_FRAME + 6)) / 8) * 0.015;
+  const hasSignature = shouldRenderClosingSignature(brand);
+  const websiteDomain = String(brand.website_domain || '').trim();
 
   // Continuous diagonal specular shine sweep across CTA button
   const ctaShine = interpolate(Math.max(0, localFrame - (CTA_ENTER_LOCAL_FRAME + 6)) % 66, [0, 38], [-125, 225], {
@@ -761,7 +782,33 @@ const LuminousBrandEndCard: React.FC<{
           />
         </div>
 
-        {/* 2. Subtle Brand Accent Divider + Optional Short 1-Line Context Phrase (never competes with Logo + CTA!) */}
+        {/* 2. Optional Brand Graphic Signature (ONLY rendered when Brand Kit specifies signature_url!) */}
+        {hasSignature && brand.signature_data_url && (
+          <div
+            style={{
+              height: 118,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: clamp01(sigWipe * 1.4),
+              clipPath: `inset(0 ${(1 - sigWipe) * 100}% 0 0)`,
+              marginTop: -12,
+              marginBottom: -8,
+            }}
+          >
+            <Img
+              src={brand.signature_data_url}
+              style={{
+                height: 108,
+                maxWidth: 460,
+                objectFit: 'contain',
+                display: 'block',
+              }}
+            />
+          </div>
+        )}
+
+        {/* 3. Subtle Brand Accent Divider + Optional Short 1-Line Context Phrase (never competes with Logo + CTA!) */}
         <div
           style={{
             width: 96,
@@ -776,8 +823,9 @@ const LuminousBrandEndCard: React.FC<{
           const cleanTagline = String(brand.tagline || subheadline || '').trim();
           const ctaNorm = norm(cta);
           const brandNorm = norm(cleanName);
-          // Show concise tagline ONLY if it fits completely (≤ 64 chars) without chopping mid-sentence!
+          // Show concise tagline ONLY if it fits completely (<= 64 chars) without chopping mid-sentence!
           const shortTag =
+            !hasSignature &&
             cleanTagline &&
             cleanTagline.length <= 64 &&
             norm(cleanTagline) !== ctaNorm &&
@@ -802,29 +850,29 @@ const LuminousBrandEndCard: React.FC<{
           );
         })()}
 
-        {/* 3. Unmistakable Hero Gradient CTA Pill Button (allows crisp 2-line mobile wrap with specular shine!) */}
+        {/* 4. Unmistakable Hero Gradient CTA Pill Button — EXACT casing preserved (ZERO forced uppercase!) */}
         {(() => {
-          const endCtaText = truncateWords(cta || brand.default_cta || 'Solicite una demo', 48);
-          const isMultiLineCta = endCtaText.length > 22;
-          const endCtaFont = endCtaText.length > 36 ? 36 : isMultiLineCta ? 42 : 46;
-          const endCtaPad = isMultiLineCta ? '30px 52px' : '30px 68px';
+          const endCtaText = formatExactCtaText(cta, brand.default_cta, 64);
+          const isMultiLineCta = endCtaText.length > 24;
+          const endCtaFont = endCtaText.length > 42 ? 34 : isMultiLineCta ? 40 : 44;
+          const endCtaPad = isMultiLineCta ? '28px 50px' : '28px 64px';
           return (
             <div
               style={{
                 position: 'relative',
                 overflow: 'hidden',
-                marginTop: 8,
+                marginTop: 4,
                 background: grad,
                 borderRadius: isMultiLineCta ? 40 : 999,
                 padding: endCtaPad,
-                maxWidth: isMultiLineCta ? 820 : 900,
+                maxWidth: isMultiLineCta ? 840 : 900,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 22,
                 boxShadow: `0 24px 58px ${primary}5A, 0 0 0 3px rgba(255,255,255,0.68) inset`,
                 opacity: clamp01(ctaSp * 1.4),
-                transform: `scale(${(0.72 + 0.28 * ctaSp) * ctaPulse})`,
+                transform: `scale(${(0.76 + 0.24 * ctaSp) * ctaPulse})`,
               }}
             >
               <span
@@ -833,14 +881,14 @@ const LuminousBrandEndCard: React.FC<{
                   fontWeight: 800,
                   color: '#FFFFFF',
                   letterSpacing: -0.2,
-                  textTransform: 'uppercase',
+                  textTransform: 'none',
                   lineHeight: 1.18,
                   textAlign: 'center',
                   whiteSpace: 'normal',
                   wordBreak: 'normal',
                   overflowWrap: 'break-word',
                   textWrap: 'balance',
-                  maxWidth: 640,
+                  maxWidth: 660,
                 }}
               >
                 {endCtaText}
@@ -878,6 +926,22 @@ const LuminousBrandEndCard: React.FC<{
             </div>
           );
         })()}
+
+        {/* 5. Optional Website Domain from Brand Kit */}
+        {websiteDomain && (
+          <div
+            style={{
+              fontSize: 28,
+              fontWeight: 700,
+              color: '#475569',
+              letterSpacing: 0.2,
+              opacity: clamp01(ctaSp * 1.2),
+              marginTop: -12,
+            }}
+          >
+            {websiteDomain}
+          </div>
+        )}
       </AbsoluteFill>
 
       {/* Radiant white light-bloom flash peaking right as the luminous audio chime plays */}
@@ -2673,10 +2737,12 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
   const explicitMedia = Array.isArray(sceneMedia) ? sceneMedia : [];
 
-  const outroStartFrame = Math.min(
-    durationInFrames - Math.round(fps * 3.0),
-    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
-  );
+  const outroStartFrame = resolveClosingStartFrame({
+    durationInFrames,
+    fps,
+    endFromS: timings.end_from_s,
+    totalDurationS: timings.total_duration,
+  });
   const hookEndFrameGlass =
     sents.length > 1 ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps)) : Math.round(fps * 3.5);
   const hasRealScreenGlass = Boolean(workflowDemo?.real_screen_data_url);
@@ -2825,10 +2891,12 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   const photos = photoDataUrls.length > 0 ? photoDataUrls : [''];
   const explicitMedia = Array.isArray(sceneMedia) ? sceneMedia : [];
 
-  const outroStartFrame = Math.min(
-    durationInFrames - Math.round(fps * 3.0),
-    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
-  );
+  const outroStartFrame = resolveClosingStartFrame({
+    durationInFrames,
+    fps,
+    endFromS: timings.end_from_s,
+    totalDurationS: timings.total_duration,
+  });
   const hookEndCinema =
     sents.length > 1 ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps)) : Math.round(fps * 3.5);
   const hasRealScreenCinema = Boolean(workflowDemo?.real_screen_data_url);
@@ -2974,10 +3042,12 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   const narrTimeS = frame / fps - off;
 
   const sents = timings.sentences || [];
-  const outroStartFrame = Math.min(
-    durationInFrames - Math.round(fps * 3.0),
-    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
-  );
+  const outroStartFrame = resolveClosingStartFrame({
+    durationInFrames,
+    fps,
+    endFromS: timings.end_from_s,
+    totalDurationS: timings.total_duration,
+  });
   const hookEndFrame =
     sents.length > 1
       ? Math.max(Math.round(fps * 2.5), Math.round((sents[1].start + off) * fps))
@@ -3171,10 +3241,12 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   const narrTimeS = frame / fps - off;
 
   const sents = timings.sentences || [];
-  const outroStartFrame = Math.min(
-    durationInFrames - Math.round(fps * 3.0),
-    Math.max(Math.round(fps * 4), Math.round((timings.end_from_s || timings.total_duration - 4) * fps)),
-  );
+  const outroStartFrame = resolveClosingStartFrame({
+    durationInFrames,
+    fps,
+    endFromS: timings.end_from_s,
+    totalDurationS: timings.total_duration,
+  });
 
   // Finish-scaled PunchZoom on every spoken keyword
   const punch = computeKeywordPunch(frame, fps, off, timings.words, keywords, 1.0);
@@ -3602,15 +3674,16 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
   const heroPhoto = photoDataUrls[0] || '';
-  const line1 = fixBrand(String(hookOverlay[0] || headline.slice(0, 26)).trim());
-  const line2 = fixBrand(String(hookOverlay[1] || '').trim());
+  const hasRealCoverPhone = shouldRenderCoverPhone(workflowDemo);
+  const { line1, line2 } = resolveCoverSingleHeadline({ hookOverlay, headline, maxLen: 64 });
   const cleanKicker = truncateWords(fixBrand(workflowDemo?.opening_context_label || kicker || cleanName), 30);
   const cleanSub = fixBrand(subheadline || '');
-  const cleanCta = truncateWords(fixBrand(cta || brand.default_cta || 'Solicite una demo'), 48);
-  const coverCtaMultiLine = cleanCta.length > 24;
-  const ctaFontSize = cleanCta.length > 36 ? 28 : coverCtaMultiLine ? 31 : 34;
+  const cleanCta = formatExactCtaText(cta, brand.default_cta, 64);
+  const coverCtaMultiLine = cleanCta.length > 26;
+  const ctaFontSize = cleanCta.length > 40 ? 26 : coverCtaMultiLine ? 30 : 34;
   const maxLen = Math.max(line1.length, line2.length, 10);
-  const titleSize = Math.min(104, Math.max(66, Math.floor(940 / (maxLen * 0.62))));
+  const titleSize = Math.min(92, Math.max(60, Math.floor(920 / (maxLen * 0.62))));
+  const coverBrandLabel = String(brand.website_domain || cleanName).trim();
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#F7F8FC', fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
@@ -3623,7 +3696,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              objectPosition: '36% 18%',
+              objectPosition: hasRealCoverPhone ? '36% 18%' : '50% 22%',
               filter: 'brightness(1.06) contrast(1.04) saturate(1.08)',
             }}
           />
@@ -3631,12 +3704,12 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         <AbsoluteFill
           style={{
             background:
-              'linear-gradient(180deg, rgba(7,22,64,0.26) 0%, rgba(7,22,64,0) 24%, rgba(247,248,252,0) 58%, rgba(247,248,252,0.88) 84%, #F7F8FC 100%)',
+              'linear-gradient(180deg, rgba(7,22,64,0.24) 0%, rgba(7,22,64,0) 24%, rgba(247,248,252,0) 58%, rgba(247,248,252,0.88) 84%, #F7F8FC 100%)',
           }}
         />
       </div>
 
-      {/* 2. Soft luminous brand bokeh halos in lower corners (exact src_ic_Thumb.tsx atmosphere!) */}
+      {/* 2. Soft luminous brand bokeh halos in lower corners */}
       <div
         style={{
           position: 'absolute',
@@ -3664,7 +3737,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         }}
       />
 
-      {/* 3. Subtle brand corner swoosh + crisp floating white BrandPill + Claude 3D Angled Product Screen */}
+      {/* 3. Subtle brand corner swoosh + crisp floating white BrandPill + REAL Screen Phone ONLY if client uploaded a real capture */}
       <BrandRibbonSvg primary={primary} secondary={secondary} />
       <BrandPill
         brand={brand}
@@ -3674,26 +3747,28 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
         defaultPosition="top-left"
         mode="pill"
       />
-      <CoverPhoneMockup
-        brand={brand}
-        grad={grad}
-        primary={primary}
-        contextText={`${cleanKicker} ${line1} ${line2} ${cleanSub}`}
-        workflowDemo={workflowDemo}
-        bullets={bullets}
-      />
+      {hasRealCoverPhone && (
+        <CoverPhoneMockup
+          brand={brand}
+          grad={grad}
+          primary={primary}
+          contextText={`${cleanKicker} ${line1} ${line2} ${cleanSub}`}
+          workflowDemo={workflowDemo}
+          bullets={bullets}
+        />
+      )}
 
-      {/* 4. Clean Pearl-White Lower Editorial Lockup (IG/FB 4:5 Safe Zone!) */}
+      {/* 4. Clean Pearl-White Lower Editorial Lockup — ONE Single Headline, ZERO Overlapping Texts! */}
       <div
         style={{
           position: 'absolute',
           left: 66,
           right: 60,
-          top: 1068,
+          top: 1110,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'flex-start',
-          gap: 24,
+          gap: 30,
         }}
       >
         {/* Crisp white pill chip with brand gradient checkmark shield icon */}
@@ -3704,23 +3779,23 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
             gap: 16,
             background: '#FFFFFF',
             borderRadius: 999,
-            padding: '14px 32px 14px 18px',
+            padding: '12px 30px 12px 16px',
             boxShadow: `0 12px 30px ${primary}2E`,
             border: `2px solid ${primary}1F`,
           }}
         >
           <div
             style={{
-              width: 48,
-              height: 48,
-              borderRadius: 24,
+              width: 44,
+              height: 44,
+              borderRadius: 22,
               background: grad,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z" />
               <path d="M9 12l2.2 2.2 4-4.2" />
             </svg>
@@ -3728,9 +3803,9 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
           <GradText
             gradient={grad}
             style={{
-              fontSize: 32,
+              fontSize: 28,
               fontWeight: 800,
-              letterSpacing: 1.8,
+              letterSpacing: 1.4,
               textTransform: 'uppercase',
             }}
           >
@@ -3738,73 +3813,61 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
           </GradText>
         </div>
 
-        {/* Bold Navy Headline + Gradient Line 2 (natural sentence case for questions so opening feels authentic!) */}
-        {(() => {
-          const isQuestionTitle = line1.includes('¿') || line2.includes('?');
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div
-                style={{
-                  fontSize: isQuestionTitle ? Math.min(titleSize, 82) : titleSize,
-                  fontWeight: 800,
-                  lineHeight: 1.08,
-                  letterSpacing: isQuestionTitle ? -1.4 : -2,
-                  color: '#071640',
-                  textTransform: isQuestionTitle ? 'none' : 'uppercase',
-                }}
-              >
-                {line1}
-              </div>
-              {line2 && (
-                <GradText
-                  gradient={grad}
-                  style={{
-                    fontSize: isQuestionTitle ? Math.min(titleSize, 82) : titleSize,
-                    fontWeight: 800,
-                    lineHeight: 1.08,
-                    letterSpacing: isQuestionTitle ? -1.4 : -2,
-                    textTransform: isQuestionTitle ? 'none' : 'uppercase',
-                    display: 'inline-block',
-                  }}
-                >
-                  {line2}
-                </GradText>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* Clean Slate Subheadline */}
-        {cleanSub && (
-          <div style={{ fontSize: 38, fontWeight: 600, color: '#475569', lineHeight: 1.26, maxWidth: 920 }}>
-            {truncateWords(cleanSub, 95)}
+        {/* ONE Single Bold Headline (natural casing — zero competing subtitle stack or overlapping copy!) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 940 }}>
+          <div
+            style={{
+              fontSize: titleSize,
+              fontWeight: 800,
+              lineHeight: 1.08,
+              letterSpacing: -1.6,
+              color: '#071640',
+              textTransform: 'none',
+            }}
+          >
+            {line1}
           </div>
-        )}
+          {line2 && (
+            <GradText
+              gradient={grad}
+              style={{
+                fontSize: titleSize,
+                fontWeight: 800,
+                lineHeight: 1.08,
+                letterSpacing: -1.6,
+                textTransform: 'none',
+                display: 'inline-block',
+              }}
+            >
+              {line2}
+            </GradText>
+          )}
+        </div>
 
-        {/* Glowing Gradient CTA Pill + Brand Name (supports crisp 2-line wrap for mobile readability!) */}
-        <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
+        {/* Glowing Gradient CTA Pill (EXACT casing, zero forced uppercase!) + Brand Domain */}
+        <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
           <div
             style={{
               background: grad,
               color: '#FFFFFF',
-              padding: coverCtaMultiLine ? '18px 36px' : '22px 48px',
+              padding: coverCtaMultiLine ? '20px 38px' : '22px 48px',
               borderRadius: coverCtaMultiLine ? 28 : 999,
               fontSize: ctaFontSize,
               fontWeight: 800,
-              letterSpacing: 0.4,
+              letterSpacing: 0.1,
               lineHeight: 1.18,
-              textTransform: 'uppercase',
+              textTransform: 'none',
               textAlign: coverCtaMultiLine ? 'center' : 'left',
               whiteSpace: 'normal',
               textWrap: 'balance',
               boxShadow: `0 16px 38px ${primary}55`,
-              maxWidth: coverCtaMultiLine ? 660 : '100%',
+              maxWidth: coverCtaMultiLine ? 680 : '100%',
             }}
           >
             {cleanCta}
           </div>
-          <div style={{ fontSize: 36, fontWeight: 800, color: '#071640', letterSpacing: -0.5 }}>
-            {cleanName}
+          <div style={{ fontSize: 34, fontWeight: 800, color: '#071640', letterSpacing: -0.4 }}>
+            {coverBrandLabel}
           </div>
         </div>
       </div>

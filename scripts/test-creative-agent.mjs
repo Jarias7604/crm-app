@@ -3388,3 +3388,75 @@ print("PART4_AUDIO_OK")
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('53. Parte 5: Single-headline cover (zero fake phone), <=2.0s closing card, exact CTA casing & Brand Kit optional signature', async () => {
+  const reelHelpers = await loadTsModule('services/creative-render-worker/src/remotion/reelHelpers.ts');
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+
+  // 1. Closing card MUST ALWAYS be <= 2.0 s (1.45 s .. 2.00 s) across arbitrary durations
+  const fps = 30;
+  const totalFrames = 600; // 20s reel
+  const startLong = reelHelpers.resolveClosingStartFrame({
+    durationInFrames: totalFrames,
+    fps,
+    endFromS: 15.0, // even if timings requested 5s outro, MUST clamp <= 2.0s!
+    totalDurationS: 20.0,
+  });
+  const outroDurLongS = (totalFrames - startLong) / fps;
+  assert.equal(outroDurLongS <= 2.01 && outroDurLongS >= 1.44, true, `Closing MUST be <=2.0s (got ${outroDurLongS.toFixed(2)}s)`);
+
+  const startExact = reelHelpers.resolveClosingStartFrame({
+    durationInFrames: 510, // 17s reel
+    fps,
+    endFromS: 15.25, // 1.75s outro
+    totalDurationS: 17.0,
+  });
+  const outroDurExactS = (510 - startExact) / fps;
+  assert.equal(Math.abs(outroDurExactS - 1.75) < 0.05, true, `Expected 1.75s closing, got ${outroDurExactS.toFixed(2)}s`);
+
+  // 2. Exact CTA casing preserved (ZERO forced uppercase, ZERO mid-word slice!)
+  assert.equal(
+    reelHelpers.formatExactCtaText('Escríbanos EQUIPO para una demo'),
+    'Escríbanos EQUIPO para una demo',
+    'Exact mixed-case CTA must remain untouched',
+  );
+  assert.equal(
+    reelHelpers.formatExactCtaText('Agenda tu valoración hoy'),
+    'Agenda tu valoración hoy',
+  );
+
+  // 3. CoverPhoneMockup ONLY when real_screen_data_url is set
+  assert.equal(reelHelpers.shouldRenderCoverPhone(null), false, 'Cover must NOT render fake phone when workflowDemo is null');
+  assert.equal(reelHelpers.shouldRenderCoverPhone({ real_screen_data_url: '' }), false, 'Cover must NOT render fake phone when real_screen_data_url is empty');
+  assert.equal(
+    reelHelpers.shouldRenderCoverPhone({ real_screen_data_url: 'data:image/png;base64,abc' }),
+    true,
+    'Cover renders phone ONLY when real capture exists',
+  );
+
+  // 4. Optional graphic signature isolation across 2 Brand Kits in the SAME account
+  const kitWithSig = { id: 'bk-a', name: 'Consultora Alpha', signature_data_url: 'data:image/png;base64,SIG_A' };
+  const kitWithoutSig = { id: 'bk-b', name: 'Clínica Beta', signature_data_url: null };
+  assert.equal(reelHelpers.shouldRenderClosingSignature(kitWithSig), true, 'Kit A with signature_data_url MUST render signature');
+  assert.equal(reelHelpers.shouldRenderClosingSignature(kitWithoutSig), false, 'Kit B without signature_data_url MUST NOT render signature');
+
+  // 5. Single clean cover headline without duplicate/competing copy
+  const singleHead = reelHelpers.resolveCoverSingleHeadline({
+    hookOverlay: ['¿Sabes quién llegó', 'el domingo pasado?'],
+    headline: 'Otro titular que no debe encimarse',
+  });
+  assert.equal(singleHead.line1, '¿Sabes quién llegó');
+  assert.equal(singleHead.line2, 'el domingo pasado?');
+
+  // 6. Source checks: CreativeReel.tsx & creativeCompositor.ts wire Parte 5 cleanly
+  assert.equal(reelSrc.includes('resolveClosingStartFrame({'), true, 'All reel styles must use resolveClosingStartFrame');
+  assert.equal((reelSrc.match(/resolveClosingStartFrame\(\{/g) || []).length >= 4, true, 'All 4 reel compositions must clamp closing <=2.0s');
+  assert.equal(reelSrc.includes('hasRealCoverPhone && ('), true, 'CoverPhoneMockup must be gated behind real capture');
+  assert.equal(reelSrc.includes('hasSignature && brand.signature_data_url'), true, 'Closing signature must be gated behind brand.signature_data_url');
+  assert.equal(reelSrc.includes('formatExactCtaText('), true, 'EndCard and Cover must preserve exact CTA casing');
+  assert.equal(compSrc.includes('formatExactFlyerCta('), true, 'Flyers and Cover compositor must preserve exact CTA casing');
+  assert.equal(compSrc.includes('drawOptionalBrandSignature('), true, 'Flyers and Cover compositor must support optional Brand Kit signature');
+  assert.equal(compSrc.includes('.slice(0, 46).toUpperCase()'), false, 'Footer CTA must NOT force .toUpperCase()');
+  assert.equal(compSrc.includes('.toUpperCase().slice(0, 42)'), false, 'Cover/Cinema CTA must NOT force .toUpperCase()');
+});

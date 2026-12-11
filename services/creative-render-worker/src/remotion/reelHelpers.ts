@@ -147,3 +147,95 @@ export function buildAgileShotSegments(params: {
     };
   });
 }
+
+/**
+ * Clamp closing card duration strictly to <= 2.0 s (1.45 s .. 2.00 s, default 1.75 s)
+ * so reels end crisply with logo + optional signature + exact CTA — never a 3-4 s dead outro.
+ */
+export function resolveClosingStartFrame(params: {
+  durationInFrames: number;
+  fps: number;
+  endFromS?: number | null;
+  totalDurationS?: number | null;
+}): number {
+  const { durationInFrames, fps, endFromS, totalDurationS } = params;
+  const safeFps = Math.max(1, Number(fps) || 30);
+  const minOutroFrames = Math.round(safeFps * 1.45);
+  const maxOutroFrames = Math.round(safeFps * 2.0);
+  const defaultOutroFrames = Math.round(safeFps * 1.75);
+
+  const minAllowedStart = Math.max(Math.round(safeFps * 3), durationInFrames - maxOutroFrames);
+  const maxAllowedStart = Math.max(minAllowedStart, durationInFrames - minOutroFrames);
+
+  const requestedS =
+    typeof endFromS === 'number' && Number.isFinite(endFromS) && endFromS > 0
+      ? endFromS
+      : typeof totalDurationS === 'number' && Number.isFinite(totalDurationS) && totalDurationS > 2
+        ? totalDurationS - 1.75
+        : (durationInFrames - defaultOutroFrames) / safeFps;
+
+  const requestedFrame = Math.round(requestedS * safeFps);
+  return Math.max(minAllowedStart, Math.min(maxAllowedStart, requestedFrame));
+}
+
+/**
+ * Preserve EXACT user/Brand Kit CTA casing (NEVER force .toUpperCase() or chop mid-word!).
+ */
+export function formatExactCtaText(cta?: string | null, fallback?: string | null, maxLen = 64): string {
+  const raw = String(cta || fallback || 'Solicite una demo')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (raw.length <= maxLen) return raw;
+  const slice = raw.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
+/**
+ * Cover NEVER renders a generic phone mockup unless the client uploaded a real product capture.
+ */
+export function shouldRenderCoverPhone(workflowDemo?: { real_screen_data_url?: string | null } | null): boolean {
+  return Boolean(workflowDemo?.real_screen_data_url && String(workflowDemo.real_screen_data_url).trim().length > 0);
+}
+
+/**
+ * Graphic signature appears ONLY when the selected Brand Kit has a configured signature image.
+ */
+export function shouldRenderClosingSignature(brand?: { signature_data_url?: string | null } | null): boolean {
+  return Boolean(brand?.signature_data_url && String(brand.signature_data_url).trim().length > 0);
+}
+
+/**
+ * Produce ONE clean single headline (1-2 balanced lines) for covers — zero competing/overlapping texts.
+ */
+export function resolveCoverSingleHeadline(params: {
+  hookOverlay?: [string, string] | string[] | null;
+  headline?: string | null;
+  maxLen?: number;
+}): { line1: string; line2: string } {
+  const maxLen = params.maxLen ?? 62;
+  const h0 = String(params.hookOverlay?.[0] || '').replace(/\s+/g, ' ').trim();
+  const h1 = String(params.hookOverlay?.[1] || '').replace(/\s+/g, ' ').trim();
+  const fallbackHead = String(params.headline || '').replace(/\s+/g, ' ').trim();
+
+  if (h0 && h1 && `${h0} ${h1}`.length <= maxLen + 8) {
+    return { line1: h0, line2: h1 };
+  }
+  const combined = (h0 ? (h1 ? `${h0} ${h1}` : h0) : fallbackHead).trim();
+  if (!combined) return { line1: '', line2: '' };
+
+  const words = combined.split(/\s+/).filter(Boolean);
+  let trimmed = '';
+  for (const w of words) {
+    const next = trimmed ? `${trimmed} ${w}` : w;
+    if (next.length > maxLen && trimmed.length >= 16) break;
+    trimmed = next;
+  }
+  if (trimmed.length <= 24) return { line1: trimmed, line2: '' };
+  const splitWords = trimmed.split(/\s+/);
+  const half = Math.ceil(splitWords.length / 2);
+  return {
+    line1: splitWords.slice(0, half).join(' '),
+    line2: splitWords.slice(half).join(' '),
+  };
+}

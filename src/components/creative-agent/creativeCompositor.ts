@@ -750,17 +750,49 @@ function drawCurvedBrandRibbon(
   ctx.restore();
 }
 
+function formatExactFlyerCta(cta?: string | null, fallback = 'Solicite una demo', maxLen = 54): string {
+  const raw = normalizeDisplayBrandCopy(cta || fallback).replace(/\s+/g, ' ').trim();
+  if (raw.length <= maxLen) return raw;
+  const slice = raw.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
+function drawOptionalBrandSignature(
+  ctx: CanvasRenderingContext2D,
+  signatureImg: HTMLImageElement | null | undefined,
+  rightX: number,
+  bottomY: number,
+  maxW = 210,
+  maxH = 58,
+) {
+  if (!signatureImg || !signatureImg.naturalWidth || !signatureImg.naturalHeight) return;
+  const ratio = Math.min(maxW / signatureImg.naturalWidth, maxH / signatureImg.naturalHeight);
+  const dw = Math.max(40, Math.round(signatureImg.naturalWidth * ratio));
+  const dh = Math.max(18, Math.round(signatureImg.naturalHeight * ratio));
+  ctx.save();
+  ctx.globalAlpha = 0.92;
+  ctx.drawImage(signatureImg, rightX - dw, bottomY - dh, dw, dh);
+  ctx.restore();
+}
+
 function drawCleanFooterBar(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   ctaLabel: string,
   pal: ReturnType<typeof resolveBrandPalette>,
+  signatureImg?: HTMLImageElement | null,
 ) {
   const barX = 52;
   const barW = width - 104;
   const barH = 104;
   const barY = height - barH - 42;
+
+  // Optional graphic signature rendered cleanly above right side of footer ONLY when Brand Kit has signature_url
+  if (signatureImg) {
+    drawOptionalBrandSignature(ctx, signatureImg, width - 58, barY - 12, 220, 56);
+  }
 
   ctx.save();
   ctx.shadowColor = 'rgba(7, 22, 64, 0.12)';
@@ -775,12 +807,12 @@ function drawCleanFooterBar(
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Gradient pill CTA button on left — NEVER truncate user CTA at 26 chars! Auto-scales crisply up to 46 chars.
-  const cleanCta = normalizeDisplayBrandCopy(ctaLabel || 'Solicite una demo').trim().slice(0, 46).toUpperCase();
-  const ctaFontSize = cleanCta.length > 34 ? 19 : cleanCta.length > 26 ? 21 : 25;
+  // Gradient pill CTA button on left — EXACT user/Brand Kit casing preserved (ZERO forced uppercase, ZERO mid-word slice!)
+  const cleanCta = formatExactFlyerCta(ctaLabel, 'Solicite una demo', 54);
+  const ctaFontSize = cleanCta.length > 38 ? 18 : cleanCta.length > 28 ? 21 : 25;
   ctx.font = `800 ${ctaFontSize}px ${pal.fontFamily}`;
   const measuredW = ctx.measureText(cleanCta).width;
-  const btnW = Math.min(620, Math.max(290, measuredW + 68));
+  const btnW = Math.min(640, Math.max(290, measuredW + 68));
   const btnH = 66;
   const btnX = barX + 22;
   const btnY = barY + (barH - btnH) / 2;
@@ -1247,6 +1279,8 @@ interface FlyerRenderParams {
   photoImg: HTMLImageElement | null;
   logoImg: HTMLImageElement | null;
   logoWhiteImg: HTMLImageElement | null;
+  signatureImg?: HTMLImageElement | null;
+  realScreenImg?: HTMLImageElement | null;
   slideBadge?: string;
   style: ConcreteVisualStyle;
   creativeFinish?: CreativeFinish;
@@ -1332,12 +1366,13 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
     ctx.fillText(ln, 54, afterHeadY + 12 + idx * 36);
   });
 
-  // 7. 3 Clean white glassmorphism icon pills on lower-left (exact Claude FLY01/FLY05/FLY08!)
+  // 7. 3 Clean white glassmorphism icon pills — wide clean cards when no real screen capture (ZERO fake tablet mockups!)
+  const hasRealScreen = Boolean(p.realScreenImg);
   const rowIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['chart_up', 'cube', 'check_shield'];
   const pillX = 54;
-  const pillW = 455;
-  const pillH = 92;
-  const pillStartY = 694;
+  const pillW = hasRealScreen ? 455 : width - 108;
+  const pillH = hasRealScreen ? 92 : 88;
+  const pillStartY = hasRealScreen ? 694 : 760;
   p.bullets.slice(0, 3).forEach((rawB, idx) => {
     const b = normalizeDisplayBrandCopy(rawB);
     const py = pillStartY + idx * (pillH + 16);
@@ -1354,29 +1389,31 @@ function paintBrightWave4x5(ctx: CanvasRenderingContext2D, width: number, height
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    drawRoundedRect(ctx, pillX + 16, py + 18, 56, 56, 16);
+    drawRoundedRect(ctx, pillX + 16, py + 16, 56, 56, 16);
     ctx.fillStyle = pal.tintBg;
     ctx.fill();
-    drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], pillX + 44, py + 46, 34, pal.primary);
+    drawAgencyIcon(ctx, rowIcons[idx % rowIcons.length], pillX + 44, py + 44, 34, pal.primary);
 
-    const bSize = b.length > 28 ? 22 : 25;
+    const bSize = b.length > 34 ? 23 : 26;
     ctx.font = `800 ${bSize}px ${pal.fontFamily}`;
     ctx.fillStyle = pal.darkInk;
-    const bLines = wrapTextLines(ctx, b, pillW - 108, 2);
+    const bLines = wrapTextLines(ctx, b, pillW - 112, 2);
     const step = bSize + 5;
     const ty = py + pillH / 2 - ((bLines.length - 1) * step) / 2 + bSize * 0.34;
     bLines.forEach((bl, li) => ctx.fillText(bl, pillX + 88, ty + li * step));
     ctx.restore();
   });
 
-  // 8. Tilted 3D Software Tablet Mockup on lower-right
-  drawSoftwareTabletMockup(ctx, 540, 720, 520, 355, p.brandKit, -2.4, {
-    topic: `${headline} ${subheadline}`,
-    bullets: p.bullets,
-  });
+  // 8. Tilted 3D Software Tablet ONLY when client provided a real screen capture (ZERO generic invented UI!)
+  if (hasRealScreen && p.realScreenImg) {
+    drawSoftwareTabletMockup(ctx, 540, 720, 520, 355, p.brandKit, -2.4, {
+      topic: `${headline} ${subheadline}`,
+      bullets: p.bullets,
+    });
+  }
 
-  // 9. Crisp white bottom CTA footer bar
-  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+  // 9. Crisp white bottom CTA footer bar (+ optional signature ONLY when Brand Kit has signature_url)
+  drawCleanFooterBar(ctx, width, height, p.cta, pal, p.signatureImg);
 }
 
 /**
@@ -1483,8 +1520,8 @@ function paintGlassCards4x5(ctx: CanvasRenderingContext2D, width: number, height
     ctx.fillText(ln, 54, afterHeadY + 18 + idx * 42);
   });
 
-  // 5. Crisp white bottom CTA footer bar
-  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+  // 5. Crisp white bottom CTA footer bar (+ optional signature ONLY when Brand Kit has signature_url)
+  drawCleanFooterBar(ctx, width, height, p.cta, pal, p.signatureImg);
 }
 
 /**
@@ -1566,11 +1603,33 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
   }
   ctx.restore();
 
-  // 3. Large Razor-Sharp 3D Dashboard Tablet centered
-  drawSoftwareTabletMockup(ctx, 64, 496, 952, 545, p.brandKit, 0, {
-    topic: `${headline} ${subheadline}`,
-    bullets: p.bullets,
-  });
+  // 3. Large Real Product Screen Capture OR Real Photography Hero Card (ZERO fake invented dashboard tablet!)
+  if (p.realScreenImg) {
+    drawSoftwareTabletMockup(ctx, 64, 496, 952, 545, p.brandKit, 0, {
+      topic: `${headline} ${subheadline}`,
+      bullets: p.bullets,
+    });
+  } else if (p.photoImg) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(7, 22, 64, 0.16)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 14;
+    drawRoundedRect(ctx, 64, 496, 952, 545, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    drawRoundedRect(ctx, 64, 496, 952, 545, 28);
+    ctx.clip();
+    drawCoverPhoto(ctx, p.photoImg, 64, 496, 952, 545, 0.5, 0.25);
+    ctx.restore();
+    ctx.save();
+    drawRoundedRect(ctx, 64, 496, 952, 545, 28);
+    ctx.strokeStyle = rgba(pal.primary, 0.18);
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // 4. 3 Horizontal Crisp White Benefit Pills under the tablet
   const pillIcons: AgencyIconKind[] = isChurch ? ['heart', 'users', 'check_shield'] : ['check_shield', 'document_check', 'chart_up'];
@@ -1604,8 +1663,8 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
     ctx.restore();
   });
 
-  // 5. Crisp white bottom CTA footer bar
-  drawCleanFooterBar(ctx, width, height, p.cta, pal);
+  // 5. Crisp white bottom CTA footer bar (+ optional signature ONLY when Brand Kit has signature_url)
+  drawCleanFooterBar(ctx, width, height, p.cta, pal, p.signatureImg);
 }
 
 /**
@@ -1616,18 +1675,19 @@ function paintEditorialPro4x5(ctx: CanvasRenderingContext2D, width: number, heig
 function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, height: number, p: FlyerRenderParams) {
   const finish = p.creativeFinish || 'dinamico_comercial';
   const pal = resolveBrandPalette(p.brandKit, finish);
-  const headline = normalizeDisplayBrandCopy(p.headline).toUpperCase();
+  const headline = normalizeDisplayBrandCopy(p.headline);
   const subheadline = normalizeDisplayBrandCopy(p.subheadline);
   const kicker = normalizeDisplayBrandCopy(p.kicker || pal.cleanName).toUpperCase().slice(0, 28);
   const isChurch = isChurchContext(`${pal.cleanName} ${headline} ${subheadline}`);
+  const hasRealScreen = Boolean(p.realScreenImg);
 
   ctx.fillStyle = pal.canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 1. Top 56% crisp REAL candid human photo fading cleanly into canvas (reduced dulling scrim!)
+  // 1. Top 56% crisp REAL candid human photo fading cleanly into canvas
   const photoH = 770;
   if (p.photoImg) {
-    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, 0.35, 0.2);
+    drawCoverPhoto(ctx, p.photoImg, 0, 0, width, photoH, hasRealScreen ? 0.35 : 0.5, 0.2);
     const fade = ctx.createLinearGradient(0, 0, 0, photoH);
     fade.addColorStop(0, 'rgba(7, 22, 64, 0.12)');
     fade.addColorStop(0.35, 'rgba(7, 22, 64, 0)');
@@ -1653,11 +1713,13 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
   });
   drawSlideBadge(ctx, width, p.slideBadge);
 
-  // 3. Angled 3D Mobile App Mockup on upper-right (exact Claude HOJA_PORTADAS_R01_R11!)
-  drawMobileAppPhoneMockup(ctx, 645, 96, 370, 680, p.brandKit, 3.8, {
-    topic: `${headline} ${subheadline}`,
-    bullets: p.bullets,
-  });
+  // 3. Angled 3D Mobile App Mockup ONLY when client provided a real screen capture (ZERO generic fake phones!)
+  if (hasRealScreen && p.realScreenImg) {
+    drawMobileAppPhoneMockup(ctx, 645, 96, 370, 680, p.brandKit, 3.8, {
+      topic: `${headline} ${subheadline}`,
+      bullets: p.bullets,
+    });
+  }
 
   // 4. Floating white topic chip with gradient icon (exact Claude Thumb!)
   const chipY = 738;
@@ -1700,11 +1762,14 @@ function paintCinemaRibbon4x5(ctx: CanvasRenderingContext2D, width: number, heig
     ctx.fillText(ln, 56, afterHeadY + 18 + idx * 42);
   });
 
-  // 7. Glowing Brand-Gradient CTA Pill + Domain beside it (exact Claude HOJA_PORTADAS lockup!)
+  // 7. Glowing Brand-Gradient CTA Pill (EXACT casing, ZERO forced uppercase!) + Domain + Optional Signature
   const ctaY = height - 150;
-  const cleanCta = normalizeDisplayBrandCopy(p.cta || p.brandKit?.default_cta || 'Solicite una demo').toUpperCase().slice(0, 42);
-  ctx.font = `800 ${cleanCta.length > 28 ? 24 : 30}px ${pal.fontFamily}`;
-  const btnW = Math.min(560, Math.max(320, ctx.measureText(cleanCta).width + 80));
+  if (p.signatureImg) {
+    drawOptionalBrandSignature(ctx, p.signatureImg, width - 56, ctaY - 12, 220, 56);
+  }
+  const cleanCta = formatExactFlyerCta(p.cta, p.brandKit?.default_cta || 'Solicite una demo', 54);
+  ctx.font = `800 ${cleanCta.length > 34 ? 22 : cleanCta.length > 26 ? 25 : 29}px ${pal.fontFamily}`;
+  const btnW = Math.min(600, Math.max(320, ctx.measureText(cleanCta).width + 80));
   const btnH = 74;
   ctx.save();
   ctx.shadowColor = rgba(pal.primary, 0.36);
@@ -1775,10 +1840,12 @@ export async function renderReelCover9x16(params: {
   photoImg: HTMLImageElement | null;
   logoImg: HTMLImageElement | null;
   logoWhiteImg: HTMLImageElement | null;
+  signatureImg?: HTMLImageElement | null;
+  realScreenImg?: HTMLImageElement | null;
   logoPosition?: LogoPosition;
   logoScale?: number;
 }): Promise<Blob> {
-  const { brandKit, kicker, headline, subheadline, cta, photoImg, logoImg, logoWhiteImg, logoPosition, logoScale } = params;
+  const { brandKit, kicker, headline, subheadline, cta, photoImg, logoImg, logoWhiteImg, signatureImg, realScreenImg, logoPosition, logoScale } = params;
   const width = 1080;
   const height = 1920;
   const canvas = document.createElement('canvas');
@@ -1788,10 +1855,11 @@ export async function renderReelCover9x16(params: {
   if (!ctx) throw new Error('Canvas 2D unavailable');
 
   const pal = resolveBrandPalette(brandKit);
-  const cleanHead = normalizeDisplayBrandCopy(headline).toUpperCase();
+  const cleanHead = normalizeDisplayBrandCopy(headline);
   const cleanSub = normalizeDisplayBrandCopy(subheadline);
   const cleanKicker = normalizeDisplayBrandCopy(kicker || pal.cleanName).toUpperCase().slice(0, 28);
   const isChurch = isChurchContext(`${pal.cleanName} ${cleanHead} ${cleanSub}`);
+  const hasRealScreen = Boolean(realScreenImg);
 
   // 1. Pearl-white luminous base (#F7F8FC)
   ctx.fillStyle = pal.canvasBg;
@@ -1800,9 +1868,9 @@ export async function renderReelCover9x16(params: {
   // 2. Top 60% REAL photo/video frame fading smoothly into pearl-white
   const photoH = 1150;
   if (photoImg) {
-    drawCoverPhoto(ctx, photoImg, 0, 0, width, photoH, 0.36, 0.18);
+    drawCoverPhoto(ctx, photoImg, 0, 0, width, photoH, hasRealScreen ? 0.36 : 0.5, 0.2);
     const fade = ctx.createLinearGradient(0, 0, 0, photoH);
-    fade.addColorStop(0, 'rgba(7, 22, 64, 0.26)');
+    fade.addColorStop(0, 'rgba(7, 22, 64, 0.24)');
     fade.addColorStop(0.28, 'rgba(7, 22, 64, 0)');
     fade.addColorStop(0.62, rgba(pal.canvasBg, 0.12));
     fade.addColorStop(0.86, rgba(pal.canvasBg, 0.90));
@@ -1822,20 +1890,22 @@ export async function renderReelCover9x16(params: {
     logoScale,
   });
 
-  // 4. Angled 3D Mobile App Mockup on upper-right (exact Claude HOJA_PORTADAS_R01_R11!)
-  drawMobileAppPhoneMockup(ctx, 560, 210, 455, 845, brandKit, 3.8, {
-    topic: `${cleanHead} ${cleanSub}`,
-  });
+  // 4. Angled 3D Mobile App Mockup ONLY when client uploaded a real product screen capture (ZERO generic fake phones!)
+  if (hasRealScreen && realScreenImg) {
+    drawMobileAppPhoneMockup(ctx, 560, 210, 455, 845, brandKit, 3.8, {
+      topic: `${cleanHead} ${cleanSub}`,
+    });
+  }
 
   // 5. Floating white chip with gradient shield/heart icon
-  const chipY = 1085;
-  ctx.font = `800 32px ${pal.fontFamily}`;
+  const chipY = 1110;
+  ctx.font = `800 30px ${pal.fontFamily}`;
   const chipW = Math.min(620, Math.max(260, ctx.measureText(cleanKicker).width + 114));
   ctx.save();
   ctx.shadowColor = rgba(pal.primary, 0.22);
   ctx.shadowBlur = 28;
   ctx.shadowOffsetY = 10;
-  drawRoundedRect(ctx, 66, chipY, chipW, 74, 37);
+  drawRoundedRect(ctx, 66, chipY, chipW, 72, 36);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.shadowBlur = 0;
@@ -1845,32 +1915,29 @@ export async function renderReelCover9x16(params: {
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(108, chipY + 37, 25, 0, Math.PI * 2);
-  ctx.fillStyle = makeBrandLinearGradient(ctx, 83, chipY + 12, 133, chipY + 62, pal.gradStops);
+  ctx.arc(108, chipY + 36, 24, 0, Math.PI * 2);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 84, chipY + 12, 132, chipY + 60, pal.gradStops);
   ctx.fill();
-  drawAgencyIcon(ctx, isChurch ? 'heart' : 'check_shield', 108, chipY + 37, 28, '#FFFFFF');
+  drawAgencyIcon(ctx, isChurch ? 'heart' : 'check_shield', 108, chipY + 36, 26, '#FFFFFF');
 
-  ctx.fillStyle = makeBrandLinearGradient(ctx, 148, chipY, 148 + chipW - 100, chipY + 74, pal.gradStops);
-  ctx.fillText(cleanKicker, 148, chipY + 48);
+  ctx.fillStyle = makeBrandLinearGradient(ctx, 148, chipY, 148 + chipW - 100, chipY + 72, pal.gradStops);
+  ctx.fillText(cleanKicker, 148, chipY + 47);
   ctx.restore();
 
-  // 6. Bold uppercase Navy + Gradient Headline (IG/FB 4:5 Safe Zone!)
-  const headSize = cleanHead.length > 34 ? 76 : 94;
+  // 6. ONE Single Clean Bold Headline (natural casing — ZERO competing stacked subtitle or overlapping copy!)
+  const headSize = cleanHead.length > 38 ? 72 : 88;
   ctx.font = `800 ${headSize}px ${pal.fontFamily}`;
   const lines = wrapTextLines(ctx, cleanHead, width - 130, 2);
-  const afterHeadY = drawHeadlineWithBrandAccent(ctx, lines, 66, 1266, headSize, 10, pal);
+  const afterHeadY = drawHeadlineWithBrandAccent(ctx, lines, 66, 1292, headSize, 12, pal);
 
-  // 7. Clean slate subtitle
-  ctx.font = `600 40px ${pal.fontFamily}`;
-  ctx.fillStyle = '#475569';
-  const subLines = wrapTextLines(ctx, cleanSub, width - 132, 2);
-  subLines.forEach((ln, i) => ctx.fillText(ln, 66, afterHeadY + 24 + i * 52));
-
-  // 8. Glowing Brand-Gradient CTA Pill + Domain right beside it (exact Claude Thumb!)
-  const ctaY = Math.min(1600, Math.max(afterHeadY + subLines.length * 52 + 46, 1525));
-  const cleanCta = normalizeDisplayBrandCopy(cta || brandKit?.default_cta || 'Solicite una demo').toUpperCase().slice(0, 42);
-  ctx.font = `800 ${cleanCta.length > 28 ? 28 : 35}px ${pal.fontFamily}`;
-  const btnW = Math.min(600, Math.max(360, ctx.measureText(cleanCta).width + 92));
+  // 7. Glowing Brand-Gradient CTA Pill (EXACT casing preserved!) + Domain + Optional Signature
+  const ctaY = Math.min(1610, Math.max(afterHeadY + 64, 1510));
+  if (signatureImg) {
+    drawOptionalBrandSignature(ctx, signatureImg, width - 66, ctaY - 22, 260, 68);
+  }
+  const cleanCta = formatExactFlyerCta(cta, brandKit?.default_cta || 'Solicite una demo', 54);
+  ctx.font = `800 ${cleanCta.length > 34 ? 26 : cleanCta.length > 26 ? 30 : 34}px ${pal.fontFamily}`;
+  const btnW = Math.min(640, Math.max(360, ctx.measureText(cleanCta).width + 92));
   const btnH = 82;
 
   ctx.save();
@@ -1997,10 +2064,16 @@ export async function renderCreativeAssetsLocally(
     options?.variationSeed ?? 0,
   );
 
-  const [logoImg, logoWhiteImg, photoImg] = await Promise.all([
+  const realScreenCandidateUrl = String(
+    (brief.workflow_demo as { real_screen_url?: string } | null | undefined)?.real_screen_url || '',
+  ).trim();
+
+  const [logoImg, logoWhiteImg, photoImg, signatureImg, realScreenImg] = await Promise.all([
     loadImgSafe(brandKit.logo_url),
     loadImgSafe(brandKit.logo_white_url),
     loadImgSafe(stockUrl),
+    loadImgSafe(brandKit.signature_url),
+    loadImgSafe(realScreenCandidateUrl || null),
   ]);
 
   const toPreview = (blob: Blob) =>
@@ -2045,6 +2118,8 @@ export async function renderCreativeAssetsLocally(
         photoImg: slideImg,
         logoImg,
         logoWhiteImg,
+        signatureImg: isLast ? signatureImg : null,
+        realScreenImg,
         slideBadge: `${slide.slide_number} / ${total}`,
         style: slideStyle,
         creativeFinish: resolvedFinish,
@@ -2072,6 +2147,8 @@ export async function renderCreativeAssetsLocally(
       photoImg,
       logoImg,
       logoWhiteImg,
+      signatureImg,
+      realScreenImg,
       logoPosition: options?.logoPosition || brief.logo_position,
       logoScale: options?.logoScale ?? brief.logo_scale,
     });
@@ -2097,6 +2174,8 @@ export async function renderCreativeAssetsLocally(
     photoImg,
     logoImg,
     logoWhiteImg,
+    signatureImg,
+    realScreenImg,
     style: chosenStyle,
     creativeFinish: resolvedFinish,
     logoPosition: options?.logoPosition || brief.logo_position,

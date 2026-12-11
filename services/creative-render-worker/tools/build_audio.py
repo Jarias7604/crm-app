@@ -37,8 +37,8 @@ COMMERCIAL_SFX_FILES = {
     "confirm": "sfx_confirm.wav",
 }
 
-# Exact frame offset in LuminousBrandEndCard when the CTA pill springs onto screen (24f @ 30fps = 0.80s)
-CTA_BUTTON_ENTER_OFFSET_S = 24.0 / 30.0
+# Exact frame offset in LuminousBrandEndCard when the CTA pill springs onto screen (15f @ 30fps = 0.50s inside <=2.0s closing)
+CTA_BUTTON_ENTER_OFFSET_S = 15.0 / 30.0
 
 ALLOWED_VOICES = {
     "es-GT-AndresNeural",
