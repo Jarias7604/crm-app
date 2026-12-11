@@ -1011,10 +1011,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     // 4) Auto Real Pixabay Video Search + OpenAI Vision audit (MAX 3 paid API calls/scene, free DB-cached skips, ZERO duplicates, recent-clip cooldown!)
     let chosenVideo: LiveStockVideoItem | null = null;
     let chosenQuery = meta.queries[0] || '';
+    let sceneVisionApiCalls = 0;
 
     if (hasPixabay) {
       const seenCandidateIds = new Set<string>();
-      let sceneVisionApiCalls = 0;
       let sceneTotalChecked = 0;
       const MAX_TOTAL_CANDIDATES_WITH_CACHE = 12;
 
@@ -1119,9 +1119,9 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 5) Secondary Auto Real check: real Pixabay PHOTO (strictly unique, Vision-verified within remaining cap of 3/scene)
+    // 5) Secondary Auto Real check: real Pixabay PHOTO (strictly unique, Vision-verified within remaining cap of 3 paid calls/scene)
     let chosenPhoto: LiveStockPhotoItem | null = null;
-    if (hasPixabay && sceneVisionChecks < MAX_VISION_CANDIDATES_PER_SCENE) {
+    if (hasPixabay && sceneVisionApiCalls < MAX_VISION_CANDIDATES_PER_SCENE) {
       const candidatePhotos: Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; isRecent: boolean }> = [];
       const seenPhotoKeys = new Set<string>();
 
@@ -1147,9 +1147,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
       candidatePhotos.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
 
+      let photoTotalChecked = 0;
       for (const cand of candidatePhotos) {
-        if (sceneVisionChecks >= MAX_VISION_CANDIDATES_PER_SCENE) break;
-        sceneVisionChecks += 1;
+        if (sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE || photoTotalChecked >= 8) break;
+        photoTotalChecked += 1;
         visionAudit.candidates_evaluated += 1;
 
         if (params.adminClient && cand.item.preview_url) {
@@ -1162,8 +1163,12 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             visualIndustry,
             avoidTerms,
           });
-          if (check.cacheHit) visionAudit.cache_hits += 1;
-          else if (check.costUsd > 0) visionAudit.api_calls += 1;
+          if (check.cacheHit) {
+            visionAudit.cache_hits += 1;
+          } else {
+            sceneVisionApiCalls += 1;
+            if (check.costUsd > 0) visionAudit.api_calls += 1;
+          }
           visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
 
           if (!check.verdict.approved) {
