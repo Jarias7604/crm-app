@@ -3503,7 +3503,7 @@ async function auditContactSheetWithVision(params: {
       'Recibes una hoja de contacto 4x2 con 8 fotogramas reales del reel exportado (cuadro 1 = portada, cuadros 2-7 = cuerpo, cuadro 8 = cierre).',
       `Nombre EXACTO de marca (Brand Kit): "${params.brandName}" (PROHIBIDO escribir variantes no autorizadas como "${params.brandName} AI" o cambiar mayúsculas/minúsculas en el nombre de la marca; el dominio web del Brand Kit en portada/cierre y el logotipo oficial del cliente sí son válidos).`,
       domainNote,
-      `CTA exacto esperado en portada y cierre: "${params.exactCta}".`,
+      `Botón CTA (portada cuadro 1 y cierre cuadro 8): el texto exacto "${params.exactCta}" YA fue validado programáticamente antes de renderizar; verifica visualmente que el botón CTA esté completo, legible y sin cortes ni solapamientos (NO reportes falsos positivos de OCR por saltos de línea, tildes o la flecha "→" del botón).`,
       approvedTopicNote,
       hispanicClause,
       `Firma gráfica esperada en el cierre: ${params.hasSignature ? 'SÍ (debe verse logo + firma)' : 'NO (NO debe inventarse ninguna firma)'}.`,
