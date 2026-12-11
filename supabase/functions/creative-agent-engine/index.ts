@@ -1191,7 +1191,7 @@ async function verifyPoolCandidateWithVisionEdge(params: {
   cacheHit: boolean;
   costUsd: number;
 }> {
-  const criteriaHash = `pool2_${computeVisionCriteriaHash({
+  const criteriaHash = `pool3_${computeVisionCriteriaHash({
     talentRegion: params.talentRegion,
     visualIndustry: params.visualIndustry,
     avoidTerms: params.avoidTerms,
@@ -1259,9 +1259,9 @@ async function verifyPoolCandidateWithVisionEdge(params: {
     `4. Primer plano extremo de solo manos/objetos sin rostro reconocible, sala vacía, o imagen oscura/borrosa.\n` +
     `5. Viola algún elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro ajeno.\n` +
     medicalGuardLine +
-    (strictHisp ? `7. Alguna persona visible NO luce claramente hispana/latina (rechaza sin dudar modelos nórdicas/europeas rubias de ojos claros, personas asiáticas orientales o rostros dudosos cuando el brief exige "solo personas hispanas").\n` : '') +
+    (strictHisp ? `7. Alguna persona visible NO luce inequívocamente hispana/latina (cuando el brief exige "solo personas hispanas", evalúa hispanic_confidence en "high" | "medium" | "low"; usa "high" SOLO si todas las personas visibles tienen rasgos claramente latinoamericanos/hispanos; ante cualquier duda con personas europeas, caucásicas/nórdicas o asiáticas, devuelve hispanic_confidence="low" y approved=false).\n` : '') +
     `\nSi la toma es real, nítida, luminosa y cumple TODAS las reglas, apruébala (approved=true), describe con precisión en what_is_seen_es qué persona(s) y acción exacta se ven (10-18 palabras en español, SIN inventar nada), y clasifica suggested_role en uno de: "opening", "pain", "solution", "outcome", "general".\n` +
-    `Responde SOLO JSON válido: {"approved":boolean,"what_is_seen_es":"...","suggested_role":"opening|pain|solution|outcome|general","reason_es":"máx 14 palabras"}`;
+    `Responde SOLO JSON válido: {"approved":boolean,"hispanic_confidence":"high|medium|low","what_is_seen_es":"...","suggested_role":"opening|pain|solution|outcome|general","reason_es":"máx 14 palabras"}`;
 
   try {
     const ctrl = new AbortController();
@@ -1298,12 +1298,17 @@ async function verifyPoolCandidateWithVisionEdge(params: {
     } catch {
       return { approved: false, what_is_seen_es: '', suggested_role: 'general', reason_es: 'Respuesta Visión incompleta', cacheHit: false, costUsd };
     }
-    const approved = parsed?.approved === true;
+    const hispConf = String(parsed?.hispanic_confidence || '').toLowerCase();
+    const approved = parsed?.approved === true && (!strictHisp || hispConf === 'high');
     const whatSeen = String(parsed?.what_is_seen_es || '').trim().slice(0, 140) || 'Personas reales en escena comercial';
     const role = ['opening', 'pain', 'solution', 'outcome', 'general'].includes(parsed?.suggested_role)
       ? parsed.suggested_role
       : 'general';
-    const reason = String(parsed?.reason_es || (approved ? whatSeen : 'Rechazado por filtro visual')).slice(0, 140);
+    const reason = String(
+      !approved && parsed?.approved === true && strictHisp
+        ? `Confianza hispana insuficiente (${hispConf || 'low'})`
+        : parsed?.reason_es || (approved ? whatSeen : 'Rechazado por filtro visual'),
+    ).slice(0, 140);
 
     try {
       await params.adminClient.from('creative_agent_clip_vision_cache').upsert(
@@ -6108,8 +6113,10 @@ Deno.serve(async (req) => {
           } catch (wErr: any) {
             const msg = String(wErr?.message || wErr || 'render_worker_dispatch_failed').slice(0, 380);
             console.error('[creative-agent-engine] Render worker dispatch notice:', msg);
-            const isExplicitWorkerHttpFailure = msg.startsWith('Render worker HTTP ');
-            // Only fail/refund immediately on explicit Cloud Run HTTP errors; let Cloud Run's webhook_render_complete resolve slow renders cleanly
+            const isExplicitWorkerHttpFailure =
+              msg.startsWith('Render worker HTTP ') && !/^Render worker HTTP (502|503|504)\b/.test(msg);
+            // Only fail/refund immediately on definitive Cloud Run HTTP errors (4xx/500);
+            // transient LB 502/503/504 timeouts still let Cloud Run finish and deliver via webhook_render_complete!
             if (isExplicitWorkerHttpFailure) {
               const { data: curr } = await adminClient
                 .from('creative_agent_jobs')
