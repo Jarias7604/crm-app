@@ -1524,7 +1524,7 @@ async function harvestVerifiedVisualPoolEdge(params: {
       }
     }
     let photoPaidCalls = 0;
-    const maxPhotoPaidCalls = 14;
+    const maxPhotoPaidCalls = strictHispanicOnly && !hasPexels ? 24 : 14;
     for (let idx = 0; idx < photoCandidates.length && approvedShots.length < sceneCount + 3 && photoPaidCalls < maxPhotoPaidCalls; idx += 4) {
       const chunk = photoCandidates.slice(idx, idx + 4);
       const verdicts = await Promise.all(
@@ -1872,6 +1872,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     // 2) Scene explicitly requires a real product capture / screen recording
     if (sc.media_requirement === 'real_screen_capture') {
       const attachedScreenUrl =
+        (sc.planned_media?.locked_by_preview && sc.planned_media?.url && String(sc.planned_media.url).trim()) ||
         (brief.workflow_demo?.real_screen_url && String(brief.workflow_demo.real_screen_url).trim()) ||
         uploadedCustomScreenUrl ||
         null;
@@ -1882,13 +1883,14 @@ async function resolvePlannedSceneMediaOnEdge(params: {
           preview_thumbnail_url: isVid ? null : attachedScreenUrl,
           source: 'user_assigned_media',
           media_type: isVid ? 'video' : 'image',
-          label: isVid ? 'Grabación real de la plataforma' : 'Captura real de la plataforma',
+          label: sc.planned_media?.label || (isVid ? 'Grabación real de la plataforma' : 'Captura real de la plataforma'),
           search_query: '(user_assigned_media)',
-          candidate_tags: '',
+          candidate_tags: sc.planned_media?.candidate_tags || '',
           action_match_verified: true,
           needs_review: false,
           review_reason: null,
           locked_by_preview: true,
+          ...(sc.planned_media?.clip_key ? { clip_key: sc.planned_media.clip_key } : {}),
         };
         resolvedScenes.push({ ...sc, planned_media: planned });
         continue;
@@ -5179,12 +5181,48 @@ Deno.serve(async (req) => {
       });
 
       // Lock the pre-verified Shots-First media directly onto every matching scene BEFORE coherence/media resolution!
+      // Also backfill any unassigned scene from harvested.alternatives (plus leftover assigned slots if LLM emitted fewer scenes)
+      // with strictly UNIQUE URLs so ZERO scenes stay empty and ZERO verified Hispanic shots go unused!
       const assignedByIdx = new Map(harvested.assigned.map((a) => [a.scene_index, a.shot]));
+      const usedAssignedUrls = new Set<string>();
+      const usedAssignedKeys = new Set<string>();
       let productScreenFromShots: string | null = null;
       if (Array.isArray(rawBrief?.reel_script?.scenes)) {
-        rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
+        const sceneNumsInBrief = new Set(
+          rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => Number(sc?.index) || arrIdx + 1),
+        );
+        const spareShots: VerifiedVisualShot[] = [
+          ...harvested.assigned.filter((a) => !sceneNumsInBrief.has(a.scene_index)).map((a) => a.shot),
+          ...harvested.alternatives,
+        ];
+        // First pass: register direct index matches
+        const resolvedPerScene: Array<VerifiedVisualShot | null> = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
           const sNum = Number(sc?.index) || arrIdx + 1;
-          const shot = assignedByIdx.get(sNum);
+          const direct = assignedByIdx.get(sNum);
+          if (direct && !usedAssignedUrls.has(direct.url) && !usedAssignedKeys.has(direct.clip_key)) {
+            usedAssignedUrls.add(direct.url);
+            usedAssignedKeys.add(direct.clip_key);
+            return direct;
+          }
+          return null;
+        });
+        // Second pass: backfill any missing scene from unused verified pool (prefer people clips on non-demo slots, unique captures otherwise)
+        for (let i = 0; i < resolvedPerScene.length; i++) {
+          if (resolvedPerScene[i]) continue;
+          const nextPeople = spareShots.find(
+            (sh) => !sh.is_product_capture && !usedAssignedUrls.has(sh.url) && !usedAssignedKeys.has(sh.clip_key),
+          );
+          const nextAny =
+            nextPeople ||
+            spareShots.find((sh) => !usedAssignedUrls.has(sh.url) && !usedAssignedKeys.has(sh.clip_key));
+          if (nextAny) {
+            usedAssignedUrls.add(nextAny.url);
+            usedAssignedKeys.add(nextAny.clip_key);
+            resolvedPerScene[i] = nextAny;
+          }
+        }
+        rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
+          const shot = resolvedPerScene[arrIdx];
           if (!shot) return sc;
           if (shot.is_product_capture && !productScreenFromShots) productScreenFromShots = shot.url;
           const sourceTag: PlannedSceneMedia['source'] =
@@ -5199,7 +5237,7 @@ Deno.serve(async (req) => {
                   : 'pixabay_live_photo';
           return {
             ...sc,
-            media_requirement: shot.is_product_capture ? 'real_screen_capture' : sc.media_requirement || 'real_footage',
+            media_requirement: shot.is_product_capture ? 'real_screen_capture' : 'real_footage',
             visual_cue: sc.visual_cue || shot.what_is_seen_es,
             planned_media: {
               url: shot.url,
@@ -5605,15 +5643,43 @@ Deno.serve(async (req) => {
         rawBrief = genRes.brief;
         if (directHarvest && Array.isArray(rawBrief?.reel_script?.scenes)) {
           const assignedMap = new Map(directHarvest.assigned.map((a) => [a.scene_index, a.shot]));
+          const usedUrlsD = new Set<string>();
+          const usedKeysD = new Set<string>();
+          const sceneNumsD = new Set(
+            rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => Number(sc?.index) || arrIdx + 1),
+          );
+          const spareD: VerifiedVisualShot[] = [
+            ...directHarvest.assigned.filter((a) => !sceneNumsD.has(a.scene_index)).map((a) => a.shot),
+            ...directHarvest.alternatives,
+          ];
+          const pickedD: Array<VerifiedVisualShot | null> = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
+            const sNum = Number(sc?.index) || arrIdx + 1;
+            const d = assignedMap.get(sNum);
+            if (d && !usedUrlsD.has(d.url) && !usedKeysD.has(d.clip_key)) {
+              usedUrlsD.add(d.url);
+              usedKeysD.add(d.clip_key);
+              return d;
+            }
+            return null;
+          });
+          for (let i = 0; i < pickedD.length; i++) {
+            if (pickedD[i]) continue;
+            const nextP = spareD.find((sh) => !sh.is_product_capture && !usedUrlsD.has(sh.url) && !usedKeysD.has(sh.clip_key));
+            const nextA = nextP || spareD.find((sh) => !usedUrlsD.has(sh.url) && !usedKeysD.has(sh.clip_key));
+            if (nextA) {
+              usedUrlsD.add(nextA.url);
+              usedKeysD.add(nextA.clip_key);
+              pickedD[i] = nextA;
+            }
+          }
           let capUrl: string | null = null;
           rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
-            const sNum = Number(sc?.index) || arrIdx + 1;
-            const shot = assignedMap.get(sNum);
+            const shot = pickedD[arrIdx];
             if (!shot) return sc;
             if (shot.is_product_capture && !capUrl) capUrl = shot.url;
             return {
               ...sc,
-              media_requirement: shot.is_product_capture ? 'real_screen_capture' : sc.media_requirement || 'real_footage',
+              media_requirement: shot.is_product_capture ? 'real_screen_capture' : 'real_footage',
               planned_media: {
                 url: shot.url,
                 preview_thumbnail_url: shot.thumbnail_url || shot.url,

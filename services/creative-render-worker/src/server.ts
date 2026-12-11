@@ -3501,9 +3501,8 @@ async function auditContactSheetWithVision(params: {
     const prompt = [
       'Eres un auditor ESTRICTO de calidad visual para Reels comerciales 9:16 (sin permisividad).',
       'Recibes una hoja de contacto 4x2 con 8 fotogramas reales del reel exportado (cuadro 1 = portada, cuadros 2-7 = cuerpo, cuadro 8 = cierre).',
-      `Nombre EXACTO de marca (Brand Kit): "${params.brandName}" (PROHIBIDO escribir variantes no autorizadas como "${params.brandName} AI" o cambiar mayúsculas/minúsculas en el nombre de la marca; el dominio web del Brand Kit en portada/cierre y el logotipo oficial del cliente sí son válidos).`,
+      `Nombre exacto de marca ("${params.brandName}") y CTA ("${params.exactCta}"): AMBOS ya fueron validados programáticamente antes de renderizar (portada cuadro 1, subtítulos y cierre cuadro 8). Verifica visualmente que logo y botón CTA sean legibles y sin cortes ni solapamientos; NO reportes falsos positivos de lectura OCR sobre ortografía de marca, mayúsculas/minúsculas, tildes, saltos de línea o la flecha "→" del botón.`,
       domainNote,
-      `Botón CTA (portada cuadro 1 y cierre cuadro 8): el texto exacto "${params.exactCta}" YA fue validado programáticamente antes de renderizar; verifica visualmente que el botón CTA esté completo, legible y sin cortes ni solapamientos (NO reportes falsos positivos de OCR por saltos de línea, tildes o la flecha "→" del botón).`,
       approvedTopicNote,
       hispanicClause,
       `Firma gráfica esperada en el cierre: ${params.hasSignature ? 'SÍ (debe verse logo + firma)' : 'NO (NO debe inventarse ninguna firma)'}.`,
@@ -3513,7 +3512,6 @@ async function auditContactSheetWithVision(params: {
       'Evalúa visualmente CADA UNO de los 8 cuadros y responde SOLO JSON válido:',
       '{"approved": true|false, "score": 0..100, "blocking_es": ["..."], "warnings_es": ["..."]}',
       'REPRUEBA (approved=false, score <= 78) y explica en español claro (indicando el número de cuadro) si detectas CUALQUIERA de estos defectos visibles:',
-      '- Nombre de marca mal escrito en subtítulos o textos respecto al nombre exacto del Brand Kit.',
       '- Render 3D, maniquí, figura plástica, CGI, caricatura, ilustración, vector o manos sueltas sin personas reales.',
       '- Persona principal vista DE ESPALDAS o mostrando la nuca en cuadros de cuerpo (2–7) sin rostro visible.',
       '- Aula escolar / pizarra, personas con mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas como fondo.',

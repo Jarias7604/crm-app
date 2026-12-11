@@ -6145,6 +6145,9 @@ export function buildShotsFirstTopicQueries(params: {
   }
   if (params.strictHispanicOnly) {
     raw.push(
+      'latina woman smiling',
+      'latino businessman smiling',
+      'hispanic team smiling office',
       'latina businesswoman laptop smiling',
       'latino man office tablet smiling',
       'latin american friends smiling together',
@@ -6368,6 +6371,19 @@ export function assignVerifiedShotsToSlots(params: {
             : ['solution', 'general', 'outcome', 'opening', 'pain'];
     const picked = pickByPreferredRoles(pref);
     if (picked) sceneSlotByIndex.set(sIdx, picked);
+  }
+
+  // 4) If any middle slot STILL has no stock clip AND the Brand Kit has additional unique real product captures,
+  //    fill it with a distinct real product capture (NEVER duplicate URLs and NEVER leave a middle scene empty!).
+  if (params.includeProductCapture && cleanCaptures.length > 0) {
+    for (let sIdx = 2; sIdx <= total; sIdx++) {
+      if (sceneSlotByIndex.has(sIdx)) continue;
+      const unusedCap = cleanCaptures.find((c) => !usedUrls.has(c.url) && !usedKeys.has(c.clip_key));
+      if (!unusedCap) break;
+      sceneSlotByIndex.set(sIdx, unusedCap);
+      usedKeys.add(unusedCap.clip_key);
+      usedUrls.add(unusedCap.url);
+    }
   }
 
   const assigned: Array<{ scene_index: number; shot: VerifiedVisualShot }> = [];
