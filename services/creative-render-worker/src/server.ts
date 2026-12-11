@@ -3487,7 +3487,7 @@ async function auditContactSheetWithVision(params: {
       ? `Titular/tema APROBADO por el cliente (NO lo rechaces ni lo confundas con elementos prohibidos): "${params.approvedHeadline}".`
       : '';
     const hispanicClause = params.strictHispanicOnly
-      ? 'TALENTO HISPANO ESTRICTO (OBLIGATORIO): El formulario exigió "solo personas hispanas". CADA persona visible en los cuadros 1–7 DEBE lucir hispana/latina. Si ves personas asiáticas orientales/sudeste asiático, aulas extranjeras o modelos rubias nórdicas/escandinavas de ojos azules claramente no hispanas, DEBES REPROBAR (approved=false, score <= 75).'
+      ? 'TALENTO HISPANO ESTRICTO (OBLIGATORIO): El formulario exigió "solo personas hispanas". CADA persona visible en los cuadros 1–7 debe lucir coherente con Latinoamérica/hispanos (recuerda que en Latinoamérica existe amplia diversidad de tonos de piel; NO rechaces a personas latinoamericanas de piel clara ni en planos medios si lucen coherentes con Latinoamérica). Si ves personas asiáticas orientales/sudeste asiático, aulas extranjeras o modelos claramente nórdicos/escandinavos rubios de ojos azules, DEBES REPROBAR (approved=false, score <= 75).'
       : 'Personas reales y coherentes con el mercado del cliente.';
     const captureClause = params.brandHasRealCaptures
       ? 'Captura real del producto: SÍ — el Brand Kit tiene capturas reales y AL MENOS 1 cuadro del cuerpo (cuadros 2–7) DEBE mostrar la interfaz real de la app/plataforma con foco/zoom legible. Si NO aparece ninguna captura real del producto en cuadros 2–7, REPRUEBA (approved=false, score <= 78).'
@@ -3517,7 +3517,7 @@ async function auditContactSheetWithVision(params: {
       '- Aula escolar / pizarra, personas con mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas como fondo.',
       '- Personas claramente NO hispanas cuando se pidió "solo personas hispanas".',
       '- Palabras pegadas sin espacio en el karaoke (ej. "conseguimientocercano") o textos severamente encimados/ilegibles.',
-      '- Clip idéntico repetido en cuadros no consecutivos, o aparición visual evidente de un elemento prohibido de "Qué evitar".',
+      '- Clip idéntico repetido en cuadros no consecutivos, o aparición visual evidente de un elemento prohibido de "Qué evitar" en fotos/videos stock o subtítulos (EXCEPCIÓN ABSOLUTA: cualquier palabra o texto propio que aparezca DENTRO de una captura real de software/app del cliente dentro del celular o pantalla demo está 100% PERMITIDO y JAMÁS debe reprobarse).',
       '- Pantalla genérica falsa ("Paso 1/2/3" o celular inventado) cuando NO hay captura real, o ausencia total de captura real cuando el Brand Kit sí la tiene.',
       '- Cuadros intermedios negros o corruptos.',
       'Solo si TODOS los cuadros pasan limpiamente sin ninguno de estos fallos, responde approved=true y score entre 90 y 100.',
