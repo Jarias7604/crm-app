@@ -1,4 +1,4 @@
-"""Arias Creative Agent — Commercial Audio Engine (Phase 2 Cloud Run Worker)
+"""CRM Creative Agent — Commercial Audio Engine (Phase 2 Cloud Run Worker)
 Synthesizes Central American commercial neural narration (edge-tts) with word-level timings,
 generates 100% royalty-free 118 BPM upbeat commercial music bed + synchronized transition whoosh/tick SFX,
 and masters the final broadcast mix at -14 LUFS with warm vocal EQ and sidechain music ducking.
@@ -53,12 +53,11 @@ ALLOWED_VOICES = {
     "en-US-AvaNeural",
 }
 
+# Universal language-level non-brand Spanish acronyms & symbols only.
+# Brand/product-specific pronunciation MUST come from each tenant's Brand Kit `pronunciation_rules`.
 SPOKEN_MAP = [
-    (re.compile(r"\bARIAS\s+ERP\b", re.I), "Arias e erre pe"),
-    (re.compile(r"\bARIAS\s+CRM\b", re.I), "Arias ce erre eme"),
     (re.compile(r"\bERP\b"), "e erre pe"),
     (re.compile(r"\bCRM\b"), "ce erre eme"),
-    (re.compile(r"\bDTE\b"), "de te e"),
     (re.compile(r"\bPOS\b"), "punto de venta"),
     (re.compile(r"\bKPIs\b"), "indicadores clave"),
     (re.compile(r"\bKPI\b"), "indicador clave"),
@@ -69,16 +68,43 @@ SPOKEN_MAP = [
     (re.compile(r"\bWhatsApp\b", re.I), "Guatsap"),
     (re.compile(r"\b24\s*/\s*7\b"), "veinticuatro siete"),
     (re.compile(r"(\d+)\s*%"), r"\1 por ciento"),
-    (re.compile(r"\biclesia\.ai\b", re.I), "Íklesia punto a i"),
-    (re.compile(r"\biclesia\b", re.I), "Íklesia"),
-    (re.compile(r"\bSIPLE\b", re.I), "Siple"),
-    (re.compile(r"\bariascrm\.com\b", re.I), "arias ce erre eme punto com"),
     (re.compile(r"\bCAPI\b"), "capi"),
 ]
 
 
-def to_spoken(text: str) -> str:
+def normalize_pronunciation_rules(raw) -> list:
+    rules = []
+    seen = set()
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            term = str(item.get("term") or item.get("word") or "").strip()[:64]
+            spoken = str(item.get("spoken") or item.get("phonetic") or "").strip()[:96]
+            if not term or not spoken:
+                continue
+            key = term.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            rules.append((term, spoken))
+    elif isinstance(raw, dict):
+        for k, v in raw.items():
+            term = str(k or "").strip()[:64]
+            spoken = str(v or "").strip()[:96]
+            if term and spoken and term.lower() not in seen:
+                seen.add(term.lower())
+                rules.append((term, spoken))
+    rules.sort(key=lambda pair: len(pair[0]), reverse=True)
+    return rules[:40]
+
+
+def to_spoken(text: str, pronunciation_rules=None) -> str:
     out = str(text or "").strip()
+    for term, spoken in normalize_pronunciation_rules(pronunciation_rules):
+        escaped = re.escape(term)
+        rx = re.compile(rf"(?i)(?<![^\W_]){escaped}(?![^\W_])")
+        out = rx.sub(lambda _m, rep=spoken: rep, out)
     for rx, rep in SPOKEN_MAP:
         out = rx.sub(rep, out)
     return out
@@ -130,8 +156,9 @@ def probe_duration(path: str) -> float:
     return max(0.3, float(out))
 
 
-async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path: str):
-    spoken = to_spoken(text)
+async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path: str, pronunciation_rules=None):
+    norm_rules = normalize_pronunciation_rules(pronunciation_rules)
+    spoken = to_spoken(text, norm_rules)
     comm = edge_tts.Communicate(spoken, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
     word_events = []
     with open(mp3_path, "wb") as f:
@@ -145,10 +172,37 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
                     "duration": chunk["duration"] / 1e7,
                 })
 
-    # Merge spelled-out acronyms back into clean visual words ("e erre pe" -> "ERP", etc.)
+    # Build dynamic reverse map from tenant's pronunciation_rules so karaoke subtitles ALWAYS restore
+    # the exact written brand/term spelling even when spoken phonetically across 1..N tokens!
+    reverse_pron_rules = []
+    for term, spk in norm_rules:
+        spk_toks = [norm(t) for t in re.split(r"[\s\-]+", spk) if norm(t)]
+        if spk_toks:
+            reverse_pron_rules.append((spk_toks, term))
+    reverse_pron_rules.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    # Merge spelled-out acronyms & tenant pronunciation tokens back into clean visual words
     merged = []
     j = 0
     while j < len(word_events):
+        matched_dynamic = False
+        for spk_toks, orig_term in reverse_pron_rules:
+            k = len(spk_toks)
+            if j + k <= len(word_events):
+                ev_toks = [norm(word_events[j + m]["text"]) for m in range(k)]
+                if ev_toks == spk_toks:
+                    end_o = word_events[j + k - 1]["offset"] + word_events[j + k - 1]["duration"]
+                    merged.append({
+                        "text": orig_term,
+                        "offset": word_events[j]["offset"],
+                        "duration": max(0.05, end_o - word_events[j]["offset"]),
+                    })
+                    j += k
+                    matched_dynamic = True
+                    break
+        if matched_dynamic:
+            continue
+
         w0 = word_events[j]["text"].lower()
         if j + 2 < len(word_events):
             w1 = word_events[j + 1]["text"].lower()
@@ -163,11 +217,6 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
                 merged.append({"text": "CRM", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
                 j += 3
                 continue
-            if w0 == "de" and w1 == "te" and w2.startswith("e"):
-                end_o = word_events[j + 2]["offset"] + word_events[j + 2]["duration"]
-                merged.append({"text": "DTE", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
-                j += 3
-                continue
         if j + 1 < len(word_events):
             w1 = word_events[j + 1]["text"].lower()
             if w0 == "cu" and w1.startswith("erre"):
@@ -175,17 +224,13 @@ async def synth_sentence(text: str, voice: str, rate: str, pitch: str, mp3_path:
                 merged.append({"text": "QR", "offset": word_events[j]["offset"], "duration": max(0.05, end_o - word_events[j]["offset"])})
                 j += 2
                 continue
-        # Restore exact visual brand/product spelling (audio speaks phonetic "Íklesia"/"Guatsap", subtitles show "Iclesia"/"WhatsApp")
+        # Restore universal non-brand visual spelling ("Guatsap" -> "WhatsApp", "sas" -> "SaaS")
         clean_tok = word_events[j]["text"]
         w0_norm = norm(w0)
-        if w0_norm == "iklesia":
-            clean_tok = "Iclesia"
-        elif w0_norm == "guatsap":
+        if w0_norm == "guatsap":
             clean_tok = "WhatsApp"
         elif w0_norm == "sas":
             clean_tok = "SaaS"
-        elif w0_norm == "siple":
-            clean_tok = "SIPLE"
         merged.append({**word_events[j], "text": clean_tok})
         j += 1
 
@@ -306,8 +351,8 @@ def make_upbeat_music(dur: float, out_wav: str, seed: int = 7, bpm: float = 118.
         w.writeframes((np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2").tobytes())
 
 
-def make_iclesia_warm_music(dur: float, out_wav: str, t_build: float = 8.0, seed: int = 1, transp: int = 0):
-    """Claude Iclesia warm emotional music engine: intimate acoustic piano + lush string pads;
+def make_warm_piano_music(dur: float, out_wav: str, t_build: float = 8.0, seed: int = 1, transp: int = 0):
+    """Warm emotional acoustic music engine: intimate acoustic piano + lush string pads;
     after t_build enters soft hopeful bass, pulse & shimmer arpeggio with warm hall reverb."""
     rng = np.random.default_rng(seed)
     SR = 44100
@@ -445,7 +490,7 @@ def resolve_word_trigger_time(timings: dict, scene_idx_0: int, trigger_word: str
     scene_words = [w for w in words if int(w.get("s", -1)) == int(scene_idx_0)]
 
     if phrase_tokens and scene_words:
-        # 0) Multi-word consecutive phrase match (e.g. "por cobrar", "turno confirmado", "emitir dte")
+        # 0) Multi-word consecutive phrase match (e.g. "por cobrar", "turno confirmado", "emitir factura")
         if len(phrase_tokens) >= 2:
             m_len = len(phrase_tokens)
             for i in range(0, len(scene_words) - m_len + 1):
@@ -855,6 +900,7 @@ async def main():
         raise ValueError("No scenes provided for voiceover synthesis")
 
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
+    pronunciation_rules = normalize_pronunciation_rules(cfg.get("pronunciation_rules"))
     music_mood = str(cfg.get("music_mood") or "corporate_pop").strip().lower()
     off = 0.25
     tail = 2.80
@@ -937,7 +983,7 @@ async def main():
                         delta_r, pitch = (2, "+2Hz") if idx % 2 == 0 else (0, "+2Hz")
                 final_r = max(-18, min(18, base_rate_num + delta_r))
                 rate = f"{'+' if final_r >= 0 else ''}{final_r}%"
-                bw = await synth_sentence(text, voice, rate, pitch, mp3_path)
+                bw = await synth_sentence(text, voice, rate, pitch, mp3_path, pronunciation_rules=pronunciation_rules)
                 subprocess.run(
                     [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
                     check=True,
@@ -1008,15 +1054,15 @@ async def main():
     m_seed = int(cfg.get("music_seed") or 7)
     used_studio_music = False
     if music_mood in ("warm_inspiring", "clean_piano"):
-        # Claude Iclesia signature warm piano + strings with emotional build at ~35% of the Reel
+        # Warm piano + strings with emotional build at ~35% of the Reel
         t_build = round(max(3.5, total_voice_dur * 0.36), 2)
-        make_iclesia_warm_music(total_dur + 1.0, music_wav, t_build=t_build, seed=m_seed, transp=(m_seed % 5) - 2)
+        make_warm_piano_music(total_dur + 1.0, music_wav, t_build=t_build, seed=m_seed, transp=(m_seed % 5) - 2)
     elif music_mood == "upbeat_acoustic":
         used_studio_music = prepare_studio_music(total_dur + 1.0, music_wav, mood=music_mood, seed=m_seed)
         if not used_studio_music:
             make_upbeat_music(total_dur + 1.0, music_wav, seed=m_seed, bpm=116.0, transp=(m_seed % 5) - 2, prog_idx=m_seed % 3)
     else:
-        # Claude V3 upbeat commercial engine (exact ARIAS_ERP_R01 / commercial standard: pump + pluck + bass + reverb!)
+        # Upbeat commercial engine (pump + pluck + bass + reverb)
         make_upbeat_music(total_dur + 1.0, music_wav, seed=m_seed, bpm=118.0, transp=(m_seed % 5) - 2, prog_idx=m_seed % 3)
 
     # Commercial SFX Engine v5.2: word-synced motion cues + per-scene overrides + exact CTA sync!

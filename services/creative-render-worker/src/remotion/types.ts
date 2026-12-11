@@ -24,10 +24,14 @@ export interface NarrationTimings {
 }
 
 export interface ReelBrandKitProps {
+  id?: string | null;
   name: string;
   primary_color: string;
   secondary_color: string;
   accent_color: string;
+  font_family?: string | null;
+  language?: string | null;
+  country?: string | null;
   logo_data_url?: string | null;
   logo_white_data_url?: string | null;
   tagline?: string | null;
@@ -73,7 +77,7 @@ export interface SceneSfxDirective {
 
 export interface TimedMotionCue {
   id: string;
-  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  kind: 'calendar' | 'role_card' | 'status_pill';
   title: string;
   subtitle?: string;
   badge?: string;
@@ -100,12 +104,6 @@ export interface ReelWorkflowDemoStepProps {
   status_badge: string;
 }
 
-export interface LotMapItemProps {
-  code: string;
-  status: 'disponible' | 'reservado' | 'vendido';
-  label?: string;
-}
-
 export interface ReelWorkflowDemoProps {
   opening_context_label: string;
   opening_message: string;
@@ -116,8 +114,6 @@ export interface ReelWorkflowDemoProps {
   real_screen_data_url?: string | null;
   real_screen_size?: { width: number; height: number } | null;
   avoid_illustrated_demo?: boolean;
-  lot_map_semantic?: boolean;
-  lot_map_items?: LotMapItemProps[];
 }
 
 export interface ReelCompositionProps {

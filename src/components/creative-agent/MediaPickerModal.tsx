@@ -95,7 +95,7 @@ export const AUDITED_CATALOG_VIDEOS: Array<{
     url: 'https://assets.mixkit.co/videos/42648/42648-720.mp4',
     previewImage: '/creative-stock/accounting.jpg',
     duration: 12,
-    tags: 'finanzas, ventas, dashboard, DTE, ERP',
+    tags: 'finanzas, ventas, dashboard, facturación, ERP',
   },
   {
     id: 'clip-biz-retail',
@@ -194,7 +194,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const isChurchContext = useMemo(
-    () => /iglesia|iclesia|church|pastor|ministerio|culto|voluntario/i.test(`${brandName} ${topicHint}`),
+    () => /iglesia|church|pastor|ministerio|culto|voluntario/i.test(`${brandName} ${topicHint}`),
     [brandName, topicHint],
   );
 

@@ -32,19 +32,19 @@ const STOCK_BANK = [
   { file: 'executive.jpg', category: 'business', keywords: ['erp', 'crm', 'control', 'indicador', 'dashboard', 'gerente', 'empresa'] },
   { file: 'pos_retail.jpg', category: 'business', keywords: ['pos', 'punto de venta', 'caja', 'tienda', 'mostrador', 'cobro', 'venta'] },
   { file: 'warehouse.jpg', category: 'business', keywords: ['bodega', 'inventario', 'ferreter', 'compra', 'stock', 'almacen'] },
-  { file: 'accounting.jpg', category: 'business', keywords: ['dte', 'hacienda', 'factura', 'contab', 'impuesto', 'iva', 'fiscal'] },
+  { file: 'accounting.jpg', category: 'business', keywords: ['factura', 'facturacion', 'contab', 'impuesto', 'iva', 'fiscal', 'finanzas'] },
   { file: 'pharmacy.jpg', category: 'business', keywords: ['farmacia', 'clinica', 'medic', 'salud', 'lote'] },
   { file: 'restaurant.jpg', category: 'business', keywords: ['restaurante', 'cafe', 'café', 'mesa', 'cocina', 'comida'] },
   { file: 'multibranch.jpg', category: 'business', keywords: ['sucursal', 'multisucursal', 'tiendas', 'traslado', 'cadena', 'equipo'] },
   { file: 'sales_team.jpg', category: 'business', keywords: ['comision', 'vendedor', 'cobrar', 'cartera', 'credito', 'ventas'] },
   { file: 'marketing_agency.jpg', category: 'business', keywords: ['marketing', 'agencia', 'meta', 'anuncios', 'planning', 'redes'] },
-  { file: 'church_pastor.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'pastor', 'ministerio', 'culto', 'visitantes', 'bienvenida'] },
-  { file: 'church_kids.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'ninos', 'niños', 'infantil', 'maestra', 'escuela', 'registro'] },
-  { file: 'church_families.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'familias', 'comunidad', 'eventos', 'domingo'] },
-  { file: 'church_worship.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'alabanza', 'adoracion', 'culto', 'oracion'] },
-  { file: 'church_community.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'comunidad', 'miembros', 'cuidado', 'ofrendas'] },
-  { file: 'church_sanctuary.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'templo', 'santuario', 'parroquia', 'asistencia'] },
-  { file: 'church_children_park.jpg', category: 'church', keywords: ['iglesia', 'iclesia', 'tranquilidad', 'hijos', 'padres', 'seguridad'] },
+  { file: 'church_pastor.jpg', category: 'church', keywords: ['iglesia', 'pastor', 'ministerio', 'culto', 'visitantes', 'bienvenida'] },
+  { file: 'church_kids.jpg', category: 'church', keywords: ['iglesia', 'ninos', 'niños', 'infantil', 'maestra', 'escuela', 'registro'] },
+  { file: 'church_families.jpg', category: 'church', keywords: ['iglesia', 'familias', 'comunidad', 'eventos', 'domingo'] },
+  { file: 'church_worship.jpg', category: 'church', keywords: ['iglesia', 'alabanza', 'adoracion', 'culto', 'oracion'] },
+  { file: 'church_community.jpg', category: 'church', keywords: ['iglesia', 'comunidad', 'miembros', 'cuidado', 'ofrendas'] },
+  { file: 'church_sanctuary.jpg', category: 'church', keywords: ['iglesia', 'templo', 'santuario', 'parroquia', 'asistencia'] },
+  { file: 'church_children_park.jpg', category: 'church', keywords: ['iglesia', 'tranquilidad', 'hijos', 'padres', 'seguridad'] },
 ];
 
 export type SceneActionIntent =
@@ -78,7 +78,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/261/261-720.mp4',
     industries: ['business', 'accounting', 'warehouse', 'retail', 'church', 'health'],
     actions: ['team_planning', 'inventory_system_demo', 'warm_outcome'],
-    semantics: ['equipo', 'voluntarios', 'turnos', 'coordinar', 'coordinando', 'asignar', 'asignando', 'servir', 'sirve', 'lideres', 'ministerio', 'iglesia', 'iclesia', 'domingo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop', 'agencia'],
+    semantics: ['equipo', 'voluntarios', 'turnos', 'coordinar', 'coordinando', 'asignar', 'asignando', 'servir', 'sirve', 'lideres', 'ministerio', 'iglesia', 'domingo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop', 'agencia'],
     latam: true,
     heroOpener: true,
   },
@@ -86,7 +86,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/42648/42648-720.mp4',
     industries: ['accounting', 'business'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo', 'team_planning'],
-    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'contador', 'contadores', 'multiempresa', 'dte', 'factura', 'erp', 'presupuesto', 'ahorro', 'meta', 'capi', 'roi', 'costo'],
+    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'contador', 'contadores', 'multiempresa', 'factura', 'erp', 'presupuesto', 'ahorro', 'meta', 'capi', 'roi', 'costo'],
     latam: true,
     heroOpener: true,
   },
@@ -110,7 +110,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/42645/42645-720.mp4',
     industries: ['accounting', 'business', 'legal', 'real_estate'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
-    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'dte', 'hacienda', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'abogado', 'tiempo', 'procesos', 'errores', 'orden', 'crm', 'erp'],
+    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'abogado', 'tiempo', 'procesos', 'errores', 'orden', 'crm', 'erp'],
     latam: true,
     heroOpener: true,
   },
@@ -118,14 +118,14 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/48503/48503-720.mp4',
     industries: ['business', 'accounting', 'legal', 'retail'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
-    semantics: ['plataforma', 'software', 'crm', 'erp', 'capi', 'automatico', 'automatizar', 'control', 'rapido', 'sistema', 'computadora', 'trabajo', 'digital', 'marketing', 'datos', 'dte', 'contador', 'contabilidad'],
+    semantics: ['plataforma', 'software', 'crm', 'erp', 'capi', 'automatico', 'automatizar', 'control', 'rapido', 'sistema', 'computadora', 'trabajo', 'digital', 'marketing', 'datos', 'contador', 'contabilidad'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/42652/42652-720.mp4',
     industries: ['business', 'retail', 'accounting', 'legal'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo', 'customer_service_care'],
-    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'dte', 'crm', 'clientes', 'mensajes', 'flyers', 'creativos', 'publicar', 'contador', 'contable'],
+    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'crm', 'clientes', 'mensajes', 'flyers', 'creativos', 'publicar', 'contador', 'contable'],
     latam: true,
   },
   {
@@ -146,7 +146,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/4809/4809-720.mp4',
     industries: ['business', 'accounting', 'warehouse'],
     actions: ['team_planning', 'inventory_system_demo'],
-    semantics: ['equipo', 'decisiones', 'estrategia', 'reportes', 'graficas', 'planificar', 'reunion', 'oficina', 'resultados', 'empresa', 'crecimiento', 'control', 'orden', 'gestion', 'siple', 'lotes', 'lotificadora', 'ventas', 'administracion', 'cierre'],
+    semantics: ['equipo', 'decisiones', 'estrategia', 'reportes', 'graficas', 'planificar', 'reunion', 'oficina', 'resultados', 'empresa', 'crecimiento', 'control', 'orden', 'gestion', 'lotes', 'lotificadora', 'ventas', 'administracion', 'cierre'],
     latam: true,
   },
   {
@@ -161,7 +161,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/47416/47416-720.mp4',
     industries: ['accounting'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
-    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'impuestos', 'iva', 'factura', 'dte', 'hacienda', 'efectivo', 'liquidez', 'pagos', 'saldo', 'cierre', 'cuotas', 'mora', 'siple'],
+    semantics: ['cobros', 'cobranza', 'cuentas', 'calculadora', 'finanzas', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'impuestos', 'iva', 'factura', 'efectivo', 'liquidez', 'pagos', 'saldo', 'cierre', 'cuotas', 'mora'],
     latam: true,
   },
   {
@@ -279,7 +279,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/48169/48169-720.mp4',
     industries: ['church'],
     actions: ['warm_outcome', 'customer_service_care'],
-    semantics: ['ninos', 'hijos', 'infantil', 'familias', 'tranquilidad', 'cuidado', 'seguridad', 'iglesia', 'iclesia', 'alegres', 'felices'],
+    semantics: ['ninos', 'hijos', 'infantil', 'familias', 'tranquilidad', 'cuidado', 'seguridad', 'iglesia', 'alegres', 'felices'],
     latam: true,
     heroOpener: true,
   },
@@ -287,7 +287,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/36046/36046-720.mp4',
     industries: ['church'],
     actions: ['team_planning', 'customer_service_care'],
-    semantics: ['ninos', 'infantil', 'registro', 'registrar', 'maestra', 'escuela', 'seguridad', 'ministerio', 'organizar', 'digitalice', 'cuidado', 'voluntarios', 'turnos', 'asignar', 'servir', 'coordinacion', 'iglesia', 'iclesia'],
+    semantics: ['ninos', 'infantil', 'registro', 'registrar', 'maestra', 'escuela', 'seguridad', 'ministerio', 'organizar', 'digitalice', 'cuidado', 'voluntarios', 'turnos', 'asignar', 'servir', 'coordinacion', 'iglesia'],
     latam: true,
     heroOpener: true,
   },
@@ -295,7 +295,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/23095/23095-720.mp4',
     industries: ['church'],
     actions: ['team_planning', 'warm_outcome'],
-    semantics: ['familias', 'comunidad', 'reunidos', 'alegres', 'congregacion', 'visitantes', 'bienvenida', 'eventos', 'domingo', 'equipo', 'voluntarios', 'servir', 'iglesia', 'iclesia'],
+    semantics: ['familias', 'comunidad', 'reunidos', 'alegres', 'congregacion', 'visitantes', 'bienvenida', 'eventos', 'domingo', 'equipo', 'voluntarios', 'servir', 'iglesia'],
     latam: true,
     heroOpener: true,
   },
@@ -303,21 +303,21 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/33784/33784-720.mp4',
     industries: ['church'],
     actions: ['warm_outcome'],
-    semantics: ['familia', 'familias', 'hijos', 'ninos', 'padres', 'tranquilidad', 'cuidado', 'felices', 'bienvenida', 'iglesia', 'iclesia'],
+    semantics: ['familia', 'familias', 'hijos', 'ninos', 'padres', 'tranquilidad', 'cuidado', 'felices', 'bienvenida', 'iglesia'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/24119/24119-720.mp4',
     industries: ['church'],
     actions: ['warm_outcome'],
-    semantics: ['oracion', 'orar', 'familias', 'congregacion', 'pastor', 'acompanamiento', 'cuidado', 'fe', 'iglesia', 'iclesia'],
+    semantics: ['oracion', 'orar', 'familias', 'congregacion', 'pastor', 'acompanamiento', 'cuidado', 'fe', 'iglesia'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/33729/33729-720.mp4',
     industries: ['church'],
     actions: ['warm_outcome'],
-    semantics: ['familia', 'familias', 'hijos', 'tranquilidad', 'acompanamiento', 'domingo', 'regresar', 'iglesia', 'iclesia'],
+    semantics: ['familia', 'familias', 'hijos', 'tranquilidad', 'acompanamiento', 'domingo', 'regresar', 'iglesia'],
     latam: true,
   },
   {
@@ -331,7 +331,7 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
     url: 'https://assets.mixkit.co/videos/46785/46785-720.mp4',
     industries: ['church'],
     actions: ['warm_outcome'],
-    semantics: ['iglesia', 'iclesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'templo', 'esperanza'],
+    semantics: ['iglesia', 'ministerio', 'culto', 'pastor', 'congregacion', 'templo', 'esperanza'],
     latam: true,
   },
   // Bright international additions (used when user selects "Mixto")
@@ -400,7 +400,7 @@ async function discoverMixkitClipsByTag(tag: string): Promise<string[]> {
     const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(`https://mixkit.co/free-stock-video/${safeTag}/`, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AriasCreativeWorker/2.3)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CreativeRenderWorker/2.3)' },
     });
     clearTimeout(timer);
     if (!res.ok) return [];
@@ -421,8 +421,8 @@ function detectStrictIndustry(briefText: string, brandFallbackText = ''): string
       .replace(/\b(?:evitar|evite|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b[^\n.;]{0,140}/g, ' ');
 
   const PATTERNS: Array<{ id: string; rx: RegExp }> = [
-    { id: 'church', rx: /\b(iglesias?|iclesia|church|pastor(?:es|al)?|ministerio|culto|diezmos?|parroquia|congregacion|voluntarios?\s+de\s+iglesia|domingo)\b/g },
-    { id: 'accounting', rx: /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion(?:es)?|impuestos?|iva|tributari\w*|fiscal|finanzas|cartera|cobranza|cobros?|cuotas?|dte|hacienda|facturacion|siple|lotificadora|lotificacion)\b/g },
+    { id: 'church', rx: /\b(iglesias?|church|pastor(?:es|al)?|ministerio|culto|diezmos?|parroquia|congregacion|voluntarios?\s+de\s+iglesia|domingo)\b/g },
+    { id: 'accounting', rx: /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion(?:es)?|impuestos?|iva|tributari\w*|fiscal|finanzas|cartera|cobranza|cobros?|cuotas?|facturacion|lotificadora|lotificacion)\b/g },
     { id: 'dental', rx: /\b(dental|dentistas?|odontolog\w*|ortodoncia|implantes?\s+dentales?|brackets|profilaxis)\b/g },
     { id: 'veterinary', rx: /\b(veterinari\w*|mascotas?|perros?|gatos?|clinica\s+veterinaria)\b/g },
     { id: 'health', rx: /\b(clinicas?|medic[oa]s?|doctor(?:es|a|as)?|farmacias?|salud|pacientes?|hospital(?:es)?|consultorios?|laboratorios?)\b/g },
@@ -494,8 +494,8 @@ export function inferSceneActionIntent(params: {
   if (/\b(bodega|almacen|montacargas|forklift|warehouse|estanteria|pallet|mercaderia|despacho|logistica|inventario fisico|bodeguero)\b/.test(hay)) {
     return 'warehouse_logistics';
   }
-  if (/\b(contador(?:es|a|as)?|contabilidad|contable|registros?\s+contables?|accountant|accounting|bookkeeper|ledger|tax|payroll|abogad[oa]|lawyer|oficina|escritorio|office\s+desk|laptop|archivos?\s+y\s+sistemas?|finanzas|financiero|dte|hacienda|declaracion)\b/.test(visualFirst) ||
-      (params.industry === 'accounting' && /\b(contador|contab|registros?|empresa|sistema|tiempo|horas|finanzas|dte|cobrado|cartera)\b/.test(hay))) {
+  if (/\b(contador(?:es|a|as)?|contabilidad|contable|registros?\s+contables?|accountant|accounting|bookkeeper|ledger|tax|payroll|abogad[oa]|lawyer|oficina|escritorio|office\s+desk|laptop|archivos?\s+y\s+sistemas?|finanzas|financiero|declaracion)\b/.test(visualFirst) ||
+      (params.industry === 'accounting' && /\b(contador|contab|registros?|empresa|sistema|tiempo|horas|finanzas|cobrado|cartera)\b/.test(hay))) {
     return params.sceneIndex >= params.totalScenes - 1 ? 'warm_outcome' : 'office_desk_work';
   }
   if (/\b(taller|mecanico|mechanic|garage|vehiculo|auto\s+repair|obra|construccion|construction|architect|blueprint|solar|engineer|electrician|plumber|tecnico)\b/.test(hay)) {
@@ -896,7 +896,7 @@ export function evaluatePixabayVideoHit(params: {
     actionBonus = actionCheck.bonus;
   }
   // Strict scene-fit gate applied ONLY to church industry so conferences, podcasts & generic office people
-  // never sneak into Iclesia Auto Real — falling back cleanly to the approved ministerial bank instead.
+  // never sneak into church Auto Real — falling back cleanly to the approved ministerial bank instead.
   if (ind === 'church') {
     const isPhoneScene =
       params.actionIntent === 'checking_phone' ||
@@ -1809,7 +1809,8 @@ async function fetchImageAsDataUrl(url?: string | null): Promise<string | null> 
   if (fs.existsSync(clean)) {
     return fileToDataUrl(clean, guessMime(clean));
   }
-  const resolvedUrl = clean.startsWith('/images/') ? `https://www.ariascrm.com${clean}` : clean;
+  const publicBase = String(process.env.CREATIVE_PUBLIC_BASE_URL || '').trim().replace(/\/$/, '');
+  const resolvedUrl = clean.startsWith('/images/') && publicBase ? `${publicBase}${clean}` : clean;
   if (!resolvedUrl.startsWith('https://')) return null;
   try {
     const controller = new AbortController();
@@ -1919,12 +1920,56 @@ function extractKeywords(brief: any): string[] {
   const words = pool
     .split(/[^a-zA-ZáéíóúñÁÉÍÓÚÑ0-9]+/)
     .map((w) => w.trim())
-    .filter((w) => w.length >= 4 || ['ERP', 'CRM', 'DTE', 'POS'].includes(w.toUpperCase()));
+    .filter((w) => w.length >= 4 || ['ERP', 'CRM', 'POS'].includes(w.toUpperCase()));
   return Array.from(new Set(words)).slice(0, 14);
+}
+
+export function assertWorkerBrandKitIsolation(params: {
+  companyId: string;
+  brandKitId?: string | null;
+  urls: Array<string | null | undefined>;
+}): void {
+  const safeComp = String(params.companyId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeKit = String(params.brandKitId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  for (const raw of params.urls || []) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    let pathPart = clean;
+    if (/^https?:\/\//i.test(clean)) {
+      try {
+        pathPart = decodeURIComponent(new URL(clean).pathname);
+      } catch {
+        continue;
+      }
+    }
+    pathPart = pathPart
+      .replace(/^[a-z0-9_-]+:/i, '')
+      .replace(/^\/storage\/v1\/object\/(?:public|sign|authenticated)\/[^/]+\//i, '')
+      .replace(/^\/+/, '');
+
+    if (pathPart.startsWith('shared/creative-voice-previews/')) {
+      throw new Error('CROSS_BRAND_ASSET_BLOCKED: Global shared voice preview path is not allowed.');
+    }
+    const mKit = pathPart.match(/^([^/]+)\/creative-agent\/brand-kits\/([^/]+)\//i);
+    if (mKit) {
+      if (safeComp && mKit[1].toLowerCase() !== safeComp.toLowerCase()) {
+        throw new Error(`CROSS_BRAND_ASSET_BLOCKED: Cross-tenant asset rejected (${mKit[1]} != ${safeComp}).`);
+      }
+      if (safeKit && mKit[2].toLowerCase() !== safeKit.toLowerCase()) {
+        throw new Error(`CROSS_BRAND_ASSET_BLOCKED: Cross-brand-kit asset rejected (${mKit[2]} != ${safeKit}).`);
+      }
+      continue;
+    }
+    const mComp = pathPart.match(/^([^/]+)\/creative-agent\//i);
+    if (mComp && safeComp && mComp[1].toLowerCase() !== safeComp.toLowerCase()) {
+      throw new Error(`CROSS_BRAND_ASSET_BLOCKED: Cross-tenant asset rejected (${mComp[1]} != ${safeComp}).`);
+    }
+  }
 }
 
 async function uploadAssetFile(params: {
   companyId: string;
+  brandKitId?: string | null;
   jobId: string;
   fileName: string;
   filePath: string;
@@ -1936,6 +1981,11 @@ async function uploadAssetFile(params: {
 
   // Preferred zero-master-key path: single-use signed upload URL minted by creative-agent-engine
   if (params.signedUploadUrl && params.signedUploadUrl.startsWith('https://') && params.publicUrl) {
+    assertWorkerBrandKitIsolation({
+      companyId: params.companyId,
+      brandKitId: params.brandKitId,
+      urls: [params.publicUrl],
+    });
     const putRes = await fetch(params.signedUploadUrl, {
       method: 'PUT',
       headers: {
@@ -1953,7 +2003,10 @@ async function uploadAssetFile(params: {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error('Missing upload_targets signed URL and no SUPABASE_SERVICE_ROLE_KEY fallback');
   }
-  const objectPath = `${params.companyId}/creative-agent/${params.jobId}/${Date.now()}_${params.fileName}`;
+  const safeKit = String(params.brandKitId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const objectPath = safeKit
+    ? `${params.companyId}/creative-agent/brand-kits/${safeKit}/jobs/${params.jobId}/${Date.now()}_${params.fileName}`
+    : `${params.companyId}/creative-agent/${params.jobId}/${Date.now()}_${params.fileName}`;
   const buckets = ['marketing_assets', 'avatars'];
 
   for (const bucket of buckets) {
@@ -2007,9 +2060,27 @@ export async function renderReelJob(body: any): Promise<{
   videoMetadata: VideoMetadataProbe;
 }> {
   const jobId = String(body.job_id || `local_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  const companyId = String(body.company_id || '').trim();
   const brandKit = body.brand_kit || {};
+  const brandKitId = String(body.brand_kit_id || brandKit.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeBrandName = String(brandKit.name || '').trim();
+  if (safeBrandName.length < 2 || safeBrandName.toLowerCase() === 'general') {
+    throw new Error('MISSING_BRAND_NAME: Falta el nombre real de la empresa o marca en el Brand Kit.');
+  }
   const brief = body.brief || {};
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `arias-reel-${jobId}-`));
+  assertWorkerBrandKitIsolation({
+    companyId,
+    brandKitId,
+    urls: [
+      brandKit.logo_url,
+      brandKit.logo_white_url,
+      body.custom_photo_url,
+      brief?.workflow_demo?.real_screen_url,
+      ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((m: any) => m?.url) : []),
+      ...(Array.isArray(brief?.scene_media_overrides) ? brief.scene_media_overrides.map((m: any) => m?.url) : []),
+    ],
+  });
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `creative-reel-${brandKitId || 'kit'}-${jobId}-`));
 
   const rawScenes = Array.isArray(brief?.reel_script?.scenes) && brief.reel_script.scenes.length > 0
     ? brief.reel_script.scenes
@@ -2104,6 +2175,7 @@ export async function renderReelJob(body: any): Promise<{
       pre_synthesized_scenes: Array.isArray(body.pre_synthesized_scenes) ? body.pre_synthesized_scenes : [],
       music_mood: resolvedMusicMood,
       keywords,
+      pronunciation_rules: Array.isArray(brandKit.pronunciation_rules) ? brandKit.pronunciation_rules : [],
       music_seed: Math.floor(Math.random() * 50) + 1,
     }),
     'utf8',
@@ -2161,7 +2233,7 @@ export async function renderReelJob(body: any): Promise<{
   ]);
   const effectiveLogoDataUrl = logoDataUrl || logoWhiteDataUrl || null;
   console.log(
-    `[render-worker] Brand logo status for "${brandKit.name || 'Arias'}": logo_url=${brandKit.logo_url || '(none)'} loaded=${Boolean(effectiveLogoDataUrl)}`,
+    `[render-worker] Brand logo status for "${safeBrandName}": logo_url=${brandKit.logo_url || '(none)'} loaded=${Boolean(effectiveLogoDataUrl)}`,
   );
 
   // Parse natural width x height of uploaded real screenshot so spotlight zoom/pan aligns pixel-for-pixel!
@@ -2243,7 +2315,7 @@ export async function renderReelJob(body: any): Promise<{
     ? {
         opening_context_label: String(rawDemo.opening_context_label || 'SITUACIÓN REAL').slice(0, 36),
         opening_message: String(rawDemo.opening_message || headline).slice(0, 68),
-        demo_badge: String(rawDemo.demo_badge || `ASÍ LO RESUELVE ${String(brandKit.name || 'ARIAS').toUpperCase()}`).slice(0, 42),
+        demo_badge: String(rawDemo.demo_badge || `ASÍ LO RESUELVE ${safeBrandName.toUpperCase()}`).slice(0, 42),
         demo_title: String(rawDemo.demo_title || 'Cómo funciona paso a paso').slice(0, 52),
         steps: Array.isArray(rawDemo.steps)
           ? rawDemo.steps.slice(0, 3).map((st: any, idx: number) => ({
@@ -2264,25 +2336,25 @@ export async function renderReelJob(body: any): Promise<{
         ...(brief?.avoid_illustrated_demo || rawDemo.avoid_illustrated_demo || sceneMediaOverrides.some((m) => m.media_type === 'video' && (m.slot === 'development' || Number(m.slot) >= 2))
           ? { avoid_illustrated_demo: true }
           : {}),
-        ...(rawDemo.lot_map_semantic ? { lot_map_semantic: true } : {}),
-        ...(Array.isArray(rawDemo.lot_map_items) && rawDemo.lot_map_items.length > 0
-          ? { lot_map_items: rawDemo.lot_map_items.slice(0, 9) }
-          : {}),
       }
     : undefined;
 
   const inputProps: ReelCompositionProps = {
     brand: {
-      name: String(brandKit.name || 'Arias CRM'),
-      primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#A71929',
-      secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#24070B',
-      accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#FDF2F3',
+      id: brandKitId || null,
+      name: safeBrandName,
+      primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#0176D3',
+      secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#032D60',
+      accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#EEF5FC',
+      font_family: String(brandKit.font_family || 'Plus Jakarta Sans').slice(0, 60),
+      language: String(brandKit.language || 'es').slice(0, 8),
+      country: String(brandKit.country || '').slice(0, 64),
       logo_data_url: effectiveLogoDataUrl,
       logo_white_data_url: logoWhiteDataUrl,
       tagline: brandKit.tagline || '',
       default_cta: String(brandKit.default_cta || 'Solicite una demo'),
     },
-    kicker: String(brief.kicker || brandKit.name || 'ARIAS').slice(0, 30),
+    kicker: String(brief.kicker || safeBrandName).slice(0, 30),
     headline,
     subheadline: String(brief.subheadline || brandKit.tagline || '').slice(0, 130),
     hookOverlay: [
@@ -2457,9 +2529,25 @@ export async function renderCoverOnlyJob(body: any): Promise<{
   workDir: string;
 }> {
   const jobId = String(body.job_id || `cover_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  const companyId = String(body.company_id || '').trim();
   const brandKit = body.brand_kit || {};
+  const brandKitId = String(body.brand_kit_id || brandKit.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeBrandName = String(brandKit.name || '').trim();
+  if (safeBrandName.length < 2 || safeBrandName.toLowerCase() === 'general') {
+    throw new Error('MISSING_BRAND_NAME: Falta el nombre real de la empresa o marca en el Brand Kit.');
+  }
   const brief = body.brief || {};
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `arias-cover-${jobId}-`));
+  assertWorkerBrandKitIsolation({
+    companyId,
+    brandKitId,
+    urls: [
+      brandKit.logo_url,
+      brandKit.logo_white_url,
+      body.custom_photo_url,
+      brief?.workflow_demo?.real_screen_url,
+    ],
+  });
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `creative-cover-${brandKitId || 'kit'}-${jobId}-`));
 
   const topicComposite = `${brandKit.name || ''} ${brandKit.tagline || ''} ${brief.headline || ''} ${brief.subheadline || ''} ${body.topic || ''}`;
   const validLogoPos = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-right'] as const;
@@ -2509,7 +2597,7 @@ export async function renderCoverOnlyJob(body: any): Promise<{
     ? {
         opening_context_label: String(rawCoverDemo.opening_context_label || 'SITUACIÓN REAL').slice(0, 36),
         opening_message: String(rawCoverDemo.opening_message || headline).slice(0, 68),
-        demo_badge: String(rawCoverDemo.demo_badge || `ASÍ LO RESUELVE ${String(brandKit.name || 'ARIAS').toUpperCase()}`).slice(0, 42),
+        demo_badge: String(rawCoverDemo.demo_badge || `ASÍ LO RESUELVE ${safeBrandName.toUpperCase()}`).slice(0, 42),
         demo_title: String(rawCoverDemo.demo_title || 'Cómo funciona paso a paso').slice(0, 52),
         steps: Array.isArray(rawCoverDemo.steps)
           ? rawCoverDemo.steps.slice(0, 3).map((st: any, idx: number) => ({
@@ -2531,16 +2619,20 @@ export async function renderCoverOnlyJob(body: any): Promise<{
 
   const inputProps: ReelCompositionProps = {
     brand: {
-      name: String(brandKit.name || 'Arias CRM'),
-      primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#2563EB',
-      secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#071640',
-      accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#06C7D9',
+      id: brandKitId || null,
+      name: safeBrandName,
+      primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#0176D3',
+      secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#032D60',
+      accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#EEF5FC',
+      font_family: String(brandKit.font_family || 'Plus Jakarta Sans').slice(0, 60),
+      language: String(brandKit.language || 'es').slice(0, 8),
+      country: String(brandKit.country || '').slice(0, 64),
       logo_data_url: effectiveCoverLogo,
       logo_white_data_url: logoWhiteDataUrl,
       tagline: brandKit.tagline || '',
       default_cta: String(brandKit.default_cta || 'Solicite una demo'),
     },
-    kicker: String(brief.kicker || brandKit.name || 'ARIAS').slice(0, 30),
+    kicker: String(brief.kicker || safeBrandName).slice(0, 30),
     headline,
     subheadline: String(brief.subheadline || brandKit.tagline || '').slice(0, 130),
     hookOverlay: [
@@ -2628,9 +2720,12 @@ app.get('/_local_clip/:jobId/:file', (req, res) => {
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'arias-creative-render-worker',
-    version: '4.8.0',
+    service: 'creative-render-worker',
+    version: '4.9.0',
     full_hd_1080x1920: true,
+    multi_tenant_clean_engine: true,
+    brand_kit_isolation_guard: true,
+    brand_pronunciation_rules: true,
     creative_finishes_v52: true,
     sequential_focus_highlight: true,
     single_copy_real_screen_stage: true,
@@ -2640,7 +2735,6 @@ app.get('/health', (_req, res) => {
     universal_action_coherence_v54: true,
     word_synced_motion_cues: true,
     commercial_sfx_library: true,
-    lot_map_semantic_colors: true,
     duration_cap_140s: true,
     scene_media_audit: true,
     pixabay_strict_relevance_filter: true,
@@ -2690,7 +2784,7 @@ app.post('/preview-edge-voice', async (req, res) => {
     res.status(400).json({ ok: false, error: 'Missing text' });
     return;
   }
-  const tmpOut = path.join(os.tmpdir(), `arias-vprev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
+  const tmpOut = path.join(os.tmpdir(), `creative-vprev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
   try {
     const pyScript = `import asyncio, sys, edge_tts\nasync def go():\n  c = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate=sys.argv[3], pitch=sys.argv[4])\n  await c.save(sys.argv[5])\nasyncio.run(go())\n`;
     await execFileAsync(PYTHON_BIN, ['-c', pyScript, text, voice, rate, pitch, tmpOut], { timeout: 20_000 });
@@ -2717,7 +2811,7 @@ app.post('/grid-overlay', async (req, res) => {
     return;
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arias-grid-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-grid-'));
   const inPath = path.join(tmpDir, 'in.img');
   const outPath = path.join(tmpDir, 'grid.jpg');
   try {
@@ -2810,7 +2904,7 @@ app.post('/snap-ui-zones', async (req, res) => {
     return;
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arias-snap-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-snap-'));
   const inPath = path.join(tmpDir, 'screen.img');
   try {
     const controller = new AbortController();
@@ -2860,9 +2954,11 @@ app.post('/render-cover-only', async (req, res) => {
   try {
     const rendered = await renderCoverOnlyJob(req.body);
     workDirToClean = rendered.workDir;
+    const resolvedCoverKitId = String(req.body?.brand_kit_id || req.body?.brand_kit?.id || '').trim() || null;
     const targets = req.body?.upload_targets || {};
     const coverUrl = await uploadAssetFile({
       companyId: company_id,
+      brandKitId: resolvedCoverKitId,
       jobId: job_id,
       fileName: 'reel_9_16_cover_real.jpg',
       filePath: rendered.coverPath,
@@ -2912,10 +3008,12 @@ app.post('/render-reel', async (req, res) => {
     const rendered = await renderReelJob(req.body);
     workDirToClean = rendered.workDir;
 
+    const resolvedKitId = String(req.body?.brand_kit_id || req.body?.brand_kit?.id || '').trim() || null;
     const targets = req.body?.upload_targets || {};
     const [mp4Url, coverUrl] = await Promise.all([
       uploadAssetFile({
         companyId: company_id,
+        brandKitId: resolvedKitId,
         jobId: job_id,
         fileName: 'reel_9_16_hd.mp4',
         filePath: rendered.mp4Path,
@@ -2925,6 +3023,7 @@ app.post('/render-reel', async (req, res) => {
       }),
       uploadAssetFile({
         companyId: company_id,
+        brandKitId: resolvedKitId,
         jobId: job_id,
         fileName: 'reel_9_16_cover.jpg',
         filePath: rendered.coverPath,
@@ -2981,6 +3080,6 @@ app.post('/render-reel', async (req, res) => {
 // Start HTTP server unless explicitly imported in dry-run test mode
 if (process.env.WORKER_DRY_RUN !== '1') {
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[arias-creative-render-worker] Listening on :${PORT} (bundle=${fs.existsSync(BUNDLE_DIR)})`);
+    console.log(`[creative-render-worker] Listening on :${PORT} (bundle=${fs.existsSync(BUNDLE_DIR)})`);
   });
 }

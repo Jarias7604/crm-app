@@ -86,7 +86,7 @@ export function resolveMusicPreviewTrack(mood: ReelMusicMood, contextText = ''):
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
-  if (/\b(iglesia|iclesia|church|pastor|ministerio|comunidad|culto|diezmo|fe|familia)\b/.test(hay)) {
+  if (/\b(iglesia|church|pastor|ministerio|comunidad|culto|diezmo|fe|familia)\b/.test(hay)) {
     return STUDIO_MUSIC_PREVIEW_TRACKS.warm_inspiring;
   }
   if (/\b(clinica|medico|doctor|dental|dentista|farmacia|salud|escuela|academia|educacion)\b/.test(hay)) {

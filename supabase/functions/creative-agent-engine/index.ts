@@ -16,8 +16,10 @@ import {
   NATIVE_LATAM_ELEVENLABS_VOICES,
   REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
+  assertBrandKitMediaIsolation,
   buildAutomaticFocusHighlights,
   buildAutomaticSceneDirectives,
+  buildBrandKitStoragePrefix,
   buildDynamicPortraitPrompt,
   buildFallbackCreativeBrief,
   buildManualMediaSearchQuery,
@@ -42,7 +44,11 @@ import {
   inferSceneActionIntent,
   isCleanRealStockPhotoHit,
   isCleanRealStockVideoHit,
+  isValidBrandName,
   isValidWorkerSecret,
+  normalizePronunciationRules,
+  requireValidBrandName,
+  resolveBrandLanguageAndCountry,
   resolveCommercialVoiceProfile,
   resolveCreativeFinish,
   resolveEffectiveJobCredits,
@@ -52,10 +58,12 @@ import {
   resolveVoiceDeliveryStyle,
   sanitizeAndScoreCreativeBrief,
   sanitizeFocusHighlight,
+  sanitizeScopeId,
   stripSensitivePii,
   summarizeMetaWinningSignals,
   truncateWholeWords,
   unwrapCreativeBriefJson,
+  type BrandPronunciationRule,
   type CommercialSfxId,
   type CreativeFinish,
   type CreativeFormat,
@@ -306,7 +314,7 @@ async function detectScreenFocusHighlightsWithVision(params: {
       `Narration scenes:\n${sceneLines}\n\n` +
       gridInstructions +
       `Rules:\n` +
-      `1. Set "trigger_word" to the exact spoken word or 2-word phrase from that scene's narration (e.g. "existencia", "emitir dte", "turno confirmado", "cobrado", "por cobrar").\n` +
+      `1. Set "trigger_word" to the exact spoken word or 2-word phrase from that scene's narration (e.g. "existencia", "emitir factura", "turno confirmado", "cobrado", "por cobrar").\n` +
       `2. Assign sequential "order" (1, 2, 3...) matching spoken order. Max 4 highlights total.\n` +
       `3. For each item return x1, y1, x2, y2 (0..100, with x2 > x1 and y2 > y1) matching the full card/element outer border.\n` +
       `4. If the screenshot is NOT a software UI or none of the narrated elements are visible, return {"highlights":[]}.\n` +
@@ -863,10 +871,14 @@ async function mirrorStockPhotoToStorage(
   companyId: string,
   remoteUrl: string,
   photoId: string,
+  brandKitId?: string | null,
 ): Promise<string | null> {
   if (!remoteUrl || !remoteUrl.startsWith('https://')) return null;
   const safeId = String(photoId || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-  const storagePath = `${companyId}/creative-agent/stock-cache/px_${safeId}.jpg`;
+  const safeKit = sanitizeScopeId(brandKitId);
+  const storagePath = safeKit
+    ? `${buildBrandKitStoragePrefix(companyId, safeKit, 'stock-cache')}/px_${safeId}.jpg`
+    : `${sanitizeScopeId(companyId)}/creative-agent/stock-cache/px_${safeId}.jpg`;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 9000);
@@ -887,48 +899,75 @@ async function mirrorStockPhotoToStorage(
   }
 }
 
-async function listCompanyCustomPhotos(
+async function listBrandKitCustomPhotos(
   adminClient: ReturnType<typeof createClient>,
   companyId: string,
-): Promise<Array<{ name: string; path: string; url: string; created_at: string | null }>> {
-  const results: Array<{ name: string; path: string; url: string; created_at: string | null }> = [];
-  const seenUrls = new Set<string>();
-  const folders = [
-    { prefix: `${companyId}/creative-agent/custom-photos`, filterPhotoOnly: false },
-    // Also surface any legacy photos uploaded via older v4.1/v4.2 "Subir foto propia" under brand-kits/*_photo.*
-    { prefix: `${companyId}/creative-agent/brand-kits`, filterPhotoOnly: true },
-  ];
+  brandKitId?: string | null,
+): Promise<Array<{ name: string; path: string; url: string; brand_kit_id: string; created_at: string | null }>> {
+  const safeKit = sanitizeScopeId(brandKitId);
+  if (!safeKit) return [];
 
+  const results: Array<{ name: string; path: string; url: string; brand_kit_id: string; created_at: string | null }> = [];
+  const seenUrls = new Set<string>();
+  const kitAssetsPrefix = buildBrandKitStoragePrefix(companyId, safeKit, 'assets');
+
+  // 1) Primary isolated DB index (`creative_agent_brand_assets` scoped strictly by company_id + brand_kit_id)
+  try {
+    const { data: rows } = await adminClient
+      .from('creative_agent_brand_assets')
+      .select('name, storage_bucket, storage_path, public_url, created_at')
+      .eq('company_id', companyId)
+      .eq('brand_kit_id', safeKit)
+      .in('asset_kind', ['photo', 'capture', 'video'])
+      .order('created_at', { ascending: false })
+      .limit(40);
+    for (const row of rows || []) {
+      const url = String((row as any).public_url || '').trim();
+      const sPath = String((row as any).storage_path || '').trim();
+      const sBucket = String((row as any).storage_bucket || 'marketing_assets').trim();
+      if (!url || !sPath.startsWith(`${kitAssetsPrefix}/`) || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      results.push({
+        name: String((row as any).name || 'Mi archivo').slice(0, 36),
+        path: `${sBucket}:${sPath}`,
+        url,
+        brand_kit_id: safeKit,
+        created_at: (row as any).created_at || null,
+      });
+    }
+  } catch {
+    // Table may not exist before migration is applied; storage listing below stays strictly kit-scoped
+  }
+
+  // 2) Strictly kit-scoped Storage folder listing (NEVER scans another brand_kit_id or shared company folder!)
   for (const bucket of ['marketing_assets', 'avatars']) {
-    for (const f of folders) {
-      try {
-        const { data, error } = await adminClient.storage
-          .from(bucket)
-          .list(f.prefix, { limit: 40, sortBy: { column: 'created_at', order: 'desc' } });
-        if (error || !Array.isArray(data)) continue;
-        for (const item of data) {
-          const nm = String(item?.name || '');
-          if (!nm || nm.startsWith('.') || nm.endsWith('/')) continue;
-          if (!/\.(jpg|jpeg|png|webp)$/i.test(nm)) continue;
-          if (f.filterPhotoOnly && !/_photo\./i.test(nm)) continue;
-          const fullPath = `${f.prefix}/${nm}`;
-          const { data: pub } = adminClient.storage.from(bucket).getPublicUrl(fullPath);
-          const url = pub?.publicUrl || '';
-          if (!url || seenUrls.has(url)) continue;
-          seenUrls.add(url);
-          results.push({
-            name: nm.replace(/^\d+_/, '').replace(/\.(jpg|jpeg|png|webp)$/i, '').slice(0, 28) || 'Mi foto',
-            path: `${bucket}:${fullPath}`,
-            url,
-            created_at: (item as any).created_at || (item as any).updated_at || null,
-          });
-        }
-      } catch {
-        // Non-blocking storage listing
+    try {
+      const { data, error } = await adminClient.storage
+        .from(bucket)
+        .list(kitAssetsPrefix, { limit: 40, sortBy: { column: 'created_at', order: 'desc' } });
+      if (error || !Array.isArray(data)) continue;
+      for (const item of data) {
+        const nm = String(item?.name || '');
+        if (!nm || nm.startsWith('.') || nm.endsWith('/')) continue;
+        if (!/\.(jpg|jpeg|png|webp|mp4|mov|webm|m4v)$/i.test(nm)) continue;
+        const fullPath = `${kitAssetsPrefix}/${nm}`;
+        const { data: pub } = adminClient.storage.from(bucket).getPublicUrl(fullPath);
+        const url = pub?.publicUrl || '';
+        if (!url || seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        results.push({
+          name: nm.replace(/^\d+_/, '').replace(/\.(jpg|jpeg|png|webp|mp4|mov|webm|m4v)$/i, '').slice(0, 32) || 'Mi archivo',
+          path: `${bucket}:${fullPath}`,
+          url,
+          brand_kit_id: safeKit,
+          created_at: (item as any).created_at || (item as any).updated_at || null,
+        });
       }
+    } catch {
+      // Non-blocking storage listing
     }
   }
-  return results.slice(0, 30);
+  return results.slice(0, 40);
 }
 
 function slugify(input: string): string {
@@ -965,7 +1004,7 @@ async function loadPlatformCloudBudgetState(adminClient: ReturnType<typeof creat
     warning_threshold_pct: 80,
     hard_stop_enabled: true,
     email_alerts_enabled: true,
-    alert_email: 'jimmy@ariasdefense.com',
+    alert_email: Deno.env.get('CREATIVE_FINOPS_ALERT_EMAIL') || '',
     trial_credits_usd: 300.0,
     trial_expires_at: '2027-03-08T06:00:00Z',
     gcp_project_id: 'omega-palace-517116-m1',
@@ -1005,9 +1044,9 @@ async function sendBudgetAlarmEmail(params: {
 }): Promise<{ sent: boolean; error?: string }> {
   let apiKey = '';
   let senderEmail = '';
-  let senderName = 'Arias CRM · FinOps';
+  let senderName = 'Creative Agent · FinOps';
 
-  // Read Arias Group's verified Resend integration from marketing_integrations first (same pattern as client-requests-portal)
+  // Read verified Resend integration from marketing_integrations first (same pattern as client-requests-portal)
   try {
     let q = params.adminClient
       .from('marketing_integrations')
@@ -1020,22 +1059,23 @@ async function sendBudgetAlarmEmail(params: {
     if (s?.apiKey) {
       apiKey = String(s.apiKey).trim();
       senderEmail = String(s.senderEmail || s.from_email || '').trim();
-      senderName = String(s.senderName || 'Arias CRM · FinOps').trim();
+      senderName = String(s.senderName || 'Creative Agent · FinOps').trim();
     }
   } catch {
     // Fallback to env secret below
   }
 
   if (!apiKey) apiKey = Deno.env.get('RESEND_API_KEY') || '';
-  if (!senderEmail) senderEmail = Deno.env.get('RESEND_SENDER_EMAIL') || 'notificaciones@ariascrm.com';
-  if (!apiKey || !params.to) return { sent: false, error: 'RESEND_API_KEY no configurada' };
+  if (!senderEmail) senderEmail = Deno.env.get('RESEND_SENDER_EMAIL') || '';
+  if (!apiKey || !senderEmail || !params.to) return { sent: false, error: 'RESEND_API_KEY o remitente no configurado' };
+  const publicBaseUrl = (Deno.env.get('CREATIVE_PUBLIC_BASE_URL') || '').trim().replace(/\/$/, '');
   const e = params.evaluation;
   const subject =
     params.kind === 'hard_stopped'
-      ? `[Arias CRM] Alarma: Tope nube $${e.monthlyCapUsd.toFixed(2)} USD alcanzado — Cloud Run pausado`
+      ? `[Creative Agent] Alarma: Tope nube $${e.monthlyCapUsd.toFixed(2)} USD alcanzado — Cloud Run pausado`
       : params.kind === 'warning'
-        ? `[Arias CRM] Aviso: Consumo nube al ${e.pctUsed}% ($${e.usedTotalUsd.toFixed(2)} / $${e.monthlyCapUsd.toFixed(2)} USD)`
-        : `[Arias CRM] Alarma de prueba activa — Tope mensual $${e.monthlyCapUsd.toFixed(2)} USD`;
+        ? `[Creative Agent] Aviso: Consumo nube al ${e.pctUsed}% ($${e.usedTotalUsd.toFixed(2)} / $${e.monthlyCapUsd.toFixed(2)} USD)`
+        : `[Creative Agent] Alarma de prueba activa — Tope mensual $${e.monthlyCapUsd.toFixed(2)} USD`;
 
   const badgeColor = params.kind === 'hard_stopped' ? '#B91C1C' : params.kind === 'warning' ? '#D97706' : '#0176D3';
   const headline =
@@ -1048,8 +1088,8 @@ async function sendBudgetAlarmEmail(params: {
   const html = `
     <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
       <div style="background:#032D60;padding:18px 24px;border-top:4px solid #991B2B;">
-        <div style="color:#ffffff;font-weight:800;font-size:15px;">ARIAS CRM · Control Financiero de Nube</div>
-        <div style="color:#cbd5e1;font-size:11px;margin-top:2px;">Creative Agent · Google Cloud Run (omega-palace-517116-m1)</div>
+        <div style="color:#ffffff;font-weight:800;font-size:15px;">CRM Creative Agent · Control Financiero de Nube</div>
+        <div style="color:#cbd5e1;font-size:11px;margin-top:2px;">Creative Agent · Google Cloud Run</div>
       </div>
       <div style="padding:22px 24px;color:#0f172a;font-size:13px;line-height:1.5;">
         <span style="display:inline-block;background:${badgeColor};color:#ffffff;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;margin-bottom:10px;">
@@ -1064,11 +1104,9 @@ async function sendBudgetAlarmEmail(params: {
           <tr><td style="padding:6px 0;color:#64748b;">Candado duro al 100%</td><td style="padding:6px 0;font-weight:700;text-align:right;">${e.hardStopEnabled ? 'ACTIVADO (bloquea gasto extra)' : 'Solo aviso'}</td></tr>
         </table>
         <p style="margin:0 0 16px 0;color:#475569;font-size:12px;">
-          Puedes subir o bajar tu tope dinámico ($5, $10, $20, etc.) en 1 clic desde <strong>Arias CRM → Creative Agent → Consumo &amp; Accesos</strong>.
+          Puedes subir o bajar tu tope dinámico ($5, $10, $20, etc.) en 1 clic desde <strong>Creative Agent → Consumo &amp; Accesos</strong>.
         </p>
-        <a href="https://www.ariascrm.com/creative-agent" style="display:inline-block;background:#0176D3;color:#ffffff;text-decoration:none;font-weight:700;font-size:12px;padding:10px 18px;border-radius:8px;">
-          Abrir Control Financiero en Arias CRM →
-        </a>
+        ${publicBaseUrl ? `<a href="${publicBaseUrl}/creative-agent" style="display:inline-block;background:#0176D3;color:#ffffff;text-decoration:none;font-weight:700;font-size:12px;padding:10px 18px;border-radius:8px;">Abrir Control Financiero →</a>` : ''}
       </div>
     </div>`;
 
@@ -1190,10 +1228,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
   const groqKey = Deno.env.get('GROQ_API_KEY') || '';
   const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
   const falKey = Deno.env.get('FAL_API_KEY') || '';
-  const safeBrandName =
-    params.brandKit?.name && String(params.brandKit.name).trim().toLowerCase() !== 'general'
-      ? String(params.brandKit.name).trim()
-      : 'Arias CRM';
+  const safeBrandName = requireValidBrandName(params.brandKit?.name);
   const safeKit = { ...params.brandKit, name: safeBrandName };
   const targetDur: ReelDurationSeconds =
     params.durationSeconds === 120
@@ -1226,6 +1261,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
   let aiPowered = false;
 
   const addr = safeKit.audience_address || 'usted';
+  const brandLocale = resolveBrandLanguageAndCountry(safeKit);
   const reelDurationInstruction =
     targetDur === 120
       ? `Para Video/Reel 9:16 de 120 SEGUNDOS (2 minutos · Historia / Demo profunda) escribe EXACTAMENTE 14 escenas narradas con claridad (18 a 22 palabras por escena, ~270 a 295 palabras totales = 112 a 124 segundos): 1. Gancho de apertura fiel al brief, 2-3. Problema cotidiano real con ejemplos del brief, 4-5. Costo oculto de no resolverlo, 6. Presentación de la marca y propuesta, 7-10. Explicación paso a paso de 4 pilares o funciones clave, 11-12. Casos de impacto y resultados medibles, 13. Seguridad/implementación fácil, 14. Cierre comercial memorable + CTA EXACTO del brief.`
@@ -1236,7 +1272,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
           : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos), terminando con el CTA EXACTO del brief.`;
 
   const sysPrompt =
-    `Eres director creativo senior multi-industria para Centroamérica (El Salvador). ` +
+    `Eres director creativo senior multi-industria${brandLocale.country ? ` adaptado al mercado de ${brandLocale.country}` : ' multi-país'}. ` +
     `Responde ÚNICAMENTE con un objeto JSON PLANO (sin envolverlo en ninguna clave padre como "esquema_requerido", "brief" o "data") y sin markdown. ` +
     `Las claves de primer nivel DEBEN ser exactamente: headline, subheadline, kicker, bullets, cta, social_caption, hashtags, meta_ad_headline, meta_ad_primary_text, layout_variant, photo_art_direction, photo_search_query, video_tags` +
     `${params.format === 'carousel_4_5' ? ', slides' : ''}` +
@@ -1250,7 +1286,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico (ej. contabilidad multiempresa, citas dentales o diagnóstico automotriz), NO metas otros módulos del Tagline (como inventario/bodegas) que el brief no pidió. ` +
     `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "accountant working laptop office desk", "dentist patient dental clinic", "auto mechanic repairing car garage", "pastor checking smartphone evening"). ` +
     `PROHIBIDO usar en video_search_query palabras ambiguas o no filmables en stock como "records" (devuelve discos de vinilo), "switching between", "systems", "logo", "cta", "button", "closing scene", "banner", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
-    `Usa trato de "${addr}", español natural centroamericano, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
+    `Usa idioma ${brandLocale.languageLabel}, trato de "${addr}"${brandLocale.country ? `, contexto natural de ${brandLocale.country}` : ''}, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
 
@@ -1261,6 +1297,8 @@ async function generateAiBriefAndOptionalPhoto(params: {
   const userPrompt =
     `Contexto del cliente:\n` +
     `- Marca: ${safeBrandName}\n` +
+    `- Idioma del Brand Kit: ${brandLocale.language.toUpperCase()} (${brandLocale.languageLabel})\n` +
+    `${brandLocale.country ? `- País / Región del Brand Kit: ${brandLocale.country}\n` : ''}` +
     `- Tagline: ${safeKit.tagline || 'N/A'}\n` +
     `- Tono: ${safeKit.tone || 'corporativo'}\n` +
     `${approvedValueProps.length > 0 ? `- Beneficios / datos aprobados por la marca (ÚNICOS datos permitidos si incluyes cifras): ${approvedValueProps.join(' | ')}\n` : `- Datos numéricos aprobados por la marca: NINGUNO (NO inventes porcentajes ni montos).\n`}` +
@@ -1287,7 +1325,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
           ? ctaDirective.cta
           : 'máx 42 chars, coherente con el objetivo del brief',
       social_caption: 'copy persuasivo listo para Facebook e Instagram',
-      hashtags: ['#Marca', '#ElSalvador', '#EmpresasSV', '#Productividad'],
+      hashtags: ['#Marca', '#Empresas', '#Negocios', '#Productividad'],
       meta_ad_headline: 'máx 38 chars',
       meta_ad_primary_text: 'copy de conversión para Meta Ads',
       layout_variant: 'hero_split',
@@ -1357,7 +1395,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
               steps: [
                 { label: 'Paso operativo 1 (≤38 chars)', detail: 'Acción concreta que resuelve el problema (≤56 chars)', status_badge: 'Estado cualitativo (ej. Disponible / Confirmado)' },
                 { label: 'Paso operativo 2 (≤38 chars)', detail: 'Acción concreta paso 2 (≤56 chars)', status_badge: 'Estado cualitativo (ej. Asignado / Verificado)' },
-                { label: 'Paso operativo 3 (≤38 chars)', detail: 'Resultado concreto antes del cierre (≤56 chars)', status_badge: 'Estado cualitativo (ej. Listo / DTE emitido)' },
+                { label: 'Paso operativo 3 (≤38 chars)', detail: 'Resultado concreto antes del cierre (≤56 chars)', status_badge: 'Estado cualitativo (ej. Listo / Factura emitida)' },
               ],
               approved_stat: null,
             },
@@ -1633,12 +1671,14 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   voiceLocale?: string;
   explicitVoiceId?: string;
   explicitMusicMood?: string;
+  brandDefaultMusicMood?: string;
   explicitVoiceSpeed?: number;
   explicitVoiceStyle?: VoiceDeliveryStyle;
   topic: string;
   brandName: string;
   tagline?: string;
   tone?: string;
+  pronunciationRules?: BrandPronunciationRule[] | null;
 }): Promise<{
   continuousVoice: {
     audio_b64: string;
@@ -1664,6 +1704,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     voiceLocale: params.voiceLocale,
     explicitVoiceId: params.explicitVoiceId,
     explicitMusicMood: params.explicitMusicMood,
+    brandDefaultMusicMood: params.brandDefaultMusicMood,
     explicitVoiceSpeed: params.explicitVoiceSpeed,
     explicitVoiceStyle: params.explicitVoiceStyle,
     topic: params.topic,
@@ -1707,7 +1748,7 @@ async function synthesizeCommercialReelVoiceScenes(params: {
       // Natural breathing pauses between scenes + complete Spanish phonetic dictionary (zero swallowed syllables!)
       const spokenForElevenLabs = cleanScenes
         .map((s) => {
-          const t = formatScriptForSpanishTts(s.narration);
+          const t = formatScriptForSpanishTts(s.narration, params.pronunciationRules);
           return /[.!?]$/.test(t) ? t : `${t}.`;
         })
         .join('  ');
@@ -2014,6 +2055,7 @@ Deno.serve(async (req) => {
     preview_voice: 'creative_agent.view',
     mirror_stock_photo: 'creative_agent.generate',
     list_custom_photos: 'creative_agent.view',
+    register_brand_asset: 'creative_agent.generate',
     delete_custom_photo: 'creative_agent.generate',
     save_brand_kit: 'creative_agent.admin',
     delete_brand_kit: 'creative_agent.admin',
@@ -2062,7 +2104,7 @@ Deno.serve(async (req) => {
 
   // ── ACTION: get_overview ───────────────────────────────────────────────────────────────
   if (action === 'get_overview') {
-    // Ensure default quota row exists (unlimited for Arias / super_admin's home company if none yet)
+    // Ensure default quota row exists (unlimited for super_admin's home company if none yet)
     await adminClient
       .from('creative_agent_quotas')
       .upsert(
@@ -2092,7 +2134,6 @@ Deno.serve(async (req) => {
       membersRes,
       productsRes,
       qualifiedLeadsRes,
-      customPhotosList,
     ] = await Promise.all([
       adminClient
         .from('creative_agent_brand_kits')
@@ -2116,7 +2157,7 @@ Deno.serve(async (req) => {
         .eq('company_id', targetCompanyId)
         .neq('status', 'archived')
         .order('created_at', { ascending: false })
-        .limit(40),
+        .limit(60),
       adminClient
         .from('creative_agent_usage_ledger')
         .select('*')
@@ -2168,63 +2209,13 @@ Deno.serve(async (req) => {
         .in('status', ['Lead calificado', 'Negociación', 'En seguimiento', 'Cerrado', 'Cliente'])
         .order('created_at', { ascending: false })
         .limit(400),
-      listCompanyCustomPhotos(adminClient, targetCompanyId),
     ]);
 
     let brandKits = brandKitsRes.data || [];
-    const isGenericCompanyName = !company.name || company.name.trim().toLowerCase() === 'general';
 
-    // Upgrade any previously auto-seeded generic "General" kit into clean Arias CRM + ARIAS ERP kits
-    const staleGeneric = brandKits.find((k: any) => String(k.name || '').trim().toLowerCase() === 'general');
-    if (staleGeneric) {
-      await adminClient
-        .from('creative_agent_brand_kits')
-        .update({
-          name: 'Arias CRM',
-          slug: 'arias-crm',
-          is_default: false,
-          tagline: 'CRM B2B + WhatsApp IA + Social Planning',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', staleGeneric.id);
-      staleGeneric.name = 'Arias CRM';
-      staleGeneric.slug = 'arias-crm';
-      staleGeneric.is_default = false;
-    }
-
-    // For Arias Group home workspace (General / Super Admin), ensure official ARIAS ERP crimson Brand Kit exists
-    const hasErpKit = brandKits.some((k: any) => String(k.slug || '').includes('arias-erp'));
-    if (isGenericCompanyName && !hasErpKit) {
-      const erpSeed = {
-        company_id: targetCompanyId,
-        name: 'ARIAS ERP',
-        slug: 'arias-erp',
-        is_default: true,
-        primary_color: '#A71929',
-        secondary_color: '#24070B',
-        accent_color: '#FDF2F3',
-        surface_color: '#FAF8F8',
-        logo_url: company.logo_url || null,
-        logo_white_url: company.logo_url || null,
-        voice_locale: 'es-GT-AndresNeural',
-        tone: 'corporativo',
-        audience_address: 'usted',
-        tagline: 'Ventas, POS, inventario, compras, cuentas por cobrar y DTE Hacienda en una sola plataforma',
-        default_cta: 'Solicite su demostración',
-        privacy_guard_enabled: true,
-        created_by: userId,
-      };
-      const { data: createdErp } = await adminClient
-        .from('creative_agent_brand_kits')
-        .insert(erpSeed)
-        .select('*')
-        .single();
-      if (createdErp) brandKits = [createdErp, ...brandKits];
-    }
-
-    // Auto-seed initial Brand Kit for any other SaaS client tenant if still empty
-    if (brandKits.length === 0) {
-      const cleanTenantName = isGenericCompanyName ? 'Arias CRM' : company.name;
+    // Auto-seed initial Brand Kit ONLY when tenant has a valid real company name (NEVER fall back to a hardcoded brand)
+    if (brandKits.length === 0 && isValidBrandName(company.name)) {
+      const cleanTenantName = String(company.name).trim();
       const seedKit = {
         company_id: targetCompanyId,
         name: cleanTenantName,
@@ -2237,6 +2228,10 @@ Deno.serve(async (req) => {
         logo_url: company.logo_url || null,
         tagline: `Soluciones profesionales de ${cleanTenantName}`,
         default_cta: 'Solicite su demostración',
+        language: 'es',
+        country: '',
+        default_music_mood: 'auto',
+        pronunciation_rules: [],
         privacy_guard_enabled: true,
         created_by: userId,
       };
@@ -2247,6 +2242,17 @@ Deno.serve(async (req) => {
         .single();
       if (createdKit) brandKits = [createdKit];
     }
+
+    // Strict per-brand-kit isolation for custom assets gallery (NEVER mixes Cliente A assets with Cliente B!)
+    const requestedOverviewKitId = typeof body.brand_kit_id === 'string' ? body.brand_kit_id.trim() : '';
+    const activeOverviewKit =
+      (requestedOverviewKitId && brandKits.find((k: any) => k.id === requestedOverviewKitId)) ||
+      brandKits.find((k: any) => k.is_default) ||
+      brandKits[0] ||
+      null;
+    const customPhotosList = activeOverviewKit?.id
+      ? await listBrandKitCustomPhotos(adminClient, targetCompanyId, activeOverviewKit.id)
+      : [];
 
     const hasMetaAds = Array.isArray(metaAcctRes.data) && metaAcctRes.data.length > 0;
     const capabilities = resolveTenantCapabilities(company.allowed_permissions, hasMetaAds, isSuperAdmin);
@@ -2368,6 +2374,30 @@ Deno.serve(async (req) => {
     const rawCustomSample = typeof body.sample_text === 'string'
       ? stripSensitivePii(body.sample_text.replace(/\s+/g, ' ').trim()).clean.slice(0, 180)
       : '';
+    let previewBrandName = isValidBrandName(body.brand_name) ? String(body.brand_name).trim() : '';
+    let previewPronRules = normalizePronunciationRules(body.pronunciation_rules);
+    let verifiedPreviewKitId = '';
+    if (body.brand_kit_id) {
+      const { data: pvKit } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('id, name, pronunciation_rules')
+        .eq('id', body.brand_kit_id)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      if (!pvKit) {
+        return json({ ok: false, code: 'BRAND_KIT_NOT_FOUND', error: 'El Brand Kit no existe o no pertenece a esta cuenta.' }, 404);
+      }
+      verifiedPreviewKitId = String(pvKit.id);
+      if (!previewBrandName && isValidBrandName(pvKit.name)) previewBrandName = String(pvKit.name).trim();
+      if (previewPronRules.length === 0) previewPronRules = normalizePronunciationRules(pvKit.pronunciation_rules);
+    }
+    const rawPreviewSource =
+      rawCustomSample.length >= 6
+        ? rawCustomSample
+        : previewBrandName
+          ? `Hola, con ${previewBrandName} controle su operación diaria en tiempo real. Solicite su demostración hoy mismo.`
+          : 'Hola, controle su operación diaria en tiempo real con una plataforma clara para su equipo. Solicite su demostración hoy mismo.';
+    const sampleText = formatScriptForSpanishTts(rawPreviewSource, previewPronRules);
     const prof = resolveCommercialVoiceProfile({
       voiceLocale: engine === 'edge_tts' ? voiceId : undefined,
       explicitVoiceId: voiceId,
@@ -2382,14 +2412,18 @@ Deno.serve(async (req) => {
       }
       return (h >>> 0).toString(36);
     };
-    const sampleHash = rawCustomSample.length >= 6 ? `_txt${hashStr(rawCustomSample.toLowerCase())}` : '';
-    const cacheKey = `v52_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${voiceStyle}_${Math.round(speed * 100)}${sampleHash}.mp3`;
-    const storagePath = `shared/creative-voice-previews/${cacheKey}`;
+    const sampleHash = `_txt${hashStr(sampleText.toLowerCase())}`;
+    const cacheKey = `v54_${engine}_${voiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${voiceStyle}_${Math.round(speed * 100)}${sampleHash}.mp3`;
+    // Strictly tenant + brand-kit scoped voice preview cache (NEVER global shared folder!)
+    const voicePreviewFolder = verifiedPreviewKitId
+      ? buildBrandKitStoragePrefix(targetCompanyId, verifiedPreviewKitId, 'voice-previews')
+      : `${sanitizeScopeId(targetCompanyId)}/creative-agent/voice-previews`;
+    const storagePath = `${voicePreviewFolder}/${cacheKey}`;
 
     try {
       const { data: existingList } = await adminClient.storage
         .from('marketing_assets')
-        .list('shared/creative-voice-previews', { search: cacheKey, limit: 5 });
+        .list(voicePreviewFolder, { search: cacheKey, limit: 5 });
       if (Array.isArray(existingList) && existingList.some((f: any) => f.name === cacheKey)) {
         const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(storagePath);
         if (pub?.publicUrl) {
@@ -2400,19 +2434,13 @@ Deno.serve(async (req) => {
             label: prof.elevenLabsLabel,
             speed,
             voice_style: voiceStyle,
-            used_custom_opening: Boolean(sampleHash),
+            used_custom_opening: rawCustomSample.length >= 6,
           });
         }
       }
     } catch {
       // Proceed to generate preview
     }
-
-    const sampleText = formatScriptForSpanishTts(
-      rawCustomSample.length >= 6
-        ? rawCustomSample
-        : 'Hola, con Arias ERP e Iclesia controle sus ventas, su inventario y su operación en tiempo real. Solicite su demostración hoy mismo.',
-    );
 
     if (engine === 'elevenlabs') {
       const falKey = (Deno.env.get('FAL_API_KEY') || '').trim();
@@ -2520,45 +2548,157 @@ Deno.serve(async (req) => {
     });
   }
 
-  // ── ACTION: mirror_stock_photo (persist selected Pixabay photo into Zero-CORS Supabase Storage) ──
+  // ── ACTION: mirror_stock_photo (persist selected Pixabay photo into Brand-Kit-scoped Zero-CORS Storage) ──
   if (action === 'mirror_stock_photo') {
     const remoteUrl = String(body.remote_url || '').trim();
     const photoId = String(body.photo_id || Date.now()).trim();
     if (!remoteUrl.startsWith('https://')) {
       return json({ ok: false, error: 'URL de fotografía inválida' }, 400);
     }
-    const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, remoteUrl, photoId);
+    let mirrorKitId: string | null = null;
+    if (body.brand_kit_id) {
+      const { data: mk } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('id')
+        .eq('id', body.brand_kit_id)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      if (!mk) {
+        return json({ ok: false, code: 'BRAND_KIT_NOT_FOUND', error: 'El Brand Kit no pertenece a esta cuenta.' }, 404);
+      }
+      mirrorKitId = String(mk.id);
+    }
+    const mirrored = await mirrorStockPhotoToStorage(adminClient, targetCompanyId, remoteUrl, photoId, mirrorKitId);
     if (!mirrored) {
       return json({ ok: false, error: 'No se pudo guardar la fotografía en Storage' }, 502);
     }
     return json({ ok: true, url: mirrored });
   }
 
-  // ── ACTION: list_custom_photos ────────────────────────────────────────────────────────
+  // ── ACTION: list_custom_photos (STRICTLY scoped by company_id + brand_kit_id) ─────────
   if (action === 'list_custom_photos') {
-    const photos = await listCompanyCustomPhotos(adminClient, targetCompanyId);
+    const requestedKitId = String(body.brand_kit_id || '').trim();
+    if (!requestedKitId) {
+      return json({ ok: true, custom_photos: [] });
+    }
+    const { data: kitCheck } = await adminClient
+      .from('creative_agent_brand_kits')
+      .select('id')
+      .eq('id', requestedKitId)
+      .eq('company_id', targetCompanyId)
+      .maybeSingle();
+    if (!kitCheck) {
+      return json({ ok: false, code: 'BRAND_KIT_NOT_FOUND', error: 'El Brand Kit no pertenece a esta cuenta.' }, 404);
+    }
+    const photos = await listBrandKitCustomPhotos(adminClient, targetCompanyId, kitCheck.id);
     return json({ ok: true, custom_photos: photos });
   }
 
-  // ── ACTION: delete_custom_photo ───────────────────────────────────────────────────────
+  // ── ACTION: register_brand_asset (index uploaded photo/capture/video strictly under company_id + brand_kit_id) ──
+  if (action === 'register_brand_asset') {
+    const requestedKitId = String(body.brand_kit_id || '').trim();
+    const bucket = String(body.storage_bucket || 'marketing_assets').trim();
+    const objPath = String(body.storage_path || '').trim();
+    const publicUrl = String(body.public_url || '').trim();
+    const assetName = String(body.name || 'Mi archivo').trim().slice(0, 64);
+    const rawKind = String(body.asset_kind || 'photo').trim().toLowerCase();
+    const assetKind = ['photo', 'capture', 'video', 'logo'].includes(rawKind) ? rawKind : 'photo';
+
+    if (!requestedKitId || !objPath || !publicUrl) {
+      return json({ ok: false, error: 'Faltan datos del activo o brand_kit_id.' }, 400);
+    }
+    if (!['marketing_assets', 'avatars'].includes(bucket)) {
+      return json({ ok: false, error: 'Bucket no permitido' }, 403);
+    }
+    const { data: kitCheck } = await adminClient
+      .from('creative_agent_brand_kits')
+      .select('id')
+      .eq('id', requestedKitId)
+      .eq('company_id', targetCompanyId)
+      .maybeSingle();
+    if (!kitCheck) {
+      return json({ ok: false, code: 'BRAND_KIT_NOT_FOUND', error: 'El Brand Kit no pertenece a esta cuenta.' }, 404);
+    }
+    const expectedPrefix = `${buildBrandKitStoragePrefix(targetCompanyId, kitCheck.id, 'assets')}/`;
+    const expectedLogoPrefix = `${buildBrandKitStoragePrefix(targetCompanyId, kitCheck.id, 'logos')}/`;
+    if (!objPath.startsWith(expectedPrefix) && !objPath.startsWith(expectedLogoPrefix)) {
+      return json(
+        {
+          ok: false,
+          code: 'CROSS_BRAND_ASSET_BLOCKED',
+          error: 'La ruta del archivo no corresponde al Brand Kit seleccionado.',
+        },
+        403,
+      );
+    }
+
+    try {
+      await adminClient.from('creative_agent_brand_assets').upsert(
+        {
+          company_id: targetCompanyId,
+          brand_kit_id: kitCheck.id,
+          asset_kind: assetKind,
+          name: assetName,
+          storage_bucket: bucket,
+          storage_path: objPath,
+          public_url: publicUrl,
+          mime_type: body.mime_type ? String(body.mime_type).slice(0, 80) : null,
+          created_by: userId,
+        },
+        { onConflict: 'company_id,brand_kit_id,storage_path' },
+      );
+    } catch {
+      // Non-blocking if migration not yet applied; storage path itself is already isolated per brand_kit_id
+    }
+    const photos = await listBrandKitCustomPhotos(adminClient, targetCompanyId, kitCheck.id);
+    return json({ ok: true, custom_photos: photos });
+  }
+
+  // ── ACTION: delete_custom_photo (STRICTLY tenant + brand_kit_id scoped) ───────────────
   if (action === 'delete_custom_photo') {
     const rawPath = String(body.path || '').trim();
+    const requestedKitId = String(body.brand_kit_id || '').trim();
     const sepIdx = rawPath.indexOf(':');
-    if (sepIdx < 1) return json({ ok: false, error: 'Ruta inválida' }, 400);
+    if (sepIdx < 1 || !requestedKitId) {
+      return json({ ok: false, error: 'Ruta o brand_kit_id inválido' }, 400);
+    }
     const bucket = rawPath.slice(0, sepIdx);
     const objPath = rawPath.slice(sepIdx + 1);
     if (!['marketing_assets', 'avatars'].includes(bucket)) {
       return json({ ok: false, error: 'Bucket no permitido' }, 403);
     }
-    // Strict tenant isolation: only delete inside this company's creative-agent folder
-    if (
-      !objPath.startsWith(`${targetCompanyId}/creative-agent/custom-photos/`) &&
-      !objPath.startsWith(`${targetCompanyId}/creative-agent/brand-kits/`)
-    ) {
-      return json({ ok: false, error: 'Acceso denegado a ruta de otra empresa' }, 403);
+    const { data: kitCheck } = await adminClient
+      .from('creative_agent_brand_kits')
+      .select('id')
+      .eq('id', requestedKitId)
+      .eq('company_id', targetCompanyId)
+      .maybeSingle();
+    if (!kitCheck) {
+      return json({ ok: false, code: 'BRAND_KIT_NOT_FOUND', error: 'El Brand Kit no pertenece a esta cuenta.' }, 404);
+    }
+    const kitRoot = `${sanitizeScopeId(targetCompanyId)}/creative-agent/brand-kits/${sanitizeScopeId(kitCheck.id)}/`;
+    if (!objPath.startsWith(kitRoot)) {
+      return json(
+        {
+          ok: false,
+          code: 'CROSS_BRAND_ASSET_BLOCKED',
+          error: 'Acceso denegado: ese archivo pertenece a otro Brand Kit o empresa.',
+        },
+        403,
+      );
     }
     await adminClient.storage.from(bucket).remove([objPath]);
-    const remaining = await listCompanyCustomPhotos(adminClient, targetCompanyId);
+    try {
+      await adminClient
+        .from('creative_agent_brand_assets')
+        .delete()
+        .eq('company_id', targetCompanyId)
+        .eq('brand_kit_id', kitCheck.id)
+        .eq('storage_path', objPath);
+    } catch {
+      // Non-blocking if table not yet migrated
+    }
+    const remaining = await listBrandKitCustomPhotos(adminClient, targetCompanyId, kitCheck.id);
     return json({ ok: true, custom_photos: remaining });
   }
 
@@ -2566,7 +2706,41 @@ Deno.serve(async (req) => {
   if (action === 'save_brand_kit') {
     const kit = body.brand_kit || {};
     const name = String(kit.name || '').trim();
-    if (!name) return json({ ok: false, error: 'El nombre del Brand Kit es obligatorio' }, 400);
+    if (!isValidBrandName(name)) {
+      return json(
+        {
+          ok: false,
+          code: 'MISSING_BRAND_NAME',
+          error: 'Ingresa el nombre real de tu empresa o marca para guardar el Brand Kit (no puede estar vacío ni llamarse "General").',
+        },
+        400,
+      );
+    }
+
+    const rawLang = String(kit.language || 'es').trim().toLowerCase();
+    const safeLanguage = ['es', 'en', 'pt'].includes(rawLang) ? rawLang : 'es';
+    const rawMusic = String(kit.default_music_mood || 'auto').trim().toLowerCase();
+    const safeMusicMood = ['auto', 'corporate_pop', 'upbeat_acoustic', 'warm_inspiring', 'clean_piano'].includes(rawMusic)
+      ? rawMusic
+      : 'auto';
+
+    if (kit.id) {
+      const logoIso = assertBrandKitMediaIsolation({
+        companyId: targetCompanyId,
+        brandKitId: String(kit.id),
+        urls: [kit.logo_url, kit.logo_white_url],
+      });
+      if (!logoIso.ok) {
+        return json(
+          {
+            ok: false,
+            code: 'CROSS_BRAND_ASSET_BLOCKED',
+            error: 'No puedes asignar un logo que pertenece a otro Brand Kit o empresa.',
+          },
+          403,
+        );
+      }
+    }
 
     const payload: Record<string, any> = {
       company_id: targetCompanyId,
@@ -2583,10 +2757,14 @@ Deno.serve(async (req) => {
       voice_locale: String(kit.voice_locale || 'es-GT-AndresNeural').slice(0, 48),
       tone: String(kit.tone || 'corporativo').slice(0, 32),
       audience_address: ['usted', 'vos', 'tu'].includes(String(kit.audience_address)) ? kit.audience_address : 'usted',
+      language: safeLanguage,
+      country: kit.country ? String(kit.country).trim().slice(0, 64) : '',
+      default_music_mood: safeMusicMood,
       tagline: kit.tagline ? String(kit.tagline).slice(0, 140) : null,
       default_cta: String(kit.default_cta || 'Solicite su demostración').slice(0, 60),
       privacy_guard_enabled: kit.privacy_guard_enabled !== false,
       value_props: Array.isArray(kit.value_props) ? kit.value_props.slice(0, 6) : [],
+      pronunciation_rules: normalizePronunciationRules(kit.pronunciation_rules),
       updated_at: new Date().toISOString(),
     };
 
@@ -2666,9 +2844,18 @@ Deno.serve(async (req) => {
         .eq('id', body.brand_kit_id)
         .eq('company_id', targetCompanyId)
         .maybeSingle();
+      if (!data) {
+        return json(
+          {
+            ok: false,
+            code: 'BRAND_KIT_NOT_FOUND',
+            error: 'El Brand Kit elegido no existe o no pertenece a esta cuenta.',
+          },
+          404,
+        );
+      }
       brandKit = data;
-    }
-    if (!brandKit) {
+    } else {
       const { data } = await adminClient
         .from('creative_agent_brand_kits')
         .select('*')
@@ -2676,12 +2863,42 @@ Deno.serve(async (req) => {
         .order('is_default', { ascending: false })
         .limit(1)
         .maybeSingle();
-      brandKit = data || {
-        name: company.name || 'Mi Marca',
-        primary_color: '#0176D3',
-        secondary_color: '#032D60',
-        privacy_guard_enabled: true,
-      };
+      brandKit = data || null;
+    }
+    if (!brandKit || !isValidBrandName(brandKit.name)) {
+      return json(
+        {
+          ok: false,
+          code: 'MISSING_BRAND_NAME',
+          error: 'Falta el nombre real de tu empresa o marca. Configura tu Brand Kit antes de planificar o generar.',
+        },
+        400,
+      );
+    }
+
+    // Strict per-brand-kit asset isolation check (blocks cross-client or cross-tenant Storage URLs!)
+    const incomingMediaUrls: Array<string | null | undefined> = [
+      brandKit.logo_url,
+      brandKit.logo_white_url,
+      typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null,
+      ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((o: any) => o?.url) : []),
+    ];
+    if (brandKit.id) {
+      const mediaIso = assertBrandKitMediaIsolation({
+        companyId: targetCompanyId,
+        brandKitId: String(brandKit.id),
+        urls: incomingMediaUrls,
+      });
+      if (!mediaIso.ok) {
+        return json(
+          {
+            ok: false,
+            code: 'CROSS_BRAND_ASSET_BLOCKED',
+            error: 'Se bloqueó un activo que pertenece a otro cliente o Brand Kit. Usa únicamente activos propios de este Brand Kit.',
+          },
+          403,
+        );
+      }
     }
 
     const rawDurNum = Number(body.duration_seconds);
@@ -2829,9 +3046,18 @@ Deno.serve(async (req) => {
         .eq('id', body.brand_kit_id)
         .eq('company_id', targetCompanyId)
         .maybeSingle();
+      if (!data) {
+        return json(
+          {
+            ok: false,
+            code: 'BRAND_KIT_NOT_FOUND',
+            error: 'El Brand Kit elegido no existe o no pertenece a esta cuenta.',
+          },
+          404,
+        );
+      }
       brandKit = data;
-    }
-    if (!brandKit) {
+    } else {
       const { data } = await adminClient
         .from('creative_agent_brand_kits')
         .select('*')
@@ -2839,12 +3065,42 @@ Deno.serve(async (req) => {
         .order('is_default', { ascending: false })
         .limit(1)
         .maybeSingle();
-      brandKit = data || {
-        name: company.name || 'Mi Marca',
-        primary_color: '#0176D3',
-        secondary_color: '#032D60',
-        privacy_guard_enabled: true,
-      };
+      brandKit = data || null;
+    }
+    if (!brandKit || !isValidBrandName(brandKit.name)) {
+      return json(
+        {
+          ok: false,
+          code: 'MISSING_BRAND_NAME',
+          error: 'Falta el nombre real de tu empresa o marca. Configura tu Brand Kit antes de planificar o generar.',
+        },
+        400,
+      );
+    }
+
+    // Strict per-brand-kit asset isolation check (blocks cross-client or cross-tenant Storage URLs!)
+    const incomingMediaUrls: Array<string | null | undefined> = [
+      brandKit.logo_url,
+      brandKit.logo_white_url,
+      typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null,
+      ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((o: any) => o?.url) : []),
+    ];
+    if (brandKit.id) {
+      const mediaIso = assertBrandKitMediaIsolation({
+        companyId: targetCompanyId,
+        brandKitId: String(brandKit.id),
+        urls: incomingMediaUrls,
+      });
+      if (!mediaIso.ok) {
+        return json(
+          {
+            ok: false,
+            code: 'CROSS_BRAND_ASSET_BLOCKED',
+            error: 'Se bloqueó un activo que pertenece a otro cliente o Brand Kit. Usa únicamente activos propios de este Brand Kit.',
+          },
+          403,
+        );
+      }
     }
 
     const costSpec = CREATIVE_CREDIT_COSTS[format];
@@ -2916,7 +3172,7 @@ Deno.serve(async (req) => {
           code: 'CLOUD_BUDGET_CAP_REACHED',
           error: isSuperAdmin
             ? `Tope mensual de nube ($${cloudBudgetState.evaluation.monthlyCapUsd.toFixed(2)} USD) alcanzado. Renders en Cloud Run pausados automáticamente. Amplía tu tope en Consumo & Accesos.`
-            : 'El servicio de render de video está en pausa temporal por límite de capacidad. Contacta al administrador de Arias CRM.',
+            : 'El servicio de render de video está en pausa temporal por límite de capacidad. Contacta al administrador de la plataforma.',
         },
         402,
       );
@@ -3279,8 +3535,11 @@ Deno.serve(async (req) => {
         const dispatchPromise = (async () => {
           try {
             const ts = Date.now();
-            const mp4Path = `${targetCompanyId}/creative-agent/${insertedJob.id}/${ts}_reel_9_16_hd.mp4`;
-            const coverPath = `${targetCompanyId}/creative-agent/${insertedJob.id}/${ts}_reel_9_16_cover.jpg`;
+            const jobStorageBase = brandKit.id
+              ? `${buildBrandKitStoragePrefix(targetCompanyId, String(brandKit.id), 'jobs')}/${insertedJob.id}`
+              : `${sanitizeScopeId(targetCompanyId)}/creative-agent/${insertedJob.id}`;
+            const mp4Path = `${jobStorageBase}/${ts}_reel_9_16_hd.mp4`;
+            const coverPath = `${jobStorageBase}/${ts}_reel_9_16_cover.jpg`;
             const rawScenes = Array.isArray(brief?.reel_script?.scenes) && brief.reel_script.scenes.length > 0
               ? brief.reel_script.scenes
               : [
@@ -3299,12 +3558,14 @@ Deno.serve(async (req) => {
                 voiceLocale: brandKit.voice_locale || brief?.reel_script?.voice_locale,
                 explicitVoiceId: requestedVoiceId || undefined,
                 explicitMusicMood: requestedMusicMood,
+                brandDefaultMusicMood: brandKit.default_music_mood || 'auto',
                 explicitVoiceSpeed: requestedVoiceSpeed,
                 explicitVoiceStyle: requestedVoiceStyle,
                 topic,
-                brandName: brandKit.name || 'Arias CRM',
+                brandName: requireValidBrandName(brandKit.name),
                 tagline: brandKit.tagline || '',
                 tone: brandKit.tone || 'corporativo',
+                pronunciationRules: normalizePronunciationRules(brandKit.pronunciation_rules),
               }),
             ]);
             const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
@@ -3321,6 +3582,7 @@ Deno.serve(async (req) => {
               body: JSON.stringify({
                 job_id: insertedJob.id,
                 company_id: targetCompanyId,
+                brand_kit_id: brandKit.id || null,
                 topic,
                 objective,
                 extra_notes: extraNotes || '',
@@ -3482,12 +3744,38 @@ Deno.serve(async (req) => {
           .maybeSingle()
       : { data: null };
 
-    const brandKit = kitRow || {
-      name: company.name || 'Mi Marca',
-      primary_color: '#0176D3',
-      secondary_color: '#032D60',
-      privacy_guard_enabled: true,
-    };
+    const brandKit = kitRow || null;
+    if (!brandKit || !isValidBrandName(brandKit.name)) {
+      return json(
+        {
+          ok: false,
+          code: 'MISSING_BRAND_NAME',
+          error: 'No se encontró el Brand Kit válido asociado a este Reel.',
+        },
+        400,
+      );
+    }
+
+    const rerenderMediaIso = assertBrandKitMediaIsolation({
+      companyId: targetCompanyId,
+      brandKitId: String(brandKit.id),
+      urls: [
+        brandKit.logo_url,
+        brandKit.logo_white_url,
+        typeof body.real_screen_url === 'string' ? body.real_screen_url : null,
+        ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((o: any) => o?.url) : []),
+      ],
+    });
+    if (!rerenderMediaIso.ok) {
+      return json(
+        {
+          ok: false,
+          code: 'CROSS_BRAND_ASSET_BLOCKED',
+          error: 'Se bloqueó un activo perteneciente a otro Brand Kit o empresa.',
+        },
+        403,
+      );
+    }
 
     const prevBrief = (jobRow.brief_payload || {}) as Record<string, any>;
     const sanitizeField = (val: unknown, maxLen: number): string | undefined => {
@@ -3715,8 +4003,11 @@ Deno.serve(async (req) => {
     const rerenderPromise = (async () => {
       try {
         const ts = Date.now();
-        const mp4Path = `${targetCompanyId}/creative-agent/${jobId}/${ts}_reel_logo_hd.mp4`;
-        const coverPath = `${targetCompanyId}/creative-agent/${jobId}/${ts}_reel_logo_cover.jpg`;
+        const rerenderJobBase = brandKit.id
+          ? `${buildBrandKitStoragePrefix(targetCompanyId, String(brandKit.id), 'jobs')}/${jobId}`
+          : `${sanitizeScopeId(targetCompanyId)}/creative-agent/${jobId}`;
+        const mp4Path = `${rerenderJobBase}/${ts}_reel_logo_hd.mp4`;
+        const coverPath = `${rerenderJobBase}/${ts}_reel_logo_cover.jpg`;
         const rawScenes = Array.isArray(updatedBrief?.reel_script?.scenes) && updatedBrief.reel_script.scenes.length > 0
           ? updatedBrief.reel_script.scenes
           : [{ index: 1, narration: `${updatedBrief.headline || jobRow.title}.` }];
@@ -3731,12 +4022,14 @@ Deno.serve(async (req) => {
             voiceLocale: brandKit.voice_locale || updatedBrief?.reel_script?.voice_locale,
             explicitVoiceId: updatedBrief.voice_id || undefined,
             explicitMusicMood: updatedBrief.music_mood || 'auto',
+            brandDefaultMusicMood: brandKit.default_music_mood || 'auto',
             explicitVoiceSpeed: typeof updatedBrief.voice_speed === 'number' ? updatedBrief.voice_speed : 0.98,
             explicitVoiceStyle: nextVoiceStyle,
             topic: jobRow.title || '',
-            brandName: brandKit.name || 'Arias CRM',
+            brandName: requireValidBrandName(brandKit.name),
             tagline: brandKit.tagline || '',
             tone: brandKit.tone || 'corporativo',
+            pronunciationRules: normalizePronunciationRules(brandKit.pronunciation_rules),
           }),
         ]);
 
@@ -3752,6 +4045,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             job_id: jobId,
             company_id: targetCompanyId,
+            brand_kit_id: brandKit.id || null,
             topic: jobRow.title || '',
             extra_notes: String(updatedBrief.creative_direction || ''),
             custom_photo_url: safePrevBg,
@@ -3838,7 +4132,7 @@ Deno.serve(async (req) => {
       : { data: null };
 
     let brandKit = kitRow;
-    if (!brandKit) {
+    if (!brandKit && !jobRow.brand_kit_id) {
       const { data: defKit } = await adminClient
         .from('creative_agent_brand_kits')
         .select('*')
@@ -3846,12 +4140,34 @@ Deno.serve(async (req) => {
         .order('is_default', { ascending: false })
         .limit(1)
         .maybeSingle();
-      brandKit = defKit || {
-        name: company.name || 'Mi Marca',
-        primary_color: '#2563EB',
-        secondary_color: '#071640',
-        privacy_guard_enabled: true,
-      };
+      brandKit = defKit || null;
+    }
+    if (!brandKit || !isValidBrandName(brandKit.name)) {
+      return json(
+        {
+          ok: false,
+          code: 'MISSING_BRAND_NAME',
+          error: 'No se encontró el Brand Kit válido asociado a esta pieza.',
+        },
+        400,
+      );
+    }
+    if (brandKit.id) {
+      const coverMediaIso = assertBrandKitMediaIsolation({
+        companyId: targetCompanyId,
+        brandKitId: String(brandKit.id),
+        urls: [brandKit.logo_url, brandKit.logo_white_url, typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null],
+      });
+      if (!coverMediaIso.ok) {
+        return json(
+          {
+            ok: false,
+            code: 'CROSS_BRAND_ASSET_BLOCKED',
+            error: 'Se bloqueó una foto o logo perteneciente a otro Brand Kit o empresa.',
+          },
+          403,
+        );
+      }
     }
 
     const prevOutputs: string[] = Array.isArray(jobRow.output_urls) ? jobRow.output_urls : [];
@@ -3872,7 +4188,10 @@ Deno.serve(async (req) => {
     };
 
     const ts = Date.now();
-    const coverPath = `${targetCompanyId}/creative-agent/${jobId}/${ts}_reel_9_16_cover_real.jpg`;
+    const coverJobBase = brandKit.id
+      ? `${buildBrandKitStoragePrefix(targetCompanyId, String(brandKit.id), 'jobs')}/${jobId}`
+      : `${sanitizeScopeId(targetCompanyId)}/creative-agent/${jobId}`;
+    const coverPath = `${coverJobBase}/${ts}_reel_9_16_cover_real.jpg`;
     const coverSign = await adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath);
     const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
     if (!coverSign.data?.signedUrl || !coverPublicUrl) {
@@ -3889,6 +4208,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         job_id: jobId,
         company_id: targetCompanyId,
+        brand_kit_id: brandKit.id || null,
         topic: cleanTitle,
         existing_mp4_url: existingMp4Url,
         frame_second: Number.isFinite(rawFrameSec) ? rawFrameSec : 2.4,
@@ -4279,7 +4599,7 @@ Deno.serve(async (req) => {
     const warnPct = Math.max(50, Math.min(95, Math.round(Number(body.warning_threshold_pct ?? 80))));
     const hardStop = body.hard_stop_enabled !== false;
     const emailAlerts = body.email_alerts_enabled !== false;
-    const alertEmail = String(body.alert_email || 'jimmy@ariasdefense.com').trim().slice(0, 140);
+    const alertEmail = String(body.alert_email || '').trim().slice(0, 140);
 
     const { data: savedBudget, error: bErr } = await adminClient
       .from('creative_agent_platform_budget')
@@ -4290,7 +4610,7 @@ Deno.serve(async (req) => {
           warning_threshold_pct: warnPct,
           hard_stop_enabled: hardStop,
           email_alerts_enabled: emailAlerts,
-          alert_email: alertEmail || 'jimmy@ariasdefense.com',
+          alert_email: alertEmail,
           updated_by: userId,
           updated_at: new Date().toISOString(),
         },

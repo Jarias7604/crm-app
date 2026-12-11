@@ -16,7 +16,6 @@ import {
 import type {
   CreativeFinish,
   LogoPosition,
-  LotMapItemProps,
   ReelBrandKitProps,
   ReelCompositionProps,
   ReelSceneDirectiveProps,
@@ -28,6 +27,15 @@ import type {
 } from './types';
 
 const FONT = '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+
+function resolveBrandFont(fontFamily?: string | null): string {
+  const clean = String(fontFamily || '')
+    .replace(/["';<>]/g, '')
+    .trim()
+    .slice(0, 60);
+  if (!clean || clean.toLowerCase() === 'plus jakarta sans') return FONT;
+  return `"${clean}", ${FONT}`;
+}
 
 const norm = (s: string) =>
   String(s || '')
@@ -86,33 +94,16 @@ function hexLuminance(hex: string): number {
   return (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255;
 }
 
-function buildBrandGradient(primary: string, secondary: string, accent?: string, brandName?: string): {
+function buildBrandGradient(primary: string, secondary: string, accent?: string, _brandName?: string): {
   grad: string;
   orbLeft: string;
   orbRight: string;
 } {
-  const nameL = String(brandName || '').toLowerCase();
   const acc = String(accent || '').trim();
   const accL = acc.toLowerCase();
-  // Exact Claude Iclesia™ 3-stop luminous gradient (cyan -> azul -> violeta)
-  if (nameL.includes('iclesia') || accL === '#06c7d9' || primary.toLowerCase() === '#06c7d9') {
-    return {
-      grad: 'linear-gradient(90deg, #06C7D9 0%, #2563EB 52%, #6D4AFF 100%)',
-      orbLeft: '#06C7D9',
-      orbRight: '#6D4AFF',
-    };
-  }
-  // Exact Claude AI + LEAN™ luminous gradient (celeste -> azul eléctrico -> índigo)
-  if (nameL.includes('lean') || accL === '#38bdf8') {
-    return {
-      grad: 'linear-gradient(90deg, #0EA5E9 0%, #2563EB 55%, #1D4ED8 100%)',
-      orbLeft: '#38BDF8',
-      orbRight: '#2563EB',
-    };
-  }
-  // Only treat accent as a gradient stop if it is a vibrant mid-tone color (NEVER near-white pastel tints like #EEF5FC or #FDF2F3!)
+  // Only treat accent as a gradient stop if it is a vibrant mid-tone color (NEVER near-white pastel tints!)
   const accLum = hexLuminance(acc);
-  if (/^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.22 && accLum <= 0.68 && accL !== primary.toLowerCase()) {
+  if (/^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.22 && accLum <= 0.72 && accL !== primary.toLowerCase()) {
     return {
       grad: `linear-gradient(90deg, ${acc} 0%, ${primary} 54%, ${secondary} 100%)`,
       orbLeft: acc,
@@ -127,6 +118,11 @@ function buildBrandGradient(primary: string, secondary: string, accent?: string,
     orbLeft: liftAccentForDarkVideo(primary),
     orbRight: primary,
   };
+}
+
+function resolveCleanBrandName(raw?: string | null): string {
+  const clean = String(raw || '').trim();
+  return clean && clean.toLowerCase() !== 'general' ? clean : '';
 }
 
 const GradText: React.FC<{ gradient: string; children: React.ReactNode; style?: React.CSSProperties }> = ({
@@ -149,15 +145,6 @@ const GradText: React.FC<{ gradient: string; children: React.ReactNode; style?: 
 );
 
 const CTA_ENTER_LOCAL_FRAME = 24; // Exact sync with build_audio.py CTA_BUTTON_ENTER_OFFSET_S (24 / 30 = 0.80s)
-
-const LOT_STATUS_PALETTE: Record<
-  'disponible' | 'reservado' | 'vendido',
-  { bg: string; border: string; text: string; dot: string; label: string }
-> = {
-  disponible: { bg: '#DCFCE7', border: '#16A34A', text: '#15803D', dot: '#16A34A', label: 'Disponible' },
-  reservado: { bg: '#FEF3C7', border: '#D97706', text: '#B45309', dot: '#D97706', label: 'Reservado' },
-  vendido: { bg: '#FEE2E2', border: '#DC2626', text: '#B91C1C', dot: '#DC2626', label: 'Vendido' },
-};
 
 function resolveCueTriggerFrame(
   cue: TimedMotionCue,
@@ -230,7 +217,7 @@ function computeEntranceTransform(
  * Universal Word-Synchronized Motion Cue Layer:
  * Renders animated Calendar (entering on "cierre" synced with soft click SFX),
  * ordered Role/Department Cards (e.g. "Ventas" then "Administración" in exact spoken order),
- * Lot-Map semantic badge, or crisp status pills — always face-safe & brand-tinted!
+ * or crisp status pills — always face-safe & brand-tinted!
  */
 const TimedSceneCueLayer: React.FC<{
   brand: ReelBrandKitProps;
@@ -285,7 +272,7 @@ const TimedSceneCueLayer: React.FC<{
   const otherItems = activeItems.filter((a) => a.cue.kind !== 'calendar' && a.cue.kind !== 'role_card');
 
   return (
-    <div style={{ position: 'absolute', inset: 0, zIndex: 35, pointerEvents: 'none', fontFamily: FONT }}>
+    <div style={{ position: 'absolute', inset: 0, zIndex: 35, pointerEvents: 'none', fontFamily: 'inherit' }}>
       {/* 1. Word-synced Calendar Card (top-right safe corner below brand ribbon — enters right when voice mentions "cierre"!) */}
       {calendarItems.map(({ cue, localF, startFrame, endFrame }) => {
         const anim = computeEntranceTransform(cue.entrance, localF, fps);
@@ -472,7 +459,7 @@ const TimedSceneCueLayer: React.FC<{
         </div>
       )}
 
-      {/* 3. Lot-Map Semantic Pill or Floating Notification Status Pill */}
+      {/* 3. Floating Notification Status Pill */}
       {otherItems.map(({ cue, localF, startFrame, endFrame }) => {
         const anim = computeEntranceTransform(cue.entrance, localF, fps);
         const out = interpolate(frame, [Math.max(startFrame + 12, endFrame - 7), endFrame + 4], [1, 0], {
@@ -502,30 +489,7 @@ const TimedSceneCueLayer: React.FC<{
             <div style={{ fontSize: 24, fontWeight: 800, color: '#0F172A', marginTop: 2 }}>
               {truncateWords(cue.title, 28)}
             </div>
-            {cue.kind === 'lot_map' ? (
-              <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                {(['disponible', 'reservado', 'vendido'] as const).map((st) => (
-                  <span
-                    key={st}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      background: LOT_STATUS_PALETTE[st].bg,
-                      border: `1.5px solid ${LOT_STATUS_PALETTE[st].border}`,
-                      color: LOT_STATUS_PALETTE[st].text,
-                      borderRadius: 999,
-                      padding: '4px 12px',
-                      fontSize: 14,
-                      fontWeight: 800,
-                    }}
-                  >
-                    <span style={{ width: 9, height: 9, borderRadius: 999, background: LOT_STATUS_PALETTE[st].dot }} />
-                    {LOT_STATUS_PALETTE[st].label}
-                  </span>
-                ))}
-              </div>
-            ) : cue.subtitle ? (
+            {cue.subtitle ? (
               <div style={{ fontSize: 16, fontWeight: 600, color: '#475569', marginTop: 3 }}>
                 {truncateWords(cue.subtitle, 42)}
               </div>
@@ -533,71 +497,6 @@ const TimedSceneCueLayer: React.FC<{
           </div>
         );
       })}
-    </div>
-  );
-};
-
-/**
- * SIPLE / Lotificación Semantic Lot-Map Grid Strip (STRICTLY preserves lot status color meaning:
- * Disponible = Green #16A34A, Reservado = Amber #D97706, Vendido = Red #DC2626).
- */
-const LotMapSemanticStrip: React.FC<{ items?: LotMapItemProps[]; compact?: boolean }> = ({ items, compact = false }) => {
-  const lots: LotMapItemProps[] =
-    Array.isArray(items) && items.length > 0
-      ? items.slice(0, 6)
-      : [
-          { code: 'L-101', status: 'disponible' },
-          { code: 'L-102', status: 'reservado' },
-          { code: 'L-103', status: 'vendido' },
-          { code: 'L-104', status: 'disponible' },
-          { code: 'L-105', status: 'disponible' },
-          { code: 'L-106', status: 'reservado' },
-        ];
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 8 : 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: compact ? 12 : 15, fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-          Mapa de lotes en vivo
-        </span>
-        <div style={{ display: 'flex', gap: compact ? 6 : 10 }}>
-          {(['disponible', 'reservado', 'vendido'] as const).map((st) => (
-            <span
-              key={st}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: compact ? 11 : 13,
-                fontWeight: 800,
-                color: LOT_STATUS_PALETTE[st].text,
-              }}
-            >
-              <span style={{ width: compact ? 8 : 10, height: compact ? 8 : 10, borderRadius: 999, background: LOT_STATUS_PALETTE[st].dot }} />
-              {LOT_STATUS_PALETTE[st].label}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: compact ? 'repeat(3, 1fr)' : 'repeat(6, 1fr)', gap: compact ? 6 : 10 }}>
-        {lots.map((lt) => {
-          const st = LOT_STATUS_PALETTE[lt.status] || LOT_STATUS_PALETTE.disponible;
-          return (
-            <div
-              key={lt.code}
-              style={{
-                borderRadius: compact ? 10 : 14,
-                background: st.bg,
-                border: `2px solid ${st.border}`,
-                padding: compact ? '6px 6px' : '10px 8px',
-                textAlign: 'center',
-              }}
-            >
-              <div style={{ fontSize: compact ? 12 : 16, fontWeight: 800, color: '#0F172A', lineHeight: 1.1 }}>{lt.code}</div>
-              <div style={{ fontSize: compact ? 9.5 : 11.5, fontWeight: 800, color: st.text, marginTop: 2 }}>{st.label}</div>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 };
@@ -645,7 +544,7 @@ const LuminousBrandEndCard: React.FC<{
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
-  const cleanName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
+  const cleanName = resolveCleanBrandName(brand.name);
   const isSobrio = creativeFinish === 'sobrio';
   const isLimpio = creativeFinish === 'limpio';
 
@@ -694,7 +593,7 @@ const LuminousBrandEndCard: React.FC<{
         opacity: clamp01(rawBg * 1.4),
         ...(isSobrio ? {} : { clipPath: `circle(${bg * 150}% at 50% 60%)` }),
         backgroundColor: isSobrio ? '#FAF9F6' : '#F7F8FC',
-        fontFamily: FONT,
+        fontFamily: 'inherit',
         overflow: 'hidden',
         zIndex: 38,
       }}
@@ -819,7 +718,7 @@ const LuminousBrandEndCard: React.FC<{
                 display: 'inline-block',
               }}
             >
-              {cleanName.replace(/\biclesia\s+ai\b/i, 'Iclesia')}
+              {cleanName}
             </GradText>
           )}
           <div
@@ -1246,8 +1145,7 @@ const BrandPill: React.FC<{
   mode = 'pill',
   subtle = false,
 }) => {
-  const rawName = brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM';
-  const cleanName = rawName.replace(/\biclesia\s+ai\b/i, 'Iclesia');
+  const cleanName = resolveCleanBrandName(brand.name);
   const baseScale = Math.max(0.75, Math.min(1.8, Number(logoScale) || 1));
   const clampedScale = subtle ? baseScale * 0.80 : baseScale;
   const effectiveOpacity = subtle ? opacity * 0.86 : opacity;
@@ -1292,7 +1190,7 @@ const BrandPill: React.FC<{
           ) : (
             <div
               style={{
-                fontFamily: FONT,
+                fontFamily: 'inherit',
                 fontSize: subtle ? 30 : 40,
                 fontWeight: 800,
                 letterSpacing: 2.2,
@@ -1340,7 +1238,7 @@ const BrandPill: React.FC<{
         ) : (
           <span
             style={{
-              fontFamily: FONT,
+              fontFamily: 'inherit',
               fontWeight: 800,
               fontSize: subtle ? 22 : 28,
               letterSpacing: -0.4,
@@ -1361,13 +1259,11 @@ function resolveFallbackWorkflowSteps(
   contextText: string,
   bullets: string[] = [],
 ): { demoTitle: string; demoBadge: string; steps: Array<{ label: string; detail: string; status_badge: string }> } {
-  const cleanName = String(brandName || 'Arias CRM')
-    .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-    .replace(/\biclesia\b/gi, 'Iclesia');
+  const cleanName = resolveCleanBrandName(brandName);
   const hay = `${cleanName} ${contextText}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const isChurch = /\b(iglesia|iclesia|church|ministerio|pastor|comunidad|culto|diezmo|congregacion)\b/.test(hay);
+  const isChurch = /\b(iglesia|church|ministerio|pastor|comunidad|culto|diezmo|congregacion)\b/.test(hay);
   const isHealth = /\b(clinica|medico|doctor|dental|dentista|farmacia|salud|paciente)\b/.test(hay);
-  const isErp = /\b(erp|pos|inventario|existencia|stock|bodega|dte|hacienda|factura|caja|ventas)\b/.test(hay);
+  const isErp = /\b(erp|pos|inventario|existencia|stock|bodega|factura|caja|ventas)\b/.test(hay);
 
   if (isChurch) {
     return {
@@ -1383,11 +1279,11 @@ function resolveFallbackWorkflowSteps(
   if (isErp) {
     return {
       demoBadge: `ASÍ LO RESUELVE ${cleanName.toUpperCase()}`,
-      demoTitle: 'Consulta de existencia y emisión DTE',
+      demoTitle: 'Consulta de existencia y facturación',
       steps: [
         { label: '1. Consultar existencia real', detail: 'Disponibilidad por bodega al instante', status_badge: 'Disponible' },
         { label: '2. Registrar venta exacta', detail: 'Descuento automático de inventario', status_badge: 'Verificado' },
-        { label: '3. Emitir factura DTE', detail: 'Documento tributario validado al momento', status_badge: 'DTE emitido' },
+        { label: '3. Emitir factura electrónica', detail: 'Documento fiscal validado al momento', status_badge: 'Emitido' },
       ],
     };
   }
@@ -1727,8 +1623,7 @@ const RealScreenSpotlightStage: React.FC<{
   const primary = brand.primary_color || '#BE0429';
   const secondary = brand.secondary_color || '#0F172A';
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
-  const cleanName = (brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM')
-    .replace(/\biclesia\s+ai\b/i, 'Iclesia');
+  const cleanName = resolveCleanBrandName(brand.name);
 
   const vpW = 1024;
   const vpH = 1040;
@@ -1813,7 +1708,7 @@ const RealScreenSpotlightStage: React.FC<{
         opacity: stageOp,
         background: 'linear-gradient(180deg, #FAF8F8 0%, #F1F5F9 100%)',
         zIndex: 33,
-        fontFamily: FONT,
+        fontFamily: 'inherit',
         overflow: 'hidden',
       }}
     >
@@ -2142,8 +2037,7 @@ const ProductWorkflowDemoStage: React.FC<{
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
   const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
-  const cleanName = (brand.name && brand.name.toLowerCase() !== 'general' ? brand.name : 'Arias CRM')
-    .replace(/\biclesia\s+ai\b/i, 'Iclesia');
+  const cleanName = resolveCleanBrandName(brand.name);
 
   const fallback = resolveFallbackWorkflowSteps(cleanName, `${brand.tagline || ''} ${contextText}`, bullets);
   const demoBadge = workflowDemo?.demo_badge || fallback.demoBadge;
@@ -2209,7 +2103,7 @@ const ProductWorkflowDemoStage: React.FC<{
         background: '#0F172A',
         padding: 14,
         boxShadow: '0 32px 72px rgba(7, 22, 64, 0.42)',
-        fontFamily: FONT,
+        fontFamily: 'inherit',
       }}
     >
       <div
@@ -2297,11 +2191,6 @@ const ProductWorkflowDemoStage: React.FC<{
         </div>
 
         {/* Body: Real Uploaded Product Screenshot OR Animated 3-Step Brief-Driven Operational Workflow */}
-        {workflowDemo?.lot_map_semantic && !realScreenUrl && (
-          <div style={{ padding: '4px 26px 8px' }}>
-            <LotMapSemanticStrip items={workflowDemo.lot_map_items} />
-          </div>
-        )}
         {realScreenUrl ? (
           <div style={{ padding: '6px 26px 24px', flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div
@@ -2553,12 +2442,12 @@ const AnimatedBenefitPills: React.FC<{
               <BenefitSvgIcon idx={idx} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: FONT, fontSize: 17, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1.1 }}>
+              <div style={{ fontFamily: 'inherit', fontSize: 17, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: 1.1 }}>
                 VENTAJA #{idx + 1}
               </div>
               <div
                 style={{
-                  fontFamily: FONT,
+                  fontFamily: 'inherit',
                   fontSize: 32,
                   fontWeight: 800,
                   color: '#0F172A',
@@ -2648,7 +2537,7 @@ const KaraokeCaption: React.FC<{
           const isKw = keywords.some((k) => norm(k) === norm(w.text));
           const highlight = isCurrent || (spoken && isKw);
           const wordStyle: React.CSSProperties = {
-            fontFamily: FONT,
+            fontFamily: 'inherit',
             fontSize: 52,
             fontWeight: 800,
             lineHeight: 1.14,
@@ -2833,7 +2722,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
   const darkBgAccent = liftAccentForDarkVideo(primary);
 
   return (
-    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
       {/* 1. Full-Bleed Bright HD Moving-People Video Clips all the way through final CTA! */}
       <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.055})` }}>
         {sceneSegments.map((seg, i) => {
@@ -3096,7 +2985,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
   const activeBullet = bullets[(activeSegIdx - 1) % Math.max(1, bullets.length)] || bullets[0] || 'Resultados en tiempo real';
 
   return (
-    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
       <AbsoluteFill style={{ transform: `scale(${1 + punch * 0.065})` }}>
         {sceneSegments.map((seg, i) => {
           const len = Math.max(15, seg.to - seg.from);
@@ -3246,8 +3135,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
 };
 
 /**
- * NEW 4TH STYLE: EditorialCleanReel916 ("Editorial Limpio · Estilo Iclesia")
- * Faithful port of Claude's golden Iclesia R05 template (src_ic_Reel.tsx):
+ * EditorialCleanReel916 ("Editorial Limpio"):
  * Full-bleed bright sunlit moving-people video -> elastic keyword camera punch zoom ->
  * floating white BrandPill -> crisp white lower HookPill -> floating white KaraokeCaption pill ->
  * floating gradient Feature Badge -> Universal LuminousBrandEndCard!
@@ -3359,7 +3247,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px -> 825px face-safe upper hero!
 
   return (
-    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
       {/* 1. Full-Bleed Bright Moving Footage (docks cleanly into upper 43% during Solution Demo Stage!) */}
       <div
         style={{
@@ -3703,7 +3591,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   const videoWindowHeight = Math.round(1920 - splitProgress * 1095); // 1920px full-screen -> 825px clean upper face hero!
 
   return (
-    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: FONT, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: secondary, fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
       {/* 1. Background REAL HD Moving-People Video Clips — Face-Safe Upper Window during Graphic Acts! */}
       <div
         style={{
@@ -3975,7 +3863,7 @@ const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: bo
 };
 
 /**
- * Claude Golden Luminous Cover v4.2 (src_ic_Thumb.tsx standard — matching HOJA_PORTADAS_R01_R11 & ARIAS_ERP_R01_PORTADA):
+ * Golden Luminous 9:16 Cover Standard:
  * REAL photographic frame extracted directly from the Reel video (top 60%, ZERO synthetic AI faces!) +
  * crisp angled 3D Mobile App / Product Screen mockup floating on upper-right +
  * luminous pearl-white lower half (#F7F8FC) with brand bokeh halos, white pill logo, white chip + vector icon,
@@ -3989,10 +3877,7 @@ const CoverPhoneMockup: React.FC<{
   workflowDemo?: ReelWorkflowDemoProps;
   bullets?: string[];
 }> = ({ brand, grad, primary, contextText, workflowDemo, bullets = [] }) => {
-  const cleanName = String(brand.name || 'Arias CRM')
-    .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-    .replace(/\biclesia\b/gi, 'Iclesia');
-  const displayBrand = cleanName.toLowerCase() === 'general' ? 'Arias CRM' : cleanName;
+  const displayBrand = resolveCleanBrandName(brand.name);
   const fallback = resolveFallbackWorkflowSteps(displayBrand, `${brand.tagline || ''} ${contextText}`, bullets);
   const demoTitle = workflowDemo?.demo_title || fallback.demoTitle;
   const steps =
@@ -4026,7 +3911,7 @@ const CoverPhoneMockup: React.FC<{
           background: '#FFFFFF',
           display: 'flex',
           flexDirection: 'column',
-          fontFamily: FONT,
+          fontFamily: 'inherit',
         }}
       >
         {/* Top bar + Dynamic Island with proportional Brand Logo */}
@@ -4092,9 +3977,6 @@ const CoverPhoneMockup: React.FC<{
             )}
           </div>
 
-          {workflowDemo?.lot_map_semantic && !realScreenUrl && (
-            <LotMapSemanticStrip items={workflowDemo.lot_map_items} compact />
-          )}
           {realScreenUrl ? (
             <div
               style={{
@@ -4174,17 +4056,12 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   logoPosition,
   logoScale,
 }) => {
-  const fixBrand = (s: string) =>
-    String(s || '')
-      .replace(/\biclesia\.ai\b/gi, 'iclesia.ai')
-      .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-      .replace(/(^|[^.])\biclesia\b(?!\.ai)/gi, (_m, p: string) => `${p}Iclesia`);
+  const fixBrand = (s: string) => String(s || '').trim();
 
-  const primary = brand.primary_color || '#2563EB';
+  const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
-  const rawName = fixBrand(brand.name || 'Arias CRM');
-  const cleanName = rawName.toLowerCase() === 'general' ? 'Arias CRM' : rawName;
+  const cleanName = resolveCleanBrandName(brand.name);
   const heroPhoto = photoDataUrls[0] || '';
   const line1 = fixBrand(String(hookOverlay[0] || headline.slice(0, 26)).trim());
   const line2 = fixBrand(String(hookOverlay[1] || '').trim());
@@ -4197,7 +4074,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   const titleSize = Math.min(104, Math.max(66, Math.floor(940 / (maxLen * 0.62))));
 
   return (
-    <AbsoluteFill style={{ backgroundColor: '#F7F8FC', fontFamily: FONT, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: '#F7F8FC', fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
       {/* 1. Upper 60% REAL Video Frame (ZERO synthetic AI faces!) smoothly fading into luminous pearl-white */}
       <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1180, overflow: 'hidden' }}>
         {heroPhoto && (
@@ -4388,7 +4265,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
             {cleanCta}
           </div>
           <div style={{ fontSize: 36, fontWeight: 800, color: '#071640', letterSpacing: -0.5 }}>
-            {cleanName.toLowerCase().includes('iclesia') ? 'iclesia.ai' : cleanName}
+            {cleanName}
           </div>
         </div>
       </div>

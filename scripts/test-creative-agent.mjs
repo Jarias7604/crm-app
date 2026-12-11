@@ -260,17 +260,40 @@ test('9. Phase-2 Render Worker callback secret uses constant-time comparison and
   assert.equal(isValidWorkerSecret('super-secret-token-123', 'super-secret-token-123'), true);
 });
 
-test('10. Generic "General" workspace name is sanitized out of briefs and hashtags (#General never emitted)', async () => {
-  const { buildFallbackCreativeBrief, sanitizeAndScoreCreativeBrief } = await helpersPromise;
+test('10. Missing or generic "General" workspace name is blocked (NEVER falls back to hardcoded brand)', async () => {
+  const { buildFallbackCreativeBrief, sanitizeAndScoreCreativeBrief, requireValidBrandName, isValidBrandName } =
+    await helpersPromise;
+
+  assert.equal(isValidBrandName(''), false);
+  assert.equal(isValidBrandName('   '), false);
+  assert.equal(isValidBrandName('General'), false);
+  assert.equal(isValidBrandName('general'), false);
+  assert.equal(isValidBrandName('NovaClinic'), true);
+
+  assert.throws(() => requireValidBrandName('General'), /Falta configurar el nombre/i);
+  assert.throws(() => requireValidBrandName(''), /Falta configurar el nombre/i);
+
   const genericKit = {
     name: 'General',
     primary_color: '#0176D3',
     secondary_color: '#032D60',
     privacy_guard_enabled: true,
   };
-  const fallback = buildFallbackCreativeBrief('Control total de ventas', 'Leads B2B', 'flyer_4_5', genericKit);
+  assert.throws(
+    () => buildFallbackCreativeBrief('Control total de ventas', 'Leads B2B', 'flyer_4_5', genericKit),
+    /Falta configurar el nombre/i,
+  );
+
+  // Valid brand still strips stray #General hashtags cleanly
+  const validKit = {
+    name: 'NovaClinic',
+    primary_color: '#0176D3',
+    secondary_color: '#032D60',
+    privacy_guard_enabled: true,
+  };
+  const fallback = buildFallbackCreativeBrief('Control total de citas', 'Leads B2B', 'flyer_4_5', validKit);
   fallback.hashtags.push('#General');
-  const { brief } = sanitizeAndScoreCreativeBrief(fallback, genericKit, 'flyer_4_5');
+  const { brief } = sanitizeAndScoreCreativeBrief(fallback, validKit, 'flyer_4_5');
 
   assert.equal(brief.kicker.toLowerCase().includes('general'), false);
   assert.equal(brief.social_caption.includes('#General'), false);
@@ -949,21 +972,20 @@ test('26. Studio Agency v3.3 Face-Safe Split Stage, Zero-Excel Hispanic catalog,
   assert.equal(engineSrc.includes('brief_patch'), true, 'update_job_assets must persist 0-credit CTA/text patches for Flyers/Carousels');
 });
 
-test('27. Studio Agency v4.0 Claude Luminous Broadcast Standard: universal luminous circular-wipe End Card on ALL 4 styles, luminous chime SFX, warm piano + V3 upbeat music, Editorial Clean style & Iclesia/AI+Lean palettes', () => {
+test('27. Studio Agency v4.0 Luminous Broadcast Standard: universal circular-wipe End Card on ALL 4 styles, luminous chime SFX, warm piano + V3 upbeat music, Editorial Clean style & generic Brand Kit palettes', () => {
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
   assert.equal(reelSrc.includes('LuminousBrandEndCard'), true, 'Universal LuminousBrandEndCard must exist');
   const endCardUsages = (reelSrc.match(/<LuminousBrandEndCard/g) || []).length;
   assert.equal(endCardUsages >= 4, true, `LuminousBrandEndCard must be attached to ALL 4 reel styles (found ${endCardUsages})`);
-  assert.equal(reelSrc.includes('EditorialCleanReel916'), true, 'Must include Editorial Clean (Iclesia R05) style');
-  assert.equal(reelSrc.includes('buildBrandGradient'), true, 'Must support multi-stop brand gradient including Iclesia cyan->blue->violet');
-  assert.equal(reelSrc.includes('#06C7D9'), true, 'Must preserve exact Claude Iclesia cyan stop');
-  assert.equal(reelSrc.includes('clipPath: `circle('), true, 'LuminousBrandEndCard must use Claude circular iris reveal');
+  assert.equal(reelSrc.includes('EditorialCleanReel916'), true, 'Must include Editorial Clean style');
+  assert.equal(reelSrc.includes('buildBrandGradient'), true, 'Must derive multi-stop brand gradient dynamically from Brand Kit colors');
+  assert.equal(reelSrc.includes('clipPath: `circle('), true, 'LuminousBrandEndCard must use circular iris reveal');
   assert.equal(reelSrc.includes("skewX(-20deg)"), true, 'CTA button must include continuous diagonal white shine sweep');
 
   const pySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
-  assert.equal(pySrc.includes('make_iclesia_warm_music'), true, 'Audio engine must include Claude Iclesia warm piano + strings music');
+  assert.equal(pySrc.includes('make_warm_piano_music'), true, 'Audio engine must include warm piano + strings music');
   assert.equal(pySrc.includes('luminous_finale_shimmer'), true, 'Audio engine must play luminous closing chime arpeggio on End Card reveal');
-  assert.equal(pySrc.includes('1568.0'), true, 'Audio engine must preserve Claude crystalline keyword tick (1568 Hz)');
+  assert.equal(pySrc.includes('1568.0'), true, 'Audio engine must preserve crystalline keyword tick (1568 Hz)');
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
   assert.equal(/version:\s*'4\.\d+\.\d+'/.test(srvSrc), true, 'Worker /health must report v4.x');
@@ -971,50 +993,57 @@ test('27. Studio Agency v4.0 Claude Luminous Broadcast Standard: universal lumin
   assert.equal(srvSrc.includes('editorial_clean_reel'), true, 'Worker must accept editorial_clean_reel style');
 
   const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
-  assert.equal(modalSrc.includes('Iclesia™'), true, 'BrandKitModal must include Iclesia™ Claude palette preset');
-  assert.equal(modalSrc.includes('#06C7D9'), true, 'BrandKitModal must include exact Iclesia™ cyan accent #06C7D9');
-  assert.equal(modalSrc.includes('AI + LEAN™'), true, 'BrandKitModal must include AI + LEAN™ Claude palette preset');
+  assert.equal(modalSrc.includes('Cian Moderno'), true, 'BrandKitModal must provide neutral generic palette presets');
+  assert.equal(modalSrc.includes('#06C7D9'), true, 'BrandKitModal neutral Cian Moderno preset provides #06C7D9 without hardcoding brand names');
+  assert.equal(modalSrc.includes('brandkit-pronunciation-section'), true, 'BrandKitModal must expose tenant pronunciation rules editor');
 
   const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
-  assert.equal(uiSrc.includes('editorial_clean_reel'), true, 'Studio UI must offer Editorial Limpio (Estilo Iclesia) reel style');
+  assert.equal(uiSrc.includes('editorial_clean_reel'), true, 'Studio UI must offer Editorial Limpio reel style');
 });
 
-test('28. Studio Agency v4.1 Anti-AI-Plastic-Cover & Exact Brand Spelling Lock: Iclesia NEVER becomes Iglesia in subtitles/voice, Reels NEVER call AI face generator, real video frame used for Claude Thumb cover, coffee clip 8900 purged', async () => {
-  const { alignScenesToContinuousWords, enforceExactBrandSpelling } = await helpersPromise;
+test('28. Studio Agency v4.1 Anti-AI-Plastic-Cover & Exact Brand Spelling Lock: subtitles preserve exact Brand Kit name, Reels NEVER call AI face generator, real video frame used for cover, coffee clip 8900 purged', async () => {
+  const { alignScenesToContinuousWords, enforceExactBrandSpelling, formatScriptForSpanishTts } = await helpersPromise;
 
-  assert.equal(enforceExactBrandSpelling('Simplifique su gestión con iClesia y iclesia.ai', 'Iclesia™'), 'Simplifique su gestión con Iclesia y iclesia.ai');
+  assert.equal(enforceExactBrandSpelling('Simplifique su gestión con novagest hoy', 'NovaGest™'), 'Simplifique su gestión con NovaGest hoy');
 
-  // Simulate Groq Whisper mishearing "Iclesia." as "Iglesia." — aligned subtitles MUST keep exact script word "Iclesia."!
+  // Simulate Groq Whisper mishearing a custom brand name — aligned subtitles MUST keep exact script word!
   const aligned = alignScenesToContinuousWords(
     [
-      { index: 1, narration: 'Pastor, recupere su tiempo hoy.' },
-      { index: 2, narration: 'Simplifique su gestión con Iclesia.' },
+      { index: 1, narration: 'Recupere su tiempo hoy.' },
+      { index: 2, narration: 'Simplifique su gestión con NovaGest.' },
     ],
     [
-      { text: 'Pastor,', start: 0.0, end: 0.45 },
-      { text: 'recupere', start: 0.48, end: 0.95 },
-      { text: 'su', start: 0.96, end: 1.1 },
-      { text: 'tiempo', start: 1.12, end: 1.5 },
-      { text: 'hoy.', start: 1.52, end: 1.9 },
-      { text: 'Simplifique', start: 2.1, end: 2.75 },
-      { text: 'su', start: 2.76, end: 2.9 },
-      { text: 'gestión', start: 2.92, end: 3.4 },
-      { text: 'con', start: 3.42, end: 3.6 },
-      { text: 'Iglesia.', start: 3.62, end: 4.2 }, // Whisper misheard "Iclesia." as "Iglesia."!
+      { text: 'Recupere', start: 0.0, end: 0.45 },
+      { text: 'su', start: 0.48, end: 0.65 },
+      { text: 'tiempo', start: 0.68, end: 1.1 },
+      { text: 'hoy.', start: 1.12, end: 1.5 },
+      { text: 'Simplifique', start: 1.8, end: 2.4 },
+      { text: 'su', start: 2.42, end: 2.6 },
+      { text: 'gestión', start: 2.62, end: 3.1 },
+      { text: 'con', start: 3.12, end: 3.3 },
+      { text: 'Novajes.', start: 3.32, end: 3.9 }, // Whisper misheard custom brand!
     ],
-    4.5,
+    4.2,
   );
   const subtitleWords = aligned.words.map((w) => w.text);
-  assert.equal(subtitleWords.includes('Iclesia.'), true, 'Subtitles MUST preserve exact script word "Iclesia."');
-  assert.equal(subtitleWords.includes('Iglesia.'), false, 'Whisper ASR MUST NEVER corrupt "Iclesia." into "Iglesia."');
+  assert.equal(subtitleWords.includes('NovaGest.'), true, 'Subtitles MUST preserve exact script word "NovaGest."');
+  assert.equal(subtitleWords.includes('Novajes.'), false, 'Whisper ASR MUST NEVER corrupt custom brand spelling');
+
+  // Dynamic Brand Kit pronunciation rules drive TTS phonetics (zero hardcoded brands in engine!)
+  const dynamicSpoken = formatScriptForSpanishTts('Con NovaGest y novagest.io controle todo', [
+    { term: 'novagest.io', spoken: 'nóva gest punto i o' },
+    { term: 'NovaGest', spoken: 'Nóva Gest' },
+  ]);
+  assert.equal(dynamicSpoken.includes('Nóva Gest'), true);
+  assert.equal(dynamicSpoken.includes('nóva gest punto i o'), true);
 
   const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
   const helpersSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/helpers.ts'), 'utf8');
   assert.equal(engineSrc.includes("format !== 'reel_9_16'"), true, 'Reels 9:16 must NEVER invoke synthetic AI close-up portrait generator');
   assert.equal(
-    engineSrc.includes('formatScriptForSpanishTts') && helpersSrc.includes('Íklesia'),
+    engineSrc.includes('formatScriptForSpanishTts') && helpersSrc.includes('applyBrandPronunciationRules'),
     true,
-    'ElevenLabs TTS must receive phonetic "Íklesia" guide via formatScriptForSpanishTts so voice never says "iglesia"',
+    'ElevenLabs TTS must apply tenant Brand Kit pronunciation_rules via formatScriptForSpanishTts',
   );
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
@@ -1026,13 +1055,13 @@ test('28. Studio Agency v4.1 Anti-AI-Plastic-Cover & Exact Brand Spelling Lock: 
   assert.equal(uiSrc.includes('Cero caras IA'), true, 'Reel studio UI must clearly show Zero-AI-Faces real video cover mode');
 });
 
-test('29. Studio Agency v4.2 Zero-AI-Plastic-Faces Across ALL Formats (Flyers + Carousels + Reels), 16 Real Photos, Claude 3D Phone Covers, Fast 0-Credit Cover Repair & Planning Sync', async () => {
+test('29. Studio Agency v4.2 Zero-AI-Plastic-Faces Across ALL Formats (Flyers + Carousels + Reels), 16 Real Photos, 3D Phone Covers, Fast 0-Credit Cover Repair & Planning Sync', async () => {
   const { enforceExactBrandSpelling } = await helpersPromise;
 
-  // Brand spelling cleans "iClesia AI" -> "Iclesia" even when brandName itself was "iClesia AI"
+  // Brand spelling enforces exact Brand Kit casing generically for ANY tenant brand
   assert.equal(
-    enforceExactBrandSpelling('Transforme su iglesia con iClesia AI hoy', 'iClesia AI'),
-    'Transforme su iglesia con Iclesia hoy',
+    enforceExactBrandSpelling('Transforme su operación con mi marca cloud hoy', 'Mi Marca Cloud'),
+    'Transforme su operación con Mi Marca Cloud hoy',
   );
 
   // Engine defaults generate_ai_background to OFF (only explicit === true) and exposes regenerate_cover_real + rerender_reel_logo in RBAC map
@@ -1177,7 +1206,7 @@ test('30. Studio Agency v4.3 Universal Live Real Photography & Video (Pixabay AP
   assert.equal(engineSrc.includes("delete_custom_photo: 'creative_agent.generate'"), true);
   assert.equal(engineSrc.includes('searchPixabayPhotosLive'), true);
   assert.equal(engineSrc.includes('mirrorStockPhotoToStorage'), true);
-  assert.equal(engineSrc.includes('listCompanyCustomPhotos'), true);
+  assert.equal(engineSrc.includes('listBrandKitCustomPhotos'), true);
   assert.equal(engineSrc.includes('winning_angles: winningAngles'), true);
 
   const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
@@ -1207,14 +1236,19 @@ test('31. Studio Agency v4.4 Pro Voice Studio (9 LATAM voices + 0-cr preview + s
   assert.equal(NATIVE_LATAM_ELEVENLABS_VOICES.mateo_latam.id, 'y1ORRnLsPhYkUEggxyAY');
   assert.equal(NATIVE_LATAM_ELEVENLABS_VOICES.valentina_latam.id, 'CUpuXTxjB4hhpAJNei6V');
 
-  // 2. Comprehensive Spanish phonetic normalizer
-  const spoken = formatScriptForSpanishTts('Con ARIAS ERP, POS, DTE, IA y +100 clientes logre 30% más ventas con Iclesia 24/7');
-  assert.equal(spoken.includes('Arias e erre pe'), true);
+  // 2. Comprehensive Spanish phonetic normalizer (universal rules + tenant Brand Kit pronunciation_rules)
+  const spoken = formatScriptForSpanishTts(
+    'Con MiMarca ERP, POS, IA y +100 clientes logre 30% más ventas con Klinix 24/7',
+    [
+      { term: 'MiMarca ERP', spoken: 'Mi Marca e erre pe' },
+      { term: 'Klinix', spoken: 'Clínix' },
+    ],
+  );
+  assert.equal(spoken.includes('Mi Marca e erre pe'), true);
   assert.equal(spoken.includes('punto de venta'), true);
-  assert.equal(spoken.includes('de te e'), true);
   assert.equal(spoken.includes('inteligencia artificial'), true);
   assert.equal(spoken.includes('30 por ciento'), true);
-  assert.equal(spoken.includes('Íklesia'), true);
+  assert.equal(spoken.includes('Clínix'), true);
   assert.equal(spoken.includes('veinticuatro siete'), true);
 
   // 3. Speed & Edge rate calibration
@@ -1391,13 +1425,13 @@ test('32. Entrega 1 · Brief coherence (Iclesia EQUIPO CTA, zero "30 días grati
   );
   const ariasSanitized = sanitizeAndScoreCreativeBrief(
     ariasErpFallback,
-    'reel_9_16',
     {
       name: 'ARIAS ERP',
-      tagline: 'ERP, POS y DTE Hacienda',
+      tagline: 'ERP, POS y facturación',
       default_cta: 'Solicite su demostración',
       primary_color: '#1e3a8a',
     },
+    'reel_9_16',
   ).brief;
   assert.equal(ariasSanitized.cta, 'Solicite su demostración');
   assert.equal(ariasSanitized.reel_script.scenes.length, 7);
@@ -1412,7 +1446,7 @@ test('32. Entrega 1 · Brief coherence (Iclesia EQUIPO CTA, zero "30 días grati
   }
   assert.equal(CREATIVE_CREDIT_COSTS.reel_9_16.label.includes('(30 s)'), false, 'Format label must not hardcode (30 s)');
   const audioPySrc = fs.readFileSync(path.resolve('services/creative-render-worker/tools/build_audio.py'), 'utf8');
-  assert.equal(audioPySrc.includes('clean_tok = "Iclesia"'), true, 'build_audio.py must restore clean visual spelling "Iclesia" in subtitles while speaking phonetic "Íklesia"');
+  assert.equal(audioPySrc.includes('reverse_pron_rules'), true, 'build_audio.py must dynamically restore tenant Brand Kit spelling in subtitles from pronunciation_rules');
 
   // 5. Strict Pixabay media relevance filter rejects animals, shepherd dogs, sheep, coffee cups & AI renders
   assert.equal(
@@ -1907,16 +1941,16 @@ test('37. Creative Quality v5.1 · 3-act brief opening, approved-stats-only guar
       },
     },
     topic: '¿Vendió un producto que ya no tenía?',
-    objective: 'Mostrar consulta de existencia y emisión de DTE',
-    extraNotes: 'Abra con «¿Vendió un producto que ya no tenía?», muestre cómo se consulta existencia y se emite DTE, cierre con invitación a demo.',
-    brandKit: { name: 'ARIAS ERP', default_cta: 'Solicite su demostración' },
+    objective: 'Mostrar consulta de existencia y emisión de factura electrónica',
+    extraNotes: 'Abra con «¿Vendió un producto que ya no tenía?», muestre cómo se consulta existencia y se emite factura electrónica, cierre con invitación a demo.',
+    brandKit: { name: 'Kora ERP', default_cta: 'Solicite su demostración' },
     durationSeconds: 15,
   });
   assert.equal(erpRes.reel_script.scenes[0].narration.includes('¿Vendió un producto que ya no tenía?'), true);
   assert.equal(erpRes.headline.includes('$12,480'), false);
   assert.equal(erpRes.subheadline.includes('99.4%'), false);
   assert.equal(erpRes.workflow_demo.opening_context_label, 'EN PUNTO DE VENTA');
-  assert.match(erpRes.workflow_demo.demo_title, /existencia.*DTE/i);
+  assert.match(erpRes.workflow_demo.demo_title, /existencia.*facturaci[oó]n/i);
   assert.equal(erpRes.workflow_demo.approved_stat, null);
 
   // 3rd unrelated SaaS industry (Dental Clinic)
@@ -2112,10 +2146,9 @@ test('39. Creative Agent v5.2 Commercial Quality · 3 finishes, voice styles, SI
   assert.equal(roleCues[1].title, 'Administración');
   assert.equal((roleCues[0].order ?? 0) < (roleCues[1].order ?? 1), true, 'Ventas card MUST appear before Administración');
 
-  // SIPLE lot-map semantics enabled
-  assert.equal(sipleRes.workflow_demo?.lot_map_semantic, true, 'SIPLE workflow demo must enable semantic lot-map');
-  const statuses = (sipleRes.workflow_demo?.lot_map_items || []).map((i) => i.status);
-  assert.equal(statuses.includes('disponible') && statuses.includes('reservado') && statuses.includes('vendido'), true);
+  // Generic workflow demo — NO client-specific lot-map hardcoding in engine
+  assert.equal(sipleRes.workflow_demo?.lot_map_semantic, undefined, 'Engine must NOT inject brand-specific lot_map_semantic');
+  assert.equal(sipleRes.workflow_demo?.steps?.length, 3);
 
   // Manual SFX override MUST be preserved by buildAutomaticSceneDirectives
   const overrideRes = buildAutomaticSceneDirectives({
@@ -2174,16 +2207,13 @@ test('40. Creative Agent v5.2 Assets, Audio Engine, Flyers Full CTA & Studio Per
 
   const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
   assert.equal(reelSrc.includes('TimedSceneCueLayer'), true);
-  assert.equal(reelSrc.includes('LOT_STATUS_PALETTE'), true);
-  assert.equal(reelSrc.includes('#16A34A'), true, 'Available lot green must be preserved');
-  assert.equal(reelSrc.includes('#D97706'), true, 'Reserved lot amber must be preserved');
-  assert.equal(reelSrc.includes('#DC2626'), true, 'Sold lot red must be preserved');
+  assert.equal(reelSrc.includes('LotMapSemanticStrip'), false, 'Brand-specific LotMapSemanticStrip must be removed from engine');
 
-  // 4. Flyers & Carousels support full un-truncated CTA (up to 46 chars), finishes, lot-map colors & zero initial circles
+  // 4. Flyers & Carousels support full un-truncated CTA (up to 46 chars), finishes & zero initial circles
   const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
   assert.equal(compSrc.includes('.slice(0, 26)'), false, 'Flyer footer MUST NOT truncate CTAs at 26 characters');
   assert.equal(compSrc.includes('pal.cleanName[0].toUpperCase()'), false, 'Flyer white_pill MUST NOT draw generic single-letter initial circle');
-  assert.equal(compSrc.includes('LOT_MAP_SEMANTIC_COLORS'), true, 'Flyers must preserve SIPLE semantic lot-map colors');
+  assert.equal(compSrc.includes('LOT_MAP_SEMANTIC_COLORS'), false, 'Brand-specific LOT_MAP_SEMANTIC_COLORS must be removed from compositor');
   assert.equal(compSrc.includes('creativeFinish'), true, 'Flyers/Carousels must support creativeFinish');
 
   // 5. Studio UI exposes finishes, voice styles, script-opening audition, CTA field, per-scene editor & ZERO native <select>
@@ -2198,7 +2228,7 @@ test('40. Creative Agent v5.2 Assets, Audio Engine, Flyers Full CTA & Studio Per
 
   const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
   assert.equal(modalSrc.includes('<select'), false, 'BrandKitModal.tsx MUST NEVER contain native <select>');
-  assert.equal(modalSrc.includes('SIPLE'), true, 'BrandKitModal should include SIPLE preset');
+  assert.equal(modalSrc.includes('brandkit-pronunciation-section'), true, 'BrandKitModal must expose Pronunciation rules editor');
 });
 
 test('41. v5.3 Reusable Sequential Focus Highlights: Auto (real screen & illustrated panels), Manual overrides & Off mode across SIPLE, Arias ERP & Iclesia', async () => {
@@ -2603,4 +2633,313 @@ test('46. v5.4 Pre-Export "Guion y escenas", Preview->MP4 Lock, Missing Capture 
   assert.equal(uiSrc.includes('Falta captura o grabación del producto'), true, 'Studio must display exact missing capture message');
   assert.equal(uiSrc.includes('btn-sync-brief-duration'), true, 'Studio must offer 1-click sync when brief mentions different duration');
   assert.equal(uiSrc.includes('real-mp4-duration-badge'), true, 'Studio must clearly display target and real MP4 duration');
+});
+
+test('47. Bloque A · Clean Multi-Tenant Engine: ZERO hardcoded brand/region terms, Pronunciation rules in Brand Kit & strict Missing Brand Name guard', async () => {
+  const {
+    normalizePronunciationRules,
+    applyBrandPronunciationRules,
+    formatScriptForSpanishTts,
+    isValidBrandName,
+    requireValidBrandName,
+  } = await helpersPromise;
+
+  // 1. Dynamic Brand Kit pronunciation rules (longest-term-first, supports domains & multi-word names)
+  const rules = normalizePronunciationRules([
+    { term: 'Kora', spoken: 'Có-ra' },
+    { term: 'kora.ai', spoken: 'có-ra punto a i' },
+    { term: 'Kora ERP', spoken: 'Có-ra e erre pe' },
+    { term: '', spoken: 'ignored' },
+  ]);
+  assert.equal(rules.length, 3);
+  const spoken = formatScriptForSpanishTts('Con Kora ERP y kora.ai gestione Kora al 100% 24/7', rules);
+  assert.equal(spoken.includes('Có-ra e erre pe'), true);
+  assert.equal(spoken.includes('có-ra punto a i'), true);
+  assert.equal(spoken.includes('100 por ciento'), true);
+  assert.equal(spoken.includes('veinticuatro siete'), true);
+  assert.equal(applyBrandPronunciationRules('Sin reglas queda igual', []), 'Sin reglas queda igual');
+
+  // 2. Missing / "General" company name is strictly blocked everywhere (NEVER falls back to 'Arias CRM')
+  assert.equal(isValidBrandName(''), false);
+  assert.equal(isValidBrandName('General'), false);
+  assert.throws(() => requireValidBrandName(''), /Falta configurar el nombre/i);
+  assert.throws(() => requireValidBrandName('General'), /Falta configurar el nombre/i);
+
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("code: 'MISSING_BRAND_NAME'"), true, 'Edge Function must return MISSING_BRAND_NAME when brand name is absent');
+  assert.equal(engineSrc.includes('pronunciation_rules: normalizePronunciationRules('), true, 'save_brand_kit must persist pronunciation_rules');
+
+  const srvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(srvSrc.includes('MISSING_BRAND_NAME'), true, 'Render Worker must block jobs missing a valid brand name');
+  assert.equal(srvSrc.includes('pronunciation_rules:'), true, 'Render Worker must forward pronunciation_rules to build_audio.py');
+
+  // 3. Migration adds pronunciation_rules column cleanly and keeps client Brand Kits in DB records, not engine code
+  const migPath = path.resolve(
+    'supabase/migrations/20261210220000_creative_brand_kit_pronunciation_and_tenant_kits.sql',
+  );
+  assert.equal(fs.existsSync(migPath), true, 'Pronunciation & tenant Brand Kits SQL migration must exist');
+  const migSql = fs.readFileSync(migPath, 'utf8');
+  assert.equal(migSql.includes('pronunciation_rules jsonb NOT NULL DEFAULT'), true);
+
+  // 4. ZERO hardcoded brand/regional terms across the ENTIRE Creative Engine codebase!
+  const engineFiles = [
+    'src/pages/marketing/CreativeAgent.tsx',
+    'src/services/creativeAgentService.ts',
+    'src/components/creative-agent/BrandKitModal.tsx',
+    'src/components/creative-agent/creativeCompositor.ts',
+    'src/components/creative-agent/MediaPickerModal.tsx',
+    'src/components/creative-agent/reelAudioPreview.ts',
+    'src/components/creative-agent/QuotaAndAccessTab.tsx',
+    'src/components/creative-agent/CreativeIllustrations.tsx',
+    'supabase/functions/creative-agent-engine/helpers.ts',
+    'supabase/functions/creative-agent-engine/index.ts',
+    'services/creative-render-worker/src/server.ts',
+    'services/creative-render-worker/src/remotion/types.ts',
+    'services/creative-render-worker/src/remotion/Root.tsx',
+    'services/creative-render-worker/src/remotion/CreativeReel.tsx',
+    'services/creative-render-worker/tools/build_audio.py',
+  ];
+  const forbiddenRx = /\b(?:iclesia|siple|arias|salvador|hacienda|dte|empresassv)\b|ariasdefense|ariascrm|lot_map|LotMap|document_dte/i;
+  for (const rel of engineFiles) {
+    const content = fs.readFileSync(path.resolve(rel), 'utf8');
+    const match = content.match(forbiddenRx);
+    assert.equal(
+      match,
+      null,
+      `Hardcoded brand/regional term "${match?.[0]}" found in Creative Engine file: ${rel}`,
+    );
+  }
+});
+
+test('48. Regla General · Multi-Brand-Kit SaaS & Agencias: 2 Brand Kits distintos en la MISMA cuenta con aislamiento total (BD/RLS, Storage, Edge, Worker y UI)', async () => {
+  const {
+    buildBrandKitStoragePrefix,
+    extractCreativeStorageScopeFromUrl,
+    isStorageUrlAllowedForBrandKit,
+    assertBrandKitMediaIsolation,
+    resolveBrandLanguageAndCountry,
+    resolveCommercialVoiceProfile,
+    formatScriptForSpanishTts,
+    buildFallbackCreativeBrief,
+    enforceBriefCoherenceOnReel,
+  } = await helpersPromise;
+
+  // 1) Two completely distinct clients living inside ONE single agency/company account
+  const SAME_ACCOUNT_ID = 'agency-acct-001';
+  const kitAlpha = {
+    id: 'kit-alpha-001',
+    company_id: SAME_ACCOUNT_ID,
+    name: 'Clínica Sonrisa',
+    slug: 'clinica-sonrisa',
+    primary_color: '#059669',
+    secondary_color: '#064E3B',
+    accent_color: '#ECFDF5',
+    font_family: 'Montserrat',
+    voice_locale: 'es-CO-GonzaloNeural',
+    language: 'es',
+    country: 'Colombia',
+    default_music_mood: 'clean_piano',
+    audience_address: 'usted',
+    tone: 'corporativo',
+    tagline: 'Odontología digital y ortodoncia invisible',
+    default_cta: 'Agende su valoración',
+    logo_url: `https://example.supabase.co/storage/v1/object/public/marketing_assets/${SAME_ACCOUNT_ID}/creative-agent/brand-kits/kit-alpha-001/logos/logo.png`,
+    pronunciation_rules: [{ term: 'SonrisaPro', spoken: 'Sonrísa Pro' }],
+  };
+  const kitBeta = {
+    id: 'kit-beta-002',
+    company_id: SAME_ACCOUNT_ID,
+    name: 'AeroFit Studio',
+    slug: 'aerofit-studio',
+    primary_color: '#7C3AED',
+    secondary_color: '#2E1065',
+    accent_color: '#F5F3FF',
+    font_family: 'Poppins',
+    voice_locale: 'es-MX-DaliaNeural',
+    language: 'en',
+    country: 'Estados Unidos',
+    default_music_mood: 'upbeat_acoustic',
+    audience_address: 'tu',
+    tone: 'moderno',
+    tagline: 'Functional training and smart class booking',
+    default_cta: 'Book your trial',
+    logo_url: `https://example.supabase.co/storage/v1/object/public/marketing_assets/${SAME_ACCOUNT_ID}/creative-agent/brand-kits/kit-beta-002/logos/logo.png`,
+    pronunciation_rules: [{ term: 'AeroFit', spoken: 'Áero Fit' }],
+  };
+
+  // 2) Storage prefixes are strictly disjoint for Client A vs Client B inside the same account
+  const alphaAssetsPrefix = buildBrandKitStoragePrefix(SAME_ACCOUNT_ID, kitAlpha.id, 'assets');
+  const betaAssetsPrefix = buildBrandKitStoragePrefix(SAME_ACCOUNT_ID, kitBeta.id, 'assets');
+  const alphaVoicePrefix = buildBrandKitStoragePrefix(SAME_ACCOUNT_ID, kitAlpha.id, 'voice-previews');
+  const betaVoicePrefix = buildBrandKitStoragePrefix(SAME_ACCOUNT_ID, kitBeta.id, 'voice-previews');
+  assert.equal(alphaAssetsPrefix, `${SAME_ACCOUNT_ID}/creative-agent/brand-kits/kit-alpha-001/assets`);
+  assert.equal(betaAssetsPrefix, `${SAME_ACCOUNT_ID}/creative-agent/brand-kits/kit-beta-002/assets`);
+  assert.notEqual(alphaAssetsPrefix, betaAssetsPrefix);
+  assert.notEqual(alphaVoicePrefix, betaVoicePrefix);
+
+  const alphaPhotoUrl = `https://example.supabase.co/storage/v1/object/public/marketing_assets/${alphaAssetsPrefix}/recepcion.jpg`;
+  const betaCaptureUrl = `https://example.supabase.co/storage/v1/object/public/marketing_assets/${betaAssetsPrefix}/gym_app.png`;
+  const otherTenantUrl = `https://example.supabase.co/storage/v1/object/public/marketing_assets/other-tenant-999/creative-agent/brand-kits/kit-alpha-001/assets/leak.jpg`;
+  const globalSharedVoiceUrl = `https://example.supabase.co/storage/v1/object/public/marketing_assets/shared/creative-voice-previews/test.mp3`;
+
+  // Scope extraction accurately decodes tenant & brand_kit_id
+  assert.deepEqual(extractCreativeStorageScopeFromUrl(alphaPhotoUrl), {
+    isCreativeStorage: true,
+    companyId: SAME_ACCOUNT_ID,
+    brandKitId: kitAlpha.id,
+    isSharedGlobal: false,
+  });
+
+  // Own assets ALLOWED for their own Brand Kit
+  assert.equal(isStorageUrlAllowedForBrandKit(alphaPhotoUrl, SAME_ACCOUNT_ID, kitAlpha.id).allowed, true);
+  assert.equal(isStorageUrlAllowedForBrandKit(betaCaptureUrl, SAME_ACCOUNT_ID, kitBeta.id).allowed, true);
+  assert.equal(
+    assertBrandKitMediaIsolation({
+      companyId: SAME_ACCOUNT_ID,
+      brandKitId: kitAlpha.id,
+      urls: [kitAlpha.logo_url, alphaPhotoUrl],
+    }).ok,
+    true,
+  );
+  assert.equal(
+    assertBrandKitMediaIsolation({
+      companyId: SAME_ACCOUNT_ID,
+      brandKitId: kitBeta.id,
+      urls: [kitBeta.logo_url, betaCaptureUrl],
+    }).ok,
+    true,
+  );
+
+  // Cross-Brand-Kit asset inside SAME account MUST BE BLOCKED!
+  const crossKitCheckAtoB = assertBrandKitMediaIsolation({
+    companyId: SAME_ACCOUNT_ID,
+    brandKitId: kitBeta.id,
+    urls: [kitBeta.logo_url, alphaPhotoUrl],
+  });
+  assert.equal(crossKitCheckAtoB.ok, false, 'Client A photo MUST be rejected when rendering Client B');
+  assert.equal(crossKitCheckAtoB.reason, 'cross_brand_kit_asset');
+
+  const crossKitCheckBtoA = assertBrandKitMediaIsolation({
+    companyId: SAME_ACCOUNT_ID,
+    brandKitId: kitAlpha.id,
+    urls: [betaCaptureUrl],
+  });
+  assert.equal(crossKitCheckBtoA.ok, false, 'Client B capture MUST be rejected when rendering Client A');
+  assert.equal(crossKitCheckBtoA.reason, 'cross_brand_kit_asset');
+
+  // Cross-tenant asset MUST BE BLOCKED!
+  const crossTenantCheck = assertBrandKitMediaIsolation({
+    companyId: SAME_ACCOUNT_ID,
+    brandKitId: kitAlpha.id,
+    urls: [otherTenantUrl],
+  });
+  assert.equal(crossTenantCheck.ok, false, 'Another tenant asset MUST be rejected');
+  assert.equal(crossTenantCheck.reason, 'cross_tenant_asset');
+
+  // Global shared voice folder MUST BE BLOCKED!
+  const sharedVoiceCheck = assertBrandKitMediaIsolation({
+    companyId: SAME_ACCOUNT_ID,
+    brandKitId: kitAlpha.id,
+    urls: [globalSharedVoiceUrl],
+  });
+  assert.equal(sharedVoiceCheck.ok, false, 'Global shared voice path MUST be rejected');
+  assert.equal(sharedVoiceCheck.reason, 'global_shared_storage_disallowed');
+
+  // 3) Briefs, language, country, voice, music & pronunciation NEVER mix between Kit A and Kit B
+  const langAlpha = resolveBrandLanguageAndCountry(kitAlpha);
+  const langBeta = resolveBrandLanguageAndCountry(kitBeta);
+  assert.equal(langAlpha.language, 'es');
+  assert.equal(langAlpha.country, 'Colombia');
+  assert.equal(langBeta.language, 'en');
+  assert.equal(langBeta.country, 'Estados Unidos');
+
+  const voiceAlpha = resolveCommercialVoiceProfile({
+    voiceLocale: kitAlpha.voice_locale,
+    explicitMusicMood: 'auto',
+    brandDefaultMusicMood: kitAlpha.default_music_mood,
+  });
+  const voiceBeta = resolveCommercialVoiceProfile({
+    voiceLocale: kitBeta.voice_locale,
+    explicitMusicMood: 'auto',
+    brandDefaultMusicMood: kitBeta.default_music_mood,
+  });
+  assert.equal(voiceAlpha.nativeEdgeVoice, 'es-CO-GonzaloNeural');
+  assert.equal(voiceAlpha.musicMood, 'clean_piano');
+  assert.equal(voiceBeta.nativeEdgeVoice, 'es-MX-DaliaNeural');
+  assert.equal(voiceBeta.musicMood, 'upbeat_acoustic');
+
+  const ttsAlpha = formatScriptForSpanishTts('Con SonrisaPro y AeroFit tu cita es fácil', kitAlpha.pronunciation_rules);
+  const ttsBeta = formatScriptForSpanishTts('Con SonrisaPro y AeroFit tu cita es fácil', kitBeta.pronunciation_rules);
+  assert.equal(ttsAlpha.includes('Sonrísa Pro'), true, 'Kit A pronunciation must apply to Kit A');
+  assert.equal(ttsAlpha.includes('Áero Fit'), false, 'Kit B pronunciation must NEVER leak into Kit A');
+  assert.equal(ttsBeta.includes('Áero Fit'), true, 'Kit B pronunciation must apply to Kit B');
+  assert.equal(ttsBeta.includes('Sonrísa Pro'), false, 'Kit A pronunciation must NEVER leak into Kit B');
+
+  const briefAlpha = enforceBriefCoherenceOnReel({
+    brief: buildFallbackCreativeBrief('Ortodoncia invisible', 'Captar pacientes', 'reel_9_16', kitAlpha, 15),
+    topic: 'Ortodoncia invisible',
+    objective: 'Captar pacientes',
+    brandKit: kitAlpha,
+    durationSeconds: 15,
+  });
+  const briefBeta = enforceBriefCoherenceOnReel({
+    brief: buildFallbackCreativeBrief('Smart gym class booking', 'Book trials', 'reel_9_16', kitBeta, 15),
+    topic: 'Smart gym class booking',
+    objective: 'Book trials',
+    brandKit: kitBeta,
+    durationSeconds: 15,
+  });
+  const alphaDump = JSON.stringify(briefAlpha);
+  const betaDump = JSON.stringify(briefBeta);
+  assert.equal(briefAlpha.cta, 'Agende su valoración');
+  assert.equal(briefBeta.cta, 'Book your trial');
+  assert.equal(alphaDump.includes('AeroFit'), false, 'Kit B brand name must NEVER appear in Kit A brief');
+  assert.equal(alphaDump.includes('Book your trial'), false, 'Kit B CTA must NEVER appear in Kit A brief');
+  assert.equal(betaDump.includes('Clínica Sonrisa'), false, 'Kit A brand name must NEVER appear in Kit B brief');
+  assert.equal(betaDump.includes('Agende su valoración'), false, 'Kit A CTA must NEVER appear in Kit B brief');
+
+  // 4) DB Migration + RLS (tables & storage.objects) contract verification
+  const rlsMigPath = path.resolve(
+    'supabase/migrations/20261210230000_creative_multi_brand_kit_isolation_rls.sql',
+  );
+  assert.equal(fs.existsSync(rlsMigPath), true, 'Multi-Brand-Kit isolation & RLS SQL migration must exist');
+  const rlsSql = fs.readFileSync(rlsMigPath, 'utf8');
+  assert.equal(/ADD COLUMN IF NOT EXISTS\s+language\s+text/i.test(rlsSql), true);
+  assert.equal(/ADD COLUMN IF NOT EXISTS\s+country\s+text/i.test(rlsSql), true);
+  assert.equal(/ADD COLUMN IF NOT EXISTS\s+default_music_mood\s+text/i.test(rlsSql), true);
+  assert.equal(rlsSql.includes('creative_jobs_brand_kit_company_fkey'), true, 'Composite FK (brand_kit_id, company_id) must exist on jobs');
+  assert.equal(rlsSql.includes('CREATE TABLE IF NOT EXISTS public.creative_agent_brand_assets'), true);
+  assert.equal(rlsSql.includes('creative_brand_assets_select_scoped'), true);
+  assert.equal(rlsSql.includes('creative_agent_storage_select_brand_kit'), true);
+  assert.equal(rlsSql.includes('creative_agent_storage_insert_brand_kit'), true);
+
+  // 5) Edge Function, Render Worker, Remotion, Service & UI wiring verification
+  const engineSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(engineSrc.includes("code: 'BRAND_KIT_NOT_FOUND'"), true, 'Edge must fail closed with 404 when brand_kit_id is invalid');
+  assert.equal(engineSrc.includes("code: 'CROSS_BRAND_ASSET_BLOCKED'"), true, 'Edge must fail closed with 403 on cross-brand media');
+  assert.equal(engineSrc.includes('listBrandKitCustomPhotos'), true, 'Edge must list assets strictly by brand_kit_id');
+  assert.equal(engineSrc.includes("action === 'register_brand_asset'"), true, 'Edge must expose register_brand_asset action');
+  assert.equal(engineSrc.includes('shared/creative-voice-previews'), false, 'Global shared voice cache folder must be eliminated');
+
+  const workerSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(workerSrc.includes('export function assertWorkerBrandKitIsolation'), true);
+  assert.equal(workerSrc.includes('brand_kit_isolation_guard: true'), true);
+  assert.equal(workerSrc.includes('CROSS_BRAND_ASSET_BLOCKED'), true);
+
+  const remotionSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(remotionSrc.includes('function resolveBrandFont('), true, 'Remotion must apply brandKit.font_family');
+
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
+  assert.equal(modalSrc.includes('brandkit-font-select'), true);
+  assert.equal(modalSrc.includes('brandkit-music-select'), true);
+  assert.equal(modalSrc.includes('brandkit-language-select'), true);
+  assert.equal(modalSrc.includes('brandkit-country-input'), true);
+
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+  assert.equal(compSrc.includes('pal.fontFamily'), true, 'Canvas compositor must apply brandKit.font_family');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('library-brand-scope-badge'), true, 'Library must be scoped strictly to active Brand Kit');
+  assert.equal(uiSrc.includes('jobsForActiveBrand'), true, 'UI must filter jobs by active Brand Kit');
+  assert.equal(uiSrc.includes('prevBrandKitIdRef'), true, 'UI must reset transient media & reload assets on Brand Kit switch');
 });

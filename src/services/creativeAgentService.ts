@@ -9,6 +9,11 @@ export type CreativePermissionKey =
 export type CreativePlanTier = 'starter' | 'pro' | 'enterprise' | 'custom' | 'unlimited';
 export type CreativeSuiteMode = 'standalone' | 'creative_and_planning' | 'creative_and_meta' | 'full_suite';
 
+export interface BrandPronunciationRule {
+  term: string;
+  spoken: string;
+}
+
 export interface CreativeBrandKit {
   id: string;
   company_id: string;
@@ -23,12 +28,16 @@ export interface CreativeBrandKit {
   logo_white_url?: string | null;
   font_family: string;
   voice_locale: string;
+  language?: 'es' | 'en' | 'pt';
+  country?: string | null;
+  default_music_mood?: 'auto' | 'corporate_pop' | 'upbeat_acoustic' | 'warm_inspiring' | 'clean_piano';
   tone: string;
   audience_address: 'usted' | 'vos' | 'tu';
   tagline?: string | null;
   default_cta: string;
   privacy_guard_enabled: boolean;
   value_props: string[];
+  pronunciation_rules?: BrandPronunciationRule[];
   updated_at?: string;
 }
 
@@ -105,7 +114,7 @@ export interface SceneSfxDirective {
 
 export interface TimedMotionCue {
   id: string;
-  kind: 'calendar' | 'role_card' | 'lot_map' | 'status_pill';
+  kind: 'calendar' | 'role_card' | 'status_pill';
   title: string;
   subtitle?: string;
   badge?: string;
@@ -225,8 +234,6 @@ export interface ReelWorkflowDemo {
   avoid_illustrated_demo?: boolean;
   missing_product_capture?: boolean;
   missing_product_capture_message?: string | null;
-  lot_map_semantic?: boolean;
-  lot_map_items?: Array<{ code: string; status: 'disponible' | 'reservado' | 'vendido'; label?: string }>;
 }
 
 export type MediaAssignmentSlot = 'opening' | 'cover' | 'development' | 'closing' | number;
@@ -500,6 +507,7 @@ export interface CreativeCustomPhotoItem {
   name: string;
   path: string;
   url: string;
+  brand_kit_id?: string;
   created_at: string | null;
 }
 
@@ -582,10 +590,11 @@ async function invokeCreativeEngine<T = any>(payload: Record<string, any>): Prom
 }
 
 export const creativeAgentService = {
-  async getOverview(companyId?: string): Promise<CreativeOverviewResponse> {
+  async getOverview(companyId?: string, brandKitId?: string): Promise<CreativeOverviewResponse> {
     return invokeCreativeEngine<CreativeOverviewResponse>({
       action: 'get_overview',
       ...(companyId ? { company_id: companyId } : {}),
+      ...(brandKitId ? { brand_kit_id: brandKitId } : {}),
     });
   },
 
@@ -795,9 +804,18 @@ export const creativeAgentService = {
     });
   },
 
-  async uploadRenderedBlob(companyId: string, jobId: string, fileName: string, blob: Blob): Promise<string> {
+  async uploadRenderedBlob(
+    companyId: string,
+    jobId: string,
+    fileName: string,
+    blob: Blob,
+    brandKitId?: string | null,
+  ): Promise<string> {
     const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const path = `${companyId}/creative-agent/${jobId}/${Date.now()}_${safeName}`;
+    const safeKit = String(brandKitId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const path = safeKit
+      ? `${companyId}/creative-agent/brand-kits/${safeKit}/jobs/${jobId}/${Date.now()}_${safeName}`
+      : `${companyId}/creative-agent/${jobId}/${Date.now()}_${safeName}`;
     const buckets = ['marketing_assets', 'avatars'];
     for (const bucket of buckets) {
       const { error } = await supabase.storage.from(bucket).upload(path, blob, {
@@ -812,9 +830,17 @@ export const creativeAgentService = {
     throw new Error('No se pudo guardar el archivo renderizado en Storage.');
   },
 
-  async uploadBrandLogo(companyId: string, file: File, variant: 'light' | 'white' | 'photo' = 'light'): Promise<string> {
+  async uploadBrandLogo(
+    companyId: string,
+    file: File,
+    variant: 'light' | 'white' | 'photo' = 'light',
+    brandKitId?: string | null,
+  ): Promise<string> {
     const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
-    const path = `${companyId}/creative-agent/brand-kits/${Date.now()}_${variant}.${ext}`;
+    const safeKit = String(brandKitId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const path = safeKit
+      ? `${companyId}/creative-agent/brand-kits/${safeKit}/logos/${Date.now()}_${variant}.${ext}`
+      : `${companyId}/creative-agent/brand-logos-draft/${Date.now()}_${variant}.${ext}`;
     const buckets = ['marketing_assets', 'avatars'];
     for (const bucket of buckets) {
       const { error } = await supabase.storage.from(bucket).upload(path, file, {
@@ -829,46 +855,84 @@ export const creativeAgentService = {
     throw new Error('No se pudo subir la imagen a Storage.');
   },
 
-  async uploadCustomPhoto(companyId: string, file: File): Promise<CreativeCustomPhotoItem> {
+  async uploadCustomPhoto(
+    companyId: string,
+    file: File,
+    brandKitId: string,
+  ): Promise<CreativeCustomPhotoItem> {
+    const safeKit = String(brandKitId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeKit) {
+      throw new Error('Selecciona o guarda un Brand Kit antes de subir fotos o capturas.');
+    }
     const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
     const baseName = file.name
       .replace(/\.[^.]+$/, '')
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 28) || 'foto';
-    const objPath = `${companyId}/creative-agent/custom-photos/${Date.now()}_${baseName}.${ext}`;
+    const objPath = `${companyId}/creative-agent/brand-kits/${safeKit}/assets/${Date.now()}_${baseName}.${ext}`;
+    const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
     const buckets = ['marketing_assets', 'avatars'];
     for (const bucket of buckets) {
       const { error } = await supabase.storage.from(bucket).upload(objPath, file, {
-        contentType: file.type || 'image/jpeg',
+        contentType: file.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
         upsert: true,
       });
       if (!error) {
         const { data } = supabase.storage.from(bucket).getPublicUrl(objPath);
         if (data?.publicUrl) {
+          const label = baseName.replace(/_/g, ' ');
+          try {
+            await invokeCreativeEngine({
+              action: 'register_brand_asset',
+              company_id: companyId,
+              brand_kit_id: safeKit,
+              asset_kind: isVideo ? 'custom_video' : 'custom_photo',
+              bucket,
+              storage_path: objPath,
+              public_url: data.publicUrl,
+              file_name: label,
+              mime_type: file.type || null,
+            });
+          } catch {
+            // Storage object is already stored under the strict brand-kit prefix; DB registry is best-effort
+          }
           return {
-            name: baseName.replace(/_/g, ' '),
+            name: label,
             path: `${bucket}:${objPath}`,
             url: data.publicUrl,
+            brand_kit_id: safeKit,
             created_at: new Date().toISOString(),
           };
         }
       }
     }
-    throw new Error('No se pudo subir tu fotografía propia a Storage.');
+    throw new Error('No se pudo subir tu archivo propio a Storage.');
   },
 
-  async listCustomPhotos(companyId: string): Promise<CreativeCustomPhotoItem[]> {
+  async listCustomPhotos(companyId: string, brandKitId: string): Promise<CreativeCustomPhotoItem[]> {
+    const safeKit = String(brandKitId || '').trim();
+    if (!safeKit) return [];
     const res = await invokeCreativeEngine<{ ok: boolean; custom_photos: CreativeCustomPhotoItem[] }>({
       action: 'list_custom_photos',
       company_id: companyId,
+      brand_kit_id: safeKit,
     });
     return res.custom_photos || [];
   },
 
-  async deleteCustomPhoto(companyId: string, path: string): Promise<CreativeCustomPhotoItem[]> {
+  async deleteCustomPhoto(
+    companyId: string,
+    path: string,
+    brandKitId: string,
+  ): Promise<CreativeCustomPhotoItem[]> {
+    const safeKit = String(brandKitId || '').trim();
+    if (!safeKit) {
+      throw new Error('Falta especificar el Brand Kit para eliminar el archivo.');
+    }
     const res = await invokeCreativeEngine<{ ok: boolean; custom_photos: CreativeCustomPhotoItem[] }>({
       action: 'delete_custom_photo',
       company_id: companyId,
+      brand_kit_id: safeKit,
       path,
     });
     return res.custom_photos || [];
@@ -944,10 +1008,16 @@ export const creativeAgentService = {
     };
   },
 
-  async mirrorStockPhoto(companyId: string, remoteUrl: string, photoId: string): Promise<string> {
+  async mirrorStockPhoto(
+    companyId: string,
+    remoteUrl: string,
+    photoId: string,
+    brandKitId?: string | null,
+  ): Promise<string> {
     const res = await invokeCreativeEngine<{ ok: boolean; url: string }>({
       action: 'mirror_stock_photo',
       company_id: companyId,
+      ...(brandKitId ? { brand_kit_id: brandKitId } : {}),
       remote_url: remoteUrl,
       photo_id: photoId,
     });
@@ -956,6 +1026,9 @@ export const creativeAgentService = {
 
   async previewVoice(params: {
     companyId: string;
+    brandKitId?: string;
+    brandName?: string;
+    pronunciationRules?: BrandPronunciationRule[];
     voiceEngine: 'edge_tts' | 'elevenlabs';
     voiceId: string;
     voiceSpeed: number;
@@ -965,6 +1038,11 @@ export const creativeAgentService = {
     return invokeCreativeEngine({
       action: 'preview_voice',
       company_id: params.companyId,
+      ...(params.brandKitId ? { brand_kit_id: params.brandKitId } : {}),
+      ...(params.brandName && params.brandName.trim() ? { brand_name: params.brandName.trim() } : {}),
+      ...(Array.isArray(params.pronunciationRules) && params.pronunciationRules.length > 0
+        ? { pronunciation_rules: params.pronunciationRules }
+        : {}),
       voice_engine: params.voiceEngine,
       voice_id: params.voiceId,
       voice_speed: params.voiceSpeed,

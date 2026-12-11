@@ -163,6 +163,11 @@ export default function CreativeAgent() {
 
   // Studio generation state
   const [selectedBrandKitId, setSelectedBrandKitId] = useState<string>('');
+  const selectedBrandKitIdRef = useRef<string>('');
+  const prevBrandKitIdRef = useRef<string>('');
+  useEffect(() => {
+    selectedBrandKitIdRef.current = selectedBrandKitId;
+  }, [selectedBrandKitId]);
   const [format, setFormat] = useState<CreativeFormat>('flyer_4_5');
   const [topic, setTopic] = useState('');
   const [objective, setObjective] = useState('Captar clientes potenciales calificados');
@@ -333,25 +338,32 @@ export default function CreativeAgent() {
   );
 
   const loadOverview = useCallback(
-    async (silent = false) => {
+    async (silent = false, explicitBrandKitId?: string) => {
       if (silent) setRefreshing(true);
       else setLoading(true);
       try {
-        const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
+        const requestedBrandKitId = explicitBrandKitId || selectedBrandKitIdRef.current || undefined;
+        const res = await creativeAgentService.getOverview(
+          profile?.company_id || undefined,
+          requestedBrandKitId,
+        );
         setOverview(res);
         setCustomPhotos(Array.isArray(res.custom_photos) ? res.custom_photos : []);
         setRulesDraft(res.rules);
-        setSelectedBrandKitId((prev) =>
-          prev && res.brand_kits.some((k) => k.id === prev)
-            ? prev
-            : res.brand_kits.find((k) => k.is_default)?.id || res.brand_kits[0]?.id || '',
-        );
+        const resolvedBrandKitId =
+          requestedBrandKitId && res.brand_kits.some((k) => k.id === requestedBrandKitId)
+            ? requestedBrandKitId
+            : res.brand_kits.find((k) => k.is_default)?.id || res.brand_kits[0]?.id || '';
+        setSelectedBrandKitId(resolvedBrandKitId);
         setSelectedJob((prev) => {
+          const kitJobs = resolvedBrandKitId
+            ? res.jobs.filter((j) => j.brand_kit_id === resolvedBrandKitId)
+            : res.jobs;
           if (prev) {
-            const refreshed = res.jobs.find((j) => j.id === prev.id);
+            const refreshed = kitJobs.find((j) => j.id === prev.id);
             if (refreshed) return refreshed;
           }
-          return res.jobs[0] || null;
+          return kitJobs[0] || null;
         });
       } catch (e: any) {
         toast.error(e?.message || 'No se pudo cargar Creative Agent');
@@ -373,7 +385,10 @@ export default function CreativeAgent() {
     if (!renderingJobId) return;
     const timer = window.setInterval(async () => {
       try {
-        const res = await creativeAgentService.getOverview(profile?.company_id || undefined);
+        const res = await creativeAgentService.getOverview(
+          profile?.company_id || undefined,
+          selectedBrandKitIdRef.current || undefined,
+        );
         setOverview(res);
         const updated = res.jobs.find((j) => j.id === renderingJobId);
         if (updated) {
@@ -400,11 +415,66 @@ export default function CreativeAgent() {
     [overview?.brand_kits, selectedBrandKitId],
   );
 
-  // Sync CTA field automatically whenever user switches Brand Kit (each brand keeps its own CTA!)
+  // Strict multi-Brand-Kit isolation: switching Brand Kit resets ALL transient media/plan state,
+  // syncs this kit's CTA/voice/music defaults, scopes previewed job, and reloads ONLY this kit's assets!
   useEffect(() => {
     if (!activeBrandKit) return;
     setStudioCta(String(activeBrandKit.default_cta || 'Solicite una demo').slice(0, 46));
-  }, [activeBrandKit?.id, activeBrandKit?.default_cta]);
+    setReelMusicMood(activeBrandKit.default_music_mood || 'auto');
+    if (activeBrandKit.voice_locale && /-Neural$/i.test(activeBrandKit.voice_locale)) {
+      setReelEdgeVoice(activeBrandKit.voice_locale);
+    }
+
+    const prevId = prevBrandKitIdRef.current;
+    prevBrandKitIdRef.current = activeBrandKit.id;
+    if (!prevId || prevId === activeBrandKit.id) return;
+
+    // Switching from Brand Kit A -> Brand Kit B: clear EVERY Client-A draft/media immediately!
+    liveSearchGuardRef.current.invalidate();
+    audioPreviewCtrlRef.current?.stopAll();
+    setSelectedStudioMedia(null);
+    setSelectedStockPhoto('');
+    setPreExportPlan(null);
+    setPreExportOverrides([]);
+    setSceneMediaOverridesDraft([]);
+    setLiveSearchResults([]);
+    setLiveVideoResults([]);
+    setLiveSearchHasSearched(false);
+    setLiveSearchNoResults(false);
+    setLiveSearchAppliedQuery('');
+    setLiveSearchTranslatedQuery('');
+    setCoverPhotoDraft('');
+    setLocalPreviews([]);
+    setSlideIdx(0);
+    setCustomPhotos([]);
+
+    // Scope active previewed job strictly to the newly selected Brand Kit
+    setSelectedJob((prevJob) => {
+      if (prevJob && prevJob.brand_kit_id === activeBrandKit.id) return prevJob;
+      const nextKitJobs = (overview?.jobs || []).filter((j) => j.brand_kit_id === activeBrandKit.id);
+      return nextKitJobs[0] || null;
+    });
+
+    if (!overview?.company?.id) return;
+    let cancelled = false;
+    creativeAgentService
+      .listCustomPhotos(overview.company.id, activeBrandKit.id)
+      .then((kitPhotos) => {
+        if (!cancelled) setCustomPhotos(kitPhotos);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomPhotos([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeBrandKit?.id,
+    activeBrandKit?.default_cta,
+    activeBrandKit?.default_music_mood,
+    activeBrandKit?.voice_locale,
+    overview?.company?.id,
+  ]);
 
   // Sync per-scene editor drafts whenever active preview job updates
   useEffect(() => {
@@ -487,9 +557,25 @@ export default function CreativeAgent() {
     toast.success('Brief precargado desde el Radar. Revisa y haz clic en Generar.');
   };
 
+  const hasValidBrandKitName = (kit?: { name?: string | null } | null): boolean => {
+    const clean = String(kit?.name || '').trim();
+    return clean.length >= 2 && clean.toLowerCase() !== 'general';
+  };
+
+  const ensureValidActiveBrandKit = (): boolean => {
+    if (activeBrandKit && hasValidBrandKitName(activeBrandKit)) return true;
+    toast.error('Falta configurar el nombre de tu empresa o marca en el Brand Kit antes de continuar.');
+    if (overview?.viewer?.can_admin) {
+      setEditingKit(activeBrandKit || null);
+      setBrandModalOpen(true);
+    }
+    return false;
+  };
+
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!overview || !activeBrandKit) return;
+    if (!overview) return;
+    if (!ensureValidActiveBrandKit() || !activeBrandKit) return;
     if (!topic.trim()) {
       toast.error('Escribe qué producto, oferta o beneficio deseas promocionar');
       return;
@@ -600,6 +686,7 @@ export default function CreativeAgent() {
                 finalJob.id,
                 asset.fileName,
                 asset.blob,
+                finalJob.brand_kit_id || activeBrandKit.id,
               );
               uploadedUrls.push(url);
             }
@@ -704,6 +791,7 @@ export default function CreativeAgent() {
             selectedJob.id,
             asset.fileName,
             asset.blob,
+            selectedJob.brand_kit_id || kit.id,
           );
           uploadedUrls.push(url);
         }
@@ -742,7 +830,7 @@ export default function CreativeAgent() {
       toast.success(`Brand Kit "${res.brand_kit.name}" guardado`);
       setBrandModalOpen(false);
       setSelectedBrandKitId(res.brand_kit.id);
-      await loadOverview(true);
+      await loadOverview(true, res.brand_kit.id);
     } catch (e: any) {
       toast.error(e?.message || 'Error guardando Brand Kit');
     } finally {
@@ -794,7 +882,7 @@ export default function CreativeAgent() {
       if (planningMode === 'draft') {
         toast.success(`Guardado como borrador en Planning bajo ${brandText}`);
       } else {
-        toast.success(`Programado en Social Planning bajo ${brandText} (hora SV)`);
+        toast.success(`Programado en Social Planning bajo ${brandText}`);
       }
       setPlanningJob(null);
       await loadOverview(true);
@@ -827,6 +915,10 @@ export default function CreativeAgent() {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0 || !overview) return;
+    if (!activeBrandKit?.id) {
+      toast.error('Guarda o selecciona un Brand Kit antes de subir fotos o capturas.');
+      return;
+    }
     const valid = files.filter((f) => {
       const isVid = f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
       return f.size <= (isVid ? 25 * 1024 * 1024 : 8 * 1024 * 1024);
@@ -839,7 +931,11 @@ export default function CreativeAgent() {
     try {
       const uploaded: CreativeCustomPhotoItem[] = [];
       for (const file of valid.slice(0, 6)) {
-        const item = await creativeAgentService.uploadCustomPhoto(overview.company.id, file);
+        const item = await creativeAgentService.uploadCustomPhoto(
+          overview.company.id,
+          file,
+          activeBrandKit.id,
+        );
         uploaded.push(item);
       }
       if (uploaded.length > 0) {
@@ -876,9 +972,13 @@ export default function CreativeAgent() {
   };
 
   const handleDeleteCustomPhoto = async (photo: CreativeCustomPhotoItem) => {
-    if (!overview) return;
+    if (!overview || !activeBrandKit?.id) return;
     try {
-      const remaining = await creativeAgentService.deleteCustomPhoto(overview.company.id, photo.path);
+      const remaining = await creativeAgentService.deleteCustomPhoto(
+        overview.company.id,
+        photo.path,
+        activeBrandKit.id,
+      );
       setCustomPhotos(remaining);
       if (selectedStockPhoto === photo.url) setSelectedStockPhoto('');
       if (selectedStudioMedia?.url === photo.url) setSelectedStudioMedia(null);
@@ -890,7 +990,8 @@ export default function CreativeAgent() {
   };
 
   const handlePlanReelPreview = async () => {
-    if (!overview || !activeBrandKit) return;
+    if (!overview) return;
+    if (!ensureValidActiveBrandKit() || !activeBrandKit) return;
     if (!topic.trim()) {
       toast.error('Describe el tema o producto antes de previsualizar las escenas');
       return;
@@ -1076,6 +1177,7 @@ export default function CreativeAgent() {
             overview.company.id,
             selection.liveLargeUrl,
             selection.livePhotoId,
+            activeBrandKit?.id || null,
           );
         } catch (err: any) {
           toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
@@ -1161,6 +1263,7 @@ export default function CreativeAgent() {
             overview.company.id,
             selection.liveLargeUrl,
             selection.livePhotoId,
+            activeBrandKit?.id || null,
           );
         } catch (err: any) {
           toast.error(err?.message || 'No se pudo preparar la foto seleccionada');
@@ -1199,6 +1302,7 @@ export default function CreativeAgent() {
           overview.company.id,
           selection.liveLargeUrl,
           selection.livePhotoId,
+          activeBrandKit?.id || null,
         );
         const committed: SelectedStudioMedia = {
           ...selection,
@@ -1239,6 +1343,7 @@ export default function CreativeAgent() {
         overview.company.id,
         item.large_url,
         item.id,
+        activeBrandKit?.id || null,
       );
       if (target === 'cover') {
         setCoverPhotoDraft(mirroredUrl);
@@ -1310,13 +1415,17 @@ export default function CreativeAgent() {
       if (!overview) throw new Error('Espere a que cargue el Estudio');
       const voiceId = reelVoiceEngine === 'elevenlabs' ? reelElevenLabsVoice : reelEdgeVoice;
       const cleanSample = String(customSampleText || '').trim().slice(0, 170);
-      const cacheKey = buildVoicePreviewCacheKey(
+      const pronRules = Array.isArray(activeBrandKit?.pronunciation_rules)
+        ? activeBrandKit.pronunciation_rules
+        : [];
+      const pronSig = pronRules.map((r) => `${r.term}=${r.spoken}`).join('|');
+      const cacheKey = `${buildVoicePreviewCacheKey(
         reelVoiceEngine,
         voiceId,
         reelVoiceSpeed,
         reelVoiceStyle,
         cleanSample || undefined,
-      );
+      )}:${activeBrandKit?.name || ''}:${pronSig}`;
       const cached = audioPreviewCtrlRef.current?.getCachedVoiceUrl(cacheKey);
       if (cached) return cached;
       const res = await creativeAgentService.previewVoice({
@@ -1325,13 +1434,24 @@ export default function CreativeAgent() {
         voiceId,
         voiceSpeed: reelVoiceSpeed,
         voiceStyle: reelVoiceStyle,
+        brandKitId: activeBrandKit?.id,
+        brandName: activeBrandKit?.name,
+        pronunciationRules: pronRules,
         ...(cleanSample.length >= 6 ? { sampleText: cleanSample } : {}),
       });
       if (!res.audio_url) throw new Error('Sin audio de muestra');
       audioPreviewCtrlRef.current?.setCachedVoiceUrl(cacheKey, res.audio_url);
       return res.audio_url;
     },
-    [overview, reelVoiceEngine, reelElevenLabsVoice, reelEdgeVoice, reelVoiceSpeed, reelVoiceStyle],
+    [
+      overview,
+      activeBrandKit,
+      reelVoiceEngine,
+      reelElevenLabsVoice,
+      reelEdgeVoice,
+      reelVoiceSpeed,
+      reelVoiceStyle,
+    ],
   );
 
   const handlePreviewScriptOpening = async () => {
@@ -1498,9 +1618,7 @@ export default function CreativeAgent() {
               ? await extractRealVideoFrameDataUrl(existingMp4, opts?.frameSecond ?? 2.4)
               : null;
 
-          const cleanHead = (job.brief_payload?.headline || job.title || '')
-            .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-            .replace(/\biclesia\b/gi, 'Iclesia');
+          const cleanHead = (job.brief_payload?.headline || job.title || '').trim();
           const rendered = await renderCreativeAssetsLocally(
             'reel_9_16',
             { ...job.brief_payload, headline: cleanHead, ai_photo_provider: null },
@@ -1520,6 +1638,7 @@ export default function CreativeAgent() {
             job.id,
             'reel_9_16_cover_real.jpg',
             rendered[0].blob,
+            job.brand_kit_id || kit.id,
           );
           const nextOutputs = existingMp4 ? [existingMp4, coverUrl] : [coverUrl];
           const upd = await creativeAgentService.updateJobAssets(
@@ -1560,9 +1679,7 @@ export default function CreativeAgent() {
           ? opts.visualStyle
           : styleCycle[seed % styleCycle.length];
 
-      const cleanHeadline = (job.brief_payload?.headline || job.title || '')
-        .replace(/\biclesia\s+ai\b/gi, 'Iclesia')
-        .replace(/\biclesia\b/gi, 'Iclesia');
+      const cleanHeadline = (job.brief_payload?.headline || job.title || '').trim();
       const patchedBrief = {
         ...job.brief_payload,
         headline: cleanHeadline,
@@ -1588,6 +1705,7 @@ export default function CreativeAgent() {
           job.id,
           asset.fileName,
           asset.blob,
+          job.brand_kit_id || kit.id,
         );
         uploadedUrls.push(url);
       }
@@ -1628,7 +1746,11 @@ export default function CreativeAgent() {
   const handleBatchRepairAllRealCovers = async () => {
     if (!overview || batchRepairProgress) return;
     const repairable = overview.jobs.filter(
-      (j) => j.format !== 'brief_copy' && j.status !== 'rendering_video' && j.status !== 'failed',
+      (j) =>
+        (!activeBrandKit || j.brand_kit_id === activeBrandKit.id) &&
+        j.format !== 'brief_copy' &&
+        j.status !== 'rendering_video' &&
+        j.status !== 'failed',
     );
     if (repairable.length === 0) {
       toast('No hay piezas pendientes para actualizar.');
@@ -1681,21 +1803,24 @@ export default function CreativeAgent() {
   }
 
   const { capabilities, quota, viewer, radar, jobs, brand_kits } = overview;
+  const jobsForActiveBrand = activeBrandKit
+    ? jobs.filter((j) => j.brand_kit_id === activeBrandKit.id)
+    : jobs;
   const allWinningAngles = overview.winning_angles || [];
   const liveStockConfigured = overview.live_stock_configured !== false;
 
-  // Contextualize Meta + CRM winning angle chips strictly to the active Brand Kit (never show unrelated brands like +GAS/+SIPLE on Iclesia!)
+  // Contextualize Meta + CRM winning angle chips strictly to the active Brand Kit
   const contextualWinningChips = (() => {
     const kitText = `${activeBrandKit?.name || ''} ${activeBrandKit?.slug || ''} ${activeBrandKit?.tagline || ''}`
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-    const isChurchKit = /\b(iglesia|iclesia|church|pastor|ministerio)\b/.test(kitText);
-    const kitTokens = new Set(kitText.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== 'arias' && w !== 'group'));
+    const isChurchKit = /\b(iglesia|church|pastor|ministerio)\b/.test(kitText);
+    const kitTokens = new Set(kitText.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== 'group'));
 
     const matched = allWinningAngles.filter((chip) => {
       const chipHay = `${chip.label} ${chip.matchKeywords.join(' ')}`.toLowerCase();
-      const chipIsChurch = /\b(iglesia|iclesia|church|pastor|ministerio)\b/.test(chipHay);
+      const chipIsChurch = /\b(iglesia|church|pastor|ministerio)\b/.test(chipHay);
       if (isChurchKit !== chipIsChurch) return false;
       if (kitTokens.size === 0) return true;
       return chip.matchKeywords.some((kw) => kitTokens.has(kw) || kitText.includes(kw));
@@ -1802,7 +1927,7 @@ export default function CreativeAgent() {
         <div className="max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-7 flex items-center gap-1 overflow-x-auto">
           {[
             { id: 'radar' as AgentTab, label: 'Radar & Cola', icon: Radar, count: radar.length },
-            { id: 'studio' as AgentTab, label: 'Estudio Creativo', icon: Wand2, count: jobs.length },
+            { id: 'studio' as AgentTab, label: 'Estudio Creativo', icon: Wand2, count: jobsForActiveBrand.length },
             { id: 'autopilot' as AgentTab, label: 'Piloto Automático', icon: Bot },
             { id: 'access' as AgentTab, label: 'Consumo & Accesos', icon: ShieldCheck },
           ].map((tab) => {
@@ -1980,14 +2105,44 @@ export default function CreativeAgent() {
             {/* Recent Generated Library */}
             <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-[#032D60]">Biblioteca reciente ({jobs.length})</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold text-[#032D60]">
+                    Biblioteca reciente ({jobsForActiveBrand.length})
+                  </h3>
+                  {activeBrandKit && (
+                    <span
+                      data-testid="library-brand-scope-badge"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EEF5FC] text-[#032D60] border border-[#C6DEF7] text-[10px] font-bold"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: activeBrandKit.primary_color }}
+                      />
+                      Solo {activeBrandKit.name}
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                     100% Gente Real · Cero caras IA
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {viewer.can_generate && jobs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {brand_kits.length > 1 && (
+                    <div className="w-48">
+                      <ModernSelect
+                        size="sm"
+                        hideTriggerBadge
+                        testId="library-brand-kit-filter"
+                        value={selectedBrandKitId}
+                        onChange={(val) => setSelectedBrandKitId(val)}
+                        options={brand_kits.map((k) => ({
+                          value: k.id,
+                          label: k.name,
+                          swatchColor: k.primary_color,
+                        }))}
+                      />
+                    </div>
+                  )}
+                  {viewer.can_generate && jobsForActiveBrand.length > 0 && (
                     <button
                       type="button"
                       data-testid="btn-batch-repair-real-covers"
@@ -2016,11 +2171,13 @@ export default function CreativeAgent() {
                   </button>
                 </div>
               </div>
-              {jobs.length === 0 ? (
+              {jobsForActiveBrand.length === 0 ? (
                 <div className="p-10 text-center text-slate-400 space-y-2">
                   <Sparkles className="w-7 h-7 mx-auto opacity-35" />
                   <p className="text-xs font-semibold text-slate-500">
-                    Aún no has generado piezas con Creative Agent.
+                    {activeBrandKit
+                      ? `Aún no has generado piezas para ${activeBrandKit.name}.`
+                      : 'Aún no has generado piezas con Creative Agent.'}
                   </p>
                   <p className="text-[11px]">
                     Haz clic en «Abrir Estudio Creativo» o elige una oportunidad arriba para crear tu primer Flyer, Carrusel o Reel.
@@ -2028,7 +2185,7 @@ export default function CreativeAgent() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-5">
-                  {jobs.slice(0, 8).map((job) => (
+                  {jobsForActiveBrand.slice(0, 8).map((job) => (
                     <div
                       key={job.id}
                       className="rounded-2xl border border-slate-200/90 overflow-hidden bg-[#FAFBFD] flex flex-col hover:border-[#93C5FD] transition"
@@ -2149,7 +2306,7 @@ export default function CreativeAgent() {
                     <SecurityHelpTip
                       align="left"
                       title="Identidad bloqueada por marca"
-                      text="Cada Brand Kit fija logo oficial, colores y voz. Puedes tener varios Brand Kits dentro de tu empresa (ej. ARIAS ERP, Iclesia, AI + LEAN)."
+                      text="Cada Brand Kit fija logo oficial, colores, pronunciación y voz. Puedes tener varios Brand Kits dentro de tu empresa."
                     />
                   </div>
                   {viewer.can_admin && (
@@ -2195,6 +2352,29 @@ export default function CreativeAgent() {
                   )}
                 </div>
               </div>
+
+                {(!activeBrandKit || !hasValidBrandKitName(activeBrandKit)) && (
+                  <div
+                    data-testid="missing-brand-kit-banner"
+                    className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900 flex items-center justify-between gap-2"
+                  >
+                    <span>
+                      Configura primero el nombre real de tu empresa o marca en tu Brand Kit para generar creatividades.
+                    </span>
+                    {viewer.can_admin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingKit(activeBrandKit || null);
+                          setBrandModalOpen(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[10.5px] shrink-0 cursor-pointer hover:bg-amber-700"
+                      >
+                        Configurar marca
+                      </button>
+                    )}
+                  </div>
+                )}
 
               {/* Format Visual Cards */}
               <div className="space-y-1.5">
@@ -2307,7 +2487,7 @@ export default function CreativeAgent() {
                     data-testid="studio-objective-input"
                     value={objective}
                     onChange={(e) => setObjective(e.target.value)}
-                    placeholder="Ej. Generar solicitudes de demo de Iclesia para pastores y líderes de ministerio"
+                    placeholder="Ej. Generar solicitudes de demo o citas calificadas para tu producto o servicio"
                     className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/20 focus:border-[#0176D3]"
                   />
                 </div>
@@ -2733,7 +2913,7 @@ export default function CreativeAgent() {
                               onChange={(val) => setReelEdgeVoice(val)}
                               options={[
                                 { value: 'es-GT-AndresNeural', label: 'Andrés — Guatemala', subtitle: 'Locutor comercial centroamericano · Estándar Claude', recommended: true },
-                                { value: 'es-SV-RodrigoNeural', label: 'Rodrigo — El Salvador', subtitle: 'Comercial natural neutro', recommended: true },
+                                { value: 'es-SV-RodrigoNeural', label: 'Rodrigo — Centroamérica', subtitle: 'Comercial natural neutro', recommended: true },
                                 { value: 'es-CO-GonzaloNeural', label: 'Gonzalo — Colombia', subtitle: 'Ejecutivo claro y profesional' },
                                 { value: 'es-MX-JorgeNeural', label: 'Jorge — México', subtitle: 'Locutor dinámico comercial' },
                                 { value: 'es-MX-DaliaNeural', label: 'Dalia — México', subtitle: 'Femenina comercial cálida' },
@@ -2878,7 +3058,7 @@ export default function CreativeAgent() {
                               )
                             }
                             options={[
-                              { value: 'editorial_clean_reel', label: 'Editorial Limpio', subtitle: 'Estilo Iclesia luminoso', recommended: true },
+                              { value: 'editorial_clean_reel', label: 'Editorial Limpio', subtitle: 'Estilo editorial luminoso', recommended: true },
                               { value: 'executive_focus_reel', label: 'Comercial Pro', subtitle: 'Zoom + Tablero 3D', recommended: true },
                               { value: 'glass_cards_reel', label: 'Tarjetas Cristal', subtitle: 'Tarjetas flotantes limpias' },
                               { value: 'cinema_kpi_reel', label: 'Impacto KPIs', subtitle: 'Cifras y resultados' },
@@ -3702,7 +3882,7 @@ export default function CreativeAgent() {
                           ))}
                           {[...CURATED_STOCK_BANK]
                             .sort((a, b) => {
-                              const isChurch = /iglesia|iclesia|church|ministerio|eclesi/i.test(
+                              const isChurch = /iglesia|church|ministerio|eclesi/i.test(
                                 `${selectedJob.title} ${activeBrandKit?.name || ''}`,
                               );
                               const am = isChurch ? a.category === 'church' : a.category !== 'church';
@@ -5321,7 +5501,7 @@ export default function CreativeAgent() {
 
               {planningMode === 'scheduled' && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Fecha y hora (El Salvador)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Fecha y hora de publicación</label>
                   <input
                     type="datetime-local"
                     value={scheduleDatetime}
