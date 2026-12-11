@@ -1726,14 +1726,18 @@ const RealScreenSpotlightStage: React.FC<{
   const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
 
-  const vpW = 1024;
-  const vpH = 1040;
   const natW = workflowDemo.real_screen_size?.width || 1600;
   const natH = workflowDemo.real_screen_size?.height || 757;
-  const natAR = Math.max(0.45, Math.min(3.5, natW / Math.max(1, natH)));
+  const natAR = Math.max(0.38, Math.min(3.5, natW / Math.max(1, natH)));
+  const isPortraitPhoneCapture = natH > natW * 1.15;
 
+  const vpW = isPortraitPhoneCapture ? 492 : 1024;
+  const vpH = isPortraitPhoneCapture ? 1018 : 1040;
   const planeW = vpW;
   const planeH = Math.round(planeW / natAR);
+  const phoneEnterSpring = isPortraitPhoneCapture
+    ? spring({ frame: Math.max(0, frame - stageStartFrame), fps, config: { damping: 16, stiffness: 170, mass: 0.85 } })
+    : 1;
 
   let activeIdx = -1;
   for (let i = 0; i < items.length; i++) {
@@ -1930,22 +1934,43 @@ const RealScreenSpotlightStage: React.FC<{
       <div
         style={{
           position: 'absolute',
-          left: 28,
-          top: 222,
-          width: vpW,
-          height: vpH,
-          borderRadius: 30,
-          background: '#0F172A',
-          padding: 10,
-          boxShadow: '0 28px 68px rgba(15,23,42,0.24)',
+          left: isPortraitPhoneCapture ? Math.round((1080 - (vpW + 28)) / 2) : 28,
+          top: isPortraitPhoneCapture ? 214 : 222,
+          width: isPortraitPhoneCapture ? vpW + 28 : vpW,
+          height: isPortraitPhoneCapture ? vpH + 28 : vpH,
+          borderRadius: isPortraitPhoneCapture ? 70 : 30,
+          background: isPortraitPhoneCapture ? '#0B1020' : '#0F172A',
+          padding: isPortraitPhoneCapture ? 14 : 10,
+          boxShadow: isPortraitPhoneCapture
+            ? '0 54px 110px rgba(7,22,64,0.38), 0 0 0 3px rgba(255,255,255,0.14) inset'
+            : '0 28px 68px rgba(15,23,42,0.24)',
+          transform: isPortraitPhoneCapture
+            ? `perspective(1600px) translateY(${(1 - phoneEnterSpring) * 210}px) rotateY(${(1 - phoneEnterSpring) * 16 + Math.sin(frame / 42) * 2.2 * (cam.scale > 1.1 ? 0.2 : 1)}deg)`
+            : undefined,
         }}
       >
+        {isPortraitPhoneCapture && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 24,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 112,
+              height: 24,
+              borderRadius: 999,
+              background: '#050814',
+              zIndex: 12,
+              pointerEvents: 'none',
+            }}
+          />
+        )}
         <div
           style={{
             position: 'relative',
             width: '100%',
             height: '100%',
-            borderRadius: 22,
+            borderRadius: isPortraitPhoneCapture ? 56 : 22,
             overflow: 'hidden',
             background: '#F4F6FA',
           }}
@@ -2616,9 +2641,9 @@ const KaraokeCaption: React.FC<{
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
   );
 
-  // Adaptive font size guarantees strictly <= 2 lines inside the lower face-safe pill!
+  // Adaptive large mobile-readable font size (up to 68px) strictly <= 2 lines inside lower face-safe pill!
   const chunkTotalChars = chunk.words.reduce((acc, w) => acc + w.text.length + 1, 0);
-  const fontSize = chunkTotalChars > 28 ? 48 : chunkTotalChars > 20 ? 54 : 58;
+  const fontSize = chunkTotalChars > 26 ? 54 : chunkTotalChars > 18 ? 62 : 68;
 
   return (
     <div

@@ -3943,3 +3943,19 @@ test('58. Bloque 3 Shots-First Engine (Pexels + Pixabay + Vision -> Script Secon
   assert.equal(pickerSrc.includes('media-tab-verified'), true);
   assert.equal(uiSrc.includes('rewriteSceneForShot'), true);
 });
+
+test('59. Bloque 4 Final Video Polish: animated smartphone frame for mobile captures, large mobile karaoke (68px) & visible QA table frase | qué se ve | ¿coincide?', async () => {
+  const reelSrc = fs.readFileSync(
+    path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'),
+    'utf8',
+  );
+  assert.equal(reelSrc.includes('isPortraitPhoneCapture'), true, 'RealScreenSpotlightStage must render animated smartphone bezel for portrait mobile captures');
+  assert.equal(reelSrc.includes('perspective(1600px)'), true, 'Animated phone frame must include 3D perspective entrance');
+  assert.equal(reelSrc.includes('chunkTotalChars > 26 ? 54 : chunkTotalChars > 18 ? 62 : 68'), true, 'Karaoke font size must scale up to 68px for crisp smartphone readability');
+  assert.equal(reelSrc.includes('columnGap: 24'), true, 'Wide columnGap must stay intact with larger karaoke font');
+
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('qa-phrase-match-table'), true, 'UI must render the frase | qué se ve | ¿coincide? QA table');
+  assert.equal(uiSrc.includes('¿Coincide?'), true);
+  assert.equal(uiSrc.includes('Qué se ve'), true);
+});

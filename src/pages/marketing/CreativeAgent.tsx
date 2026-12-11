@@ -5510,6 +5510,69 @@ export default function CreativeAgent() {
                               </div>
                             ))}
                           </div>
+
+                          {/* Bloque 4: Tabla QA visible frase | qué se ve | ¿coincide? */}
+                          {Array.isArray(selectedJob.qa_report.phrase_match_table) &&
+                            selectedJob.qa_report.phrase_match_table.length > 0 && (
+                              <div
+                                data-testid="qa-phrase-match-table"
+                                className="pt-2 border-t border-slate-100 space-y-1.5"
+                              >
+                                <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#032D60]">
+                                  Auditoría Voz vs. Imagen (frase por frase)
+                                </p>
+                                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                                  <table className="w-full text-left border-collapse text-[10px]">
+                                    <thead>
+                                      <tr className="bg-[#142136] text-white">
+                                        <th className="px-2 py-1.5 font-bold">Frase</th>
+                                        <th className="px-2 py-1.5 font-bold">Qué se ve</th>
+                                        <th className="px-2 py-1.5 font-bold text-center whitespace-nowrap">¿Coincide?</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 bg-white">
+                                      {selectedJob.qa_report.phrase_match_table.map((row) => (
+                                        <tr key={row.n} className="hover:bg-slate-50/70">
+                                          <td className="px-2 py-1.5 font-semibold text-slate-800 align-top">
+                                            <span className="text-[#0176D3] font-black mr-1">{row.n}.</span>
+                                            «{row.phrase}»
+                                          </td>
+                                          <td className="px-2 py-1.5 text-slate-600 align-top">
+                                            {row.seen_es || '—'}
+                                          </td>
+                                          <td className="px-2 py-1.5 text-center align-top whitespace-nowrap">
+                                            {row.matches === true ? (
+                                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[9.5px]">
+                                                ✓ Sí
+                                              </span>
+                                            ) : row.matches === false ? (
+                                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-extrabold text-[9.5px]">
+                                                ✕ No
+                                              </span>
+                                            ) : (
+                                              <span className="text-slate-400">—</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
+
+                          {selectedJob.qa_report.contact_sheet_url && (
+                            <div className="pt-1.5 border-t border-slate-100">
+                              <a
+                                href={selectedJob.qa_report.contact_sheet_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#0176D3] hover:underline"
+                              >
+                                Ver hoja de contacto QA (8 fotogramas reales) →
+                              </a>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
