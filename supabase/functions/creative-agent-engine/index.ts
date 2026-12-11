@@ -2500,10 +2500,13 @@ Deno.serve(async (req) => {
 
     if (kind === 'qa_contact_sheet') {
       const sheetDataUrl = String(body.sheet_data_url || '').trim();
-      const prompt = String(body.prompt || '').trim();
-      if (!openaiKey || !sheetDataUrl.startsWith('data:image/') || !prompt) {
+      const rawPrompt = String(body.prompt || '').trim();
+      if (!openaiKey || !sheetDataUrl.startsWith('data:image/') || !rawPrompt) {
         return json({ ok: true, evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 });
       }
+      const prompt =
+        `${rawPrompt}\n` +
+        `REGLA CLAVE: "Qué evitar" aplica a imágenes visuales o términos explícitamente excluidos; NUNCA rechaces palabras normales del titular o tema aprobado por el cliente (como días de la semana "domingo", "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA oficial).`;
       try {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 18_000);
