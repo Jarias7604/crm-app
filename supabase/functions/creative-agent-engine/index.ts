@@ -995,103 +995,135 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     }
 
     // 3) Preserve already-locked Preview selection ONLY if not already used in an earlier scene (ZERO duplicates!)
+    const extractClipKeyFromUrl = (u: string): string | null => {
+      const mVid = String(u || '').match(/\/(\d+)-\d+_(?:tiny|small|medium|large)\.mp4/i);
+      if (mVid) return `pixabay_video:${mVid[1]}`;
+      return null;
+    };
+    const lockedUrl = String(sc.planned_media?.url || '').trim();
+    const lockedClipKey = lockedUrl ? extractClipKeyFromUrl(lockedUrl) : null;
     if (
       sc.planned_media &&
       sc.planned_media.locked_by_preview &&
-      sc.planned_media.url &&
+      lockedUrl &&
       sc.planned_media.source !== 'missing_product_capture' &&
-      !usedClipKeys.has(`url:${sc.planned_media.url}`)
+      !usedClipKeys.has(`url:${lockedUrl}`) &&
+      (!lockedClipKey || !usedClipKeys.has(lockedClipKey))
     ) {
-      usedClipKeys.add(`url:${sc.planned_media.url}`);
+      usedClipKeys.add(`url:${lockedUrl}`);
+      if (lockedClipKey) usedClipKeys.add(lockedClipKey);
       if (sc.planned_media.needs_review) scenesNeedingReview += 1;
       resolvedScenes.push(sc);
       continue;
     }
 
-    // 4) Auto Real Pixabay Video Search + OpenAI Vision audit (MAX 3 paid API calls/scene, free DB-cached skips, ZERO duplicates, recent-clip cooldown!)
+    // 4) Auto Real Pixabay Video Search + OpenAI Vision audit (MAX 3 paid API calls/scene, round-robin across fallback queries, free DB-cached skips, ZERO duplicates, recent-clip cooldown!)
     let chosenVideo: LiveStockVideoItem | null = null;
     let chosenQuery = meta.queries[0] || '';
     let sceneVisionApiCalls = 0;
 
     if (hasPixabay) {
       const seenCandidateIds = new Set<string>();
+      const perQueryQueues: Array<Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }>> = [];
       let sceneTotalChecked = 0;
-      const MAX_TOTAL_CANDIDATES_WITH_CACHE = 12;
+      const MAX_TOTAL_CANDIDATES_WITH_CACHE = 15;
 
-      for (const q of meta.queries) {
+      // Fetch up to 4 distinct queries in parallel so round-robin can jump immediately to a cleaner fallback query if q[0] fails Vision
+      const queriesToSearch = meta.queries.slice(0, 5);
+      const queryHitsList = await Promise.all(
+        queriesToSearch.map((q) =>
+          searchPixabayVideosLiveEdge(q, 12, {
+            industry: visualIndustry,
+            avoidTerms,
+            actionIntent: meta.actionIntent,
+          }),
+        ),
+      );
+
+      for (let qi = 0; qi < queriesToSearch.length; qi++) {
+        const q = queriesToSearch[qi];
+        const hits = queryHitsList[qi] || [];
+        const qCands: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }> = [];
+        for (const h of hits) {
+          const clipKey = `pixabay_video:${h.id}`;
+          const clipUrl = h.video_url || h.large_video_url;
+          if (
+            usedClipKeys.has(clipKey) ||
+            (clipUrl && usedClipKeys.has(`url:${clipUrl}`)) ||
+            rejectedVisionClipKeys.has(clipKey) ||
+            seenCandidateIds.has(clipKey)
+          ) {
+            continue;
+          }
+          seenCandidateIds.add(clipKey);
+          qCands.push({
+            item: h,
+            query: q,
+            clipKey,
+            clipUrl,
+            isRecent: recentBrandClipKeys.has(clipKey),
+          });
+        }
+        // Prefer clips NOT recently used in consecutive reels of this Brand Kit
+        qCands.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
+        if (qCands.length > 0) perQueryQueues.push(qCands);
+      }
+
+      // Interleave candidates round-robin across queries: q0[0], q1[0], q2[0], ..., q0[1], q1[1], ...
+      // That way 1 bad primary query NEVER burns all 3 paid Vision API calls before trying clean fallback queries.
+      const interleaved: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }> = [];
+      const maxDepth = perQueryQueues.reduce((m, arr) => Math.max(m, arr.length), 0);
+      for (let d = 0; d < maxDepth; d++) {
+        for (const qArr of perQueryQueues) {
+          if (d < qArr.length) interleaved.push(qArr[d]);
+        }
+      }
+
+      for (const cand of interleaved) {
         if (
-          chosenVideo ||
           sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE ||
           sceneTotalChecked >= MAX_TOTAL_CANDIDATES_WITH_CACHE
         ) {
           break;
         }
-        const hits = await searchPixabayVideosLiveEdge(q, 12, {
-          industry: visualIndustry,
-          avoidTerms,
-          actionIntent: meta.actionIntent,
-        });
-        const queryCandidates: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; isRecent: boolean }> = [];
-        for (const h of hits) {
-          const clipKey = `pixabay_video:${h.id}`;
-          if (usedClipKeys.has(clipKey) || rejectedVisionClipKeys.has(clipKey) || seenCandidateIds.has(clipKey)) continue;
-          seenCandidateIds.add(clipKey);
-          queryCandidates.push({
-            item: h,
-            query: q,
-            clipKey,
-            isRecent: recentBrandClipKeys.has(clipKey),
+        if (usedClipKeys.has(cand.clipKey) || (cand.clipUrl && usedClipKeys.has(`url:${cand.clipUrl}`))) continue;
+        sceneTotalChecked += 1;
+        visionAudit.candidates_evaluated += 1;
+
+        if (params.adminClient && cand.item.preview_image_url) {
+          const check = await verifyStockCandidateWithVisionEdge({
+            adminClient: params.adminClient,
+            clipKey: cand.clipKey,
+            imageUrl: cand.item.preview_image_url,
+            sceneContext,
+            talentRegion,
+            visualIndustry,
+            avoidTerms,
           });
+          if (check.cacheHit) {
+            visionAudit.cache_hits += 1;
+          } else {
+            sceneVisionApiCalls += 1;
+            if (check.costUsd > 0) visionAudit.api_calls += 1;
+          }
+          visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
+
+          if (!check.verdict.approved) {
+            rejectedVisionClipKeys.add(cand.clipKey);
+            visionAudit.rejected_count += 1;
+            if (visionAudit.rejected_samples.length < 10) {
+              visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
+            }
+            continue;
+          }
+          visionAudit.approved_count += 1;
         }
 
-        // Prefer clips NOT recently used in consecutive reels of this Brand Kit
-        queryCandidates.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
-
-        for (const cand of queryCandidates) {
-          if (
-            sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE ||
-            sceneTotalChecked >= MAX_TOTAL_CANDIDATES_WITH_CACHE
-          ) {
-            break;
-          }
-          sceneTotalChecked += 1;
-          visionAudit.candidates_evaluated += 1;
-
-          if (params.adminClient && cand.item.preview_image_url) {
-            const check = await verifyStockCandidateWithVisionEdge({
-              adminClient: params.adminClient,
-              clipKey: cand.clipKey,
-              imageUrl: cand.item.preview_image_url,
-              sceneContext,
-              talentRegion,
-              visualIndustry,
-              avoidTerms,
-            });
-            if (check.cacheHit) {
-              visionAudit.cache_hits += 1;
-            } else {
-              sceneVisionApiCalls += 1;
-              if (check.costUsd > 0) visionAudit.api_calls += 1;
-            }
-            visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
-
-            if (!check.verdict.approved) {
-              rejectedVisionClipKeys.add(cand.clipKey);
-              visionAudit.rejected_count += 1;
-              if (visionAudit.rejected_samples.length < 10) {
-                visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
-              }
-              continue;
-            }
-            visionAudit.approved_count += 1;
-          }
-
-          chosenVideo = cand.item;
-          chosenQuery = cand.query;
-          usedClipKeys.add(cand.clipKey);
-          usedClipKeys.add(`url:${cand.item.video_url || cand.item.large_video_url}`);
-          break;
-        }
+        chosenVideo = cand.item;
+        chosenQuery = cand.query;
+        usedClipKeys.add(cand.clipKey);
+        if (cand.clipUrl) usedClipKeys.add(`url:${cand.clipUrl}`);
+        break;
       }
     }
 
