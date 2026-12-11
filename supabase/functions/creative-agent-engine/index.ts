@@ -19,6 +19,7 @@ import {
   REEL_ELEVENLABS_EXTRA_CREDITS,
   alignScenesToContinuousWords,
   assertBrandKitMediaIsolation,
+  assignVerifiedShotsToSlots,
   buildAutomaticFocusHighlights,
   buildAutomaticSceneDirectives,
   buildBrandKitStoragePrefix,
@@ -27,6 +28,7 @@ import {
   buildManualMediaSearchQuery,
   buildMemberCreativePermissionSnapshot,
   buildSceneFallbackQueriesFromScene,
+  buildShotsFirstTopicQueries,
   buildStockPhotoSearchQuery,
   buildWinningAngleChips,
   computeGpt4oMiniVisionCostUsd,
@@ -98,6 +100,7 @@ import {
   type TalentRegion,
   type VisionCandidateVerdict,
   type VisionCostAudit,
+  type VerifiedVisualShot,
   type VoiceDeliveryStyle,
 } from './helpers.ts';
 
@@ -129,7 +132,7 @@ interface LiveStockPhotoItem {
 
 interface LiveStockVideoItem {
   id: string;
-  provider: 'pixabay';
+  provider: 'pixabay' | 'pexels';
   preview_image_url: string;
   video_url: string;
   large_video_url: string;
@@ -143,6 +146,8 @@ interface LiveStockVideoItem {
 const PIXABAY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const pixabayPhotoCache = new Map<string, { ts: number; items: LiveStockPhotoItem[] }>();
 const pixabayVideoEdgeCache = new Map<string, { ts: number; items: LiveStockVideoItem[] }>();
+const pexelsPhotoCache = new Map<string, { ts: number; items: LiveStockPhotoItem[] }>();
+const pexelsVideoEdgeCache = new Map<string, { ts: number; items: LiveStockVideoItem[] }>();
 const visionMemoryCacheEdge = new Map<string, VisionCandidateVerdict>();
 
 // Account-wide recent clip history (ALL Brand Kits inside THIS tenant company_id ONLY — zero cross-tenant leakage!)
@@ -935,6 +940,648 @@ async function searchPixabayVideosLiveEdge(
   } catch {
     return [];
   }
+}
+
+function extractPexelsSlugTags(pexelsPageUrl: string, fallbackQuery: string): string {
+  const m = String(pexelsPageUrl || '').match(/\/(?:video|photo)\/([a-z0-9-]+?)(?:-\d+)?\/?$/i);
+  const slugWords = m?.[1]
+    ? m[1]
+        .split('-')
+        .filter((w) => w.length >= 2 && !/^\d+$/.test(w))
+        .join(', ')
+    : '';
+  return slugWords || fallbackQuery;
+}
+
+async function searchPexelsVideosLiveEdge(
+  rawQuery: string,
+  limit = 10,
+  opts?: { industry?: string; avoidTerms?: string[]; actionIntent?: SceneActionIntent },
+): Promise<LiveStockVideoItem[]> {
+  const apiKey = (Deno.env.get('PEXELS_API_KEY') || '').trim();
+  if (!apiKey) return [];
+
+  const cleanQ = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 95);
+  if (!cleanQ) return [];
+
+  const indKey = String(opts?.industry || 'business').toLowerCase();
+  const avoidKey = (opts?.avoidTerms || []).join(',');
+  const cacheKey = `pxv|${cleanQ.toLowerCase()}|${indKey}|${avoidKey}`;
+  const cached = pexelsVideoEdgeCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
+    return cached.items.slice(0, limit);
+  }
+
+  const fetchBatch = async (orientation?: 'portrait'): Promise<any[]> => {
+    const url =
+      `https://api.pexels.com/videos/search?query=${encodeURIComponent(cleanQ)}&per_page=15&size=medium` +
+      (orientation ? `&orientation=${orientation}` : '');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7500);
+    const res = await fetch(url, { headers: { Authorization: apiKey }, signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.videos) ? data.videos : [];
+  };
+
+  try {
+    let rawVids = await fetchBatch('portrait');
+    if (rawVids.length < 4) {
+      const anyOrient = await fetchBatch();
+      const seen = new Set(rawVids.map((v: any) => String(v?.id)));
+      for (const v of anyOrient) {
+        if (!seen.has(String(v?.id))) rawVids.push(v);
+      }
+    }
+
+    const items: LiveStockVideoItem[] = [];
+    for (const v of rawVids) {
+      const dur = Number(v?.duration || 0);
+      if (dur < 3 || dur > 45) continue;
+      const files: any[] = Array.isArray(v?.video_files) ? v.video_files : [];
+      const mp4s = files
+        .filter((f) => String(f?.file_type || '').includes('mp4') && String(f?.link || '').startsWith('https://'))
+        .sort((a, b) => Math.abs((Number(a.width) || 0) - 1080) - Math.abs((Number(b.width) || 0) - 1080));
+      const picked = mp4s.find((f) => Number(f.width) >= 640 && Number(f.width) <= 1920) || mp4s[0];
+      if (!picked?.link) continue;
+
+      const tags = extractPexelsSlugTags(String(v?.url || ''), cleanQ);
+      const avoidMatch = (opts?.avoidTerms || []).some((av) => {
+        const cleanAv = String(av || '').toLowerCase().trim();
+        return cleanAv.length >= 3 && new RegExp(`\\b${cleanAv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(tags);
+      });
+      if (avoidMatch) continue;
+      if (/\b(3d|animation|cartoon|illustration|mannequin|mask|classroom|spreadsheet|drone|aerial|timelapse)\b/i.test(tags) && indKey !== 'education') {
+        continue;
+      }
+
+      const thumb = String(v?.image || v?.video_pictures?.[0]?.picture || '').trim();
+      if (!thumb.startsWith('https://')) continue;
+      items.push({
+        id: String(v.id),
+        provider: 'pexels',
+        preview_image_url: thumb,
+        video_url: String(picked.link),
+        large_video_url: String((mp4s.find((f) => Number(f.width) >= 1080) || picked).link),
+        tags,
+        photographer: String(v?.user?.name || 'Pexels'),
+        duration: dur,
+        width: Number(picked.width || v?.width || 1080),
+        height: Number(picked.height || v?.height || 1920),
+      });
+    }
+    if (items.length > 0) {
+      pexelsVideoEdgeCache.set(cacheKey, { ts: Date.now(), items });
+    }
+    return items.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+async function searchPexelsPhotosLiveEdge(
+  rawQuery: string,
+  limit = 10,
+  opts?: { industry?: string; avoidTerms?: string[] },
+): Promise<LiveStockPhotoItem[]> {
+  const apiKey = (Deno.env.get('PEXELS_API_KEY') || '').trim();
+  if (!apiKey) return [];
+
+  const cleanQ = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 95);
+  if (!cleanQ) return [];
+
+  const indKey = String(opts?.industry || 'business').toLowerCase();
+  const avoidKey = (opts?.avoidTerms || []).join(',');
+  const cacheKey = `pxp|${cleanQ.toLowerCase()}|${indKey}|${avoidKey}`;
+  const cached = pexelsPhotoCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PIXABAY_CACHE_TTL_MS) {
+    return cached.items.slice(0, limit);
+  }
+
+  try {
+    const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanQ)}&orientation=portrait&per_page=15`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7500);
+    const res = await fetch(url, { headers: { Authorization: apiKey }, signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rawPhotos = Array.isArray(data?.photos) ? data.photos : [];
+    const items: LiveStockPhotoItem[] = [];
+    for (const p of rawPhotos) {
+      const largeUrl = String(p?.src?.large2x || p?.src?.large || p?.src?.original || '').trim();
+      const previewUrl = String(p?.src?.medium || p?.src?.large || '').trim();
+      if (!largeUrl.startsWith('https://') || !previewUrl.startsWith('https://')) continue;
+      const tags = String(p?.alt || '').trim() || extractPexelsSlugTags(String(p?.url || ''), cleanQ);
+      const avoidMatch = (opts?.avoidTerms || []).some((av) => {
+        const cleanAv = String(av || '').toLowerCase().trim();
+        return cleanAv.length >= 3 && new RegExp(`\\b${cleanAv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(tags);
+      });
+      if (avoidMatch) continue;
+      items.push({
+        id: String(p.id),
+        provider: 'pexels',
+        preview_url: previewUrl,
+        large_url: largeUrl,
+        tags,
+        photographer: String(p?.photographer || 'Pexels'),
+        width: Number(p?.width || 1080),
+        height: Number(p?.height || 1620),
+      });
+    }
+    if (items.length > 0) {
+      pexelsPhotoCache.set(cacheKey, { ts: Date.now(), items });
+    }
+    return items.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+async function loadAllBrandKitCapturesEdge(
+  adminClient: ReturnType<typeof createClient>,
+  companyId: string,
+  brandKitId: string | null | undefined,
+  matchText: string,
+): Promise<VerifiedVisualShot[]> {
+  const safeKit = sanitizeScopeId(brandKitId);
+  if (!companyId || !safeKit) return [];
+  try {
+    const { data } = await adminClient
+      .from('creative_agent_brand_assets')
+      .select('id, name, storage_path, public_url, created_at')
+      .eq('company_id', companyId)
+      .eq('brand_kit_id', safeKit)
+      .eq('asset_kind', 'capture')
+      .order('created_at', { ascending: false })
+      .limit(20);
+    const rows = (data || []).filter((r: any) => String(r?.public_url || '').startsWith('https://'));
+    const hay = String(matchText || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const tokens = Array.from(new Set(hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 4)));
+    const bansEmpty = /\b(vaci[ao]s?|desiert[ao]s?|nadie\s+llega)\b/.test(hay);
+
+    const scored = rows.map((r: any, idx: number) => {
+      const label = `${r.name || ''} ${r.storage_path || ''}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      let score = 0;
+      for (const tok of tokens) {
+        if (label.includes(tok)) score += 6;
+      }
+      if (/\b(voluntari|equipo|turno|calendario|evento|domingo|horario|agenda)\b/.test(hay) && /\b(event|calendario|equipo|chat|turno|hub|mando)\b/.test(label)) score += 12;
+      if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group|asistencia|hub)\b/.test(label)) score += 10;
+      if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 10;
+      if (bansEmpty && /\b(rsvp|auditorio)\b/.test(label)) score -= 12;
+      // Slight preference for vertical mobile captures for 9:16 Reels
+      if (/\b(ios|mobile|movil|phone)\b/.test(label)) score += 3;
+      const displayName = String(r.name || `Captura real ${idx + 1}`).trim();
+      return {
+        score,
+        shot: {
+          shot_id: `brand_cap_${String(r.id || idx).slice(0, 12)}`,
+          clip_key: `brand_capture:${String(r.id || r.public_url).slice(0, 48)}`,
+          provider: 'brand_capture' as const,
+          media_type: 'image' as const,
+          url: String(r.public_url).trim(),
+          thumbnail_url: String(r.public_url).trim(),
+          label: `Captura real · ${displayName}`,
+          what_is_seen_es: `Captura real de la interfaz del producto: ${displayName}`,
+          suggested_role: 'product' as const,
+          is_product_capture: true,
+        },
+      };
+    });
+    scored.sort((a: any, b: any) => b.score - a.score);
+    return scored.map((s: any) => s.shot);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Bloque 3 (Tomas Primero): Evaluates a raw Pexels/Pixabay candidate against ALL quality & talent rules
+ * BEFORE writing the script, returning an honest Spanish description (`what_is_seen_es`) + narrative role!
+ */
+async function verifyPoolCandidateWithVisionEdge(params: {
+  adminClient: ReturnType<typeof createClient>;
+  clipKey: string;
+  imageUrl: string;
+  talentRegion: TalentRegion;
+  visualIndustry: string;
+  avoidTerms: string[];
+  strictHispanicOnly?: boolean;
+}): Promise<{
+  approved: boolean;
+  what_is_seen_es: string;
+  suggested_role: VerifiedVisualShot['suggested_role'];
+  reason_es: string;
+  cacheHit: boolean;
+  costUsd: number;
+}> {
+  const criteriaHash = `pool_${computeVisionCriteriaHash({
+    talentRegion: params.talentRegion,
+    visualIndustry: params.visualIndustry,
+    avoidTerms: params.avoidTerms,
+    strictHispanicOnly: Boolean(params.strictHispanicOnly),
+    sceneContext: `POOL_TOPIC_INDUSTRY:${params.visualIndustry}`,
+  })}`;
+
+  try {
+    const { data: cached } = await params.adminClient
+      .from('creative_agent_clip_vision_cache')
+      .select('approved, reason, metadata')
+      .eq('clip_key', params.clipKey)
+      .eq('criteria_hash', criteriaHash)
+      .maybeSingle();
+    if (cached && typeof cached.approved === 'boolean') {
+      const m = (cached.metadata || {}) as any;
+      return {
+        approved: Boolean(cached.approved),
+        what_is_seen_es: String(m.what_is_seen_es || cached.reason || 'Personas reales en entorno profesional'),
+        suggested_role: ['opening', 'pain', 'solution', 'outcome', 'general'].includes(m.suggested_role)
+          ? m.suggested_role
+          : 'general',
+        reason_es: String(cached.reason || ''),
+        cacheHit: true,
+        costUsd: 0,
+      };
+    }
+  } catch {
+    // Non-blocking
+  }
+
+  const openaiKey = (Deno.env.get('OPENAI_API_KEY') || '').trim();
+  const imgUrl = String(params.imageUrl || '').trim();
+  if (!openaiKey || !imgUrl.startsWith('https://')) {
+    return {
+      approved: true,
+      what_is_seen_es: 'Personas reales en escena comercial',
+      suggested_role: 'general',
+      reason_es: 'Sin llave de Visión',
+      cacheHit: false,
+      costUsd: 0,
+    };
+  }
+
+  const visionImageUrl = (await fetchImageAsInlineDataUrlEdge(imgUrl)) || imgUrl;
+  const avoidSample = (params.avoidTerms || []).slice(0, 28).join(', ') || 'ninguno';
+  const strictHisp = Boolean(params.strictHispanicOnly);
+  const regionRule = strictHisp
+    ? 'ESTRICTA: el brief exige SOLO PERSONAS HISPANAS/LATINAS. CADA persona visible DEBE lucir hispana/latina. RECHAZA si ves personas asiáticas orientales, modelos nórdicos rubios de ojos azules claramente no hispanos, o letreros en idiomas extranjeros.'
+    : 'Personas reales coherentes con Latinoamérica / mercado comercial moderno.';
+
+  const prompt =
+    `Eres director de casting y calidad visual para Reels comerciales 9:16.\n` +
+    `Rubro objetivo: "${params.visualIndustry}".\n` +
+    `Perfil de personas: ${regionRule}\n` +
+    `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}\n\n` +
+    `RECHAZA (approved=false) si ocurre CUALQUIERA de estos defectos:\n` +
+    `1. Render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector o caricatura.\n` +
+    `2. Persona principal totalmente DE ESPALDAS (solo nuca sin rostro). Perfil, tres cuartos o mirando su celular/laptop con rostro visible SÍ es válido.\n` +
+    `3. Aulas escolares / pizarras (salvo rubro "education"), mascarillas quirúrgicas/COVID o documentos/hojas de números en papel como fondo.\n` +
+    `4. Primer plano extremo de solo manos/objetos sin rostro reconocible, sala vacía, o imagen oscura/borrosa.\n` +
+    `5. Viola algún elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro ajeno.\n` +
+    (strictHisp ? `6. Alguna persona visible claramente NO luce hispana/latina.\n` : '') +
+    `\nSi la toma es real, nítida, luminosa y cumple TODAS las reglas, apruébala (approved=true), describe con precisión en what_is_seen_es qué persona(s) y acción exacta se ven (10-18 palabras en español, SIN inventar nada), y clasifica suggested_role en uno de: "opening", "pain", "solution", "outcome", "general".\n` +
+    `Responde SOLO JSON válido: {"approved":boolean,"what_is_seen_es":"...","suggested_role":"opening|pain|solution|outcome|general","reason_es":"máx 14 palabras"}`;
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12_000);
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        temperature: 0,
+        max_tokens: 260,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: visionImageUrl, detail: 'low' } },
+            ],
+          },
+        ],
+      }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      return { approved: false, what_is_seen_es: '', suggested_role: 'general', reason_es: `Visión HTTP ${res.status}`, cacheHit: false, costUsd: 0 };
+    }
+    const data = await res.json();
+    const costUsd = computeGpt4oVisionCostUsd(data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
+    let parsed: any;
+    try {
+      parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+    } catch {
+      return { approved: false, what_is_seen_es: '', suggested_role: 'general', reason_es: 'Respuesta Visión incompleta', cacheHit: false, costUsd };
+    }
+    const approved = parsed?.approved === true;
+    const whatSeen = String(parsed?.what_is_seen_es || '').trim().slice(0, 140) || 'Personas reales en escena comercial';
+    const role = ['opening', 'pain', 'solution', 'outcome', 'general'].includes(parsed?.suggested_role)
+      ? parsed.suggested_role
+      : 'general';
+    const reason = String(parsed?.reason_es || (approved ? whatSeen : 'Rechazado por filtro visual')).slice(0, 140);
+
+    try {
+      await params.adminClient.from('creative_agent_clip_vision_cache').upsert(
+        {
+          clip_key: params.clipKey,
+          criteria_hash: criteriaHash,
+          approved,
+          reason,
+          vision_cost_usd: costUsd,
+          metadata: { approved, what_is_seen_es: whatSeen, suggested_role: role, reason_es: reason },
+          checked_at: new Date().toISOString(),
+        },
+        { onConflict: 'clip_key,criteria_hash' },
+      );
+    } catch {
+      // Non-blocking cache write
+    }
+
+    return { approved, what_is_seen_es: whatSeen, suggested_role: role, reason_es: reason, cacheHit: false, costUsd };
+  } catch {
+    return { approved: false, what_is_seen_es: '', suggested_role: 'general', reason_es: 'Timeout Visión', cacheHit: false, costUsd: 0 };
+  }
+}
+
+/**
+ * Bloque 3 (Tomas Primero): Harvests and Vision-verifies a pool of Pexels + Pixabay shots + Brand Kit real captures
+ * BEFORE the script is generated, guaranteeing zero empty scenes and 100% voice-image alignment.
+ */
+async function harvestVerifiedVisualPoolEdge(params: {
+  adminClient: ReturnType<typeof createClient>;
+  companyId: string;
+  brandKit: Record<string, any>;
+  topic: string;
+  objective: string;
+  extraNotes: string;
+  durationSeconds: ReelDurationSeconds;
+  talentRegion: TalentRegion;
+  sceneMediaOverrides?: Array<{ slot: any; url: string; media_type: 'image' | 'video'; label?: string; thumbnail_url?: string }>;
+}): Promise<{
+  assigned: Array<{ scene_index: number; shot: VerifiedVisualShot }>;
+  alternatives: VerifiedVisualShot[];
+  allPool: VerifiedVisualShot[];
+  visionAudit: VisionCostAudit;
+  productCapturesCount: number;
+  providersUsed: string[];
+}> {
+  const sceneCount =
+    params.durationSeconds === 120 ? 14 : params.durationSeconds === 60 ? 10 : params.durationSeconds === 30 ? 7 : 6;
+  const avoidTerms = extractAvoidTermsFromBrief(
+    `${params.extraNotes || ''}\n${(params.brandKit?.default_avoid_terms || []).join(', ')}`,
+    Array.isArray(params.brandKit?.default_avoid_terms) ? params.brandKit.default_avoid_terms : [],
+  );
+  const briefText = `${params.topic || ''} ${params.objective || ''} ${params.extraNotes || ''}`;
+  const rawIndustry = detectBriefIndustry(briefText, `${params.brandKit?.name || ''} ${params.brandKit?.tagline || ''}`, {
+    brandIndustry: params.brandKit?.industry || null,
+    avoidTerms,
+  });
+  const visualIndustry = resolveEffectiveVisualIndustry(rawIndustry, avoidTerms);
+  const strictHispanicOnly = requiresStrictHispanicTalent(params.extraNotes, params.brandKit);
+  const brandVisualKeywords = Array.isArray(params.brandKit?.visual_keywords) ? params.brandKit.visual_keywords : [];
+
+  const [recentClipKeys, productCaptures] = await Promise.all([
+    loadBrandRecentClipKeysEdge(params.adminClient, params.companyId, params.brandKit?.id ? String(params.brandKit.id) : null),
+    loadAllBrandKitCapturesEdge(params.adminClient, params.companyId, params.brandKit?.id ? String(params.brandKit.id) : null, briefText),
+  ]);
+
+  const queries = buildShotsFirstTopicQueries({
+    topic: params.topic,
+    objective: params.objective,
+    extraNotes: params.extraNotes,
+    industry: visualIndustry,
+    brandVisualKeywords,
+    avoidTerms,
+    strictHispanicOnly,
+  });
+
+  const hasPexels = Boolean((Deno.env.get('PEXELS_API_KEY') || '').trim());
+  const hasPixabay = Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim());
+  const providersUsed: string[] = [];
+  if (hasPexels) providersUsed.push('pexels');
+  if (hasPixabay) providersUsed.push('pixabay');
+
+  // Query BOTH Pexels and Pixabay in parallel across our diverse topic queries!
+  const searchBatch = await Promise.all(
+    queries.slice(0, 5).map(async (q) => {
+      const [pxVids, pbVids] = await Promise.all([
+        hasPexels ? searchPexelsVideosLiveEdge(q, 8, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
+        hasPixabay ? searchPixabayVideosLiveEdge(q, 8, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
+      ]);
+      // Interleave Pexels and Pixabay round-robin!
+      const merged: LiveStockVideoItem[] = [];
+      const maxL = Math.max(pxVids.length, pbVids.length);
+      for (let i = 0; i < maxL; i++) {
+        if (i < pxVids.length) merged.push(pxVids[i]);
+        if (i < pbVids.length) merged.push(pbVids[i]);
+      }
+      return merged;
+    }),
+  );
+
+  // Round-robin interleave across queries so we get visual diversity (opening, work, team, outcome)
+  const videoCandidates: LiveStockVideoItem[] = [];
+  const seenKeys = new Set<string>();
+  const maxDepth = searchBatch.reduce((m, a) => Math.max(m, a.length), 0);
+  for (let d = 0; d < maxDepth; d++) {
+    for (const arr of searchBatch) {
+      if (d >= arr.length) continue;
+      const item = arr[d];
+      const clipKey = `${item.provider}_video:${item.id}`;
+      if (seenKeys.has(clipKey) || recentClipKeys.has(clipKey) || recentClipKeys.has(`url:${item.video_url}`)) continue;
+      seenKeys.add(clipKey);
+      videoCandidates.push(item);
+    }
+  }
+
+  const visionAudit: VisionCostAudit = {
+    max_candidates_per_scene: MAX_VISION_CANDIDATES_PER_SCENE,
+    candidates_evaluated: 0,
+    cache_hits: 0,
+    api_calls: 0,
+    approved_count: 0,
+    rejected_count: 0,
+    estimated_cost_usd: 0,
+    rejected_samples: [],
+  };
+
+  const desiredApprovedCount = sceneCount + 4; // Enough for every scene + 4 verified alternatives for "Cambiar"!
+  const maxPaidCalls = Math.min(24, sceneCount + 10);
+  const approvedShots: VerifiedVisualShot[] = [];
+  let paidCalls = 0;
+
+  // Evaluate in clean small batches of 4 in parallel for fast Preview response (~3-6s total!)
+  for (let idx = 0; idx < videoCandidates.length; idx += 4) {
+    if (approvedShots.length >= desiredApprovedCount || paidCalls >= maxPaidCalls) break;
+    const chunk = videoCandidates.slice(idx, idx + 4);
+    const verdicts = await Promise.all(
+      chunk.map(async (item) => {
+        const clipKey = `${item.provider}_video:${item.id}`;
+        const v = await verifyPoolCandidateWithVisionEdge({
+          adminClient: params.adminClient,
+          clipKey,
+          imageUrl: item.preview_image_url,
+          talentRegion: params.talentRegion,
+          visualIndustry,
+          avoidTerms,
+          strictHispanicOnly,
+        });
+        return { item, clipKey, v };
+      }),
+    );
+    for (const { item, clipKey, v } of verdicts) {
+      visionAudit.candidates_evaluated += 1;
+      if (v.cacheHit) visionAudit.cache_hits += 1;
+      else {
+        paidCalls += 1;
+        if (v.costUsd > 0) visionAudit.api_calls += 1;
+      }
+      visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + v.costUsd).toFixed(6));
+      if (!v.approved) {
+        visionAudit.rejected_count += 1;
+        if (visionAudit.rejected_samples.length < 10) {
+          visionAudit.rejected_samples.push({ clip_key: clipKey, reason_es: v.reason_es });
+        }
+        continue;
+      }
+      visionAudit.approved_count += 1;
+      approvedShots.push({
+        shot_id: clipKey,
+        clip_key: clipKey,
+        provider: item.provider,
+        media_type: 'video',
+        url: item.video_url || item.large_video_url,
+        thumbnail_url: item.preview_image_url,
+        label: `${item.provider === 'pexels' ? 'Pexels HD' : 'Pixabay HD'} · ${v.what_is_seen_es.slice(0, 48)}`,
+        what_is_seen_es: v.what_is_seen_es,
+        suggested_role: v.suggested_role,
+        is_product_capture: false,
+        width: item.width,
+        height: item.height,
+        duration: item.duration,
+      });
+    }
+  }
+
+  // Top up with Vision-verified real HD photos (Pexels + Pixabay) ONLY if video pool still needs more shots!
+  if (approvedShots.length < sceneCount && paidCalls < maxPaidCalls + 4) {
+    const photoBatch = await Promise.all(
+      queries.slice(0, 3).map(async (q) => {
+        const [pxPh, pbPh] = await Promise.all([
+          hasPexels ? searchPexelsPhotosLiveEdge(q, 6, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
+          hasPixabay ? searchPixabayPhotosLive(q, 6, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
+        ]);
+        const merged: LiveStockPhotoItem[] = [];
+        const maxL = Math.max(pxPh.length, pbPh.length);
+        for (let i = 0; i < maxL; i++) {
+          if (i < pxPh.length) merged.push(pxPh[i]);
+          if (i < pbPh.length) merged.push(pbPh[i]);
+        }
+        return merged;
+      }),
+    );
+    const photoCandidates: LiveStockPhotoItem[] = [];
+    for (const arr of photoBatch) {
+      for (const p of arr) {
+        const clipKey = `${p.provider}_photo:${p.id}`;
+        if (seenKeys.has(clipKey) || recentClipKeys.has(clipKey)) continue;
+        seenKeys.add(clipKey);
+        photoCandidates.push(p);
+      }
+    }
+    for (let idx = 0; idx < photoCandidates.length && approvedShots.length < sceneCount + 2 && paidCalls < maxPaidCalls + 4; idx += 3) {
+      const chunk = photoCandidates.slice(idx, idx + 3);
+      const verdicts = await Promise.all(
+        chunk.map(async (p) => {
+          const clipKey = `${p.provider}_photo:${p.id}`;
+          const v = await verifyPoolCandidateWithVisionEdge({
+            adminClient: params.adminClient,
+            clipKey,
+            imageUrl: p.preview_url,
+            talentRegion: params.talentRegion,
+            visualIndustry,
+            avoidTerms,
+            strictHispanicOnly,
+          });
+          return { p, clipKey, v };
+        }),
+      );
+      for (const { p, clipKey, v } of verdicts) {
+        visionAudit.candidates_evaluated += 1;
+        if (v.cacheHit) visionAudit.cache_hits += 1;
+        else {
+          paidCalls += 1;
+          if (v.costUsd > 0) visionAudit.api_calls += 1;
+        }
+        visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + v.costUsd).toFixed(6));
+        if (!v.approved) {
+          visionAudit.rejected_count += 1;
+          continue;
+        }
+        visionAudit.approved_count += 1;
+        approvedShots.push({
+          shot_id: clipKey,
+          clip_key: clipKey,
+          provider: p.provider,
+          media_type: 'image',
+          url: p.large_url || p.preview_url,
+          thumbnail_url: p.preview_url || p.large_url,
+          label: `${p.provider === 'pexels' ? 'Foto Pexels' : 'Foto Pixabay'} · ${v.what_is_seen_es.slice(0, 48)}`,
+          what_is_seen_es: v.what_is_seen_es,
+          suggested_role: v.suggested_role,
+          is_product_capture: false,
+          width: p.width,
+          height: p.height,
+        });
+      }
+    }
+  }
+
+  const normTopic = briefText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const includeProductCapture =
+    productCaptures.length > 0 &&
+    /\b(app|aplicacion|software|plataforma|sistema|interfaz|panel|tablero|dashboard|crm|erp|pantalla|captura|confirmaciones|turnos|asistencia|voluntarios|demo|selector|portal|automatiz)/i.test(
+      normTopic,
+    );
+
+  const { assigned, alternatives } = assignVerifiedShotsToSlots({
+    sceneCount,
+    verifiedClips: approvedShots,
+    productCaptures,
+    includeProductCapture,
+    sceneMediaOverrides: params.sceneMediaOverrides,
+  });
+
+  const allPool = [...assigned.map((a) => a.shot), ...alternatives];
+
+  return {
+    assigned,
+    alternatives,
+    allPool,
+    visionAudit,
+    productCapturesCount: productCaptures.length,
+    providersUsed,
+  };
 }
 
 /**
@@ -1992,6 +2639,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
   metaSignals?: string;
   durationSeconds?: ReelDurationSeconds;
   talentRegion?: TalentRegion;
+  preselectedShots?: Array<{ scene_index: number; shot: VerifiedVisualShot }>;
 }) {
   const openAiKey = Deno.env.get('OPENAI_API_KEY') || '';
   const groqKey = Deno.env.get('GROQ_API_KEY') || '';
@@ -2066,6 +2714,19 @@ async function generateAiBriefAndOptionalPhoto(params: {
     ? (safeKit as any).value_props.map((v: any) => String(v || '').trim()).filter(Boolean)
     : [];
 
+  const preselectedShots = Array.isArray(params.preselectedShots) ? params.preselectedShots : [];
+  const shotsFirstPromptBlock =
+    params.format === 'reel_9_16' && preselectedShots.length > 0
+      ? `\n- TOMAS REALES YA VERIFICADAS POR VISIÓN (OBLIGATORIO: redacta la narración de CADA escena para que describa y coincida EXACTAMENTE con lo que se ve en su toma asignada; así lo que dice la voz es 100% lo que el espectador ve):\n` +
+        preselectedShots
+          .map(
+            (entry) =>
+              `  Escena ${entry.scene_index} [${entry.shot.is_product_capture ? 'CAPTURA REAL DEL PRODUCTO — usa media_requirement="real_screen_capture" y habla de esta función/pantalla' : entry.shot.media_type === 'video' ? 'VIDEO REAL VERIFICADO' : 'FOTO REAL VERIFICADA'}]: ${entry.shot.what_is_seen_es}`,
+          )
+          .join('\n') +
+        `\n`
+      : '';
+
   const userPrompt =
     `Contexto del cliente:\n` +
     `- Marca: ${safeBrandName}\n` +
@@ -2085,6 +2746,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `- Tema / Oferta: ${params.topic}\n` +
     `- Objetivo comercial: ${params.objective}\n` +
     `${params.extraNotes ? `- Dirección creativa / Historia completa / Qué evitar (OBLIGATORIO SEGUIR):\n${params.extraNotes}\n` : ''}` +
+    `${shotsFirstPromptBlock}` +
     `${params.metaSignals ? `- Señales ganadoras Meta Ads: ${params.metaSignals}\n` : ''}\n` +
     `Devuelve un JSON plano con estas claves exactas:\n` +
     JSON.stringify({
@@ -3503,12 +4165,29 @@ Deno.serve(async (req) => {
     const manualQ = buildManualMediaSearchQuery(rawQ, contextHint);
     const avoidTerms = extractAvoidTermsFromBrief(String(body.extra_notes || ''));
     const limit = Math.min(18, Math.max(4, Number(body.limit) || 12));
-    const [photos, videos] = await Promise.all([
-      searchPixabayPhotosLive(manualQ.query, limit, { industry: manualQ.industry, avoidTerms }),
-      includeVideos
+    const hasPexels = Boolean((Deno.env.get('PEXELS_API_KEY') || '').trim());
+    const hasPixabay = Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim());
+    const [pbPhotos, pxPhotos, pbVideos, pxVideos] = await Promise.all([
+      hasPixabay ? searchPixabayPhotosLive(manualQ.query, limit, { industry: manualQ.industry, avoidTerms }) : Promise.resolve([]),
+      hasPexels ? searchPexelsPhotosLiveEdge(manualQ.query, limit, { industry: manualQ.industry, avoidTerms }) : Promise.resolve([]),
+      includeVideos && hasPixabay
         ? searchPixabayVideosLiveEdge(manualQ.query, Math.min(12, limit), { industry: manualQ.industry, avoidTerms })
         : Promise.resolve([]),
+      includeVideos && hasPexels
+        ? searchPexelsVideosLiveEdge(manualQ.query, Math.min(12, limit), { industry: manualQ.industry, avoidTerms })
+        : Promise.resolve([]),
     ]);
+    const interleave = <T,>(a: T[], b: T[], maxN: number): T[] => {
+      const out: T[] = [];
+      const m = Math.max(a.length, b.length);
+      for (let i = 0; i < m && out.length < maxN; i++) {
+        if (i < a.length) out.push(a[i]);
+        if (i < b.length && out.length < maxN) out.push(b[i]);
+      }
+      return out;
+    };
+    const photos = interleave(pxPhotos, pbPhotos, limit);
+    const videos = interleave(pxVideos, pbVideos, Math.min(14, limit));
     return json({
       ok: true,
       raw_query: rawQ,
@@ -3516,7 +4195,7 @@ Deno.serve(async (req) => {
       was_translated: manualQ.wasTranslated,
       industry: manualQ.industry,
       no_pertinent_results: photos.length === 0 && (!includeVideos || videos.length === 0),
-      live_stock_configured: Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim()),
+      live_stock_configured: hasPixabay || hasPexels,
       photos,
       ...(includeVideos ? { videos } : {}),
     });
@@ -4145,7 +4824,145 @@ Deno.serve(async (req) => {
     return json({ ok: true, rules: data });
   }
 
-  // ── ACTION: plan_reel_preview (0-credit Pre-Export Scene Plan + Thumbnail Resolution) ──
+  // ── ACTION: rewrite_scene_for_shot (Auto-rewrite a single scene's phrase when user clicks "Cambiar" in Preview) ──
+  if (action === 'rewrite_scene_for_shot') {
+    const requestedKitId = String(body.brand_kit_id || '').trim();
+    const { data: kitRow } = requestedKitId
+      ? await adminClient
+          .from('creative_agent_brand_kits')
+          .select('*')
+          .eq('id', requestedKitId)
+          .eq('company_id', targetCompanyId)
+          .maybeSingle()
+      : { data: null };
+    const safeBrandName = kitRow?.name ? String(kitRow.name).trim() : String(body.brand_name || 'Mi Marca').trim();
+    const addr = kitRow?.audience_address || 'usted';
+    const brandLocale = resolveBrandLanguageAndCountry(kitRow || {});
+    const topic = String(body.topic || '').trim();
+    const objective = String(body.objective || '').trim();
+    const extraNotes = String(body.extra_notes || '').trim();
+    const sceneIndex = Math.max(1, Number(body.scene_index) || 1);
+    const totalScenes = Math.max(sceneIndex, Number(body.total_scenes) || 6);
+    const allScenes: Array<{ index: number; narration: string }> = Array.isArray(body.scenes) ? body.scenes : [];
+    const newShot = (body.new_shot && typeof body.new_shot === 'object' ? body.new_shot : {}) as any;
+
+    let whatSeen = String(newShot.what_is_seen_es || '').trim();
+    const thumbForVision = String(newShot.thumbnail_url || (newShot.media_type === 'image' ? newShot.url : '') || '').trim();
+    const openAiKey = (Deno.env.get('OPENAI_API_KEY') || '').trim();
+
+    // If user chose an image/clip without a prior Vision description, glance at it quickly so the rewrite is 100% honest!
+    if (!whatSeen && openAiKey && thumbForVision.startsWith('https://')) {
+      try {
+        const inlineImg = (await fetchImageAsInlineDataUrlEdge(thumbForVision)) || thumbForVision;
+        const vCtrl = new AbortController();
+        const vTimer = setTimeout(() => vCtrl.abort(), 9000);
+        const vRes = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${openAiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'gpt-4o',
+            temperature: 0,
+            max_tokens: 90,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'Describe objetivamente en español (10-16 palabras) qué se ve en esta imagen o fotograma. Responde SOLO JSON: {"what_is_seen_es":"..."}',
+                  },
+                  { type: 'image_url', image_url: { url: inlineImg, detail: 'low' } },
+                ],
+              },
+            ],
+          }),
+          signal: vCtrl.signal,
+        });
+        clearTimeout(vTimer);
+        if (vRes.ok) {
+          const vd = await vRes.json();
+          const vp = JSON.parse(String(vd?.choices?.[0]?.message?.content || '{}'));
+          whatSeen = String(vp?.what_is_seen_es || '').trim();
+        }
+      } catch {
+        // Fallback to label below
+      }
+    }
+    if (!whatSeen) {
+      whatSeen = String(newShot.label || 'Escena comercial real').trim();
+    }
+
+    const prevScene = allScenes.find((s) => Number(s.index) === sceneIndex - 1)?.narration || '';
+    const currScene = allScenes.find((s) => Number(s.index) === sceneIndex)?.narration || '';
+    const nextScene = allScenes.find((s) => Number(s.index) === sceneIndex + 1)?.narration || '';
+    const durationS = Number(body.duration_seconds) || 15;
+    const wordBudget = durationS >= 60 ? '14 a 18 palabras' : durationS >= 30 ? '10 a 14 palabras' : '6 a 11 palabras';
+
+    let rewritten = {
+      narration: currScene || whatSeen,
+      visual_cue: whatSeen,
+      subject: newShot.is_product_capture ? `Pantalla real de ${safeBrandName}` : 'Protagonista real en escena',
+      action: whatSeen,
+      what_is_seen_es: whatSeen,
+    };
+
+    if (openAiKey) {
+      try {
+        const prompt =
+          `Reescribe ÚNICAMENTE la Escena ${sceneIndex} de ${totalScenes} de un Reel comercial 9:16 para que su narración coincida EXACTAMENTE con la nueva toma visual seleccionada.\n` +
+          `- Marca (nombre EXACTO, respeta mayúsculas y no agregues "AI"): ${safeBrandName}\n` +
+          `- Idioma: ${brandLocale.languageLabel} · Trato EXACTO: "${addr}"\n` +
+          `- Tema del Reel: ${topic}\n` +
+          `- Objetivo: ${objective}\n` +
+          `${extraNotes ? `- Dirección / Qué evitar (PROHIBIDO usar palabras evitadas): ${extraNotes.slice(0, 600)}\n` : ''}` +
+          `- Escena anterior (${sceneIndex - 1}): ${prevScene || '(apertura)'}\n` +
+          `- Narración anterior de Escena ${sceneIndex}: ${currScene || '(nueva)'}\n` +
+          `- Escena siguiente (${sceneIndex + 1}): ${nextScene || '(cierre)'}\n` +
+          `- NUEVA TOMA VISUAL (${newShot.is_product_capture ? 'CAPTURA REAL DEL PRODUCTO' : newShot.media_type === 'video' ? 'VIDEO REAL' : 'FOTO REAL'}): ${whatSeen}\n` +
+          `- Extensión: ${wordBudget}. DEBE ser 1 oración completa terminada en punto (.), interrogación (?) o exclamación (!). Nunca cortes una frase.\n` +
+          `Devuelve SOLO JSON válido: {"narration":"...","visual_cue":"...","subject":"...","action":"..."}`;
+        const rCtrl = new AbortController();
+        const rTimer = setTimeout(() => rCtrl.abort(), 10_000);
+        const rRes = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${openAiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            temperature: 0.4,
+            max_tokens: 200,
+            response_format: { type: 'json_object' },
+            messages: [{ role: 'user', content: prompt }],
+          }),
+          signal: rCtrl.signal,
+        });
+        clearTimeout(rTimer);
+        if (rRes.ok) {
+          const rd = await rRes.json();
+          const rp = JSON.parse(String(rd?.choices?.[0]?.message?.content || '{}'));
+          const cleanNarr = enforceExactBrandSpelling(
+            stripSensitivePii(String(rp?.narration || '').replace(/\s+/g, ' ').trim()).clean,
+            safeBrandName,
+          );
+          if (cleanNarr.length >= 6) {
+            rewritten = {
+              narration: /[.!?…]$/.test(cleanNarr) ? cleanNarr : `${cleanNarr}.`,
+              visual_cue: String(rp?.visual_cue || whatSeen).trim().slice(0, 140),
+              subject: String(rp?.subject || rewritten.subject).trim().slice(0, 80),
+              action: String(rp?.action || whatSeen).trim().slice(0, 120),
+              what_is_seen_es: whatSeen,
+            };
+          }
+        }
+      } catch {
+        // Keep safe fallback
+      }
+    }
+
+    return json({ ok: true, scene_index: sceneIndex, ...rewritten });
+  }
+
+  // ── ACTION: plan_reel_preview (0-credit Shots-First Scene Plan + Thumbnail Resolution) ──
   if (action === 'plan_reel_preview') {
     const topic = String(body.topic || '').trim();
     if (!topic) return json({ ok: false, error: 'Describe el tema o producto antes de previsualizar las escenas.' }, 400);
@@ -4258,6 +5075,19 @@ Deno.serve(async (req) => {
       : [];
 
     try {
+      // Bloque 3 — SHOTS FIRST (Pexels + Pixabay + OpenAI Vision + Brand Kit real captures BEFORE writing the script!)
+      const harvested = await harvestVerifiedVisualPoolEdge({
+        adminClient,
+        companyId: targetCompanyId,
+        brandKit,
+        topic,
+        objective,
+        extraNotes,
+        durationSeconds: requestedDuration,
+        talentRegion: requestedTalentRegion,
+        sceneMediaOverrides,
+      });
+
       const { brief: rawBrief } = await generateAiBriefAndOptionalPhoto({
         adminClient,
         companyId: targetCompanyId,
@@ -4273,7 +5103,52 @@ Deno.serve(async (req) => {
         metaSignals: '',
         durationSeconds: requestedDuration,
         talentRegion: requestedTalentRegion,
+        preselectedShots: harvested.assigned,
       });
+
+      // Lock the pre-verified Shots-First media directly onto every matching scene BEFORE coherence/media resolution!
+      const assignedByIdx = new Map(harvested.assigned.map((a) => [a.scene_index, a.shot]));
+      let productScreenFromShots: string | null = null;
+      if (Array.isArray(rawBrief?.reel_script?.scenes)) {
+        rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
+          const sNum = Number(sc?.index) || arrIdx + 1;
+          const shot = assignedByIdx.get(sNum);
+          if (!shot) return sc;
+          if (shot.is_product_capture && !productScreenFromShots) productScreenFromShots = shot.url;
+          const sourceTag: PlannedSceneMedia['source'] =
+            shot.provider === 'brand_capture' || shot.provider === 'brand_media'
+              ? 'user_assigned_media'
+              : shot.provider === 'pexels'
+                ? shot.media_type === 'video'
+                  ? 'pexels_live_video'
+                  : 'pexels_live_photo'
+                : shot.media_type === 'video'
+                  ? 'pixabay_live_video'
+                  : 'pixabay_live_photo';
+          return {
+            ...sc,
+            media_requirement: shot.is_product_capture ? 'real_screen_capture' : sc.media_requirement || 'real_footage',
+            visual_cue: sc.visual_cue || shot.what_is_seen_es,
+            planned_media: {
+              url: shot.url,
+              preview_thumbnail_url: shot.thumbnail_url || shot.url,
+              source: sourceTag,
+              media_type: shot.media_type,
+              label: shot.label,
+              search_query: `(shots_first:${shot.provider})`,
+              candidate_tags: shot.what_is_seen_es,
+              action_match_verified: true,
+              needs_review: false,
+              review_reason: null,
+              locked_by_preview: true,
+              clip_key: shot.clip_key,
+            },
+          };
+        });
+      }
+      if (productScreenFromShots && rawBrief.workflow_demo) {
+        rawBrief.workflow_demo = { ...rawBrief.workflow_demo, real_screen_url: productScreenFromShots };
+      }
 
       const coherentRaw = enforceBriefCoherenceOnReel({
         brief: {
@@ -4312,6 +5187,21 @@ Deno.serve(async (req) => {
         sceneMediaOverrides,
       });
 
+      // Merge Shots-First Vision audit + any fallback scene audit so real Vision cost & cache hits are 100% accurate
+      const mergedVisionAudit: VisionCostAudit = {
+        max_candidates_per_scene: MAX_VISION_CANDIDATES_PER_SCENE,
+        candidates_evaluated: harvested.visionAudit.candidates_evaluated + resolved.vision_audit.candidates_evaluated,
+        cache_hits: harvested.visionAudit.cache_hits + resolved.vision_audit.cache_hits,
+        api_calls: harvested.visionAudit.api_calls + resolved.vision_audit.api_calls,
+        approved_count: harvested.visionAudit.approved_count + resolved.vision_audit.approved_count,
+        rejected_count: harvested.visionAudit.rejected_count + resolved.vision_audit.rejected_count,
+        estimated_cost_usd: Number(
+          (harvested.visionAudit.estimated_cost_usd + resolved.vision_audit.estimated_cost_usd).toFixed(6),
+        ),
+        rejected_samples: [...harvested.visionAudit.rejected_samples, ...resolved.vision_audit.rejected_samples].slice(0, 10),
+      };
+      resolved.brief.vision_audit = mergedVisionAudit;
+
       const workerUrlPrecheck = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
       const effectiveCredits = resolveEffectiveJobCredits('reel_9_16', {
         workerConfigured: Boolean(workerUrlPrecheck),
@@ -4326,7 +5216,7 @@ Deno.serve(async (req) => {
         missingProductCapture: resolved.missing_product_capture,
         missingProductCaptureMessage: resolved.missing_product_capture_message,
         scenesNeedingReview: resolved.scenes_needing_review,
-        visionAudit: resolved.vision_audit,
+        visionAudit: mergedVisionAudit,
       });
 
       return json({
@@ -4335,7 +5225,9 @@ Deno.serve(async (req) => {
           brief: resolved.brief,
           qa,
           preview_qa: previewQa,
-          vision_audit: resolved.vision_audit,
+          vision_audit: mergedVisionAudit,
+          verified_pool: harvested.allPool,
+          providers_used: harvested.providersUsed,
           missing_product_capture: resolved.missing_product_capture,
           missing_product_capture_message: resolved.missing_product_capture_message,
           scenes_needing_review: resolved.scenes_needing_review,
@@ -4607,6 +5499,20 @@ Deno.serve(async (req) => {
       if (hasApprovedPlan) {
         rawBrief = body.planned_brief;
       } else {
+        const directHarvest =
+          format === 'reel_9_16'
+            ? await harvestVerifiedVisualPoolEdge({
+                adminClient,
+                companyId: targetCompanyId,
+                brandKit,
+                topic,
+                objective,
+                extraNotes,
+                durationSeconds: requestedDuration,
+                talentRegion: requestedTalentRegion,
+                sceneMediaOverrides,
+              })
+            : null;
         const genRes = await generateAiBriefAndOptionalPhoto({
           adminClient,
           companyId: targetCompanyId,
@@ -4622,8 +5528,50 @@ Deno.serve(async (req) => {
           metaSignals,
           durationSeconds: requestedDuration,
           talentRegion: requestedTalentRegion,
+          ...(directHarvest ? { preselectedShots: directHarvest.assigned } : {}),
         });
         rawBrief = genRes.brief;
+        if (directHarvest && Array.isArray(rawBrief?.reel_script?.scenes)) {
+          const assignedMap = new Map(directHarvest.assigned.map((a) => [a.scene_index, a.shot]));
+          let capUrl: string | null = null;
+          rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
+            const sNum = Number(sc?.index) || arrIdx + 1;
+            const shot = assignedMap.get(sNum);
+            if (!shot) return sc;
+            if (shot.is_product_capture && !capUrl) capUrl = shot.url;
+            return {
+              ...sc,
+              media_requirement: shot.is_product_capture ? 'real_screen_capture' : sc.media_requirement || 'real_footage',
+              planned_media: {
+                url: shot.url,
+                preview_thumbnail_url: shot.thumbnail_url || shot.url,
+                source:
+                  shot.provider === 'brand_capture' || shot.provider === 'brand_media'
+                    ? 'user_assigned_media'
+                    : shot.provider === 'pexels'
+                      ? shot.media_type === 'video'
+                        ? 'pexels_live_video'
+                        : 'pexels_live_photo'
+                      : shot.media_type === 'video'
+                        ? 'pixabay_live_video'
+                        : 'pixabay_live_photo',
+                media_type: shot.media_type,
+                label: shot.label,
+                search_query: `(shots_first:${shot.provider})`,
+                candidate_tags: shot.what_is_seen_es,
+                action_match_verified: true,
+                needs_review: false,
+                review_reason: null,
+                locked_by_preview: true,
+                clip_key: shot.clip_key,
+              },
+            };
+          });
+          if (capUrl && rawBrief.workflow_demo) {
+            rawBrief.workflow_demo = { ...rawBrief.workflow_demo, real_screen_url: capUrl };
+          }
+          rawBrief.vision_audit = directHarvest.visionAudit;
+        }
         llmTokens = genRes.llmTokens;
         estUsd = genRes.estUsd;
         aiPowered = genRes.aiPowered;

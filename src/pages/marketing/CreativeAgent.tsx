@@ -235,6 +235,7 @@ export default function CreativeAgent() {
   const [preExportPlan, setPreExportPlan] = useState<ReelPreviewPlanResult | null>(null);
   const [planningPreview, setPlanningPreview] = useState(false);
   const [preExportOverrides, setPreExportOverrides] = useState<SceneMediaOverride[]>([]);
+  const [rewritingSceneIndex, setRewritingSceneIndex] = useState<number | null>(null);
   // Paso 2: Guided pre-generation readiness checklist + live service health (OpenAI/Vision, Pexels, Pixabay)
   const [servicesHealth, setServicesHealth] = useState<CreativeServicesHealthResult | null>(null);
   const [checkingServices, setCheckingServices] = useState(false);
@@ -1343,6 +1344,10 @@ export default function CreativeAgent() {
         ...(selection.previewUrl ? { thumbnail_url: selection.previewUrl } : {}),
       };
       setPreExportOverrides((prev) => [...prev.filter((o) => Number(o.slot) !== targetSlot), nextOv]);
+      const currentScenesSnapshot = (preExportPlan.brief.reel_script?.scenes || []).map((s) => ({
+        index: Number(s.index),
+        narration: String(s.narration || ''),
+      }));
       setPreExportPlan((prev) => {
         if (!prev?.brief?.reel_script?.scenes) return prev;
         const nextPlanned: PlannedSceneMedia = {
@@ -1352,14 +1357,20 @@ export default function CreativeAgent() {
           media_type: selection.mediaType,
           label: selection.label || (selection.mediaType === 'video' ? 'Clip asignado por ti' : 'Captura asignada por ti'),
           search_query: '(user_assigned_media)',
-          candidate_tags: '',
+          candidate_tags: selection.whatIsSeenEs || '',
           action_match_verified: true,
           needs_review: false,
           review_reason: null,
           locked_by_preview: true,
         };
         const updatedScenes = prev.brief.reel_script.scenes.map((sc) =>
-          Number(sc.index) === targetSlot ? { ...sc, planned_media: nextPlanned } : sc,
+          Number(sc.index) === targetSlot
+            ? {
+                ...sc,
+                ...(selection.isProductCapture ? { media_requirement: 'real_screen_capture' as const } : {}),
+                planned_media: nextPlanned,
+              }
+            : sc,
         );
         const stillMissingCapture = updatedScenes.some((sc) => sc.planned_media?.source === 'missing_product_capture');
         const reviewCount = updatedScenes.filter((sc) => sc.planned_media?.needs_review).length;
@@ -1389,7 +1400,64 @@ export default function CreativeAgent() {
       });
       setPreExportPickerSceneIndex(null);
       setMediaPickerOpen(false);
-      toast.success(`Escena ${targetSlot} fijada con: ${selection.label}`);
+
+      // Bloque 3: Automatically rewrite ONLY this scene's phrase so narration matches the newly selected shot!
+      if (overview?.company?.id && activeBrandKit?.id) {
+        setRewritingSceneIndex(targetSlot);
+        toast(`Adaptando la frase de la escena ${targetSlot} a la nueva toma…`, { icon: '✍️' });
+        try {
+          const rw = await creativeAgentService.rewriteSceneForShot({
+            companyId: overview.company.id,
+            brandKitId: activeBrandKit.id,
+            brandName: activeBrandKit.name,
+            topic: topic.trim(),
+            objective: objective.trim(),
+            extraNotes: extraNotes.trim(),
+            durationSeconds: reelDuration,
+            sceneIndex: targetSlot,
+            totalScenes: currentScenesSnapshot.length || 6,
+            scenes: currentScenesSnapshot,
+            newShot: {
+              url: finalUrl,
+              thumbnail_url: selection.previewUrl || (selection.mediaType === 'image' ? finalUrl : undefined),
+              media_type: selection.mediaType,
+              label: selection.label,
+              what_is_seen_es: selection.whatIsSeenEs,
+              is_product_capture: Boolean(selection.isProductCapture),
+            },
+          });
+          setPreExportPlan((prev) => {
+            if (!prev?.brief?.reel_script?.scenes) return prev;
+            return {
+              ...prev,
+              brief: {
+                ...prev.brief,
+                reel_script: {
+                  ...prev.brief.reel_script,
+                  scenes: prev.brief.reel_script.scenes.map((sc) =>
+                    Number(sc.index) === targetSlot
+                      ? {
+                          ...sc,
+                          narration: rw.narration || sc.narration,
+                          visual_cue: rw.visual_cue || sc.visual_cue,
+                          subject: rw.subject || sc.subject,
+                          action: rw.action || sc.action,
+                        }
+                      : sc,
+                  ),
+                },
+              },
+            };
+          });
+          toast.success(`Escena ${targetSlot} actualizada y frase adaptada automáticamente`);
+        } catch {
+          toast.success(`Escena ${targetSlot} fijada con: ${selection.label}`);
+        } finally {
+          setRewritingSceneIndex(null);
+        }
+      } else {
+        toast.success(`Escena ${targetSlot} fijada con: ${selection.label}`);
+      }
       return;
     }
 
@@ -3718,11 +3786,20 @@ export default function CreativeAgent() {
                                     : needsReview
                                       ? 'Requiere revisión'
                                       : pm?.source === 'user_assigned_media'
-                                        ? 'Archivo asignado'
-                                        : pm?.source === 'pixabay_live_photo'
-                                          ? 'Foto real'
-                                          : 'Clip real HD'}
+                                        ? 'Captura / archivo asignado'
+                                        : pm?.source === 'pexels_live_video'
+                                          ? 'Pexels HD ✓'
+                                          : pm?.source === 'pexels_live_photo'
+                                            ? 'Foto Pexels ✓'
+                                            : pm?.source === 'pixabay_live_photo'
+                                              ? 'Foto Pixabay ✓'
+                                              : 'Pixabay HD ✓'}
                                 </span>
+                                {rewritingSceneIndex === sc.index && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 text-[#0176D3] text-[9px] font-bold">
+                                    <Loader2 className="w-2.5 h-2.5 animate-spin" /> Reescribiendo frase…
+                                  </span>
+                                )}
                               </div>
                               <button
                                 type="button"
@@ -5845,6 +5922,7 @@ export default function CreativeAgent() {
         currentSelection={selectedStudioMedia}
         initialSlot={preExportPickerSceneIndex ?? scenePickerTargetIndex ?? undefined}
         customMedia={customPhotos}
+        verifiedPool={preExportPlan?.verified_pool || []}
         livePhotos={liveSearchResults}
         liveVideos={liveVideoResults}
         liveSearchQuery={liveSearchQuery}

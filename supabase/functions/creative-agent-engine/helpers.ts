@@ -836,6 +836,10 @@ export interface PlannedSceneMedia {
   source:
     | 'user_assigned_media'
     | 'pixabay_live'
+    | 'pixabay_live_video'
+    | 'pixabay_live_photo'
+    | 'pexels_live_video'
+    | 'pexels_live_photo'
     | 'audited_catalog'
     | 'approved_brand_media'
     | 'missing_product_capture';
@@ -6075,4 +6079,284 @@ export function parseBrandSignalsFromHtml(html: string, baseUrl: string): Parsed
     accent_color,
     product_image_urls: productImages.slice(0, 6).map(({ url, label }) => ({ url, label })),
   };
+}
+
+export interface VerifiedVisualShot {
+  shot_id: string;
+  clip_key: string;
+  provider: 'pexels' | 'pixabay' | 'brand_capture' | 'brand_media';
+  media_type: 'video' | 'image';
+  url: string;
+  thumbnail_url: string;
+  label: string;
+  what_is_seen_es: string;
+  suggested_role: 'opening' | 'pain' | 'solution' | 'outcome' | 'product' | 'general';
+  is_product_capture: boolean;
+  width?: number;
+  height?: number;
+  duration?: number;
+}
+
+/**
+ * Bloque 3 (Tomas Primero): Builds diverse, avoid-safe search queries from the user's topic + Brand Kit
+ * BEFORE any script is written, so Pexels & Pixabay return clean real-people footage for any industry.
+ */
+export function buildShotsFirstTopicQueries(params: {
+  topic: string;
+  objective?: string;
+  extraNotes?: string;
+  industry: string;
+  brandVisualKeywords?: string[];
+  avoidTerms?: string[];
+  strictHispanicOnly?: boolean;
+}): string[] {
+  const avoid = params.avoidTerms || [];
+  const effInd = resolveEffectiveVisualIndustry(params.industry || 'business', avoid);
+  const hisp = params.strictHispanicOnly ? 'hispanic ' : '';
+  const normTopic = stripNegativeClauses(`${params.topic || ''} ${params.objective || ''}`)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const raw: string[] = [];
+
+  // 1) Action-anchored queries directly inspired by the topic's human reality
+  if (/\b(mensaje|whatsapp|celular|notificacion|confirmacion|chat|llamada)\b/.test(normTopic)) {
+    raw.push(`${hisp}person checking smartphone office`, `${hisp}woman typing smartphone smiling`);
+  }
+  if (/\b(equipo|voluntari|turno|coordin|reunion|organiza|lider)\b/.test(normTopic)) {
+    raw.push(`${hisp}team meeting laptop modern office`, `${hisp}colleagues planning tablet bright office`);
+  }
+
+  // 2) Industry-native diverse queries covering opening, work/action, and warm outcome
+  const byIndustry: Record<string, string[]> = {
+    dental: [
+      `${hisp}woman smiling teeth portrait`,
+      `${hisp}dentist patient modern dental clinic`,
+      `${hisp}man happy confident smile portrait`,
+      `${hisp}doctor consulting patient bright clinic`,
+      `dental clinic smiling patient`,
+    ],
+    health: [
+      `${hisp}doctor patient consultation modern clinic`,
+      `${hisp}nurse tablet hospital smiling`,
+      `${hisp}happy patient doctor bright clinic`,
+      `medical clinic consultation smiling`,
+    ],
+    consulting: [
+      `${hisp}business team meeting laptop bright office`,
+      `${hisp}executive working laptop modern office`,
+      `${hisp}colleagues discussing strategy office`,
+      `${hisp}business leader smiling office portrait`,
+      `office team collaborating laptop`,
+    ],
+    accounting: [
+      `${hisp}accountant working laptop modern office`,
+      `${hisp}businesswoman reviewing laptop desk`,
+      `${hisp}colleagues finance meeting laptop office`,
+      `${hisp}executive smiling modern office`,
+    ],
+    church: [
+      `${hisp}community volunteers smiling together`,
+      `${hisp}friends greeting warmly smiling`,
+      `${hisp}team organizing event tablet`,
+      `volunteers helping community smiling`,
+    ],
+    restaurant: [
+      `${hisp}chef cooking restaurant kitchen`,
+      `${hisp}waiter serving smiling customer cafe`,
+      `${hisp}friends enjoying meal restaurant`,
+    ],
+    retail: [
+      `${hisp}shop owner smiling customer store`,
+      `${hisp}cashier tablet checkout boutique`,
+      `${hisp}happy customer shopping modern store`,
+    ],
+    warehouse: [
+      `${hisp}warehouse worker tablet inventory`,
+      `${hisp}logistics team checking boxes`,
+      `${hisp}supervisor smiling modern warehouse`,
+    ],
+    real_estate: [
+      `${hisp}real estate agent showing modern home`,
+      `${hisp}couple smiling new house keys`,
+      `${hisp}architect reviewing plans bright office`,
+    ],
+    automotive: [
+      `${hisp}mechanic repairing car modern garage`,
+      `${hisp}auto technician inspecting vehicle`,
+      `${hisp}happy driver car keys dealership`,
+    ],
+    education: [
+      `${hisp}teacher students laptop modern classroom`,
+      `${hisp}students studying together smiling`,
+      `${hisp}mentor explaining laptop office`,
+    ],
+    beauty: [
+      `${hisp}stylist client modern beauty salon`,
+      `${hisp}woman glowing smile skincare spa`,
+    ],
+    fitness: [
+      `${hisp}fitness trainer coaching client gym`,
+      `${hisp}people exercising modern gym smiling`,
+    ],
+    legal: [
+      `${hisp}lawyer consulting client modern office`,
+      `${hisp}attorney working laptop desk`,
+    ],
+    veterinary: [
+      `${hisp}veterinarian examining dog clinic`,
+      `${hisp}happy pet owner dog clinic`,
+    ],
+    construction: [
+      `${hisp}architect engineer plans modern site`,
+      `${hisp}engineers reviewing project tablet`,
+    ],
+    business: [
+      `${hisp}business team meeting laptop modern office`,
+      `${hisp}woman checking smartphone bright office`,
+      `${hisp}colleagues collaborating tablet office`,
+      `${hisp}professional smiling modern office`,
+      `office teamwork laptop smiling`,
+    ],
+  };
+
+  raw.push(...(byIndustry[effInd] || byIndustry.business));
+
+  // 3) Include sanitized Brand Kit visual keywords if provided
+  for (const kw of (params.brandVisualKeywords || []).slice(0, 2)) {
+    const cleanKw = String(kw || '').trim();
+    if (cleanKw.length >= 4) raw.push(cleanKw);
+  }
+
+  return Array.from(
+    new Set(
+      raw
+        .map((q) => sanitizeStockQueryAgainstAvoid(q, avoid, effInd, params.brandVisualKeywords))
+        .filter((q) => q.length >= 4),
+    ),
+  ).slice(0, 6);
+}
+
+/**
+ * Bloque 3: Deterministically assigns verified unique shots to Scene 1..N BEFORE script writing.
+ * Guarantees ZERO duplicate clip_keys, honors user overrides, and reserves product capture slot(s) when relevant.
+ */
+export function assignVerifiedShotsToSlots(params: {
+  sceneCount: number;
+  verifiedClips: VerifiedVisualShot[];
+  productCaptures: VerifiedVisualShot[];
+  includeProductCapture: boolean;
+  sceneMediaOverrides?: Array<{ slot: any; url: string; media_type: 'image' | 'video'; label?: string; thumbnail_url?: string }>;
+}): {
+  assigned: Array<{ scene_index: number; shot: VerifiedVisualShot }>;
+  alternatives: VerifiedVisualShot[];
+} {
+  const total = Math.max(3, Math.min(14, params.sceneCount));
+  const usedKeys = new Set<string>();
+  const usedUrls = new Set<string>();
+  const sceneSlotByIndex = new Map<number, VerifiedVisualShot>();
+
+  // 1) Explicit user slot overrides ALWAYS win
+  for (const ov of params.sceneMediaOverrides || []) {
+    if (!ov?.url) continue;
+    let targetIdx: number | null = null;
+    if (typeof ov.slot === 'number' && ov.slot >= 1 && ov.slot <= total) targetIdx = ov.slot;
+    else if (ov.slot === 'opening') targetIdx = 1;
+    else if (ov.slot === 'closing') targetIdx = total;
+    else if (ov.slot === 'development') targetIdx = Math.min(total - 1, Math.max(2, Math.floor(total / 2)));
+    else if (/^\d+$/.test(String(ov.slot || ''))) {
+      const n = Number(ov.slot);
+      if (n >= 1 && n <= total) targetIdx = n;
+    }
+    if (targetIdx && !sceneSlotByIndex.has(targetIdx)) {
+      const ovShot: VerifiedVisualShot = {
+        shot_id: `override_s${targetIdx}`,
+        clip_key: `url:${ov.url}`,
+        provider: 'brand_media',
+        media_type: ov.media_type === 'video' ? 'video' : 'image',
+        url: ov.url,
+        thumbnail_url: ov.thumbnail_url || ov.url,
+        label: ov.label || 'Recurso elegido por ti',
+        what_is_seen_es: ov.label || 'Recurso visual elegido directamente por el usuario',
+        suggested_role: targetIdx === 1 ? 'opening' : targetIdx === total ? 'outcome' : 'solution',
+        is_product_capture: ov.media_type === 'image',
+      };
+      sceneSlotByIndex.set(targetIdx, ovShot);
+      usedKeys.add(ovShot.clip_key);
+      usedUrls.add(ovShot.url);
+    }
+  }
+
+  // 2) Product capture slot(s): Scene 3 (solution/demo) on 15s, plus a 2nd capture on 30s/60s/120s when available
+  const cleanCaptures = (params.productCaptures || []).filter((c) => c.url && !usedUrls.has(c.url));
+  if (params.includeProductCapture && cleanCaptures.length > 0) {
+    const primaryDemoSlot = Math.min(total - 1, 3);
+    if (!sceneSlotByIndex.has(primaryDemoSlot)) {
+      const cap = cleanCaptures[0];
+      sceneSlotByIndex.set(primaryDemoSlot, cap);
+      usedKeys.add(cap.clip_key);
+      usedUrls.add(cap.url);
+    }
+    if (total >= 7 && cleanCaptures.length >= 2) {
+      const secondDemoSlot = Math.min(total - 1, 5);
+      if (!sceneSlotByIndex.has(secondDemoSlot)) {
+        const cap2 = cleanCaptures[1];
+        sceneSlotByIndex.set(secondDemoSlot, cap2);
+        usedKeys.add(cap2.clip_key);
+        usedUrls.add(cap2.url);
+      }
+    }
+  }
+
+  // 3) Role-prioritized filling of remaining slots with unique Vision-verified clips
+  const available = (params.verifiedClips || []).filter(
+    (c) => c.url && !usedKeys.has(c.clip_key) && !usedUrls.has(c.url),
+  );
+  const pickByPreferredRoles = (roles: Array<VerifiedVisualShot['suggested_role']>): VerifiedVisualShot | null => {
+    for (const r of roles) {
+      const idx = available.findIndex((c) => c.suggested_role === r && !usedKeys.has(c.clip_key) && !usedUrls.has(c.url));
+      if (idx >= 0) {
+        const [picked] = available.splice(idx, 1);
+        usedKeys.add(picked.clip_key);
+        usedUrls.add(picked.url);
+        return picked;
+      }
+    }
+    while (available.length > 0) {
+      const picked = available.shift()!;
+      if (usedKeys.has(picked.clip_key) || usedUrls.has(picked.url)) continue;
+      usedKeys.add(picked.clip_key);
+      usedUrls.add(picked.url);
+      return picked;
+    }
+    return null;
+  };
+
+  for (let sIdx = 1; sIdx <= total; sIdx++) {
+    if (sceneSlotByIndex.has(sIdx)) continue;
+    const pref: Array<VerifiedVisualShot['suggested_role']> =
+      sIdx === 1
+        ? ['opening', 'pain', 'general', 'solution', 'outcome']
+        : sIdx === 2
+          ? ['pain', 'opening', 'general', 'solution', 'outcome']
+          : sIdx === total
+            ? ['outcome', 'solution', 'general', 'opening']
+            : ['solution', 'general', 'outcome', 'opening', 'pain'];
+    const picked = pickByPreferredRoles(pref);
+    if (picked) sceneSlotByIndex.set(sIdx, picked);
+  }
+
+  const assigned: Array<{ scene_index: number; shot: VerifiedVisualShot }> = [];
+  for (let sIdx = 1; sIdx <= total; sIdx++) {
+    const shot = sceneSlotByIndex.get(sIdx);
+    if (shot) assigned.push({ scene_index: sIdx, shot });
+  }
+
+  const alternatives: VerifiedVisualShot[] = [
+    ...available,
+    ...cleanCaptures.filter((c) => !usedUrls.has(c.url)),
+  ].slice(0, 18);
+
+  return { assigned, alternatives };
 }

@@ -23,6 +23,7 @@ const VALIDATE_REEL_SCRIPT = path.join(ROOT_DIR, 'tools', 'validate_reel.py');
 const PORT = Number(process.env.PORT || 8080);
 const WORKER_SECRET = String(process.env.CREATIVE_RENDER_WORKER_SECRET || '').trim();
 const PIXABAY_API_KEY = String(process.env.PIXABAY_API_KEY || '').trim();
+const PEXELS_API_KEY = String(process.env.PEXELS_API_KEY || '').trim();
 const OPENAI_API_KEY = String(process.env.OPENAI_API_KEY || '').trim();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
@@ -4070,6 +4071,7 @@ app.get('/health', (_req, res) => {
     scene_media_audit: true,
     pixabay_strict_relevance_filter: true,
     pixabay_live_video_engine: Boolean(PIXABAY_API_KEY),
+    pexels_live_video_engine: Boolean(PEXELS_API_KEY),
     long_reels_60_120s: true,
     voice_preview_studio: true,
     pro_diction_calibration: true,

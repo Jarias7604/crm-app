@@ -21,6 +21,7 @@ import type {
   CreativeLiveStockPhotoItem,
   CreativeLiveStockVideoItem,
   MediaAssignmentSlot,
+  VerifiedPoolShot,
 } from '../../services/creativeAgentService';
 
 export interface SelectedStudioMedia {
@@ -29,9 +30,12 @@ export interface SelectedStudioMedia {
   mediaType: 'image' | 'video';
   slot: MediaAssignmentSlot;
   label: string;
-  source: 'custom' | 'pixabay_photo' | 'pixabay_video' | 'catalog_photo' | 'catalog_video';
+  source: 'custom' | 'pixabay_photo' | 'pixabay_video' | 'pexels_photo' | 'pexels_video' | 'verified_pool' | 'catalog_photo' | 'catalog_video';
   livePhotoId?: string;
   liveLargeUrl?: string;
+  whatIsSeenEs?: string;
+  isProductCapture?: boolean;
+  clipKey?: string;
 }
 
 export const AUDITED_CATALOG_VIDEOS: Array<{
@@ -139,6 +143,7 @@ interface MediaPickerModalProps {
   currentSelection: SelectedStudioMedia | null;
   initialSlot?: MediaAssignmentSlot;
   customMedia: CreativeCustomPhotoItem[];
+  verifiedPool?: VerifiedPoolShot[];
   livePhotos: CreativeLiveStockPhotoItem[];
   liveVideos: CreativeLiveStockVideoItem[];
   liveSearchQuery: string;
@@ -158,7 +163,7 @@ interface MediaPickerModalProps {
   onCancel: () => void;
 }
 
-type ModalTab = 'search' | 'catalog' | 'uploads';
+type ModalTab = 'verified' | 'search' | 'catalog' | 'uploads';
 
 export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   open,
@@ -169,6 +174,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   currentSelection,
   initialSlot,
   customMedia,
+  verifiedPool = [],
   livePhotos,
   liveVideos,
   liveSearchQuery,
@@ -187,7 +193,9 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
-  const [activeTab, setActiveTab] = useState<ModalTab>(liveStockConfigured ? 'search' : 'catalog');
+  const [activeTab, setActiveTab] = useState<ModalTab>(
+    verifiedPool.length > 0 ? 'verified' : liveStockConfigured ? 'search' : 'catalog',
+  );
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
   const [draft, setDraft] = useState<SelectedStudioMedia | null>(currentSelection);
   const [slotDraft, setSlotDraft] = useState<MediaAssignmentSlot>(initialSlot ?? currentSelection?.slot ?? 'opening');
@@ -204,12 +212,14 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
       setDraft(currentSelection);
       setSlotDraft(initialSlot ?? currentSelection?.slot ?? 'opening');
       setLightboxOpen(false);
-      if (livePhotos.length > 0 || liveVideos.length > 0) {
+      if (verifiedPool.length > 0 && typeof initialSlot === 'number') {
+        setActiveTab('verified');
+      } else if (livePhotos.length > 0 || liveVideos.length > 0) {
         setActiveTab('search');
       } else if (customMedia.length > 0 && !liveStockConfigured) {
         setActiveTab('uploads');
       } else {
-        setActiveTab(liveStockConfigured ? 'search' : 'catalog');
+        setActiveTab(verifiedPool.length > 0 ? 'verified' : liveStockConfigured ? 'search' : 'catalog');
       }
     }
   }, [open, currentSelection, initialSlot]);
@@ -367,7 +377,19 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {verifiedPool.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('verified')}
+                  data-testid="media-tab-verified"
+                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    activeTab === 'verified' ? 'bg-white text-emerald-800 shadow-xs' : 'text-emerald-700 hover:text-emerald-900'
+                  }`}
+                >
+                  ✓ Tomas verificadas ({verifiedPool.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('search')}
@@ -449,6 +471,79 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                 {!draft ? '✓ Auto Real activo' : 'Usar Auto Real'}
               </button>
             </div>
+
+            {/* TAB 0: VISION-VERIFIED POOL (Bloque 3 — Pexels + Pixabay + Brand Captures already audited by Vision!) */}
+            {activeTab === 'verified' && verifiedPool.length > 0 && (
+              <div className="space-y-2.5" data-testid="verified-pool-grid">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[10.5px] text-emerald-950">
+                  <strong>Tomas ya verificadas por Visión:</strong> al elegir una toma aquí, el motor reescribe automáticamente la frase de esta escena para que coincida con lo que se ve.
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {verifiedPool
+                    .filter((shot) => mediaFilter === 'all' || shot.media_type === mediaFilter)
+                    .map((shot) => {
+                      const selected = draft?.url === shot.url;
+                      const badge =
+                        shot.is_product_capture
+                          ? 'Captura real'
+                          : shot.provider === 'pexels'
+                            ? 'Pexels HD'
+                            : shot.provider === 'pixabay'
+                              ? 'Pixabay HD'
+                              : 'Propio';
+                      return (
+                        <button
+                          key={shot.shot_id}
+                          type="button"
+                          data-testid={`verified-shot-${shot.shot_id}`}
+                          onClick={() =>
+                            selectCandidate({
+                              url: shot.url,
+                              previewUrl: shot.thumbnail_url || shot.url,
+                              mediaType: shot.media_type,
+                              label: shot.label,
+                              source: shot.is_product_capture ? 'custom' : 'verified_pool',
+                              whatIsSeenEs: shot.what_is_seen_es,
+                              isProductCapture: shot.is_product_capture,
+                              clipKey: shot.clip_key,
+                            })
+                          }
+                          className={`group relative rounded-xl overflow-hidden border text-left transition cursor-pointer bg-white ${
+                            selected
+                              ? 'border-[#0176D3] ring-2 ring-[#0176D3]/45'
+                              : 'border-slate-200 hover:border-emerald-500'
+                          }`}
+                        >
+                          <div className="aspect-[4/3] relative bg-slate-900">
+                            <img
+                              src={shot.thumbnail_url || shot.url}
+                              alt={shot.what_is_seen_es}
+                              className="w-full h-full object-cover"
+                            />
+                            <span
+                              className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[9px] font-bold ${
+                                shot.is_product_capture ? 'bg-emerald-600' : 'bg-[#032D60]/90'
+                              }`}
+                            >
+                              ✓ {badge}
+                            </span>
+                            {selected && (
+                              <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#0176D3] text-white flex items-center justify-center">
+                                <Check className="w-3 h-3" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2 space-y-0.5">
+                            <p className="text-[10px] font-bold text-slate-800 line-clamp-2 leading-snug">
+                              {shot.what_is_seen_es}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
 
             {/* TAB 1: LIVE MANUAL SEARCH (strictly separated from Auto Real!) */}
             {activeTab === 'search' && (

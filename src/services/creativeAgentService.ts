@@ -73,6 +73,8 @@ export interface PlannedSceneMedia {
     | 'user_assigned_media'
     | 'pixabay_live_video'
     | 'pixabay_live_photo'
+    | 'pexels_live_video'
+    | 'pexels_live_photo'
     | 'audited_catalog'
     | 'approved_brand_media'
     | 'missing_product_capture'
@@ -252,6 +254,22 @@ export interface SceneMediaOverride {
   thumbnail_url?: string;
 }
 
+export interface VerifiedPoolShot {
+  shot_id: string;
+  clip_key: string;
+  provider: 'pexels' | 'pixabay' | 'brand_capture' | 'brand_media';
+  media_type: 'video' | 'image';
+  url: string;
+  thumbnail_url: string;
+  label: string;
+  what_is_seen_es: string;
+  suggested_role: 'opening' | 'pain' | 'solution' | 'outcome' | 'product' | 'general';
+  is_product_capture: boolean;
+  width?: number;
+  height?: number;
+  duration?: number;
+}
+
 export interface ReelPreviewPlanResult {
   brief: CreativeBriefPayload;
   qa: CreativeQaReport;
@@ -262,6 +280,8 @@ export interface ReelPreviewPlanResult {
     api_calls?: number;
     estimated_cost_usd?: number;
   } | null;
+  verified_pool?: VerifiedPoolShot[];
+  providers_used?: string[];
   missing_product_capture: boolean;
   missing_product_capture_message: string | null;
   scenes_needing_review: number;
@@ -602,7 +622,7 @@ export interface CreativeLiveStockPhotoItem {
 
 export interface CreativeLiveStockVideoItem {
   id: string;
-  provider: 'pixabay' | 'audited_catalog';
+  provider: 'pixabay' | 'pexels' | 'audited_catalog';
   preview_url: string;
   preview_image_url?: string;
   video_url: string;
@@ -1172,6 +1192,49 @@ export const creativeAgentService = {
       action: 'check_services_health',
       ...(companyId ? { company_id: companyId } : {}),
       force,
+    });
+  },
+
+  async rewriteSceneForShot(params: {
+    companyId: string;
+    brandKitId: string;
+    brandName?: string;
+    topic: string;
+    objective: string;
+    extraNotes?: string;
+    durationSeconds: ReelDurationSeconds;
+    sceneIndex: number;
+    totalScenes: number;
+    scenes: Array<{ index: number; narration: string }>;
+    newShot: {
+      url: string;
+      thumbnail_url?: string;
+      media_type: 'image' | 'video';
+      label?: string;
+      what_is_seen_es?: string;
+      is_product_capture?: boolean;
+    };
+  }): Promise<{
+    scene_index: number;
+    narration: string;
+    visual_cue: string;
+    subject: string;
+    action: string;
+    what_is_seen_es: string;
+  }> {
+    return invokeCreativeEngine({
+      action: 'rewrite_scene_for_shot',
+      company_id: params.companyId,
+      brand_kit_id: params.brandKitId,
+      brand_name: params.brandName,
+      topic: params.topic,
+      objective: params.objective,
+      extra_notes: params.extraNotes || '',
+      duration_seconds: params.durationSeconds,
+      scene_index: params.sceneIndex,
+      total_scenes: params.totalScenes,
+      scenes: params.scenes,
+      new_shot: params.newShot,
     });
   },
 

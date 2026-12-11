@@ -3875,3 +3875,71 @@ test('57. Bloque 2 Brand Kit auto-fill from URL: SSRF guard, HTML signal/color/l
   assert.equal(modalSrc.includes('btn-autofill-brand-url'), true);
   assert.equal(modalSrc.includes('brandkit-assets-section'), true);
 });
+
+test('58. Bloque 3 Shots-First Engine (Pexels + Pixabay + Vision -> Script Second) & Cambiar automatic phrase rewrite', async () => {
+  const { buildShotsFirstTopicQueries, assignVerifiedShotsToSlots } = await import(
+    '../supabase/functions/creative-agent-engine/helpers.ts'
+  );
+
+  // 1) Shots-First query builder MUST honor strictHispanicOnly and strip all "Qué evitar" terms
+  const queries = buildShotsFirstTopicQueries({
+    topic: 'Organice equipos y turnos con confirmaciones automáticas sin mensajes repetitivos',
+    objective: 'Generar demos calificadas',
+    industry: 'church',
+    avoidTerms: ['pastor', 'church', 'temple', 'empty'],
+    strictHispanicOnly: true,
+  });
+  assert.equal(queries.length >= 3, true, 'Must generate >= 3 diverse Shots-First queries');
+  for (const q of queries) {
+    assert.equal(/\b(pastor|church|temple|empty)\b/i.test(q), false, `Query "${q}" must NEVER include avoid terms`);
+  }
+
+  // 2) Shot assignment guarantees ZERO duplicates, puts product capture on Scene 3, and populates verified alternatives for "Cambiar"
+  const pool = Array.from({ length: 9 }, (_, i) => ({
+    shot_id: `pexels_video:${1000 + i}`,
+    clip_key: `pexels_video:${1000 + i}`,
+    provider: i % 2 === 0 ? 'pexels' : 'pixabay',
+    media_type: 'video',
+    url: `https://cdn.example/clip_${i}.mp4`,
+    thumbnail_url: `https://cdn.example/clip_${i}.jpg`,
+    label: `Clip ${i}`,
+    what_is_seen_es: `Escena verificada ${i} con personas hispanas`,
+    suggested_role: i === 0 ? 'opening' : i === 1 ? 'pain' : i === 5 ? 'outcome' : 'solution',
+    is_product_capture: false,
+  }));
+  const captures = [
+    {
+      shot_id: 'brand_cap_1',
+      clip_key: 'brand_capture:1',
+      provider: 'brand_capture',
+      media_type: 'image',
+      url: 'https://cdn.example/app_screen_1.png',
+      thumbnail_url: 'https://cdn.example/app_screen_1.png',
+      label: 'Captura real · Calendario turnos',
+      what_is_seen_es: 'Captura real de la app calendario de turnos',
+      suggested_role: 'product',
+      is_product_capture: true,
+    },
+  ];
+  const { assigned, alternatives } = assignVerifiedShotsToSlots({
+    sceneCount: 6,
+    verifiedClips: pool,
+    productCaptures: captures,
+    includeProductCapture: true,
+  });
+  assert.equal(assigned.length, 6, 'All 6 scenes MUST be filled (zero empty scenes)');
+  assert.equal(assigned.find((a) => a.scene_index === 3)?.shot.is_product_capture, true, 'Scene 3 must showcase real product capture');
+  const uniqueKeys = new Set(assigned.map((a) => a.shot.clip_key));
+  assert.equal(uniqueKeys.size, 6, 'Zero duplicate clips within assigned scenes');
+  assert.equal(alternatives.length >= 3, true, 'Must keep verified alternatives ready for "Cambiar"');
+
+  // 3) Contract checks across Edge, MediaPickerModal, and CreativeAgent
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  const pickerSrc = fs.readFileSync(path.resolve('src/components/creative-agent/MediaPickerModal.tsx'), 'utf8');
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(edgeSrc.includes('searchPexelsVideosLiveEdge'), true);
+  assert.equal(edgeSrc.includes('harvestVerifiedVisualPoolEdge'), true);
+  assert.equal(edgeSrc.includes("action === 'rewrite_scene_for_shot'"), true);
+  assert.equal(pickerSrc.includes('media-tab-verified'), true);
+  assert.equal(uiSrc.includes('rewriteSceneForShot'), true);
+});
