@@ -9,9 +9,10 @@ const SHOTS_V5_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424
 const SHOTS_V52_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v52';
 const SHOTS_V53_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v53';
 const SHOTS_V54_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch/shots_v54';
-const SCRATCH_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/e14a74bb-7f9c-424f-9eab-2b247f41cd51/scratch';
+const SHOTS_V60_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/7776f754-127c-465c-b48c-d4c7b972287b/scratch/shots_v60';
+const SCRATCH_DIR = 'C:/Users/jaria/.gemini/antigravity/brain/7776f754-127c-465c-b48c-d4c7b972287b/scratch';
 const OUT_PDF = path.join(WORKSPACE, 'docs', 'SOP_CRM_Creative_Agent_SaaS_Arias_CRM.pdf');
-const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v54.html');
+const TMP_HTML = path.join(SCRATCH_DIR, 'sop_creative_agent_v60.html');
 
 function resolveChromePath() {
   const candidates = [
@@ -39,11 +40,15 @@ const sV52SceneEditor = loadShot(SHOTS_V52_DIR, 'shot_v52_03_per_scene_sfx_edito
 const sV53FocusEditor = loadShot(SHOTS_V53_DIR, 'shot_v53_focus_border_scene_editor.png');
 const sV54ManualSearch = loadShot(SHOTS_V54_DIR, '01_manual_gallery_contadores.png');
 const sV54PreExportMissing = loadShot(SHOTS_V54_DIR, '02_preexport_missing_capture.png');
+const sV60VoiceStudio = loadShot(SHOTS_V60_DIR, 'shot_v60_01_voice_mic_studio.png');
+const sV60ChecklistQa = loadShot(SHOTS_V60_DIR, 'shot_v60_03_qa_phrase_table.png');
+const sV60BrandUrl = loadShot(SHOTS_V60_DIR, 'shot_v60_04_brandkit_url_autofill.png');
+const sV60BrandAssets = loadShot(SHOTS_V60_DIR, 'shot_v60_05_brandkit_isolated_assets.png');
 const s4 = loadShot(SHOTS_V44_DIR, 'shot_04_piloto_automatico.png');
 const s5 = loadShot(SHOTS_V44_DIR, 'shot_05_consumo_accesos_rbac.png');
 const s6 = loadShot(SHOTS_V44_DIR, 'shot_06_super_admin_saas_console.png');
 
-const TOTAL_PAGES = 12;
+const TOTAL_PAGES = 15;
 const DOC_CODE = 'SOP-COM-2026-20 | Uso interno';
 
 const hdr = () => `
@@ -54,7 +59,7 @@ const hdr = () => `
 
 const ftr = (page) => `
   <div class="footer-rule">
-    <span>Arias CRM SaaS / Versión 5.4 · CRM Creative Agent (Coherencia Brief→MP4 Multi-Industria · Búsqueda Manual Segura · Previsualización Pre-Exportación 0 cr.)</span>
+    <span>Arias CRM SaaS / Versión 6.0 · CRM Creative Agent (Tomas-Primero · Dictado por Voz · Checklist 100% · Celular 3D Zoom Dinámico · QA Frase vs. Imagen)</span>
     <span>${String(page).padStart(2, '0')} / ${String(TOTAL_PAGES).padStart(2, '0')}</span>
   </div>`;
 
@@ -62,7 +67,7 @@ const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<title>SOP Operativo — CRM Creative Agent SaaS v5.4 (Arias CRM)</title>
+<title>SOP Operativo — CRM Creative Agent SaaS v6.0 (Arias CRM)</title>
 <style>
   @page { size: letter; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -207,16 +212,16 @@ const html = `<!DOCTYPE html>
   <div>
     ${hdr()}
     <div class="kicker">Procedimiento Operativo Estándar · Módulo SaaS Independiente</div>
-    <div class="cover-title">CRM Creative Agent v5.4<br/>Coherencia Brief→MP4 Multi-Industria, Búsqueda Manual y Previsualización</div>
+    <div class="cover-title">CRM Creative Agent v6.0<br/>Tomas-Primero, Dictado por Voz, Checklist 100% y Celular 3D Dinámico</div>
     <div class="cover-sub">
-      Manual institucional de operación para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350) con coherencia generalizada de acción por escena para cualquier industria, búsqueda manual aislada de Auto Real y protegida contra condiciones de carrera, previsualización pre-exportación (0 cr.) con alerta de captura faltante y realce secuencial con borde animado.
+      Manual institucional de operación multiempresa para Reels 9:16 Full HD (1080 × 1920) y Flyers/Carruseles 4:5 (1080 × 1350): Brand Kits aislados con autocompletado desde URL y reglas de pronunciación, dictado por voz (micrófono y lápiz azul) en Tema y Dirección creativa, motor Tomas-Primero (Pexels/Pixabay + Visión → Guion), checklist guiado al 100%, celular 3D con cambio de pantalla y zoom/resaltado dinámico por escena, karaoke 68 px y tabla QA Frase vs. Imagen.
     </div>
 
     <table class="kv-table">
       <tr><td class="kv-key">Código documental</td><td class="kv-val">SOP-COM-2026-20</td></tr>
-      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 5.4 (Coherencia universal brief→escena→MP4 sin excepciones por cliente · Clasificación de rubro por brief antes que tagline · Rechazo cruzado de escenarios erróneos · Búsqueda manual aislada con guarda de secuencia ante respuestas invertidas · Previsualización pre-exportación en «Guion y escenas» a 0 cr. con miniaturas reales, aviso «Falta captura o grabación del producto», bloqueo exacto Vista previa→MP4 y reporte de duración objetivo vs. real · Realce secuencial con borde animado v5.3) · 10 dic 2026</td></tr>
+      <tr><td class="kv-key">Versión y vigencia</td><td class="kv-val">Versión 6.0 (Multiempresa limpio con RLS por Brand Kit · Autocompletado desde URL + capturas Chromium + biblioteca aislada + Pronunciación · Dictado por voz en español con micrófono y lápiz azul en Tema y Dirección creativa · Motor Tomas-Primero con «Cambiar» verificado y reescritura automática · Checklist guiado al 100% + diagnóstico OpenAI/Pexels/Pixabay · Celular 3D con cambio de captura, zoom 1.5×–1.58× y borde animado dinámico en cada escena de app · Karaoke 68 px · Tabla QA Frase | Qué se ve | ¿Coincide?) · 11 dic 2026</td></tr>
       <tr><td class="kv-key">Propietario del proceso</td><td class="kv-val">Jimmy Arias · Super Admin (Arias Group)</td></tr>
-      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run v4.8.0 / Studio v5.4 (us-central1 · Full HD 1080×1920 · Preview→MP4 Lock + Coherencia Universal de Acción)</td></tr>
+      <tr><td class="kv-key">Worker de Video (Fase 2)</td><td class="kv-val">Google Cloud Run arias-creative-worker / Studio v6.0 (us-central1 · Full HD 1080×1920 · Celular 3D Dinámico + Visión QA)</td></tr>
       <tr><td class="kv-key">Ruta en Arias CRM</td><td class="kv-val">Sidebar independiente → Creative Agent (/creative-agent)</td></tr>
       <tr><td class="kv-key">Alcance de seguridad</td><td class="kv-val">Apagado por defecto para todas las empresas y colaboradores (solo Super Admin)</td></tr>
       <tr><td class="kv-key">Compatibilidad modular</td><td class="kv-val">Opera 100% independiente (sin Planning), con Planning, con Meta Ads ($0 extra) o Suite Completa</td></tr>
@@ -224,7 +229,7 @@ const html = `<!DOCTYPE html>
 
     <h3 class="sub-h">Propósito y Alcance Operativo</h3>
     <p class="body-p">
-      El módulo <strong>CRM Creative Agent v5.4</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> adaptables a cualquier marca o industria del SaaS (<strong>ARIAS ERP</strong>, <strong>SIPLE</strong>, <strong>Iclesia</strong>, clínicas dentales, talleres automotrices y clientes externos): cada empresa conserva su logo oficial, su paleta, sus recursos, su CTA exacto, valida sus escenas en <strong>Guion y escenas antes de exportar (0 cr.)</strong> con aviso explícito si falta una captura real del producto, y garantiza que los mismos clips revisados lleguen íntegros al MP4.
+      El módulo <strong>CRM Creative Agent v6.0</strong> produce <strong>Flyers 4:5 HD</strong>, <strong>Carruseles (4 láminas)</strong> y <strong>Reels 9:16 Full HD reales (1080 × 1920 px, 15 s a 120 s)</strong> para <strong>cualquier empresa o agencia multi-marca</strong> sin datos fijos en el código: cada Brand Kit mantiene aislamiento total por <code>(company_id, brand_kit_id)</code>, autocompleta su identidad desde su sitio web, permite <strong>dictar el brief por voz</strong>, valida los 4 bloques del checklist antes de renderizar y entrega video con <strong>zoom y resaltado activo dentro del celular</strong> y <strong>auditoría QA Frase vs. Imagen</strong>.
     </p>
 
     <table class="inst">
@@ -266,10 +271,10 @@ const html = `<!DOCTYPE html>
 <section class="page">
   <div>
     ${hdr()}
-    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v5.4</div>
-    <h1 class="sec-h1">Flujo de Seguridad, Coherencia Brief→MP4 y Borde Animado</h1>
+    <div class="kicker">Sección 01 · Arquitectura SaaS e Integridad de Producción v6.0</div>
+    <h1 class="sec-h1">Flujo Tomas-Primero, Dictado por Voz, Checklist 100% y Celular 3D</h1>
     <p class="lead-p">
-      Cada pieza recorre una cadena determinista multimarca: validación RBAC/cuota, clasificación de rubro por brief, <strong>previsualización pre-exportación (0 cr.)</strong> con bloqueo exacto hacia el MP4, búsqueda manual aislada, <strong>borde animado secuencial</strong>, render nativo <code>1080 × 1920</code> / <code>1080 × 1350</code> y auditoría <code>ffprobe</code> + <code>sfx_audit</code>.
+      Cada pieza recorre una cadena 100% multimarca y verificada: aislamiento por Brand Kit (<code>RLS</code>), autocompletado web, <strong>dictado por voz</strong> en brief, selección <strong>Tomas-Primero</strong> (Pexels/Pixabay + Visión antes del guion), <strong>Checklist guiado al 100%</strong>, <strong>celular 3D con cambio de pantalla y zoom/borde dinámico</strong>, karaoke <code>68 px</code> y compuerta QA <code>Frase | Qué se ve | ¿Coincide?</code>.
     </p>
 
     <div class="svg-wrap">
@@ -296,13 +301,13 @@ const html = `<!DOCTYPE html>
         <!-- Layer 3 / Core Engine -->
         <rect x="176" y="28" width="164" height="130" rx="8" fill="#ffffff" stroke="#142136" stroke-width="1.8" />
         <rect x="176" y="28" width="164" height="24" rx="7" fill="#991B2B" />
-        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v5.4</text>
-        <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="8.0" font-weight="700" font-family="Segoe UI">1. Rubro por Brief + Paleta/CTA</text>
-        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="8.0" font-weight="700" font-family="Segoe UI">2. Plan 0 cr. + Lock Preview→MP4</text>
-        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.7" font-family="Segoe UI">3. Búsqueda Manual + Alerta Captura</text>
-        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.7" font-family="Segoe UI">4. Borde Animado + Voz + SFX</text>
-        <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.7" font-weight="700" font-family="Segoe UI">5. 1080×1920 + ffprobe Objetivo/Real</text>
-        <text x="258" y="148" text-anchor="middle" fill="#475569" font-size="7.3" font-family="Segoe UI">Reembolso auto si falla render</text>
+        <text x="258" y="44" text-anchor="middle" fill="#ffffff" font-size="9.0" font-weight="800" font-family="Segoe UI">CREATIVE AGENT v6.0</text>
+        <text x="258" y="68" text-anchor="middle" fill="#0f172a" font-size="7.8" font-weight="700" font-family="Segoe UI">1. Brand Kit URL + RLS + Dictado Voz</text>
+        <text x="258" y="84" text-anchor="middle" fill="#0f172a" font-size="7.8" font-weight="700" font-family="Segoe UI">2. Tomas-Primero (Visión → Guion)</text>
+        <text x="258" y="100" text-anchor="middle" fill="#334155" font-size="7.6" font-family="Segoe UI">3. Checklist 100% + Cambiar Verif.</text>
+        <text x="258" y="116" text-anchor="middle" fill="#334155" font-size="7.6" font-family="Segoe UI">4. Celular 3D + Zoom/Borde + 68px</text>
+        <text x="258" y="132" text-anchor="middle" fill="#059669" font-size="7.6" font-weight="700" font-family="Segoe UI">5. QA Frase vs. Imagen + -14 LUFS</text>
+        <text x="258" y="148" text-anchor="middle" fill="#475569" font-size="7.3" font-family="Segoe UI">Reembolso auto si QA &lt; 90 o error</text>
 
         <line x1="140" y1="44" x2="172" y2="66" stroke="#142136" stroke-width="1.5" marker-end="url(#arr)" />
         <line x1="140" y1="142" x2="172" y2="120" stroke="#142136" stroke-width="1.5" marker-end="url(#arr)" />
@@ -343,7 +348,7 @@ const html = `<!DOCTYPE html>
       </svg>
     </div>
 
-    <h3 class="sub-h">Mejoras Comerciales Incorporadas hasta Versión 5.4</h3>
+    <h3 class="sub-h">Evolución Comercial Verificada hasta Versión 6.0</h3>
     <table class="inst tight">
       <thead>
         <tr>
@@ -354,29 +359,24 @@ const html = `<!DOCTYPE html>
       </thead>
       <tbody>
         <tr>
-          <td><strong>v5.0 · Base Full HD</strong></td>
-          <td>Salía 720×1280, CTA cortado a 26 chars, fugas de «30 días gratis» y clips irrelevantes.</td>
-          <td>Exportación real <strong>1080×1920</strong> (<code>ffprobe</code>), galería modal amplia, escucha previa voz/música a 0 cr. y <code>scene_media_audit</code>.</td>
-        </tr>
-        <tr>
-          <td><strong>v5.1 · 3 Actos + Logos</strong></td>
-          <td>Inicios genéricos, cifras inventadas e iniciales «I/A» en vez de logos oficiales.</td>
-          <td>Apertura directa del brief en 3 s, demo operativa sin cifras inventadas, Auto Real por acción y logos oficiales con alerta si falta logo.</td>
-        </tr>
-        <tr>
-          <td><strong>v5.2 · Acabados + SFX</strong></td>
-          <td>Metraje apagado, elementos visuales sin sincronía vocal y sin control manual por escena.</td>
-          <td>3 acabados (<strong>Limpio</strong>, <strong>Dinámico comercial</strong>, <strong>Sobrio</strong>) en Reels y Flyers, 4 SFX con ducking, 3 estilos vocales y fidelidad del CTA.</td>
+          <td><strong>v5.0–v5.2 · Base HD</strong></td>
+          <td>Salía 720×1280, CTA cortado, falta de estilos vocales, acabados y control SFX por escena.</td>
+          <td>Exportación real <strong>1080×1920</strong> (<code>ffprobe</code>), 3 acabados, 3 estilos vocales, escucha previa 0 cr., 4 SFX con ducking y editor por escena.</td>
         </tr>
         <tr>
           <td><strong>v5.3 · Borde Animado</strong></td>
           <td>Capturas reales duplicadas en fondo/tableta y tarjetas ilegibles en celular.</td>
-          <td><strong>Realce secuencial con borde animado</strong> en color de marca sobre <strong>copia única con zoom/paneo</strong>; Vision + <code>/snap-ui-zones</code> en <em>Automático</em> y editor visual/coordenadas en <em>Manual</em> (0 cr.).</td>
+          <td><strong>Realce secuencial con borde animado</strong> en color de marca sobre <strong>copia única con zoom/paneo</strong>; Vision + <code>/snap-ui-zones</code> y modo Manual (0 cr.).</td>
         </tr>
         <tr>
           <td><strong>v5.4 · Brief→MP4</strong></td>
-          <td>Montacargas/peluquería en briefs contables, bodegas al buscar «contadores», paneles ilustrados no pedidos y desfase 15 s vs. 30 s.</td>
-          <td>Clasificación por brief primero (16 rubros sin listas por cliente), búsqueda manual aislada con guarda de secuencia, <strong>previsualización en «Guion y escenas» (0 cr.)</strong> con aviso <strong>«Falta captura o grabación del producto»</strong>, bloqueo Preview→MP4 y reporte <strong>Objetivo vs. Real</strong>.</td>
+          <td>Clips fuera de rubro, carreras en búsqueda manual y desfase entre vista previa y MP4.</td>
+          <td>Clasificación por brief primero, búsqueda manual aislada con guarda monótona y bloqueo exacto Vista previa→MP4.</td>
+        </tr>
+        <tr>
+          <td><strong>v6.0 · Multiempresa + Tomas-Primero</strong></td>
+          <td>Datos de marca en código, escenas vacías cuando la voz no tenía clip, celular estático al final, formularios largos de escribir y dudas antes de generar.</td>
+          <td><strong>RLS por Brand Kit + Autocompletado URL + Pronunciación</strong>, <strong>Dictado por voz (micrófono y lápiz azul)</strong>, motor <strong>Tomas-Primero (Visión → Guion)</strong> con <strong>Cambiar verificado</strong>, <strong>Checklist guiado al 100%</strong>, <strong>Celular 3D con cambio de captura y zoom/borde dinámico por escena</strong>, karaoke <code>68 px</code> y tabla <strong>QA Frase vs. Imagen</strong>.</td>
         </tr>
       </tbody>
     </table>
@@ -756,7 +756,176 @@ const html = `<!DOCTYPE html>
   ${ftr(9)}
 </section>
 
-<!-- ════════════════════ PAGE 10: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
+<!-- ════════════════════ PAGE 10: PASO 2G — BRAND KIT URL AUTO-FILL, PRONUNCIACIÓN Y ACTIVOS AISLADOS (v6.0) ════════════════════ -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v6.0</div>
+    <h1 class="sec-h1">Paso 2G — Brand Kit Multiempresa: Autocompletado URL, Pronunciación y Activos</h1>
+    <p class="lead-p">
+      Una cuenta empresarial o agencia puede administrar <strong>múltiples Brand Kits aislados</strong> (<code>RLS</code> por <code>company_id</code> y <code>brand_kit_id</code>). Con <strong>«Llenar desde URL»</strong>, el sistema extrae automáticamente logo, colores oficiales y capturas reales de pantallas principales con Chromium, y guarda fotos/videos propios y reglas de <strong>Pronunciación</strong> por marca.
+    </p>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:4px 0 3px 0;">
+      <div>
+        <div class="shot-frame" style="margin:0;">
+          <img src="${sV60BrandUrl}" alt="Modal Brand Kit v6.0 con autocompletado desde URL, paleta oficial, rubro, dominio y firma gráfica" />
+          <div class="callout-box" style="left:31.0%; top:15.2%; width:35.6%; height:13.8%;">
+            <span class="callout-tag">1. Autocompletar desde URL</span>
+          </div>
+          <div class="callout-box" style="left:31.0%; top:45.6%; width:35.6%; height:19.0%;">
+            <span class="callout-tag">2. Paleta oficial de marca</span>
+          </div>
+          <div class="callout-box" style="left:31.0%; top:66.6%; width:35.6%; height:23.2%;">
+            <span class="callout-tag bottom">3. Rubro · Dominio · Firma PNG</span>
+          </div>
+        </div>
+        <div class="fig-cap" style="margin-top:3px;">
+          <strong>Figura 8A.</strong> Parte superior del modal <code>Brand Kit</code>: botón <strong>Llenar desde URL</strong> (extrae logo, paleta y capturas reales), industria, dominio web y firma gráfica opcional.
+        </div>
+      </div>
+      <div>
+        <div class="shot-frame" style="margin:0;">
+          <img src="${sV60BrandAssets}" alt="Modal Brand Kit v6.0 con biblioteca aislada de capturas/fotos/videos propios y diccionario de pronunciación" />
+          <div class="callout-box" style="left:31.0%; top:43.4%; width:35.6%; height:21.4%;">
+            <span class="callout-tag">4. Capturas y medios propios aislados</span>
+          </div>
+          <div class="callout-box" style="left:31.0%; top:66.6%; width:35.6%; height:20.4%;">
+            <span class="callout-tag bottom">5. Pronunciación (palabra → cómo se dice)</span>
+          </div>
+        </div>
+        <div class="fig-cap" style="margin-top:3px;">
+          <strong>Figura 8B.</strong> Parte inferior del modal: biblioteca de <strong>capturas, fotos y videos aislados</strong> por <code>brand_kit_id</code>, reglas de <strong>Pronunciación</strong> y candado <em>Cero PII</em>.
+        </div>
+      </div>
+    </div>
+
+    <table class="inst tight" style="margin-top:4px;">
+      <thead>
+        <tr>
+          <th style="width:24%">Capacidad Brand Kit v6.0</th>
+          <th style="width:38%">Regla Operativa Multiempresa</th>
+          <th style="width:38%">Aislamiento y Seguridad (PostgreSQL + Storage)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Llenar desde URL (1)</strong></td>
+          <td>Pega <code>https://tuempresa.com</code> y presiona <strong>Llenar desde URL</strong>: detecta nombre, logo, colores CSS/SPA y toma capturas reales de las pantallas principales.</td>
+          <td>Acción <code>analyze_brand_url</code> protegida por permiso <code>creative_agent.admin</code>; guarda cada captura exclusivamente bajo <code>{company_id}/creative-agent/brand-kits/{brand_kit_id}/</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Medios propios (4)</strong></td>
+          <td>Permite subir capturas de producto, fotos o clips propios sin límite de marca; las capturas del producto entran automáticamente al celular 3D del Reel.</td>
+          <td>Tabla <code>creative_agent_brand_assets</code> con clave foránea compuesta <code>(brand_kit_id, company_id)</code> y políticas RLS: cero mezcla entre clientes de una agencia.</td>
+        </tr>
+        <tr>
+          <td><strong>Pronunciación (5)</strong></td>
+          <td>Mapea siglas o marcas (ej. <code>DTE → de te e</code>, <code>Iclesia → Íklesia</code>) para locución natural conservando la escritura exacta en subtítulos karaoke y cierre.</td>
+          <td>Cero diccionarios fijos en código: 100% configurable desde cada Brand Kit junto con idioma (ES/EN/PT), trato (tú/usted/vos), país y música predeterminada.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(10)}
+</section>
+
+<!-- ════════════════════ PAGE 11: PASO 2H — DICTADO POR VOZ (MICRÓFONO + LÁPIZ AZUL) Y TOMAS-PRIMERO (v6.0) ════════════════════ -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v6.0</div>
+    <h1 class="sec-h1">Paso 2H — Dictado por Voz (Micrófono y Lápiz Azul) y Motor Tomas-Primero</h1>
+    <p class="lead-p">
+      Para agilizar briefs extensos sin teclear, <strong>Tema, oferta o producto</strong> y <strong>Dirección creativa / Qué evitar</strong> incorporan un distintivo de <strong>lápiz azul (#0176D3)</strong> y el botón <strong>«Dictar» (micrófono)</strong> en español. Al previsualizar, el motor opera <strong>Tomas-Primero</strong>: busca tomas reales y las valida con Visión antes de redactar cada frase del guion.
+    </p>
+
+    <div class="shot-frame">
+      <img src="${sV60VoiceStudio}" alt="Estudio Creativo v6.0 con botones de dictado por voz (micrófono y lápiz azul) en Tema y Dirección creativa junto al Reel aprobado QA 98/100" />
+      <div class="callout-box" style="left:23.0%; top:48.4%; width:33.8%; height:14.8%;">
+        <span class="callout-tag">1. Lápiz azul + botón Dictar (Micrófono) en Tema</span>
+      </div>
+      <div class="callout-box" style="left:23.0%; top:82.4%; width:33.8%; height:15.4%;">
+        <span class="callout-tag">2. Lápiz azul + botón Dictar en Dirección creativa / Qué evitar</span>
+      </div>
+      <div class="callout-box" style="left:59.6%; top:21.6%; width:34.2%; height:57.8%;">
+        <span class="callout-tag right">3. Reel 9:16 aprobado QA 98/100 · 100% Foto real</span>
+      </div>
+    </div>
+    <div class="fig-cap">
+      <strong>Figura 9.</strong> Captura real 1440×900 del <code>Estudio Creativo v6.0</code> mostrando el <strong>lápiz azul</strong> y botón <strong>Dictar</strong> (micrófono) en <em>Tema</em> y <em>Dirección creativa</em> junto a un Reel aprobado con <strong>QA 98/100</strong>.
+    </div>
+
+    <div class="step-hdr"><span class="num">02H.</span> Operación del dictado por voz y flujo Tomas-Primero</div>
+    <ul class="rules-list">
+      <li><strong>Dictado continuo en español (1 y 2):</strong> Presiona <strong>Dictar</strong> (azul <code>#0176D3</code>), habla con naturalidad tu oferta o instrucciones creativas y el texto se anexa respetando lo escrito previamente y el límite de caracteres; presiona <strong>Detener voz</strong> al terminar (compatible con Chrome y Edge).</li>
+      <li><strong>Primero las tomas, después el guion:</strong> Al presionar <strong>Previsualizar guion y escenas (0 cr.)</strong>, el motor consulta Pexels/Pixabay, filtra con Visión (personas hispanas si se pidió, cero términos evitados, sin clips repetidos) y redacta cada frase alineada exactamente a lo que muestra su toma.</li>
+      <li><strong>Botón «Cambiar» inteligente:</strong> En cualquier escena de la vista previa, <strong>Cambiar</strong> abre la pestaña <strong>Tomas verificadas</strong> ya aprobadas por Visión y reescribe automáticamente la frase (<code>rewrite_scene_for_shot</code>) para conservar coincidencia 100% voz↔imagen.</li>
+    </ul>
+  </div>
+  ${ftr(11)}
+</section>
+
+<!-- ════════════════════ PAGE 12: PASO 2I — CHECKLIST 100%, CELULAR 3D ZOOM DINÁMICO Y TABLA QA FRASE VS. IMAGEN (v6.0) ════════════════════ -->
+<section class="page">
+  <div>
+    ${hdr()}
+    <div class="kicker">Sección 02 · Operación Paso a Paso · Novedad v6.0</div>
+    <h1 class="sec-h1">Paso 2I — Checklist 100%, Celular 3D Dinámico y Tabla QA Frase vs. Imagen</h1>
+    <p class="lead-p">
+      Antes de renderizar, un <strong>checklist guiado</strong> valida en verde o rojo los 4 pilares (Brand Kit, Servicios conectados, Formulario y Vista previa) con botón de corrección en sitio. Al exportar, cada escena de app cambia a su propia captura dentro del <strong>celular 3D</strong> con <strong>zoom y borde animado dinámico</strong>, karaoke <code>68 px</code> y tabla auditable <strong>Frase | Qué se ve | ¿Coincide?</strong>.
+    </p>
+
+    <div class="shot-frame">
+      <img src="${sV60ChecklistQa}" alt="Checklist guiado de validación al 100% y tabla Auditoría Voz vs. Imagen Frase | Qué se ve | ¿Coincide?" />
+      <div class="callout-box" style="left:24.2%; top:10.6%; width:30.6%; height:19.2%;">
+        <span class="callout-tag">1. Servicios conectados (OpenAI / Pexels / Pixabay)</span>
+      </div>
+      <div class="callout-box" style="left:24.2%; top:56.4%; width:30.6%; height:22.2%;">
+        <span class="callout-tag">2. Vista previa verificada + Aceptación explícita</span>
+      </div>
+      <div class="callout-box" style="left:23.2%; top:80.8%; width:33.2%; height:10.4%;">
+        <span class="callout-tag bottom">3. Previsualizar (0 cr.) + Candado Generar reel</span>
+      </div>
+      <div class="callout-box" style="left:80.4%; top:13.2%; width:12.6%; height:57.6%;">
+        <span class="callout-tag right">4. Tabla QA: Frase | Qué se ve</span>
+      </div>
+    </div>
+    <div class="fig-cap">
+      <strong>Figura 10.</strong> Captura real 1440×900 del panel inferior del Estudio v6.0: checklist de <strong>Validación al 100%</strong> con estado en vivo de APIs, candado del botón <strong>Generar reel</strong> y tabla <strong>Auditoría Voz vs. Imagen (6/6 frases coinciden)</strong> + enlace a la hoja de contacto QA de 8 fotogramas reales.
+    </div>
+
+    <table class="inst tight">
+      <thead>
+        <tr>
+          <th style="width:24%">Garantía v6.0</th>
+          <th style="width:38%">Comportamiento en Render y UI</th>
+          <th style="width:38%">Beneficio Operativo Directo</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Checklist 100% (1–3)</strong></td>
+          <td>Verifica Brand Kit, salud real de OpenAI/Pixabay/Pexels (Pexels opcional en ámbar si Pixabay está activo), formulario y vista previa. Bloquea <strong>Generar reel</strong> salvo aceptación explícita.</td>
+          <td>Elimina pruebas a ciegas y evita consumir créditos si falta logo, captura del producto, CTA o vista previa aprobada.</td>
+        </tr>
+        <tr>
+          <td><strong>Celular 3D dinámico</strong></td>
+          <td>Particiona las escenas de captura en bloques contiguos (<code>resolveRealScreenWindowsForTimeline</code>), cambia a la captura propia de cada escena (<code>real_screen_by_scene</code>) y aplica zoom <code>1.5×–1.58×</code> + borde animado + píldora activa.</td>
+          <td>Las escenas intermedias de personas nunca quedan ocultas y el teléfono jamás se congela estático: resalta y acerca cada función mientras la voz la explica.</td>
+        </tr>
+        <tr>
+          <td><strong>Karaoke 68 px + QA (4)</strong></td>
+          <td>Subtítulos grandes legibles en celular (palabra clave en color de marca) y compuerta post-render que verifica 8 fotogramas reales y emite la tabla <strong>Frase | Qué se ve | ¿Coincide?</strong>.</td>
+          <td>Si algún criterio baja de 90/100, el sistema regenera o reembolsa automáticamente los créditos e indica el motivo en español claro.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  ${ftr(12)}
+</section>
+
+<!-- ════════════════════ PAGE 13: PASO 3 — PILOTO AUTOMÁTICO & CANDADO $0 EXTRA ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -779,7 +948,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 8.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
+      <strong>Figura 11.</strong> Pestaña <code>Piloto Automático</code> con escudo vectorial de protección de presupuesto, selectores modernos <strong>ModernSelect</strong> y controles granulares para operar de forma segura.
     </div>
 
     <div class="step-hdr"><span class="num">03.</span> Reglas obligatorias de operación autónoma</div>
@@ -789,10 +958,10 @@ const html = `<!DOCTYPE html>
       <li><strong>Freno por cuota y QA:</strong> Si la empresa alcanza el <strong>90%</strong> de su cuota o un puntaje QA menor a <strong>80/100</strong>, la automatización se detiene y exige revisión humana.</li>
     </ul>
   </div>
-  ${ftr(10)}
+  ${ftr(13)}
 </section>
 
-<!-- ════════════════════ PAGE 11: PASO 4 — RBAC EQUIPO ════════════════════ -->
+<!-- ════════════════════ PAGE 14: PASO 4 — RBAC EQUIPO ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -815,7 +984,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 9.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
+      <strong>Figura 12.</strong> Panel <code>Consumo &amp; Accesos</code>: control mensual de créditos creativos y matriz RBAC sincronizada con <code>profiles.permissions</code>.
     </div>
 
     <table class="inst">
@@ -850,10 +1019,10 @@ const html = `<!DOCTYPE html>
       </tbody>
     </table>
   </div>
-  ${ftr(11)}
+  ${ftr(14)}
 </section>
 
-<!-- ════════════════════ PAGE 12: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
+<!-- ════════════════════ PAGE 15: CONSOLA PRIVADA SUPER ADMIN ════════════════════ -->
 <section class="page">
   <div>
     ${hdr()}
@@ -876,7 +1045,7 @@ const html = `<!DOCTYPE html>
       </div>
     </div>
     <div class="fig-cap">
-      <strong>Figura 10.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
+      <strong>Figura 13.</strong> <code>Consola Privada SaaS [SOLO SUPER ADMIN]</code> con Control Financiero de Nube dinámico, selectores <strong>ModernSelect</strong> y tabla multi-empresa.
     </div>
 
     <table class="inst tight">
@@ -898,10 +1067,10 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v5.4):</strong> Todas las reglas de Fase 1 a v5.4 — <strong>coherencia universal brief→escena→MP4 sin listas de excepciones</strong>, <strong>búsqueda manual desacoplada con guarda contra respuestas fuera de orden</strong>, <strong>previsualización pre-exportación en «Guion y escenas» (0 cr.) con alerta «Falta captura o grabación del producto»</strong>, <strong>bloqueo Vista previa→MP4 y duración objetivo vs. real (<code>ffprobe</code>)</strong>, <strong>exportación Full HD 1080×1920</strong> y <strong>realce secuencial con borde animado (v5.3)</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (46 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>394 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v6.0):</strong> Todas las reglas de Fase 1 a v6.0 — <strong>aislamiento multiempresa RLS por Brand Kit sin datos fijos en código</strong>, <strong>autocompletado desde URL y biblioteca aislada</strong>, <strong>dictado por voz (micrófono y lápiz azul) en Tema y Dirección creativa</strong>, <strong>motor Tomas-Primero (Pexels/Pixabay + Visión → Guion) con «Cambiar» verificado</strong>, <strong>checklist guiado al 100%</strong>, <strong>celular 3D con cambio de captura y zoom/resaltado dinámico por escena</strong>, <strong>karaoke 68 px</strong> y <strong>compuerta QA Frase vs. Imagen</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (60 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>408 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
-  ${ftr(12)}
+  ${ftr(15)}
 </section>
 
 </body>
