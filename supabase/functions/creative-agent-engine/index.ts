@@ -250,6 +250,27 @@ async function recordBrandRecentClipsEdge(
 /** Last non-OK Pixabay HTTP status in this invocation (e.g. 429 rate limit), surfaced in Preview review reasons. */
 let lastPixabayHttpStatus: number | null = null;
 
+async function fetchImageAsInlineDataUrlEdge(url: string): Promise<string | null> {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const r = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    const ct = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
+    if (!ct.startsWith('image/')) return null;
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes.byteLength < 200 || bytes.byteLength > 4 * 1024 * 1024) return null;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return `data:${ct};base64,${btoa(bin)}`;
+  } catch {
+    return null;
+  }
+}
+
 async function verifyStockCandidateWithVisionEdge(params: {
   adminClient: ReturnType<typeof createClient>;
   clipKey: string;
@@ -319,6 +340,9 @@ async function verifyStockCandidateWithVisionEdge(params: {
     };
   }
 
+  // Send the thumbnail INLINE (base64): OpenAI's own fetch of stock CDN thumbnails can fail (HTTP 400),
+  // which previously made Vision "fail open" and approve unrelated clips without looking at them.
+  const visionImageUrl = (await fetchImageAsInlineDataUrlEdge(imgUrl)) || imgUrl;
   const avoidSample = (params.avoidTerms || []).slice(0, 28).join(', ') || 'ninguno';
   const strictHisp = Boolean(params.strictHispanicOnly);
   const regionRule = strictHisp
@@ -391,7 +415,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
             role: 'user',
             content: [
               { type: 'text', text: prompt },
-              { type: 'image_url', image_url: { url: imgUrl, detail: 'low' } },
+              { type: 'image_url', image_url: { url: visionImageUrl, detail: 'low' } },
             ],
           },
         ],
@@ -400,6 +424,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
     });
     clearTimeout(timer);
     if (!res.ok) {
+      console.warn('[creative-agent-engine] Vision HTTP', res.status, (await res.text().catch(() => '')).slice(0, 200));
       return {
         verdict: {
           approved: true,
@@ -503,6 +528,14 @@ async function verifyStockCandidateWithVisionEdge(params: {
   }
 }
 
+/** Pixabay allows ~100 requests/min; a burst of scene searches can hit 429. Wait and retry once instead of returning nothing. */
+async function fetchPixabayWithRetryEdge(url: string, signal: AbortSignal): Promise<Response> {
+  const first = await fetch(url, { signal });
+  if (first.status !== 429) return first;
+  await new Promise((r) => setTimeout(r, 1600));
+  return await fetch(url, { signal });
+}
+
 async function searchPixabayPhotosLive(
   rawQuery: string,
   limit = 12,
@@ -535,7 +568,7 @@ async function searchPixabayPhotosLive(
         `&image_type=photo&safesearch=true&min_width=1000&per_page=28`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(url, { signal: controller.signal });
+      const res = await fetchPixabayWithRetryEdge(url, controller.signal);
       clearTimeout(timer);
       if (!res.ok) {
         lastPixabayHttpStatus = res.status;
@@ -840,7 +873,7 @@ async function searchPixabayVideosLiveEdge(
       `&q=${encodeURIComponent(cleanQ)}&video_type=film&safesearch=true&per_page=20`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 7500);
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetchPixabayWithRetryEdge(url, controller.signal);
     clearTimeout(timer);
     if (!res.ok) {
       lastPixabayHttpStatus = res.status;
@@ -1243,7 +1276,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       const MAX_TOTAL_CANDIDATES_WITH_CACHE = 15;
 
       // Fetch up to 4 distinct queries in parallel so round-robin can jump immediately to a cleaner fallback query if q[0] fails Vision
-      const queriesToSearch = meta.queries.slice(0, 5);
+      const queriesToSearch = meta.queries.slice(0, 4);
       const queryHitsList = await Promise.all(
         queriesToSearch.map((q) =>
           searchPixabayVideosLiveEdge(q, 12, {
@@ -1388,7 +1421,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     if (hasPixabay && sceneVisionApiCalls < MAX_VISION_CANDIDATES_PER_SCENE) {
       const seenPhotoKeys = new Set<string>();
       const photoQueues: Array<Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }>> = [];
-      const photoQueries = meta.queries.slice(0, 5);
+      const photoQueries = meta.queries.slice(0, 3);
       const photoHitsList = await Promise.all(
         photoQueries.map((q) =>
           searchPixabayPhotosLive(q, 10, {
