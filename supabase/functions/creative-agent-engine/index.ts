@@ -381,7 +381,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
       body: JSON.stringify({
         model: 'gpt-4o',
         temperature: 0,
-        max_tokens: 180,
+        max_tokens: 400,
         response_format: { type: 'json_object' },
         messages: [
           {
@@ -414,7 +414,28 @@ async function verifyStockCandidateWithVisionEdge(params: {
 
     const data = await res.json();
     const costUsd = computeGpt4oVisionCostUsd(data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
-    const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+    let parsed: any;
+    try {
+      parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+    } catch {
+      // Truncated/invalid Vision JSON must NEVER silently approve a clip (that caused unrelated shots).
+      return {
+        verdict: {
+          approved: false,
+          is_real_camera_people: true,
+          is_hands_or_illustration_or_abstract: false,
+          matches_talent_region: true,
+          violates_avoid_terms: false,
+          matches_scene_context: false,
+          match_score: 0,
+          quality_ok: false,
+          reason_es: 'Respuesta de Visión incompleta; toma descartada',
+        },
+        cacheHit: false,
+        costUsd,
+        evaluated: true,
+      };
+    }
     const isReal = parsed.is_real_camera_people !== false;
     const isHandsOrIllust = Boolean(parsed.is_hands_or_illustration_or_abstract);
     const violatesAvoid = Boolean(parsed.violates_avoid_terms);
