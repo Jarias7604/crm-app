@@ -1650,16 +1650,18 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `Las claves de primer nivel DEBEN ser exactamente: headline, subheadline, kicker, bullets, cta, social_caption, hashtags, meta_ad_headline, meta_ad_primary_text, layout_variant, photo_art_direction, photo_search_query, video_tags` +
     `${params.format === 'carousel_4_5' ? ', slides' : ''}` +
     `${params.format === 'reel_9_16' ? ', reel_script, workflow_demo' : ''}. ` +
-    `ESTRUCTURA OBLIGATORIA DE 3 ACTOS PARA CUALQUIER RUBRO: ` +
-    `1) PRIMEROS 3 SEGUNDOS (Escena 1 + hook_overlay): abre DIRECTAMENTE con la situación o pregunta real que vive el cliente según ESTE brief (si el brief incluye una frase textual entre comillas, úsala TEXTUALMENTE en Escena 1 y hook_overlay; NUNCA inventes preguntas de otro rubro ni abras con frases genéricas corporativas). ` +
-    `2) ANTES DEL CIERRE (Escenas centrales + workflow_demo): muestra CÓMO la marca resuelve el problema paso a paso en la práctica (3 pasos operativos concretos alineados al brief). ` +
-    `3) CIERRE LIMPIO (Última escena + cta): usa TEXTUALMENTE el cierre/CTA solicitado en el brief. ` +
-    `REGLA CERO DATOS INVENTADOS: PROHIBIDO inventar porcentajes, cifras de dinero, calificaciones o métricas (como 96%, +34%, -60%, $12,480, 4.9 estrellas) que NO estén explícitamente aprobados en el brief o en los beneficios verificados de la marca. ` +
+    `ESTRUCTURA OBLIGATORIA DE 5 PASOS PARA CUALQUIER RUBRO: ` +
+    `1) GANCHO (0–3 s, Escena 1 + hook_overlay): abre DIRECTAMENTE con la situación o pregunta real que vive el cliente según ESTE brief (si el brief incluye una frase textual entre comillas, úsala TEXTUALMENTE en Escena 1 y hook_overlay; NUNCA inventes preguntas de otro rubro ni abras con frases genéricas). ` +
+    `2) DOLOR CONCRETO: nombra el desgaste real que hoy frena al cliente. ` +
+    `3) SOLUCIÓN PRÁCTICA: explica con claridad cómo ${safeBrandName} resuelve ese dolor en la operación diaria. ` +
+    `4) PRUEBA O DATO REAL: muestra el resultado concreto u operativo (SOLO usa cifras o datos explícitamente aprobados en el brief o en los beneficios de la marca; PROHIBIDO inventar porcentajes, montos o estrellas). ` +
+    `5) CIERRE + CTA: cierra limpio y directo con el CTA EXACTO configurado. ` +
+    `RESPETO TOTAL A "QUÉ EVITAR": PROHIBIDO usar en la locución o en las búsquedas visuales CUALQUIER palabra, cliché o escenario listado en "Qué evitar" (si el brief dice evitar pastores/iglesias/hermanos/templos/escenas vacías, JAMÁS escribas esas palabras ni las pongas en video_search_query!). ` +
     `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
-    `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico (ej. contabilidad multiempresa, citas dentales o diagnóstico automotriz), NO metas otros módulos del Tagline (como inventario/bodegas) que el brief no pidió. ` +
-    `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "accountant working laptop office desk", "dentist patient dental clinic", "auto mechanic repairing car garage", "pastor checking smartphone evening"). ` +
-    `PROHIBIDO usar en video_search_query palabras ambiguas o no filmables en stock como "records" (devuelve discos de vinilo), "switching between", "systems", "logo", "cta", "button", "closing scene", "banner", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
-    `Usa idioma ${brandLocale.languageLabel}, trato de "${addr}"${brandLocale.country ? `, contexto natural de ${brandLocale.country}` : ''}, titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
+    `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico, NO metas otros módulos del Tagline que el brief no pidió. ` +
+    `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "hispanic team meeting laptop office", "dentist patient dental clinic", "auto mechanic repairing car garage"). ` +
+    `PROHIBIDO usar en video_search_query palabras de "Qué evitar", manos sueltas, árboles simbólicos, ilustraciones, "records", "switching", "systems", "logo", "cta", "button", "closing scene", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
+    `Usa idioma ${brandLocale.languageLabel}, trato EXACTO de "${addr}" en TODAS las oraciones${brandLocale.country ? `, contexto natural de ${brandLocale.country}` : ''}, nombre EXACTO de marca "${safeBrandName}", titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
     `NUNCA uses la palabra "General" como marca ni incluyas teléfonos, DUI ni correos privados.`;
 
@@ -2045,6 +2047,9 @@ async function synthesizeCommercialReelVoiceScenes(params: {
   explicitVoiceId?: string;
   explicitMusicMood?: string;
   brandDefaultMusicMood?: string;
+  creativeFinish?: CreativeFinish;
+  brandIndustry?: string;
+  brandLanguage?: string;
   explicitVoiceSpeed?: number;
   explicitVoiceStyle?: VoiceDeliveryStyle;
   topic: string;
@@ -2078,6 +2083,9 @@ async function synthesizeCommercialReelVoiceScenes(params: {
     explicitVoiceId: params.explicitVoiceId,
     explicitMusicMood: params.explicitMusicMood,
     brandDefaultMusicMood: params.brandDefaultMusicMood,
+    creativeFinish: params.creativeFinish,
+    brandIndustry: params.brandIndustry,
+    brandLanguage: params.brandLanguage,
     explicitVoiceSpeed: params.explicitVoiceSpeed,
     explicitVoiceStyle: params.explicitVoiceStyle,
     topic: params.topic,
@@ -4039,6 +4047,9 @@ Deno.serve(async (req) => {
                 explicitVoiceId: requestedVoiceId || undefined,
                 explicitMusicMood: requestedMusicMood,
                 brandDefaultMusicMood: brandKit.default_music_mood || 'auto',
+                creativeFinish: requestedCreativeFinish,
+                brandIndustry: brandKit.industry || '',
+                brandLanguage: brandKit.language || 'es',
                 explicitVoiceSpeed: requestedVoiceSpeed,
                 explicitVoiceStyle: requestedVoiceStyle,
                 topic,
@@ -4509,6 +4520,9 @@ Deno.serve(async (req) => {
             explicitVoiceId: updatedBrief.voice_id || undefined,
             explicitMusicMood: updatedBrief.music_mood || 'auto',
             brandDefaultMusicMood: brandKit.default_music_mood || 'auto',
+            creativeFinish: nextCreativeFinish,
+            brandIndustry: brandKit.industry || '',
+            brandLanguage: brandKit.language || 'es',
             explicitVoiceSpeed: typeof updatedBrief.voice_speed === 'number' ? updatedBrief.voice_speed : 0.98,
             explicitVoiceStyle: nextVoiceStyle,
             topic: jobRow.title || '',

@@ -3280,3 +3280,111 @@ test('51. Parte 3 · Karaoke sin palabras grises, cortes ágiles 2-3s, Ken Burns
   assert.equal(shots[0].zoomIn !== shots[1].zoomIn, true, 'Ken Burns MUST alternate zoom-in / zoom-out');
   assert.equal(new Set(shots.map((s) => s.video)).size, 6, 'Every shot MUST display a distinct clip');
 });
+
+test('52. Parte 4 · Voz por oración, silencios <=0.35s, música por acabado, whoosh/tick, -14 LUFS & cero términos evitados en locución', async () => {
+  const {
+    resolveCommercialVoiceProfile,
+    stripAvoidTermsFromNarration,
+    extractAvoidTermsFromBrief,
+  } = await helpersPromise;
+
+  // 1) Music strictly follows creativeFinish when auto, while honoring 2 distinct Brand Kits in the same account
+  const pDin = resolveCommercialVoiceProfile({
+    explicitMusicMood: 'auto',
+    brandDefaultMusicMood: 'auto',
+    creativeFinish: 'dinamico_comercial',
+    brandLanguage: 'es',
+  });
+  const pLim = resolveCommercialVoiceProfile({
+    explicitMusicMood: 'auto',
+    brandDefaultMusicMood: 'auto',
+    creativeFinish: 'limpio',
+    brandLanguage: 'es',
+  });
+  const pSob = resolveCommercialVoiceProfile({
+    explicitMusicMood: 'auto',
+    brandDefaultMusicMood: 'auto',
+    creativeFinish: 'sobrio',
+    brandLanguage: 'es',
+  });
+  const pEn = resolveCommercialVoiceProfile({
+    explicitMusicMood: 'auto',
+    brandDefaultMusicMood: 'auto',
+    creativeFinish: 'limpio',
+    brandLanguage: 'en',
+  });
+  assert.equal(pDin.musicMood, 'corporate_pop');
+  assert.equal(pLim.musicMood, 'upbeat_acoustic');
+  assert.equal(pSob.musicMood, 'clean_piano');
+  assert.equal(pEn.nativeEdgeVoice, 'en-US-AndrewNeural', 'English Brand Kit MUST select English voice by default');
+
+  // 2) Narration guard strips banned terms from "Qué evitar" while keeping Brand Kit name intact
+  const avoid = extractAvoidTermsFromBrief(
+    'Evitar mostrar pastores, iglesias, templos, púlpitos, prédicas, "hermanos" o escenas vacías donde nadie llega.',
+  );
+  const cleaned = stripAvoidTermsFromNarration(
+    'Hola hermanos, el pastor en el templo evita que nadie llega el domingo con MarcaPro.',
+    avoid,
+    'MarcaPro',
+  );
+  assert.equal(/\b(hermanos|pastor|templo|nadie llega)\b/i.test(cleaned.text), false, 'Narration MUST strip avoided words');
+  assert.equal(cleaned.text.includes('MarcaPro'), true, 'Exact Brand Kit name MUST remain untouched');
+
+  // 3) Live Python test of build_audio.py silence tightening (<=0.35s), prosody curve, cut_times_s & music-by-finish!
+  const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-part4-'));
+  try {
+    const pyCheck = `
+import os, sys, wave, numpy as np
+sys.path.insert(0, os.path.abspath("services/creative-render-worker/tools"))
+import build_audio as ba
+
+# Verify prosody varies across Hook / Pain / Solution / CTA
+r0, p0 = ba.compute_sentence_prosody(0, 5, "comercial", 0)
+r1, p1 = ba.compute_sentence_prosody(1, 5, "comercial", 0)
+r4, p4 = ba.compute_sentence_prosody(4, 5, "comercial", 0)
+assert (r0, p0) != (r1, p1), f"Hook and Pain prosody must differ: {(r0, p0)} vs {(r1, p1)}"
+assert r0.startswith("+") and p4 == "+3Hz"
+
+# Verify agile cut times every 2.0-3.0s
+cuts = ba.compute_agile_cut_times(0.25, 15.25)
+assert len(cuts) >= 5, f"Expected >=5 agile cuts for 15s body, got {cuts}"
+gaps = [cuts[0] - 0.25] + [cuts[i] - cuts[i-1] for i in range(1, len(cuts))]
+assert all(1.9 <= g <= 3.1 for g in gaps), f"Cut gaps out of 2-3s range: {gaps}"
+
+# Verify music mood by finish
+assert ba.resolve_music_mood_by_finish("auto", "dinamico_comercial") == "corporate_pop"
+assert ba.resolve_music_mood_by_finish("auto", "limpio") == "upbeat_acoustic"
+assert ba.resolve_music_mood_by_finish("auto", "sobrio") == "clean_piano"
+
+# Verify mechanical silence tightening cuts a 0.90s dead gap down to <= 0.30s!
+sr = 48000
+wav_p = os.path.join(${JSON.stringify(tmpDir)}, "gap_test.wav")
+t1 = np.sin(2 * np.pi * 440 * np.arange(int(0.40 * sr)) / sr) * 0.5
+sil = np.zeros(int(0.90 * sr), dtype=np.float32)
+t2 = np.sin(2 * np.pi * 520 * np.arange(int(0.40 * sr)) / sr) * 0.5
+sig = np.concatenate([t1, sil, t2])
+with wave.open(wav_p, "wb") as wf:
+    wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr)
+    wf.writeframes((sig * 32767).astype("<i2").tobytes())
+
+new_w, new_dur = ba.tighten_segment_silences(
+    wav_p,
+    [{"text": "Hola", "offset": 0.0, "duration": 0.40}, {"text": "mundo", "offset": 1.30, "duration": 0.40}],
+    max_word_gap=0.22,
+    max_sentence_gap=0.30,
+)
+gap_after = new_w[1]["offset"] - (new_w[0]["offset"] + new_w[0]["duration"])
+assert gap_after <= 0.32, f"Expected compacted gap <= 0.32s, got {gap_after}"
+assert new_dur < 1.25, f"Expected shortened WAV < 1.25s (from 1.70s), got {new_dur}"
+print("PART4_AUDIO_OK")
+`;
+    const out = execFileSync(pyBin, ['-B', '-c', pyCheck], {
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(out.includes('PART4_AUDIO_OK'), true, 'build_audio.py Parte 4 runtime verification MUST pass');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

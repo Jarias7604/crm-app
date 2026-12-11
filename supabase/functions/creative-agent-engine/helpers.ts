@@ -1751,6 +1751,57 @@ export function sanitizeStockQueryAgainstAvoid(
   return fallbackKept.length >= 2 ? fallbackKept.join(' ') : 'hispanic team meeting modern office laptop';
 }
 
+/**
+ * Strips any explicitly forbidden words/phrases from spoken narration when listed in "Qué evitar"
+ * (e.g. "hermanos", "pastores", "templos", "púlpitos", "prédicas", "nadie llega") without touching
+ * the Brand Kit's exact brand name!
+ */
+export function stripAvoidTermsFromNarration(
+  text: string,
+  avoidTerms: string[] = [],
+  brandName?: string | null,
+): { text: string; removed: string[] } {
+  let out = String(text || '').trim();
+  if (!out || !Array.isArray(avoidTerms) || avoidTerms.length === 0) {
+    return { text: out, removed: [] };
+  }
+  const brandNorm = String(brandName || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  const removed: string[] = [];
+
+  // Map banned Spanish liturgical/cliché narration words to clean neutral operational replacements
+  const NARRATION_REPLACEMENTS: Array<[RegExp, string, string[]]> = [
+    [/\bhermanos\b/gi, 'colaboradores', ['hermanos', 'hermano', 'religious', 'religiosos']],
+    [/\bpastor(?:es)?\b/gi, 'coordinador', ['pastor', 'pastores']],
+    [/\biglesias?\b/gi, 'organización', ['iglesia', 'iglesias', 'church']],
+    [/\btemplos?\b/gi, 'sede', ['templo', 'templos', 'temple']],
+    [/\bp[uú]lpitos?\b/gi, 'escenario', ['pulpito', 'pulpitos', 'pulpit']],
+    [/\bpr[eé]dicas?\b/gi, 'presentación', ['predica', 'predicas', 'sermon']],
+    [/\bcongregaci[oó]n(?:es)?\b/gi, 'comunidad', ['congregacion', 'congregaciones', 'congregation']],
+    [/\bnadie\s+llega\b/gi, 'hay imprevistos', ['nadie', 'empty', 'deserted']],
+    [/\bsalas?\s+desiertas?\b/gi, 'turnos desorganizados', ['desiertas', 'deserted', 'empty']],
+    [/\bescenas?\s+vac[ií]as?\b/gi, 'turnos sin confirmar', ['vacias', 'empty']],
+  ];
+
+  const avoidSet = new Set(avoidTerms.map((t) => String(t || '').toLowerCase().trim()));
+  for (const [rx, replacement, triggers] of NARRATION_REPLACEMENTS) {
+    if (!triggers.some((t) => avoidSet.has(t))) continue;
+    if (brandNorm && rx.test(brandNorm)) continue;
+    if (rx.test(out)) {
+      removed.push(triggers[0]);
+      out = out.replace(rx, replacement);
+    }
+  }
+
+  return {
+    text: out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim(),
+    removed,
+  };
+}
+
 const FREE_TRIAL_LEAK_RX = /\b30\s*d[ií]as\s*gratis\b/gi;
 
 const NEGATIVE_CLAUSE_STRIP_RX =
@@ -3295,6 +3346,9 @@ export function enforceBriefCoherenceOnReel(params: {
       out = out.replace(FREE_TRIAL_LEAK_RX, resolvedCta);
     }
     out = stripUnapprovedNumericClaims(out, approvedClaims);
+    if (avoidTerms.length > 0) {
+      out = stripAvoidTermsFromNarration(out, avoidTerms, brandKit.name).text;
+    }
     return enforceExactBrandSpelling(out, brandKit.name).replace(/\s{2,}/g, ' ').trim();
   };
 
@@ -4154,6 +4208,9 @@ export function resolveCommercialVoiceProfile(params: {
   explicitVoiceId?: string | null;
   explicitMusicMood?: string | null;
   brandDefaultMusicMood?: string | null;
+  creativeFinish?: CreativeFinish | string | null;
+  brandIndustry?: string | null;
+  brandLanguage?: string | null;
   explicitVoiceSpeed?: number | null;
   explicitVoiceStyle?: string | null;
   topic?: string;
@@ -4162,8 +4219,15 @@ export function resolveCommercialVoiceProfile(params: {
   tone?: string;
 }): CommercialVoiceProfile {
   const explicit = String(params.explicitVoiceId || '').trim();
-  const loc = (explicit || String(params.voiceLocale || 'es-SV-RodrigoNeural')).toLowerCase();
-  const hay = `${params.topic || ''} ${params.brandName || ''} ${params.tagline || ''}`.toLowerCase();
+  const brandLang = String(params.brandLanguage || 'es').trim().toLowerCase();
+  const defaultLocForLang =
+    brandLang === 'en'
+      ? 'en-US-AndrewNeural'
+      : brandLang === 'pt'
+        ? 'pt-BR-AntonioNeural'
+        : 'es-SV-RodrigoNeural';
+  const loc = (explicit || String(params.voiceLocale || defaultLocForLang)).toLowerCase();
+  const hay = `${params.topic || ''} ${params.brandName || ''} ${params.tagline || ''} ${params.brandIndustry || ''}`.toLowerCase();
   const isChurchOrCommunity = /iglesia|church|pastor|ministerio|comunidad|culto|diezmo|fe|familia/.test(hay);
   const isHealthOrEdu = /clinic|medic|doctor|dental|dentist|farmacia|salud|escuela|academ|educac/.test(hay);
   const isRetailOrFood = /tienda|restaur|cafe|café|cocina|comida|boutique|panader|reposter/.test(hay);
@@ -4176,6 +4240,18 @@ export function resolveCommercialVoiceProfile(params: {
     elKey = explicit as keyof typeof NATIVE_LATAM_ELEVENLABS_VOICES;
     nativeEdgeVoice = NATIVE_LATAM_ELEVENLABS_VOICES[elKey].isFemale ? 'es-MX-DaliaNeural' : 'es-SV-RodrigoNeural';
     openaiVoice = NATIVE_LATAM_ELEVENLABS_VOICES[elKey].isFemale ? 'coral' : 'ash';
+  } else if (loc.includes('andrew')) {
+    openaiVoice = 'ash';
+    elKey = 'fernando_latam';
+    nativeEdgeVoice = 'en-US-AndrewNeural' as any;
+  } else if (loc.includes('antonio')) {
+    openaiVoice = 'ash';
+    elKey = 'fernando_latam';
+    nativeEdgeVoice = 'pt-BR-AntonioNeural' as any;
+  } else if (loc.includes('francisca')) {
+    openaiVoice = 'nova';
+    elKey = 'lina_co';
+    nativeEdgeVoice = 'pt-BR-FranciscaNeural' as any;
   } else if (loc.includes('marta') || loc.includes('lorena') || loc.includes('cristina') || loc.includes('coral')) {
     openaiVoice = 'coral';
     elKey = 'cristina_latam';
@@ -4183,7 +4259,7 @@ export function resolveCommercialVoiceProfile(params: {
   } else if (loc.includes('dalia') || loc.includes('paloma') || loc.includes('lina') || loc.includes('ava') || loc.includes('nova')) {
     openaiVoice = 'nova';
     elKey = 'lina_co';
-    nativeEdgeVoice = 'es-MX-DaliaNeural';
+    nativeEdgeVoice = loc.includes('ava') ? ('en-US-AvaNeural' as any) : 'es-MX-DaliaNeural';
   } else if (loc.includes('gonzalo') || loc.includes('alberto')) {
     openaiVoice = 'onyx';
     elKey = 'alberto_latam';
@@ -4203,24 +4279,35 @@ export function resolveCommercialVoiceProfile(params: {
   } else {
     openaiVoice = 'ash';
     elKey = 'fernando_latam';
-    nativeEdgeVoice = 'es-SV-RodrigoNeural';
+    nativeEdgeVoice = defaultLocForLang as any;
   }
 
   const elSpec = NATIVE_LATAM_ELEVENLABS_VOICES[elKey];
   const explicitMood = String(params.explicitMusicMood || '').trim().toLowerCase();
   const brandMood = String(params.brandDefaultMusicMood || '').trim().toLowerCase();
+  const rawFinish = String(params.creativeFinish || '').trim().toLowerCase();
   const validMoods = ['corporate_pop', 'upbeat_acoustic', 'warm_inspiring', 'clean_piano'];
+  const finishDrivenMood: CommercialVoiceProfile['musicMood'] | null =
+    rawFinish === 'sobrio'
+      ? 'clean_piano'
+      : rawFinish === 'limpio'
+        ? 'upbeat_acoustic'
+        : rawFinish === 'dinamico_comercial'
+          ? 'corporate_pop'
+          : null;
   const musicMood: CommercialVoiceProfile['musicMood'] = validMoods.includes(explicitMood)
     ? (explicitMood as CommercialVoiceProfile['musicMood'])
     : validMoods.includes(brandMood)
       ? (brandMood as CommercialVoiceProfile['musicMood'])
-      : isChurchOrCommunity
-        ? 'warm_inspiring'
-        : isHealthOrEdu
-          ? 'clean_piano'
-          : isRetailOrFood
-            ? 'upbeat_acoustic'
-            : 'corporate_pop';
+      : finishDrivenMood
+        ? finishDrivenMood
+        : isChurchOrCommunity
+          ? 'warm_inspiring'
+          : isHealthOrEdu
+            ? 'clean_piano'
+            : isRetailOrFood
+              ? 'upbeat_acoustic'
+              : 'corporate_pop';
 
   const deliveryStyle = isChurchOrCommunity
     ? 'Voz cálida, inspiradora, cercana y esperanzadora con sonrisa genuina, ideal para comunidad y ministerio moderno.'

@@ -51,6 +51,8 @@ ALLOWED_VOICES = {
     "es-US-PalomaNeural",
     "en-US-AndrewNeural",
     "en-US-AvaNeural",
+    "pt-BR-AntonioNeural",
+    "pt-BR-FranciscaNeural",
 }
 
 # Universal language-level non-brand Spanish acronyms & symbols only.
@@ -141,6 +143,145 @@ def trim_wav_silence(wav_path: str, threshold: float = 0.008, pad_s: float = 0.0
             w.writeframes(trimmed.tobytes())
     except Exception:
         pass
+
+
+def tighten_segment_silences(
+    wav_path: str,
+    word_events: list[dict],
+    max_word_gap: float = 0.22,
+    max_sentence_gap: float = 0.30,
+) -> tuple[list[dict], float]:
+    """Mechanical silence compaction (direct port of tighten_voice.py):
+    caps every internal pause <= 0.22s (<= 0.30s on sentence/clause breaks) with 6ms anti-click
+    ramps and returns exact recalculated word timings + tightened duration so ZERO silences > 0.35s survive!"""
+    if not word_events or not os.path.exists(wav_path):
+        return word_events, probe_duration(wav_path)
+    try:
+        with wave.open(wav_path, "rb") as r:
+            params = r.getparams()
+            raw = r.readframes(params.nframes)
+        sr = int(params.framerate or 48000)
+        x = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+        total_len_s = len(x) / float(sr)
+        if len(x) < int(0.25 * sr):
+            return word_events, total_len_s
+
+        valid_words = [dict(w) for w in word_events if str(w.get("text") or "").strip()]
+        if not valid_words:
+            return word_events, total_len_s
+
+        out_chunks = []
+        new_words = []
+        t_cur = 0.0
+        first_off = max(0.0, float(valid_words[0].get("offset", 0.0)))
+        lead = min(0.035, first_off)
+        start0 = max(0.0, first_off - lead)
+
+        for i, w in enumerate(valid_words):
+            a = max(0.0, float(w.get("offset", 0.0)))
+            d = max(0.05, float(w.get("duration", 0.14)))
+            e = min(total_len_s, a + d)
+            nxt = max(e, float(valid_words[i + 1].get("offset", e))) if i + 1 < len(valid_words) else total_len_s
+            gap = max(0.0, nxt - e)
+            limit = max_sentence_gap if gap > 0.42 else max_word_gap
+            keep = min(gap, limit) if i + 1 < len(valid_words) else min(gap, 0.08)
+
+            seg_start = a if i > 0 else start0
+            seg_end = min(total_len_s, e + keep)
+            i0 = max(0, min(len(x), int(round(seg_start * sr))))
+            i1 = max(i0 + 1, min(len(x), int(round(seg_end * sr))))
+            seg = x[i0:i1].copy()
+            if seg.size == 0:
+                continue
+
+            # 6ms fade-out on trimmed boundary to eliminate clicks
+            if gap > keep + 0.015:
+                fade_n = min(len(seg), int(0.006 * sr))
+                if fade_n > 1:
+                    seg[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+
+            new_off = t_cur + max(0.0, a - seg_start)
+            new_words.append({
+                "text": w["text"],
+                "offset": round(new_off, 4),
+                "duration": round(max(0.05, e - a), 4),
+            })
+            out_chunks.append(seg)
+            t_cur += len(seg) / float(sr)
+
+        if not out_chunks:
+            return word_events, total_len_s
+
+        y = np.concatenate(out_chunks)
+        with wave.open(wav_path, "wb") as wf:
+            wf.setparams(params)
+            wf.writeframes(y.clip(-32767, 32767).astype("<i2").tobytes())
+        return new_words, round(len(y) / float(sr), 4)
+    except Exception:
+        return word_events, probe_duration(wav_path)
+
+
+def compute_sentence_prosody(idx: int, total_sc: int, voice_style: str, base_rate_num: int) -> tuple[str, str]:
+    """Narrative-beat prosody curve: Hook energetic -> Pain deliberate -> Solution/Proof bright -> CTA decisive."""
+    style = str(voice_style or "comercial").strip().lower()
+    is_last = total_sc > 1 and idx == total_sc - 1
+    if style == "sobria":
+        if idx == 0:
+            delta_r, pitch = -1, "+0Hz"
+        elif idx == 1:
+            delta_r, pitch = -4, "-1Hz"
+        elif is_last:
+            delta_r, pitch = -2, "+1Hz"
+        else:
+            delta_r, pitch = (-2, "-1Hz") if idx % 2 == 1 else (-1, "+0Hz")
+    elif style == "conversacional":
+        if idx == 0:
+            delta_r, pitch = 2, "+2Hz"
+        elif idx == 1:
+            delta_r, pitch = -2, "-1Hz"
+        elif is_last:
+            delta_r, pitch = 1, "+2Hz"
+        else:
+            delta_r, pitch = (1, "+1Hz") if idx % 2 == 0 else (-1, "+0Hz")
+    else:
+        # Comercial dinámico
+        if idx == 0:
+            delta_r, pitch = 3, "+3Hz"
+        elif idx == 1:
+            delta_r, pitch = -2, "-1Hz"
+        elif is_last:
+            delta_r, pitch = 1, "+3Hz"
+        else:
+            delta_r, pitch = (2, "+2Hz") if idx % 2 == 0 else (0, "+1Hz")
+    final_r = max(-18, min(18, int(base_rate_num) + delta_r))
+    return f"{'+' if final_r >= 0 else ''}{final_r}%", pitch
+
+
+def compute_agile_cut_times(off: float, end_s: float, min_shot: float = 2.0, ideal_shot: float = 2.5) -> list[float]:
+    """Returns evenly-paced visual cut timestamps every 2.0-3.0s across the spoken body so whoosh SFX
+    and Remotion visual shot cuts lock onto the exact same frame."""
+    body_dur = max(0.0, float(end_s) - float(off))
+    if body_dur < min_shot * 1.8:
+        return []
+    n_shots = max(2, int(round(body_dur / ideal_shot)))
+    step = body_dur / float(n_shots)
+    while step < min_shot and n_shots > 2:
+        n_shots -= 1
+        step = body_dur / float(n_shots)
+    return [round(float(off) + i * step, 3) for i in range(1, n_shots)]
+
+
+def resolve_music_mood_by_finish(music_mood: str, creative_finish: str) -> str:
+    """When music_mood is 'auto' or empty, selects soundtrack energy directly from creative_finish."""
+    m = str(music_mood or "").strip().lower()
+    if m in ("corporate_pop", "upbeat_acoustic", "warm_inspiring", "clean_piano"):
+        return m
+    fin = str(creative_finish or "dinamico_comercial").strip().lower()
+    if fin == "sobrio":
+        return "clean_piano"
+    if fin == "limpio":
+        return "upbeat_acoustic"
+    return "corporate_pop"
 
 
 def probe_duration(path: str) -> float:
@@ -791,6 +932,43 @@ def make_sfx(
             "source": "auto",
         })
 
+    # Agile 2-3s visual cut whooshes + synchronized keyword ticks (matching Reference V3/V4 pacing!)
+    cut_times_s = timings.get("cut_times_s") or []
+    whoosh_gain = 0.09 if creative_finish == "sobrio" else (0.13 if creative_finish == "limpio" else 0.16)
+    tick_gain = 0.07 if creative_finish == "sobrio" else (0.10 if creative_finish == "limpio" else 0.13)
+
+    for c_idx, t_cut in enumerate(cut_times_s):
+        tc = max(0.06, min(dur - 0.25, float(t_cut) - 0.12))
+        whoosh(tc, gain=whoosh_gain, ln_s=0.38, pan_a=0.32 if c_idx % 2 == 0 else 0.68, pan_b=0.68 if c_idx % 2 == 0 else 0.32)
+        sfx_audit.append({
+            "target": "shot_cut",
+            "sfx_id": "transition",
+            "trigger_word": None,
+            "resolved_s": round(tc, 3),
+            "volume": round(whoosh_gain, 2),
+            "source": "auto",
+        })
+
+    kw_norm_set = {norm(k) for k in (keywords or []) if norm(k)}
+    last_kw_tick_s = -1.0
+    for w in timings.get("words") or []:
+        wn = norm(w.get("text") or "")
+        if not wn or wn not in kw_norm_set:
+            continue
+        t_kw = float(w.get("start") or 0.0) + off
+        if t_kw <= 0.15 or t_kw >= outro_start_s - 0.1 or (t_kw - last_kw_tick_s) < 0.30:
+            continue
+        last_kw_tick_s = t_kw
+        tick(t_kw, f=1568.0, gain=tick_gain, pan=0.5)
+        sfx_audit.append({
+            "target": "keyword_tick",
+            "sfx_id": "click",
+            "trigger_word": str(w.get("text") or ""),
+            "resolved_s": round(t_kw, 3),
+            "volume": round(tick_gain, 2),
+            "source": "auto",
+        })
+
     data = (np.stack([L, R], 1) * 32767).clip(-32767, 32767).astype("<i2")
     with wave.open(out_wav, "wb") as w:
         w.setnchannels(2)
@@ -901,10 +1079,11 @@ async def main():
 
     keywords = [str(k) for k in (cfg.get("keywords") or []) if str(k).strip()]
     pronunciation_rules = normalize_pronunciation_rules(cfg.get("pronunciation_rules"))
-    music_mood = str(cfg.get("music_mood") or "corporate_pop").strip().lower()
+    creative_finish = str(cfg.get("creative_finish") or "dinamico_comercial").strip().lower()
+    music_mood = resolve_music_mood_by_finish(str(cfg.get("music_mood") or "auto"), creative_finish)
     off = 0.25
-    tail = 2.80
-    gap_cycle = [0.20, 0.18, 0.20, 0.18, 0.20]
+    tail = 1.75
+    gap_cycle = [0.16, 0.14, 0.16, 0.14, 0.16]
 
     voz_wav = os.path.join(out_dir, "voz.wav")
     sentences_out = []
@@ -922,6 +1101,35 @@ async def main():
         total_voice_dur = probe_duration(voz_wav)
         sentences_out = continuous.get("sentences") or []
         words_out = continuous.get("words") or []
+        # Compact long silences (>0.22s mid-phrase / >0.30s sentence) on continuous ElevenLabs voice too!
+        if words_out:
+            cont_events = [
+                {
+                    "text": w.get("text", ""),
+                    "offset": float(w.get("start", 0.0)),
+                    "duration": max(0.05, float(w.get("end", 0.0)) - float(w.get("start", 0.0))),
+                    "s": int(w.get("s", 0)),
+                }
+                for w in words_out
+                if str(w.get("text") or "").strip()
+            ]
+            tight_ev, total_voice_dur = tighten_segment_silences(voz_wav, cont_events, max_word_gap=0.22, max_sentence_gap=0.30)
+            if len(tight_ev) == len(cont_events):
+                words_out = [
+                    {
+                        "s": cont_events[i]["s"],
+                        "text": tight_ev[i]["text"],
+                        "start": round(tight_ev[i]["offset"], 4),
+                        "end": round(tight_ev[i]["offset"] + tight_ev[i]["duration"], 4),
+                    }
+                    for i in range(len(tight_ev))
+                ]
+                for sc_obj in sentences_out:
+                    sc_idx = int(sc_obj.get("index", 0))
+                    sc_w = [w for w in words_out if w["s"] == sc_idx]
+                    if sc_w:
+                        sc_obj["start"] = sc_w[0]["start"]
+                        sc_obj["end"] = sc_w[-1]["end"]
         # Re-anchor final sentence end to exact ffprobe audio duration so card never cuts early
         if sentences_out:
             sentences_out[-1]["end"] = round(max(float(sentences_out[-1].get("end") or 0), total_voice_dur), 4)
@@ -960,36 +1168,19 @@ async def main():
                     step = seg_dur / max(1, len(tokens))
                     bw = [{"text": tok, "offset": wi * step, "duration": step * 0.9} for wi, tok in enumerate(tokens)]
             else:
-                # Voice Delivery Style prosody curve (conversacional | comercial | sobria) + user base speed offset
+                # Narrative-beat per-sentence prosody curve (Hook -> Pain -> Solution -> Proof -> CTA)
                 base_rate_str = str(cfg.get("native_edge_rate") or "+0%").strip()
                 m_rate = re.match(r"^([+-]?\d+)%$", base_rate_str)
                 base_rate_num = max(-15, min(15, int(m_rate.group(1)))) if m_rate else 0
                 voice_style = str(cfg.get("voice_style") or "comercial").strip().lower()
                 total_sc = len(source_items)
-                if voice_style == "sobria":
-                    delta_r = -4 if idx == 0 else (-5 if idx == 1 else -3)
-                    pitch = "+0Hz" if idx == total_sc - 1 else "-1Hz"
-                elif voice_style == "conversacional":
-                    delta_r = -1 if idx == 1 else (1 if idx == 0 else 0)
-                    pitch = "+1Hz" if idx % 2 == 0 else "+0Hz"
-                else:
-                    if idx == 0:
-                        delta_r, pitch = 1, "+3Hz"
-                    elif idx == 1:
-                        delta_r, pitch = -2, "+0Hz"
-                    elif idx == total_sc - 1:
-                        delta_r, pitch = 0, "+3Hz"
-                    else:
-                        delta_r, pitch = (2, "+2Hz") if idx % 2 == 0 else (0, "+2Hz")
-                final_r = max(-18, min(18, base_rate_num + delta_r))
-                rate = f"{'+' if final_r >= 0 else ''}{final_r}%"
+                rate, pitch = compute_sentence_prosody(idx, total_sc, voice_style, base_rate_num)
                 bw = await synth_sentence(text, voice, rate, pitch, mp3_path, pronunciation_rules=pronunciation_rules)
                 subprocess.run(
                     [FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
                     check=True,
                 )
-                trim_wav_silence(wav_path)
-                seg_dur = probe_duration(wav_path)
+                bw, seg_dur = tighten_segment_silences(wav_path, bw, max_word_gap=0.22, max_sentence_gap=0.30)
 
             sentences_out.append({
                 "index": idx,
@@ -1031,7 +1222,9 @@ async def main():
         total_voice_dur = probe_duration(voz_wav)
 
     total_dur = round((total_voice_dur + off + tail) * 30.0) / 30.0
-    end_s = (sentences_out[-1]["start"] + off - 0.25) if sentences_out else max(2.0, total_dur - 3.5)
+    # Closing card starts right as spoken narration finishes so closing card stays <= 2.0s!
+    end_s = max(2.0, min(total_dur - 1.55, total_voice_dur + off - 0.10))
+    cut_times_s = compute_agile_cut_times(off, end_s, min_shot=2.0, ideal_shot=2.5)
 
     timings = {
         "voice": voice_engine_label if use_continuous else voice,
@@ -1040,6 +1233,7 @@ async def main():
         "voice_duration": round(total_voice_dur, 4),
         "total_duration": round(total_dur, 4),
         "end_from_s": round(end_s, 4),
+        "cut_times_s": cut_times_s,
         "sentences": sentences_out,
         "words": words_out,
     }
@@ -1070,7 +1264,6 @@ async def main():
     motion_cues = cfg.get("motion_cues") if isinstance(cfg.get("motion_cues"), list) else []
     focus_highlights = cfg.get("focus_highlights") if isinstance(cfg.get("focus_highlights"), list) else []
     cta_sfx_cfg = cfg.get("cta_sfx") if isinstance(cfg.get("cta_sfx"), dict) else None
-    creative_finish = str(cfg.get("creative_finish") or "dinamico_comercial").strip().lower()
 
     sfx_audit = make_sfx(
         timings,
@@ -1109,7 +1302,7 @@ async def main():
         f"[m][vsc]sidechaincompress=threshold=0.022:ratio=6.0:attack=18:release=360[md];"
         f"[2:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{total_dur}[fx];"
         f"[v][md][fx]amix=inputs=3:duration=first:normalize=0[mix];"
-        f"[mix]loudnorm=I=-14:TP=-1.8:LRA=8:linear=true,aresample=48000,alimiter=limit=0.80:level=false:attack=2:release=50[out]"
+        f"[mix]loudnorm=I=-14:TP=-1.5:LRA=9:linear=true,aresample=48000,alimiter=limit=0.84:level=false:attack=2:release=50[out]"
     )
     subprocess.run(
         [FFMPEG, "-y", "-v", "error", "-i", voz_wav, "-i", music_wav, "-i", sfx_wav,
