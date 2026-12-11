@@ -157,7 +157,15 @@ async function loadBrandRecentClipKeysEdge(
       .eq('company_id', companyId)
       .order('used_at', { ascending: false })
       .limit(100);
-    return new Set((data || []).map((r: any) => String(r?.clip_key || '').trim()).filter(Boolean));
+    const out = new Set<string>();
+    for (const r of data || []) {
+      const k = String((r as any)?.clip_key || '').trim();
+      if (!k) continue;
+      out.add(k);
+      const mVid = k.match(/\/(\d+)(?:-\d+)?_(?:tiny|small|medium|large)\.mp4/i);
+      if (mVid?.[1]) out.add(`pixabay_video:${mVid[1]}`);
+    }
+    return out;
   } catch {
     return new Set();
   }
@@ -365,22 +373,26 @@ async function verifyStockCandidateWithVisionEdge(params: {
 ` +
     `PASO 1: describe en what_is_seen_es SOLO lo que realmente se ve (sin suponer).
 ` +
-    `PASO 2: match_score de 0 a 10 = qué tan claro ilustra la toma lo que dice la frase: 10 = muestra literalmente la acción/objeto; 7-8 = misma situación claramente relacionada (ej. frase sobre mensajes repetidos → persona escribiendo en su celular); 4-5 = mismo rubro pero genérico; 0-2 = no tiene relación (ej. frase sobre mensajes y se ve una hoja de números o un aula). matches_scene_context = match_score >= 6.
+    `PASO 2: match_score de 0 a 10 = qué tan bien acompaña esta toma de B-roll comercial a la frase: ` +
+    `9-10 = muestra literalmente la acción/objeto; ` +
+    `7-8 = misma situación claramente relacionada (ej. frase sobre mensajes/notificaciones → persona usando celular; frase sobre equipos/turnos → equipo coordinando con laptop/tablet); ` +
+    `5-6 = B-roll real y coherente del rubro "${params.visualIndustry}" que acompaña con naturalidad una frase conceptual, de beneficio, resultado o cierre/CTA (ej. profesional o equipo hispano sonriendo en oficina moderna para "todo bajo control" o "escríbanos para una demo", paciente sonriendo para clínica dental); ` +
+    `0-4 = no tiene relación o contradice la frase (ej. hoja de números, aula, montacargas en oficina, sala vacía o rubro distinto). matches_scene_context = match_score >= 5.
 ` +
     `PASO 3: quality_ok=false si falla CUALQUIERA de las reglas 1-6 de abajo; si no, quality_ok=true.
 
 ` +
     `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:
 ` +
-    `0. match_score < 6 (la toma NO ilustra lo que dice la frase).
+    `0. match_score < 5 (la toma NO acompaña ni ilustra la frase ni el rubro).
 ` +
     `1. Es render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector, dibujo, pintura, caricatura, ícono o animación (NO es persona real filmada en cámara).
 ` +
-    `2. La persona principal está totalmente DE ESPALDAS (solo se ve la nuca, ningún rostro visible). Perfil o tres cuartos SÍ está bien.
+    `2. La persona principal está totalmente DE ESPALDAS (solo se ve la nuca, ningún rostro visible). Perfil, tres cuartos o una persona mirando naturalmente su celular/laptop con el rostro visible SÍ es quality_ok=true (NO marques is_hands_or_illustration_or_abstract=true si se ve la persona/rostro).
 ` +
     `3. Aparecen AULAS escolares / pizarras de escuela (salvo rubro "education"), MASCARILLAS / cubrebocas quirúrgicos o COVID, o DOCUMENTOS IMPRESOS / hojas de números / reportes financieros en papel como fondo principal (salvo que la frase hable exactamente de eso).
 ` +
-    `4. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros visibles, telas/texturas o salas vacías sin gente (salvo que la frase hable de ese objeto, p. ej. un celular con mensajes).
+    `4. Muestra ÚNICAMENTE primer plano extremo de manos/teclado/objetos sueltos sin ninguna persona ni rostro reconocible, telas/texturas o salas vacías sin gente.
 ` +
     `5. Muestra visualmente cualquier elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro incompatible o está oscura/borrosa.
 ` +
@@ -390,7 +402,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
 `
       : `
 `) +
-    `APRUEBA (approved=true) ÚNICAMENTE tomas reales, nítidas y bien iluminadas que ilustren la frase, con personas reales DE FRENTE o tres cuartos en un entorno coherente con "${params.visualIndustry}"${strictHisp ? ' y cumpliendo 100% el perfil hispano/latino' : ''}.
+    `APRUEBA (approved=true) tomas reales, nítidas y bien iluminadas que acompañen con naturalidad la frase (match_score >= 5), con personas reales (de frente, tres cuartos, perfil o mirando su pantalla/celular con rostro visible) en un entorno coherente con "${params.visualIndustry}"${strictHisp ? ' y cumpliendo 100% el perfil hispano/latino' : ''}. Nunca rechaces un buen B-roll profesional por esperar un cliché o estereotipo que está prohibido en "PROHIBIDO MOSTRAR".
 
 ` +
     `Devuelve SOLO JSON exacto: ` +
@@ -470,10 +482,10 @@ async function verifyStockCandidateWithVisionEdge(params: {
     const matchesRegion = parsed.matches_talent_region !== false;
     const matchScore = Number.isFinite(Number(parsed.match_score))
       ? Math.max(0, Math.min(10, Number(parsed.match_score)))
-      : parsed.matches_scene_context === false ? 2 : 6;
-    const matchesCtx = matchScore >= 6;
+      : parsed.matches_scene_context === false ? 2 : 5;
+    const matchesCtx = matchScore >= 5;
     const qualityOk = parsed.quality_ok !== false && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion;
-    // v5: approve only shots that pass every quality rule AND clearly illustrate the spoken phrase.
+    // v6: approve clean quality shots that naturally illustrate/accompany the spoken phrase (match_score >= 5).
     const approved = qualityOk && matchesCtx;
 
     const verdict: VisionCandidateVerdict = {
@@ -1361,7 +1373,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
           if (!check.verdict.approved) {
             const relScore = Number(check.verdict.match_score ?? 0);
-            if (check.verdict.quality_ok && relScore >= 5 && (!bestRelatedVideo || relScore > bestRelatedVideo.score)) {
+            if (check.verdict.quality_ok && relScore >= 4 && (!bestRelatedVideo || relScore > bestRelatedVideo.score)) {
               bestRelatedVideo = { item: cand.item, query: cand.query, clipKey: cand.clipKey, clipUrl: cand.clipUrl, score: relScore };
             }
             rejectedVisionClipKeys.add(cand.clipKey);
@@ -1496,7 +1508,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
           if (!check.verdict.approved) {
             const relScore = Number(check.verdict.match_score ?? 0);
-            if (check.verdict.quality_ok && relScore >= 5 && (!bestRelatedPhoto || relScore > bestRelatedPhoto.score)) {
+            if (check.verdict.quality_ok && relScore >= 4 && (!bestRelatedPhoto || relScore > bestRelatedPhoto.score)) {
               bestRelatedPhoto = { item: cand.item, query: cand.query, clipKey: cand.clipKey, photoUrl: cand.photoUrl, score: relScore };
             }
             rejectedVisionClipKeys.add(cand.clipKey);
@@ -2809,6 +2821,57 @@ Deno.serve(async (req) => {
         cache_hit: check.cacheHit,
         cost_usd: check.costUsd,
       });
+    }
+
+    if (kind === 'qa_phrase_frames') {
+      const sheetDataUrl = String(body.sheet_data_url || '').trim();
+      const rawPrompt = String(body.prompt || '').trim();
+      if (!openaiKey || !sheetDataUrl.startsWith('data:image/') || !rawPrompt) {
+        return json({ ok: true, evaluated: false, frames: [], cost_usd: 0 });
+      }
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 22_000);
+        const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'gpt-4o',
+            temperature: 0,
+            max_tokens: 750,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: rawPrompt },
+                  { type: 'image_url', image_url: { url: sheetDataUrl, detail: 'high' } },
+                ],
+              },
+            ],
+          }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!resp.ok) {
+          return json({ ok: true, evaluated: false, frames: [], cost_usd: 0 });
+        }
+        const data = await resp.json();
+        const pt = Number(data?.usage?.prompt_tokens || 1200);
+        const ct = Number(data?.usage?.completion_tokens || 200);
+        const costUsd = Number(((pt * 2.5 + ct * 10.0) / 1_000_000).toFixed(6));
+        const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+        const frames = Array.isArray(parsed?.frames)
+          ? parsed.frames.slice(0, 16).map((f: any) => ({
+              n: Number(f?.n) || 0,
+              seen_es: String(f?.seen_es || '').slice(0, 120),
+              matches: f?.matches === true ? true : f?.matches === false ? false : null,
+            }))
+          : [];
+        return json({ ok: true, evaluated: frames.length > 0, frames, cost_usd: costUsd });
+      } catch {
+        return json({ ok: true, evaluated: false, frames: [], cost_usd: 0 });
+      }
     }
 
     if (kind === 'qa_contact_sheet') {

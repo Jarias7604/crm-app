@@ -584,7 +584,7 @@ function computeVisionCriteriaHashWorker(params: {
   sceneContext?: string;
 }): string {
   const norm = {
-    v: 5,
+    v: 6,
     sc: String(params.sceneContext || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 240),
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     sh: params.strictHispanicOnly ? 1 : 0,
@@ -605,7 +605,7 @@ function computeVisionCriteriaHashWorker(params: {
     h2 ^= c + (i + 1) * 31;
     h2 = Math.imul(h2, 16777619);
   }
-  return `v5_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v6_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 async function verifyStockCandidateWithVisionWorker(params: {
@@ -719,11 +719,11 @@ async function verifyStockCandidateWithVisionWorker(params: {
       ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
       : 'Personas reales profesionales.';
   const prompt =
-    `Auditor visual ESTRICTO de B-roll para Reels. Escena (frase que dice la voz + lo que debe verse): "${params.sceneContext.slice(0, 240)}". ` +
+    `Auditor visual ESTRICTO de B-roll comercial para Reels. Escena (frase que dice la voz + lo que debe verse): "${params.sceneContext.slice(0, 240)}". ` +
     `Rubro visual: "${params.visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
-    `Primero describe en what_is_seen_es lo que REALMENTE se ve. Luego RECHAZA (approved=false) si: (1) la imagen NO ilustra literalmente lo que dice la frase (ej. la frase habla de mensajes y se ve una hoja de números); ` +
-    `(2) render 3D, CGI, ilustración, vector o caricatura; (3) persona principal de espaldas; (4) aula escolar (salvo rubro education) o documentos/hojas de números sin que la frase los mencione; ` +
-    `(5) solo manos/objetos sin rostros, sala vacía, oscura o borrosa; (6) viola PROHIBIDO o el rubro es incompatible. ` +
+    `Primero describe en what_is_seen_es lo que REALMENTE se ve. Luego RECHAZA (approved=false) si: (1) la toma NO acompaña ni ilustra la frase ni el rubro (ej. hoja de números, aula, montacargas en oficina o rubro ajeno; un B-roll limpio del rubro sí acompaña frases conceptuales/beneficio/CTA); ` +
+    `(2) render 3D, maniquí, CGI, ilustración, vector o caricatura; (3) persona principal totalmente de espaldas sin rostro (mirar celular/laptop con rostro visible SÍ está bien); (4) aula escolar (salvo rubro education), mascarillas quirúrgicas/COVID o documentos/hojas de números; ` +
+    `(5) solo manos/objetos sin rostros, sala vacía, oscura o borrosa; (6) viola PROHIBIDO o el perfil hispano solicitado. ` +
     `Devuelve SOLO JSON: {"what_is_seen_es":"máx 14 palabras","matches_phrase":boolean,"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
 
   try {
@@ -3255,7 +3255,7 @@ export async function renderReelJob(body: any): Promise<{
     videoMetadata,
     usedClipKeys: clipResult.usedClipKeys,
     visionAudit: clipResult.visionAudit,
-    phraseShots: buildPhraseShotsFromTimings(timings, finalOut === finalMp4Path ? 0 : 0.9, clipResult.audit),
+    phraseShots: buildPhraseShotsFromTimings(timings, finalOut === finalMp4Path ? 0.9 : 0, clipResult.audit),
   };
 }
 
@@ -3334,12 +3334,15 @@ async function auditPhraseFramesWithVision(params: {
     if (!fs.existsSync(sheetPath)) return { evaluated: false, rows, cost_usd: 0 };
     const dataUrl = `data:image/jpeg;base64,${fs.readFileSync(sheetPath).toString('base64')}`;
     const prompt = [
-      'Eres auditor ESTRICTO de correspondencia VOZ-IMAGEN para Reels comerciales.',
-      `La imagen es una cuadrícula de ${params.shots.length} cuadros (de izquierda a derecha, de arriba a abajo). Cada cuadro se tomó mientras la voz decía la frase indicada:`,
+      'Eres auditor de correspondencia VOZ-IMAGEN para Reels comerciales 9:16.',
+      `La imagen es una cuadrícula de ${params.shots.length} cuadros (de izquierda a derecha, de arriba a abajo). Cada cuadro se tomó exactamente en el punto medio mientras la voz decía la frase indicada:`,
       ...params.shots.map((s) => `Cuadro ${s.n}: «${s.phrase}»`),
-      `Ignora subtítulos, logos y textos sobrepuestos; evalúa la TOMA de fondo. Una captura real de la plataforma "${params.brandName}" coincide si la frase habla del producto, la app o la plataforma.`,
-      'Para CADA cuadro: describe en seen_es lo que realmente se ve (máx 12 palabras) y marca matches=true SOLO si un espectador que oye la frase entiende de inmediato por qué se muestra esa toma. Una toma genérica (reunión cualquiera, hoja de números, aula) para una frase concreta es matches=false.',
-      'Responde SOLO JSON: {"frames":[{"n":1,"seen_es":"...","matches":true}], "approved": true|false, "score": 0..100, "blocking_es": [], "warnings_es": []}',
+      `Ignora subtítulos, logos y textos sobrepuestos; evalúa la TOMA principal (o pantalla de app).`,
+      `- Una captura real de la plataforma/app "${params.brandName}" (pantalla de software, calendario, chat, panel, asistencia o turnos) COINCIDE (matches=true) con cualquier frase sobre el producto, organización, confirmaciones, turnos, control o plataforma.`,
+      `- En frases conceptuales, de resultado, beneficio o cierre/CTA (ej. "todo bajo control", "resultados predecibles", "escríbanos para una demo", "agenda hoy"), un B-roll comercial limpio de personas reales del rubro (equipo colaborando, profesional sonriendo con celular/laptop, paciente sonriendo, o pantalla de cierre con CTA) COINCIDE (matches=true).`,
+      `- Marca matches=false OBLIGATORIAMENTE si la toma es realmente ajena o contradictoria: hojas de números/documentos impresos de fondo, aula escolar, mascarillas, persona totalmente de espaldas, rubro equivocado (ej. montacargas para oficina, comida para software), sala vacía o un objeto sin relación con la frase.`,
+      'Para CADA cuadro: describe en seen_es lo que realmente se ve (máx 12 palabras) y devuelve matches=true o matches=false.',
+      'Responde SOLO JSON: {"frames":[{"n":1,"seen_es":"...","matches":true}]}',
     ].join(String.fromCharCode(10));
     let parsed: any = null;
     let costUsd = 0;
@@ -3347,7 +3350,7 @@ async function auditPhraseFramesWithVision(params: {
       const pRes = await fetch(params.visionProxyUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-creative-worker-secret': WORKER_SECRET },
-        body: JSON.stringify({ action: 'worker_vision_eval', kind: 'qa_contact_sheet', sheet_data_url: dataUrl, prompt }),
+        body: JSON.stringify({ action: 'worker_vision_eval', kind: 'qa_phrase_frames', sheet_data_url: dataUrl, prompt }),
       });
       if (!pRes.ok) return { evaluated: false, rows, cost_usd: 0 };
       parsed = await pRes.json();

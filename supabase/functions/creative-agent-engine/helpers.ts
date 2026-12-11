@@ -1557,11 +1557,11 @@ export function computeVisionCriteriaHash(params: {
   visualIndustry?: string;
   avoidTerms?: string[];
   strictHispanicOnly?: boolean;
-  /** v4: the exact spoken phrase + visual description of THIS scene. A clip approved for one phrase is NOT approved for another. */
+  /** v6: the exact spoken phrase + visual description of THIS scene. A clip approved for one phrase is NOT approved for another. */
   sceneContext?: string;
 }): string {
   const norm = {
-    v: 5,
+    v: 6,
     sc: String(params.sceneContext || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 240),
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     sh: params.strictHispanicOnly ? 1 : 0,
@@ -1586,7 +1586,7 @@ export function computeVisionCriteriaHash(params: {
     h2 ^= c + ((i + 1) * 31);
     h2 = Math.imul(h2, 16777619);
   }
-  return `v5_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v6_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 export function computeGpt4oVisionCostUsd(promptTokens?: number | null, completionTokens?: number | null): number {

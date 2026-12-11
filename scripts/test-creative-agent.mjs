@@ -3663,12 +3663,32 @@ test('55. Strict QA v3 (<90 block): exact brand spelling, full sentences, Montse
   assert.equal(requiresStrictHispanicTalent('Oficina ejecutiva internacional.'), false);
   const hStrict = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: true });
   const hNormal = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: false });
-  assert.equal(hStrict.startsWith('v5_'), true);
-  // v4: the same clip judged for two different phrases MUST land in different Vision cache buckets
+  assert.equal(hStrict.startsWith('v6_'), true);
+  // v6: the same clip judged for two different phrases MUST land in different Vision cache buckets
   const hPhraseA = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: [], sceneContext: 'FRASE: «mensajes repetitivos»' });
   const hPhraseB = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: [], sceneContext: 'FRASE: «agenda llena»' });
   assert.notEqual(hPhraseA, hPhraseB, 'Vision verdicts MUST be phrase-specific');
   assert.notEqual(hStrict, hNormal, 'strictHispanicOnly MUST produce a distinct Vision cache bucket');
+
+  // 5b. Phrase QA sampler MUST apply +0.9s introShiftS when cover intro xfade is present & use dedicated qa_phrase_frames proxy kind
+  const prevDryRun = process.env.WORKER_DRY_RUN;
+  process.env.WORKER_DRY_RUN = '1';
+  try {
+    const workerSrvSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+    assert.equal(
+      workerSrvSrc.includes('buildPhraseShotsFromTimings(timings, finalOut === finalMp4Path ? 0.9 : 0, clipResult.audit)'),
+      true,
+      'Worker MUST shift phrase QA timestamps by +0.9s when cover xfade intro is prepended',
+    );
+    assert.equal(
+      workerSrvSrc.includes("kind: 'qa_phrase_frames'"),
+      true,
+      'Phrase QA proxy MUST use dedicated qa_phrase_frames kind instead of 4x2 contact-sheet prompt',
+    );
+  } finally {
+    if (prevDryRun === undefined) delete process.env.WORKER_DRY_RUN;
+    else process.env.WORKER_DRY_RUN = prevDryRun;
+  }
 
   // 6. Account-wide recent clip history + Preview QA Gate blocking < 90 on brand drift / mid-sentence split
   const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
