@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -2995,4 +2997,224 @@ test('49. Parte 1 (Motor 10/10) · Brand Kit Completo (industry, website_domain,
   const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
   assert.equal(compSrc.includes('brandKit.gradient_end_color'), true);
   assert.equal(compSrc.includes('brandKit.website_domain'), true);
+});
+
+test('50. Parte 2 · Dynamic Qué evitar, industry isolation, ZERO hands/vectors, Vision cap<=3 + cache, ZERO dupes & Brand Kit cooldown', async () => {
+  const {
+    extractAvoidTermsFromBrief,
+    detectBriefIndustry,
+    resolveEffectiveVisualIndustry,
+    sanitizeStockQueryAgainstAvoid,
+    isCleanRealStockPhotoHit,
+    isCleanRealStockVideoHit,
+    evaluatePixabayMediaRelevance,
+    computeVisionCriteriaHash,
+    computeGpt4oMiniVisionCostUsd,
+    MAX_VISION_CANDIDATES_PER_SCENE,
+  } = await helpersPromise;
+
+  assert.equal(MAX_VISION_CANDIDATES_PER_SCENE, 3, 'Vision candidate cap MUST be 3 per scene');
+
+  // 1) Exact long avoid clause MUST extract ALL visual/textual exclusions dynamically (never just 4 hardcoded words!)
+  const longAvoidDirective =
+    'Solo personas hispanas. Enfoque visual limpio, tecnológico y profesional. ' +
+    'Evitar mostrar pastores, iglesias, templos, púlpitos, prédicas, "hermanos" o congregaciones religiosas, ' +
+    'así como escenas vacías, salas desiertas o dar la impresión de que "nadie llega". ' +
+    'No usar clichés religiosos ni lenguaje litúrgico.';
+
+  const extracted = extractAvoidTermsFromBrief(longAvoidDirective, ['excel', 'cafe']);
+  for (const term of ['pastor', 'church', 'temple', 'pulpit', 'sermon', 'empty', 'deserted', 'religious', 'excel', 'coffee']) {
+    assert.equal(extracted.includes(term), true, `Dynamic avoid parser MUST extract "${term}"`);
+  }
+
+  // 2) "Qué evitar" MUST NEVER trigger industry detection AND MUST NEVER enter a stock query!
+  const indFromAvoidOnly = detectBriefIndustry(
+    `Organice equipos y turnos operativos en minutos. ${longAvoidDirective}`,
+    'Coordinación moderna',
+    { brandIndustry: 'church', avoidTerms: extracted },
+  );
+  assert.notEqual(indFromAvoidOnly, 'church', '"Qué evitar" mentioning pastores/iglesias MUST NEVER classify industry as church!');
+  assert.equal(resolveEffectiveVisualIndustry('church', extracted), 'business', 'Visual industry MUST switch to business when church visuals are banned');
+
+  const indFromBrandField = detectBriefIndustry('Mejore su agenda diaria', 'Sonrisa', {
+    brandIndustry: 'dental',
+    avoidTerms: [],
+  });
+  assert.equal(indFromBrandField, 'dental', 'Brand Kit industry field MUST drive industry when topic is neutral');
+
+  const sanitizedQ = sanitizeStockQueryAgainstAvoid('church pastor empty temple team laptop', extracted, 'church');
+  assert.equal(/\b(church|pastor|empty|temple|pulpit)\b/i.test(sanitizedQ), false, 'Sanitized query MUST NEVER contain avoid terms');
+
+  // 3) ZERO hands-only / painted hands / burlap / tree-of-hands / vectors / illustrations!
+  assert.equal(
+    isCleanRealStockPhotoHit({
+      type: 'photo',
+      tags: 'volunteer, hands, tree, help, unity',
+      imageWidth: 1920,
+      imageHeight: 1280,
+      largeImageURL: 'https://pixabay.com/get/fake_hands_tree.jpg',
+    }),
+    false,
+    'Painted hands tree photo MUST be rejected by isCleanRealStockPhotoHit',
+  );
+  assert.equal(
+    isCleanRealStockPhotoHit({
+      type: 'photo',
+      tags: 'hands, burlap, craft, texture, reaching',
+      imageWidth: 1920,
+      imageHeight: 1280,
+      largeImageURL: 'https://pixabay.com/get/fake_burlap.jpg',
+    }),
+    false,
+    'Hands on burlap texture photo MUST be rejected',
+  );
+  assert.equal(
+    isCleanRealStockVideoHit({
+      type: 'film',
+      duration: 8,
+      tags: 'hands, helping hands, puzzle, unity',
+      videos: { large: { url: 'https://cdn.pixabay.com/video/fake_hands.mp4' } },
+    }),
+    false,
+    'Hands-only symbolic video MUST be rejected',
+  );
+  const handsRel = evaluatePixabayMediaRelevance({
+    tags: 'volunteer, hands, tree, community',
+    query: 'volunteer team meeting',
+    industry: 'business',
+    actionIntent: 'team_planning',
+  });
+  assert.equal(handsRel.accepted, false, 'Hands+tree tags MUST be rejected by evaluatePixabayMediaRelevance');
+
+  // Genuine Hispanic team video MUST pass when religious visuals are banned!
+  const modernTeamRel = evaluatePixabayMediaRelevance({
+    tags: 'business, team, meeting, colleagues, woman, man, laptop, office, smiling',
+    query: 'business team meeting laptop office',
+    industry: 'church',
+    actionIntent: 'team_planning',
+    avoidTerms: extracted,
+  });
+  assert.equal(modernTeamRel.accepted, true, 'Real people modern team clip MUST pass when church visuals are banned');
+
+  // 4) Vision hash determinism + cost accounting
+  const h1 = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'business', avoidTerms: ['pastor', 'church'] });
+  const h2 = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'business', avoidTerms: ['church', 'pastor'] });
+  assert.equal(h1, h2, 'Vision criteria hash MUST be order-independent for cache hits');
+  assert.equal(computeGpt4oMiniVisionCostUsd(280, 60) > 0 && computeGpt4oMiniVisionCostUsd(280, 60) < 0.001, true);
+
+  // 5) Worker resolveMovingVideoClips: Vision cap<=3/scene + cache + ZERO duplicates + Brand Kit A vs B cooldown isolation!
+  const workerDir = path.resolve('services/creative-render-worker');
+  const tsxCli = path.join(workerDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  const tmpDirA = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-part2-kA-'));
+  const tmpDirB = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-part2-kB-'));
+  const workerScriptPath = path.join(tmpDirA, 'run_part2_check.mjs');
+  try {
+    const tinyMp4 = path.join(tmpDirA, 'fixture_101.mp4');
+    const ffmpegBin = process.env.FFMPEG_PATH || 'ffmpeg';
+    execFileSync(ffmpegBin, [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=15:duration=2',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', tinyMp4,
+    ]);
+    for (const id of ['102', '103', '104', '105']) {
+      fs.copyFileSync(tinyMp4, path.join(tmpDirA, `fixture_${id}.mp4`));
+    }
+
+    fs.writeFileSync(
+      workerScriptPath,
+      `
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { resolveMovingVideoClips, evaluatePixabayVideoHit } from ${JSON.stringify(pathToFileURL(path.join(workerDir, 'src', 'server.ts')).href)};
+
+const extracted = ${JSON.stringify(extracted)};
+const tmpA = ${JSON.stringify(tmpDirA)};
+
+// Worker metadata filter MUST reject painted hands / tree-of-hands!
+assert.equal(
+  evaluatePixabayVideoHit({
+    tags: 'volunteer, hands, tree, help, unity',
+    query: 'volunteer team meeting',
+    industry: 'business',
+    actionIntent: 'team_planning',
+  }).accepted,
+  false,
+);
+
+const mockPixabay = async () => ({
+  totalRaw: 5,
+  accepted: [
+    { id: '101', url: path.join(tmpA, 'fixture_101.mp4'), thumbnail: 'https://example.com/101.jpg', tags: 'team, woman, laptop, office, meeting', score: 12 },
+    { id: '102', url: path.join(tmpA, 'fixture_102.mp4'), thumbnail: 'https://example.com/102.jpg', tags: 'colleagues, man, smiling, office, laptop', score: 11 },
+    { id: '103', url: path.join(tmpA, 'fixture_103.mp4'), thumbnail: 'https://example.com/103.jpg', tags: 'team, people, planning, laptop, office', score: 10 },
+    { id: '104', url: path.join(tmpA, 'fixture_104.mp4'), thumbnail: 'https://example.com/104.jpg', tags: 'woman, man, meeting, tablet, office', score: 9 },
+    { id: '105', url: path.join(tmpA, 'fixture_105.mp4'), thumbnail: 'https://example.com/105.jpg', tags: 'executive, team, office, smiling, desk', score: 8 },
+  ],
+  rejectedReasons: [],
+});
+
+const resKitA = await resolveMovingVideoClips({
+  workDir: ${JSON.stringify(tmpDirA)},
+  jobId: 'part2_kA',
+  topicText: 'Organice equipos y turnos en minutos',
+  brandIndustry: 'church',
+  avoidTerms: extracted,
+  recentBrandClipKeys: ['pixabay_video:101'],
+  scenes: [
+    { narration: 'Organice equipos sin enredos.', video_search_query: 'church pastor team' },
+    { narration: 'Confirmaciones claras antes del turno.', video_search_query: 'team meeting laptop' },
+  ],
+  videoTags: ['team', 'office'],
+  targetCount: 2,
+  talentRegion: 'latam',
+  pixabaySearchOverride: mockPixabay,
+  visionVerifyOverride: async ({ clipKey }) => {
+    if (clipKey === 'pixabay_video:102') {
+      return { approved: false, reason_es: 'Solo manos sin rostros visibles', cacheHit: false, costUsd: 0.00009 };
+    }
+    return { approved: true, reason_es: 'Personas reales en oficina', cacheHit: clipKey === 'pixabay_video:104', costUsd: clipKey === 'pixabay_video:104' ? 0 : 0.00009 };
+  },
+  disableNetworkCatalogFallback: true,
+});
+
+assert.equal(resKitA.usedClipKeys.length, 2);
+assert.equal(new Set(resKitA.usedClipKeys).size, 2);
+assert.equal(resKitA.usedClipKeys[0], 'pixabay_video:103');
+assert.equal(resKitA.usedClipKeys[1], 'pixabay_video:104');
+assert.equal(resKitA.visionAudit.max_candidates_per_scene, 3);
+assert.equal(resKitA.visionAudit.cache_hits, 1);
+assert.equal(resKitA.visionAudit.api_calls, 2);
+assert.equal(resKitA.visionAudit.estimated_cost_usd > 0, true);
+assert.equal(/\\b(church|pastor)\\b/i.test(resKitA.audit[0].search_query), false);
+
+const resKitB = await resolveMovingVideoClips({
+  workDir: ${JSON.stringify(tmpDirB)},
+  jobId: 'part2_kB',
+  topicText: 'Consultoría de procesos Lean para equipos',
+  brandIndustry: 'consulting',
+  avoidTerms: [],
+  recentBrandClipKeys: [],
+  scenes: [{ narration: 'Optimice procesos con su equipo.', video_search_query: 'business team meeting' }],
+  videoTags: ['business'],
+  targetCount: 1,
+  talentRegion: 'latam',
+  pixabaySearchOverride: mockPixabay,
+  visionVerifyOverride: async () => ({ approved: true, reason_es: 'OK', cacheHit: true, costUsd: 0 }),
+  disableNetworkCatalogFallback: true,
+});
+assert.equal(resKitB.usedClipKeys[0], 'pixabay_video:101');
+console.log('PART2_WORKER_OK');
+`,
+      'utf8',
+    );
+
+    const out = execFileSync(process.execPath, [tsxCli, workerScriptPath], {
+      cwd: workerDir,
+      env: { ...process.env, WORKER_DRY_RUN: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(out.includes('PART2_WORKER_OK'), true, 'Worker Parte 2 live check MUST succeed');
+  } finally {
+    fs.rmSync(tmpDirA, { recursive: true, force: true });
+    fs.rmSync(tmpDirB, { recursive: true, force: true });
+  }
 });

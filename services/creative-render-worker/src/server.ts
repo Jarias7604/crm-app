@@ -22,8 +22,25 @@ const SNAP_ZONES_SCRIPT = path.join(ROOT_DIR, 'tools', 'snap_ui_zones.py');
 const PORT = Number(process.env.PORT || 8080);
 const WORKER_SECRET = String(process.env.CREATIVE_RENDER_WORKER_SECRET || '').trim();
 const PIXABAY_API_KEY = String(process.env.PIXABAY_API_KEY || '').trim();
+const OPENAI_API_KEY = String(process.env.OPENAI_API_KEY || '').trim();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const MAX_VISION_CANDIDATES_PER_SCENE = 3;
+
+export interface WorkerVisionCostAudit {
+  max_candidates_per_scene: number;
+  candidates_evaluated: number;
+  cache_hits: number;
+  api_calls: number;
+  approved_count: number;
+  rejected_count: number;
+  estimated_cost_usd: number;
+  qa_sheet_calls?: number;
+  qa_sheet_cost_usd?: number;
+  rejected_samples: Array<{ clip_key: string; reason_es: string }>;
+}
+
+const workerVisionMemCache = new Map<string, { approved: boolean; reason_es: string }>();
 const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
 const FFMPEG_BIN = process.env.FFMPEG_PATH || 'ffmpeg';
 const BROWSER_EXEC = process.env.REMOTION_BROWSER_EXECUTABLE || process.env.PUPPETEER_EXECUTABLE_PATH || undefined;
@@ -76,75 +93,75 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
   // (308 Excel spreadsheet permanently purged; non-Hispanic clips 24213/32833/15901/42666 strictly excluded from latam!)
   {
     url: 'https://assets.mixkit.co/videos/261/261-720.mp4',
-    industries: ['business', 'accounting', 'warehouse', 'retail', 'church', 'health'],
+    industries: ['business', 'accounting', 'consulting', 'warehouse', 'retail', 'church', 'health'],
     actions: ['team_planning', 'inventory_system_demo', 'warm_outcome'],
-    semantics: ['equipo', 'voluntarios', 'turnos', 'coordinar', 'coordinando', 'asignar', 'asignando', 'servir', 'sirve', 'lideres', 'ministerio', 'iglesia', 'domingo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop', 'agencia'],
+    semantics: ['equipo', 'voluntarios', 'turnos', 'coordinar', 'coordinando', 'asignar', 'asignando', 'servir', 'sirve', 'lideres', 'ministerio', 'iglesia', 'domingo', 'empresario', 'negocio', 'empresa', 'control', 'plataforma', 'crm', 'erp', 'solucion', 'crecimiento', 'clientes', 'reunion', 'comunidad', 'familia', 'laptop', 'agencia', 'lean', 'consultor'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/42648/42648-720.mp4',
-    industries: ['accounting', 'business'],
+    industries: ['accounting', 'business', 'consulting'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo', 'team_planning'],
-    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'contador', 'contadores', 'multiempresa', 'factura', 'erp', 'presupuesto', 'ahorro', 'meta', 'capi', 'roi', 'costo'],
+    semantics: ['cobros', 'cobro', 'cobrar', 'efectivo', 'liquidez', 'flujo', 'finanzas', 'financiero', 'indicadores', 'graficas', 'reportes', 'ventas', 'dashboard', 'tablero', 'resultados', 'dinero', 'ingresos', 'pagan', 'saldo', 'cartera', 'contabilidad', 'contador', 'contadores', 'multiempresa', 'factura', 'erp', 'presupuesto', 'ahorro', 'meta', 'capi', 'roi', 'costo', 'lean', 'procesos'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/14669/14669-720.mp4',
-    industries: ['business', 'retail', 'health', 'restaurant', 'church'],
+    industries: ['business', 'consulting', 'retail', 'health', 'restaurant', 'church'],
     actions: ['checking_phone', 'customer_service_care'],
-    semantics: ['whatsapp', 'mensajes', 'chat', 'celular', 'telefono', 'movil', 'sabado', 'noche', 'pastor', 'confirmar', 'leads', 'prospectos', 'atencion', '24/7', 'respuesta', 'reels', 'redes', 'social', 'meta', 'anuncios', 'crm', 'clientes'],
+    semantics: ['whatsapp', 'mensajes', 'chat', 'celular', 'telefono', 'movil', 'sabado', 'noche', 'pastor', 'confirmar', 'leads', 'prospectos', 'atencion', '24/7', 'respuesta', 'reels', 'redes', 'social', 'meta', 'anuncios', 'crm', 'clientes', 'voluntarios', 'turnos'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/8813/8813-720.mp4',
-    industries: ['business', 'retail'],
+    industries: ['business', 'consulting', 'retail'],
     actions: ['team_planning'],
-    semantics: ['planning', 'social', 'calendario', 'agencia', 'marketing', 'estrategia', 'campanas', 'creativos', 'flyers', 'reels', 'meta', 'anuncios', 'equipo', 'planificar', 'ideas', 'publicar'],
+    semantics: ['planning', 'social', 'calendario', 'agencia', 'marketing', 'estrategia', 'campanas', 'creativos', 'flyers', 'reels', 'meta', 'anuncios', 'equipo', 'planificar', 'ideas', 'publicar', 'lean', 'voluntarios', 'turnos', 'coordinar'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/42645/42645-720.mp4',
-    industries: ['accounting', 'business', 'legal', 'real_estate'],
+    industries: ['accounting', 'business', 'consulting', 'legal', 'real_estate'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
-    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'abogado', 'tiempo', 'procesos', 'errores', 'orden', 'crm', 'erp'],
+    semantics: ['oficina', 'sistema', 'software', 'plataforma', 'gestion', 'gestionar', 'administrar', 'cuentas', 'clientes', 'computadora', 'facturacion', 'contabilidad', 'contador', 'contadores', 'registros', 'multiempresa', 'abogado', 'tiempo', 'procesos', 'errores', 'orden', 'crm', 'erp', 'lean', 'automatizacion'],
     latam: true,
     heroOpener: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/48503/48503-720.mp4',
-    industries: ['business', 'accounting', 'legal', 'retail'],
+    industries: ['business', 'consulting', 'accounting', 'legal', 'retail'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo'],
-    semantics: ['plataforma', 'software', 'crm', 'erp', 'capi', 'automatico', 'automatizar', 'control', 'rapido', 'sistema', 'computadora', 'trabajo', 'digital', 'marketing', 'datos', 'contador', 'contabilidad'],
+    semantics: ['plataforma', 'software', 'crm', 'erp', 'capi', 'automatico', 'automatizar', 'control', 'rapido', 'sistema', 'computadora', 'trabajo', 'digital', 'marketing', 'datos', 'contador', 'contabilidad', 'panel', 'flujos'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/42652/42652-720.mp4',
-    industries: ['business', 'retail', 'accounting', 'legal'],
+    industries: ['business', 'consulting', 'retail', 'accounting', 'legal'],
     actions: ['office_desk_work', 'product_screen_demo', 'inventory_system_demo', 'customer_service_care'],
-    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'crm', 'clientes', 'mensajes', 'flyers', 'creativos', 'publicar', 'contador', 'contable'],
+    semantics: ['rapido', 'agil', 'automatizar', 'digital', 'computadora', 'laptop', 'plataforma', 'sistema', 'oficina', 'facturacion', 'crm', 'clientes', 'mensajes', 'flyers', 'creativos', 'publicar', 'contador', 'contable', 'turnos', 'confirmaciones'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/33031/33031-720.mp4',
-    industries: ['business', 'retail', 'accounting', 'warehouse'],
+    industries: ['business', 'consulting', 'retail', 'accounting', 'warehouse'],
     actions: ['warm_outcome', 'team_planning'],
-    semantics: ['exito', 'ventas', 'crecimiento', 'resultados', 'ahorro', 'ganancias', 'roi', 'feliz', 'demo', 'demostracion', 'empresario', 'logro', 'cerrar', 'clientes'],
+    semantics: ['exito', 'ventas', 'crecimiento', 'resultados', 'ahorro', 'ganancias', 'roi', 'feliz', 'demo', 'demostracion', 'empresario', 'logro', 'cerrar', 'clientes', 'equipo', 'liderazgo'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/46685/46685-720.mp4',
-    industries: ['business', 'accounting'],
-    actions: ['inventory_system_demo'],
+    industries: ['business', 'consulting', 'accounting'],
+    actions: ['inventory_system_demo', 'office_desk_work'],
     semantics: ['presupuesto', 'ahorro', 'costos', 'rendimiento', 'metricas', 'reportes', 'capi', 'roi', 'meta', 'graficas', 'analitica', 'resultados', 'finanzas'],
     latam: true,
   },
   {
     url: 'https://assets.mixkit.co/videos/4809/4809-720.mp4',
-    industries: ['business', 'accounting', 'warehouse'],
+    industries: ['business', 'consulting', 'accounting', 'warehouse'],
     actions: ['team_planning', 'inventory_system_demo'],
     semantics: ['equipo', 'decisiones', 'estrategia', 'reportes', 'graficas', 'planificar', 'reunion', 'oficina', 'resultados', 'empresa', 'crecimiento', 'control', 'orden', 'gestion', 'lotes', 'lotificadora', 'ventas', 'administracion', 'cierre'],
     latam: true,
@@ -362,7 +379,9 @@ const AUDITED_BRIGHT_CLIP_CATALOG: AuditedClipEntry[] = [
 // Keep named industry pools derived cleanly from the audited catalog for fallback & test compatibility
 const VERIFIED_HISPANIC_VIDEO_POOL: Record<string, string[]> = {
   church: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('church') && c.latam).map((c) => c.url),
+  consulting: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('consulting') && c.latam).map((c) => c.url),
   health: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('health') && c.latam).map((c) => c.url),
+  dental: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => (c.industries.includes('health') || c.industries.includes('business')) && c.latam).map((c) => c.url),
   restaurant: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('restaurant') && c.latam).map((c) => c.url),
   warehouse: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('warehouse') && c.latam).map((c) => c.url),
   retail: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('retail') && c.latam).map((c) => c.url),
@@ -372,7 +391,9 @@ const VERIFIED_HISPANIC_VIDEO_POOL: Record<string, string[]> = {
 
 const VERIFIED_COMMERCIAL_VIDEO_POOL: Record<string, string[]> = {
   church: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('church')).map((c) => c.url),
+  consulting: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('consulting')).map((c) => c.url),
   health: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('health')).map((c) => c.url),
+  dental: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('health') || c.industries.includes('business')).map((c) => c.url),
   restaurant: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('restaurant')).map((c) => c.url),
   warehouse: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('warehouse')).map((c) => c.url),
   retail: AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => c.industries.includes('retail')).map((c) => c.url),
@@ -412,17 +433,264 @@ async function discoverMixkitClipsByTag(tag: string): Promise<string[]> {
   }
 }
 
-function detectStrictIndustry(briefText: string, brandFallbackText = ''): string {
+const WORKER_NEGATIVE_CLAUSE_RX =
+  /\b(?:evitar|evite|evita|no\s+mostrar|no\s+incluir|no\s+mencionar|no\s+usar|no\s+utilizar|no\s+poner|no\s+pongas|no\s+quiero|nada\s+de|prohibido|nunca\s+(?:mostrar|usar|incluir)|sin\s+(?:mostrar|usar|incluir|excel|hojas?|papel(?:es)?|animales?|cafe|tazas?|cliches?|religios[oa]s?|pastores?|iglesias?|templos?|pulpitos?|escenas?\s+vacias?)|avoid|do\s+not\s+show|never\s+show|without)\b(?:[^\n.;]|\.\d)*/gi;
+
+const WORKER_RELIGIOUS_BAN_SET = new Set([
+  'church', 'pastor', 'pastores', 'iglesia', 'iglesias', 'temple', 'templo', 'templos',
+  'pulpit', 'pulpito', 'pulpitos', 'sermon', 'predica', 'predicas', 'religious', 'religioso',
+  'religiosos', 'religiosa', 'religiosas', 'congregation', 'congregacion', 'congregaciones',
+  'chapel', 'worship', 'liturgy', 'liturgico', 'liturgica', 'hermanos', 'culto', 'cultos',
+]);
+
+function hasReligiousVisualBanWorker(avoidTerms?: string[] | null): boolean {
+  if (!Array.isArray(avoidTerms) || avoidTerms.length === 0) return false;
+  return avoidTerms.some((t) => WORKER_RELIGIOUS_BAN_SET.has(String(t || '').toLowerCase().trim()));
+}
+
+function resolveEffectiveVisualIndustryWorker(industry: string, avoidTerms?: string[] | null): string {
+  const ind = String(industry || 'business').toLowerCase().trim() || 'business';
+  if (ind === 'church' && hasReligiousVisualBanWorker(avoidTerms)) return 'business';
+  return ind;
+}
+
+function stripNegativeClausesWorker(raw: string): string {
+  return String(raw || '')
+    .split(/(?<=[.!?\n;])\s+|\n+/)
+    .map((s) => s.replace(WORKER_NEGATIVE_CLAUSE_RX, ' ').replace(/\s{2,}/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+function sanitizeStockQueryAgainstAvoidWorker(
+  rawQuery: string,
+  avoidTerms: string[] = [],
+  visualIndustry = 'business',
+  brandVisualKeywords?: string[] | null,
+): string {
+  const avoidSet = new Set(
+    (avoidTerms || [])
+      .map((t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim())
+      .filter((t) => t.length >= 3),
+  );
+  const banRel = hasReligiousVisualBanWorker(avoidTerms);
+  const isBanned = (w: string): boolean => {
+    const t = w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!t) return true;
+    if (avoidSet.has(t)) return true;
+    if (t.endsWith('s') && t.length >= 4 && avoidSet.has(t.slice(0, -1))) return true;
+    if (avoidSet.has(`${t}s`)) return true;
+    if (banRel && WORKER_RELIGIOUS_BAN_SET.has(t)) return true;
+    return false;
+  };
+  const kept = String(rawQuery || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !isBanned(w));
+  if (kept.length >= 2) return kept.slice(0, 6).join(' ');
+  const safeBrand = (brandVisualKeywords || [])
+    .flatMap((kw) => String(kw || '').replace(/[^a-zA-Z0-9\s-]/g, ' ').split(/\s+/))
+    .filter((w) => w.length >= 3 && !isBanned(w));
+  if (safeBrand.length >= 2) return Array.from(new Set([...safeBrand.slice(0, 3), 'people', 'smiling'])).slice(0, 5).join(' ');
+  const ind = resolveEffectiveVisualIndustryWorker(visualIndustry, avoidTerms);
+  if (ind === 'dental') return 'dentist smiling patient dental clinic';
+  if (ind === 'consulting') return 'business consultant team meeting laptop office';
+  if (ind === 'accounting') return 'accountant working laptop office desk';
+  return 'hispanic team meeting modern office laptop';
+}
+
+const WORKER_HANDS_ONLY_OR_SYMBOLIC_RX =
+  /\b(hands?|palm|palms|fingers?|fist|reaching[\s-]?hands|helping[\s-]?hands|colored[\s-]?hands|colorful[\s-]?hands|painted[\s-]?hands|handprint|handprints|tree|leaves|leaf|puzzle|lightbulb|gears?|heart[\s-]?shape|wooden|burlap|ribbon)\b/i;
+
+const WORKER_REAL_FULL_PERSON_RX =
+  /\b(man|woman|men|women|face|smiling|smile|portrait|colleagues|coworkers|businesswoman|businessman|businessperson|doctor|dentist|chef|teacher|student|students|family|families|friends|pastor|preacher|worker|accountant|lawyer|mechanic|architect|engineer|customer|client|patient|manager|executive|consultant|leader|employee)\b/i;
+
+function isHandsOnlyOrSymbolicTagsWorker(tagsNorm: string): string | null {
+  if (!tagsNorm) return 'missing_tags';
+  if (WORKER_HANDS_ONLY_OR_SYMBOLIC_RX.test(tagsNorm) && !WORKER_REAL_FULL_PERSON_RX.test(tagsNorm)) {
+    return 'hands_only_or_symbolic_not_real_people';
+  }
+  if (/\bhands?\b/.test(tagsNorm) && /\b(tree|heart|puzzle|earth|globe|world|paint|painted|colorful|colored|burlap|paper|craft|circle|star)\b/.test(tagsNorm)) {
+    return 'symbolic_hands_artwork_rejected';
+  }
+  return null;
+}
+
+function computeVisionCriteriaHashWorker(params: {
+  talentRegion?: string;
+  visualIndustry?: string;
+  avoidTerms?: string[];
+}): string {
+  const norm = {
+    r: params.talentRegion === 'international' ? 'international' : 'latam',
+    i: String(params.visualIndustry || 'business').toLowerCase().trim(),
+    a: Array.from(
+      new Set((params.avoidTerms || []).map((t) => String(t || '').toLowerCase().trim()).filter((t) => t.length >= 3)),
+    )
+      .sort()
+      .slice(0, 40),
+  };
+  const payload = JSON.stringify(norm);
+  let h1 = 2166136261;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < payload.length; i++) {
+    const c = payload.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= c + (i + 1) * 31;
+    h2 = Math.imul(h2, 16777619);
+  }
+  return `v2_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+}
+
+async function verifyStockCandidateWithVisionWorker(params: {
+  clipKey: string;
+  thumbnailUrl?: string | null;
+  sceneContext: string;
+  talentRegion: 'latam' | 'international';
+  visualIndustry: string;
+  avoidTerms: string[];
+}): Promise<{ approved: boolean; reason_es: string; cacheHit: boolean; costUsd: number }> {
+  const criteriaHash = computeVisionCriteriaHashWorker({
+    talentRegion: params.talentRegion,
+    visualIndustry: params.visualIndustry,
+    avoidTerms: params.avoidTerms,
+  });
+  const memKey = `${params.clipKey}|${criteriaHash}`;
+  const mem = workerVisionMemCache.get(memKey);
+  if (mem) return { ...mem, cacheHit: true, costUsd: 0 };
+
+  // 1) Persistent DB cache lookup via Supabase REST
+  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const qUrl =
+        `${SUPABASE_URL}/rest/v1/creative_agent_clip_vision_cache` +
+        `?clip_key=eq.${encodeURIComponent(params.clipKey)}&criteria_hash=eq.${encodeURIComponent(criteriaHash)}&select=approved,reason&limit=1`;
+      const cCtrl = new AbortController();
+      const cTimer = setTimeout(() => cCtrl.abort(), 3500);
+      const cRes = await fetch(qUrl, {
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        },
+        signal: cCtrl.signal,
+      });
+      clearTimeout(cTimer);
+      if (cRes.ok) {
+        const rows: any = await cRes.json();
+        if (Array.isArray(rows) && rows[0] && typeof rows[0].approved === 'boolean') {
+          const hit = {
+            approved: Boolean(rows[0].approved),
+            reason_es: String(rows[0].reason || 'Aprobado desde caché de Visión'),
+          };
+          workerVisionMemCache.set(memKey, hit);
+          return { ...hit, cacheHit: true, costUsd: 0 };
+        }
+      }
+    } catch {
+      // Non-blocking cache lookup
+    }
+  }
+
+  const thumb = String(params.thumbnailUrl || '').trim();
+  if (!OPENAI_API_KEY || !thumb.startsWith('https://')) {
+    return { approved: true, reason_es: 'Verificación visual omitida (sin miniatura o llave)', cacheHit: false, costUsd: 0 };
+  }
+
+  const avoidSample = (params.avoidTerms || []).slice(0, 28).join(', ') || 'ninguno';
+  const regionRule =
+    params.talentRegion === 'latam'
+      ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
+      : 'Personas reales profesionales.';
+  const prompt =
+    `Auditor visual estricto de video comercial. Escena: "${params.sceneContext.slice(0, 160)}". ` +
+    `Rubro: "${params.visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
+    `Rechaza (approved=false) si es ilustración/vector/pintura/caricatura, si muestra solo manos/objetos sin personas reales, si viola PROHIBIDO, o si está oscura/borrosa. ` +
+    `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0,
+        max_tokens: 140,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: thumb, detail: 'low' } },
+            ],
+          },
+        ],
+      }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      return { approved: true, reason_es: `Visión temporalmente no disponible (${res.status})`, cacheHit: false, costUsd: 0 };
+    }
+    const data: any = await res.json();
+    const pt = Number(data?.usage?.prompt_tokens || 280);
+    const ct = Number(data?.usage?.completion_tokens || 60);
+    const costUsd = Number(((pt * 0.15 + ct * 0.6) / 1_000_000).toFixed(6));
+    const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+    const result = {
+      approved: Boolean(parsed.approved),
+      reason_es: String(parsed.reason_es || (parsed.approved ? 'Personas reales aprobadas' : 'Rechazado por Visión')).slice(0, 140),
+    };
+    workerVisionMemCache.set(memKey, result);
+
+    if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+      fetch(`${SUPABASE_URL}/rest/v1/creative_agent_clip_vision_cache`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          clip_key: params.clipKey,
+          criteria_hash: criteriaHash,
+          approved: result.approved,
+          reason: result.reason_es,
+          vision_cost_usd: costUsd,
+          metadata: result,
+          checked_at: new Date().toISOString(),
+        }),
+      }).catch(() => {});
+    }
+
+    return { ...result, cacheHit: false, costUsd };
+  } catch {
+    return { approved: true, reason_es: 'Tiempo de espera en auditoría visual', cacheHit: false, costUsd: 0 };
+  }
+}
+
+function detectStrictIndustry(
+  briefText: string,
+  brandFallbackText = '',
+  opts?: { brandIndustry?: string | null; avoidTerms?: string[] | null },
+): string {
   const norm = (s: string) =>
-    String(s || '')
+    stripNegativeClausesWorker(s)
       .toLowerCase()
       .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/\b(?:evitar|evite|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b[^\n.;]{0,140}/g, ' ');
+      .replace(/[\u0300-\u036f]/g, '');
 
   const PATTERNS: Array<{ id: string; rx: RegExp }> = [
     { id: 'church', rx: /\b(iglesias?|church|pastor(?:es|al)?|ministerio|culto|diezmos?|parroquia|congregacion|voluntarios?\s+de\s+iglesia|domingo)\b/g },
     { id: 'accounting', rx: /\b(contador(?:es|a|as)?|contabilidad|contable|multiempresa|registros?\s+contables?|cierre\s+contable|declaracion(?:es)?|impuestos?|iva|tributari\w*|fiscal|finanzas|cartera|cobranza|cobros?|cuotas?|facturacion|lotificadora|lotificacion)\b/g },
+    { id: 'consulting', rx: /\b(consultor(?:es|a|ia)?|lean|kaizen|mejora\s+continua|transformacion\s+digital|automatizacion\s+empresarial|liderazgo\s+ejecutivo|estrategia\s+empresarial|eficiencia\s+operativa|asesoria\s+empresarial|procesos\s+empresariales)\b/g },
     { id: 'dental', rx: /\b(dental|dentistas?|odontolog\w*|ortodoncia|implantes?\s+dentales?|brackets|profilaxis)\b/g },
     { id: 'veterinary', rx: /\b(veterinari\w*|mascotas?|perros?|gatos?|clinica\s+veterinaria)\b/g },
     { id: 'health', rx: /\b(clinicas?|medic[oa]s?|doctor(?:es|a|as)?|farmacias?|salud|pacientes?|hospital(?:es)?|consultorios?|laboratorios?)\b/g },
@@ -438,11 +706,14 @@ function detectStrictIndustry(briefText: string, brandFallbackText = ''): string
     { id: 'retail', rx: /\b(tiendas?|punto\s+de\s+venta|pos\b|mostrador(?:es)?|boutiques?|supermercados?|comercios?|cajer[oa]s?|retail)\b/g },
   ];
 
+  const banChurch = hasReligiousVisualBanWorker(opts?.avoidTerms);
+
   const score = (raw: string) => {
     const clean = norm(raw);
     let best = 'business';
     let bestScore = 0;
     for (const p of PATTERNS) {
+      if (p.id === 'church' && banChurch) continue;
       const m = clean.match(p.rx);
       const sc = m ? m.length : 0;
       if (sc > bestScore) {
@@ -455,14 +726,25 @@ function detectStrictIndustry(briefText: string, brandFallbackText = ''): string
 
   const b = score(briefText);
   if (b.bestScore > 0) return b.best;
+
+  const explicitBrandInd = String(opts?.brandIndustry || '').trim().toLowerCase();
+  if (explicitBrandInd && explicitBrandInd !== 'business') {
+    return explicitBrandInd === 'church' && banChurch ? 'business' : explicitBrandInd;
+  }
+
   const f = score(brandFallbackText);
   if (f.bestScore > 0) return f.best;
   return 'business';
 }
 
-function pickIndustryFallbackVideoPool(topicText: string, talentRegion: 'latam' | 'international' = 'latam'): string[] {
+function pickIndustryFallbackVideoPool(
+  topicText: string,
+  talentRegion: 'latam' | 'international' = 'latam',
+  opts?: { brandIndustry?: string | null; avoidTerms?: string[] | null },
+): string[] {
   const pool = talentRegion === 'international' ? VERIFIED_COMMERCIAL_VIDEO_POOL : VERIFIED_HISPANIC_VIDEO_POOL;
-  return pool[detectStrictIndustry(topicText)] || pool.business;
+  const ind = resolveEffectiveVisualIndustryWorker(detectStrictIndustry(topicText, '', opts), opts?.avoidTerms);
+  return pool[ind] || pool.business;
 }
 
 export function inferSceneActionIntent(params: {
@@ -582,9 +864,13 @@ export function evaluateClipActionFit(params: {
     return { ok: false, bonus: 0, reason: `setting_conflict_vinyl_music (${tagsRaw.slice(0, 56)})` };
   }
 
-  const hasHuman = /\b(people|person|man|woman|team|group|family|families|friends|hands|smiling|volunteer|volunteers|worker|owner|manager|doctor|dentist|chef|customer|client|patient|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids|accountant|lawyer|architect|engineer|mechanic|trainer|coach|agent|employee|businessman|businesswoman|professional)\b/.test(tagsNorm);
+  const hasHuman = /\b(people|person|man|woman|men|women|team|group|family|families|friends|smiling|volunteer|volunteers|worker|owner|manager|doctor|dentist|chef|customer|client|patient|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids|accountant|lawyer|architect|engineer|mechanic|trainer|coach|agent|employee|businessman|businesswoman|professional|consultant|executive)\b/.test(tagsNorm);
   if (!hasHuman) {
     return { ok: false, bonus: 0, reason: `no_human_action (${tagsRaw.slice(0, 56)})` };
+  }
+  const handsCheck = isHandsOnlyOrSymbolicTagsWorker(tagsNorm);
+  if (handsCheck) {
+    return { ok: false, bonus: 0, reason: `${handsCheck} (${tagsRaw.slice(0, 56)})` };
   }
 
   switch (params.actionIntent) {
@@ -710,13 +996,31 @@ export function evaluateClipActionFit(params: {
 export function selectSemanticClipsForScenes(params: {
   topicText: string;
   brandFallbackText?: string;
+  brandIndustry?: string | null;
+  avoidTerms?: string[];
+  recentBrandClipKeys?: Set<string> | string[];
   scenes: Array<{ narration?: string; visual_cue?: string }>;
   targetCount: number;
   talentRegion?: 'latam' | 'international';
   creativeDirection?: string;
 }): string[] {
   const region = params.talentRegion === 'international' ? 'international' : 'latam';
-  const industry = detectStrictIndustry(params.topicText, params.brandFallbackText || '');
+  const avoidTerms = Array.isArray(params.avoidTerms) ? params.avoidTerms : [];
+  const industry = resolveEffectiveVisualIndustryWorker(
+    detectStrictIndustry(params.topicText, params.brandFallbackText || '', {
+      brandIndustry: params.brandIndustry,
+      avoidTerms,
+    }),
+    avoidTerms,
+  );
+  const banReligious = hasReligiousVisualBanWorker(avoidTerms);
+  const recentSet = new Set<string>(
+    Array.isArray(params.recentBrandClipKeys)
+      ? params.recentBrandClipKeys
+      : params.recentBrandClipKeys
+        ? Array.from(params.recentBrandClipKeys)
+        : [],
+  );
   const normTxt = (s: string) =>
     String(s || '')
       .toLowerCase()
@@ -724,16 +1028,23 @@ export function selectSemanticClipsForScenes(params: {
       .replace(/[\u0300-\u036f]/g, '');
 
   const dirNorm = normTxt(params.creativeDirection || '');
-  const avoidPaperCalc = /\b(sin excel|sin hojas|sin calculadora|sin papel|sin papeles|sin oficinas aburridas)\b/.test(dirNorm);
+  const avoidPaperCalc =
+    /\b(sin excel|sin hojas|sin calculadora|sin papel|sin papeles|sin oficinas aburridas)\b/.test(dirNorm) ||
+    avoidTerms.includes('excel') ||
+    avoidTerms.includes('calculator') ||
+    avoidTerms.includes('paper');
+  const avoidCoffee = avoidTerms.includes('coffee') || avoidTerms.includes('cafe');
 
-  // Strictly isolate specialized industries so church NEVER gets corporate desks/coffee cups and business NEVER gets church/restaurant clips!
+  // Strictly isolate specialized industries & exclude ANY clip that violates "Qué evitar"!
   const eligible = AUDITED_BRIGHT_CLIP_CATALOG.filter((c) => {
     if (region === 'latam' && !c.latam) return false;
     if (avoidPaperCalc && (c.url.includes('/47416/') || c.url.includes('/46685/') || c.url.includes('/4809/'))) return false;
+    if (avoidCoffee && (c.url.includes('/796/') || c.url.includes('/3574/') || c.url.includes('/810/'))) return false;
+    if (banReligious && c.industries.length === 1 && c.industries[0] === 'church') return false;
     if (industry === 'church' && !c.industries.includes('church')) return false;
     if (c.industries.length === 1 && c.industries[0] === 'church' && industry !== 'church') return false;
     if (c.industries.length === 1 && c.industries[0] === 'restaurant' && industry !== 'restaurant') return false;
-    if (c.industries.length === 1 && c.industries[0] === 'health' && industry !== 'health') return false;
+    if (c.industries.length === 1 && c.industries[0] === 'health' && industry !== 'health' && industry !== 'dental') return false;
     if (c.industries.length === 1 && c.industries[0] === 'accounting' && industry !== 'accounting') return false;
     return true;
   });
@@ -744,7 +1055,7 @@ export function selectSemanticClipsForScenes(params: {
   const totalCount = Math.max(params.targetCount, sceneList.length);
 
   for (let sIdx = 0; sIdx < totalCount && picked.length < params.targetCount; sIdx++) {
-    const sc = sceneList[sIdx] || { narration: params.topicText, visual_cue: '' };
+    const sc = sceneList[sIdx % sceneList.length] || { narration: params.topicText, visual_cue: '' };
     const sceneHay = normTxt(`${sc.narration || ''} ${sc.visual_cue || ''}`);
     const actionIntent = inferSceneActionIntent({
       narration: sc.narration,
@@ -761,10 +1072,9 @@ export function selectSemanticClipsForScenes(params: {
       if (used.has(clip.url)) continue;
       let score = 0;
       if (clip.industries.includes(industry)) score += 6;
-      // Strongly reward action-matched clips so every scene demonstrates the requested action!
       if (clip.actions.includes(actionIntent)) score += 18;
       if (sIdx === 0 && clip.heroOpener) score += 8;
-      // Direct word-level semantic match against what the voice is actually saying in THIS exact scene!
+      if (recentSet.has(`mixkit:${clip.url}`) || recentSet.has(clip.url)) score -= 24;
       for (const kw of clip.semantics) {
         if (sceneHay.includes(kw)) {
           score += kw.length >= 6 ? 10 : 7;
@@ -782,9 +1092,15 @@ export function selectSemanticClipsForScenes(params: {
     }
   }
 
-  // Top up from strict industry fallback pool if any extra slots remain
-  for (const u of pickIndustryFallbackVideoPool(params.topicText, region)) {
-    if (picked.length >= params.targetCount + 3) break;
+  for (const u of pickIndustryFallbackVideoPool(params.topicText, region, { brandIndustry: params.brandIndustry, avoidTerms })) {
+    if (picked.length >= params.targetCount + 4) break;
+    if (!used.has(u) && !recentSet.has(`mixkit:${u}`)) {
+      used.add(u);
+      picked.push(u);
+    }
+  }
+  for (const u of pickIndustryFallbackVideoPool(params.topicText, region, { brandIndustry: params.brandIndustry, avoidTerms })) {
+    if (picked.length >= params.targetCount + 4) break;
     if (!used.has(u)) {
       used.add(u);
       picked.push(u);
@@ -794,7 +1110,7 @@ export function selectSemanticClipsForScenes(params: {
 }
 
 const BANNED_VIDEO_TAGS_RX =
-  /\b(ai[\s-]?generated|animation|animated|cartoon|anime|3d[\s-]?render|illustration|vector|cgi|green[\s-]?screen|abstract|fractal|particle|neon|cyberpunk|sci-?fi|robot|logo|intro|template|motion[\s-]?graphics)\b/i;
+  /\b(ai[\s-]?generated|animation|animated|cartoon|anime|3d[\s-]?render|illustration|vector|clipart|clip[\s-]?art|drawing|sketch|comic|painting|watercolor|digital[\s-]?art|cgi|green[\s-]?screen|abstract|fractal|particle|neon|cyberpunk|sci-?fi|robot|logo|intro|template|motion[\s-]?graphics|burlap|canvas|fabric[\s-]?texture|texture|pattern|craft|handmade|origami|collage|paper[\s-]?craft|flat[\s-]?lay|painted[\s-]?hands|handprint|handprints|doodle|infographic|stick[\s-]?figure|statue|mannequin|doll|toy|wooden[\s-]?figure|wooden[\s-]?blocks|scrabble|chalkboard|blackboard)\b/i;
 
 const OFF_TOPIC_ANIMAL_TAGS_RX =
   /\b(dog|dogs|puppy|puppies|german[\s-]?shepherd|shepherd[\s-]?dog|cat|cats|kitten|animal|animals|wildlife|sheep|lamb|flock|pasture|cow|cattle|horse|bird|birds|fish|insect|lion|tiger|wolf|bear|deer|pet|pets|zoo|livestock|farm[\s-]?animal|duck|swan|owl|eagle|butterfly|monkey|elephant)\b/i;
@@ -815,7 +1131,7 @@ const CHURCH_MINISTRY_ANCHOR_RX =
   /\b(church|christian|worship|bible|pray|prayer|chapel|pastor|preacher|ministry|congregation|volunteer|volunteers|charity|fellowship|sunday|faith|choir|gospel|churchgoers)\b/i;
 
 const CHURCH_HUMAN_PRESENCE_RX =
-  /\b(people|person|man|woman|family|families|group|hands|smiling|children|kids|friends|team|congregation|volunteer|volunteers|pastor|worship|choir)\b/i;
+  /\b(people|person|man|woman|men|women|family|families|group|smiling|children|kids|friends|team|congregation|volunteer|volunteers|pastor|worship|choir)\b/i;
 
 export interface SceneMediaOverride {
   slot: 'cover' | 'opening' | 'development' | 'closing' | number;
@@ -860,11 +1176,15 @@ export function evaluatePixabayVideoHit(params: {
   const tagsRaw = String(params.tags || '').trim();
   const tagsNorm = tagsRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const queryNorm = String(params.query || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const ind = String(params.industry || 'business').toLowerCase();
+  const ind = resolveEffectiveVisualIndustryWorker(params.industry || 'business', params.avoidTerms);
 
   if (!tagsNorm) return { accepted: false, score: 0, rejectReason: 'missing_tags' };
   if (BANNED_VIDEO_TAGS_RX.test(tagsRaw)) {
     return { accepted: false, score: 0, rejectReason: `synthetic_or_non_camera (${tagsRaw.slice(0, 56)})` };
+  }
+  const handsCheck = isHandsOnlyOrSymbolicTagsWorker(tagsNorm);
+  if (handsCheck) {
+    return { accepted: false, score: 0, rejectReason: `${handsCheck} (${tagsRaw.slice(0, 56)})` };
   }
   const allowsAnimals = ind === 'veterinary' || /\b(dog|cat|pet|vet|animal)\b/.test(queryNorm);
   if (!allowsAnimals && OFF_TOPIC_ANIMAL_TAGS_RX.test(tagsNorm)) {
@@ -978,7 +1298,7 @@ export function evaluatePixabayVideoHit(params: {
       score += tagsNorm.includes(tok) ? 4 : 2;
     }
   }
-  if (/\b(people|person|man|woman|team|group|family|friends|smiling|human|hands)\b/.test(tagsNorm)) {
+  if (/\b(people|person|man|woman|men|women|team|group|family|families|friends|smiling|human|colleagues)\b/.test(tagsNorm)) {
     score += 1;
   }
   if (matched === 0 || score < 6) {
@@ -996,50 +1316,72 @@ function buildSceneFallbackQueries(
   industry: string,
   narration: string,
   actionIntent?: SceneActionIntent,
+  avoidTerms: string[] = [],
+  brandVisualKeywords?: string[] | null,
 ): string[] {
-  const qL = String(primaryQuery || '').toLowerCase();
+  const effInd = resolveEffectiveVisualIndustryWorker(industry, avoidTerms);
+  const cleanPrimary = sanitizeStockQueryAgainstAvoidWorker(primaryQuery, avoidTerms, effInd, brandVisualKeywords);
+  const qL = cleanPrimary.toLowerCase();
   const nL = String(narration || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const fallbacks: string[] = [];
 
-  if (/\bpastor\b/.test(qL) || (industry === 'church' && /\b(celular|telefono|whatsapp|sabado|noche|phone|smartphone)\b/.test(`${qL} ${nL}`))) {
+  if (effInd === 'church' && (/\bpastor\b/.test(qL) || /\b(celular|telefono|whatsapp|sabado|noche|phone|smartphone)\b/.test(`${qL} ${nL}`))) {
     fallbacks.push('man looking at smartphone evening', 'person checking phone night');
   }
-  if (industry === 'church' && /\b(volunteer|team|meeting|voluntari|equipo|coordin|reunion|domingo)\b/.test(`${qL} ${nL}`)) {
+  if (effInd === 'church' && /\b(volunteer|team|meeting|voluntari|equipo|coordin|reunion|domingo)\b/.test(`${qL} ${nL}`)) {
     fallbacks.push('church volunteer team helping', 'church fellowship smiling people');
   }
-  if (industry === 'church') {
+  if (effInd === 'church') {
     fallbacks.push('church worship people smiling', 'christian family prayer church');
-  } else if (actionIntent === 'office_desk_work' || actionIntent === 'product_screen_demo' || industry === 'accounting' || industry === 'legal') {
+  } else if (effInd === 'consulting') {
+    fallbacks.push(
+      'business consultant team meeting laptop office',
+      'executive woman working laptop bright office',
+      'colleagues reviewing strategy tablet office',
+      'business team smiling modern office',
+    );
+  } else if (actionIntent === 'office_desk_work' || actionIntent === 'product_screen_demo' || effInd === 'accounting' || effInd === 'legal') {
     fallbacks.push('accountant working laptop office desk', 'office worker computer desk documents', 'business person typing laptop office');
-  } else if (actionIntent === 'warehouse_logistics' || industry === 'warehouse') {
+  } else if (actionIntent === 'warehouse_logistics' || effInd === 'warehouse') {
     fallbacks.push('warehouse worker tablet inventory', 'logistics team checking boxes');
-  } else if (actionIntent === 'retail_pos' || industry === 'retail') {
+  } else if (actionIntent === 'retail_pos' || effInd === 'retail') {
     fallbacks.push('retail shop owner smiling customer', 'store cashier tablet payment');
-  } else if (industry === 'dental') {
-    fallbacks.push('dentist patient dental clinic', 'doctor smiling modern clinic');
-  } else if (industry === 'veterinary') {
+  } else if (effInd === 'dental') {
+    fallbacks.push('dentist patient dental clinic', 'doctor smiling modern clinic', 'dental hygienist examining smiling patient');
+  } else if (effInd === 'veterinary') {
     fallbacks.push('veterinarian dog clinic care', 'vet examining pet clinic');
-  } else if (industry === 'health') {
+  } else if (effInd === 'health') {
     fallbacks.push('doctor patient medical consultation clinic', 'nurse doctor hospital tablet');
-  } else if (industry === 'automotive') {
+  } else if (effInd === 'automotive') {
     fallbacks.push('auto mechanic repairing car garage', 'mechanic workshop tools vehicle');
-  } else if (industry === 'construction') {
+  } else if (effInd === 'construction') {
     fallbacks.push('architect engineer blueprint construction', 'construction workers reviewing plan');
-  } else if (industry === 'education') {
+  } else if (effInd === 'education') {
     fallbacks.push('teacher students classroom laptop', 'university students studying together');
-  } else if (industry === 'real_estate') {
+  } else if (effInd === 'real_estate') {
     fallbacks.push('real estate agent modern home couple', 'architect showing house plans');
-  } else if (industry === 'restaurant') {
+  } else if (effInd === 'restaurant') {
     fallbacks.push('chef cooking restaurant kitchen', 'restaurant waiter serving smiling customer');
-  } else if (industry === 'beauty') {
+  } else if (effInd === 'beauty') {
     fallbacks.push('beauty salon stylist client', 'spa facial skincare relaxing');
-  } else if (industry === 'fitness') {
+  } else if (effInd === 'fitness') {
     fallbacks.push('fitness coach gym training', 'people exercising modern gym');
   } else {
-    fallbacks.push('business team meeting laptop office', 'office worker laptop desk smiling');
+    fallbacks.push(
+      'business team meeting laptop office',
+      'office worker laptop desk smiling',
+      'colleagues collaborating tablet bright office',
+      'team coordinator checking smartphone office',
+    );
   }
 
-  return Array.from(new Set(fallbacks.filter((f) => f.toLowerCase() !== qL)));
+  return Array.from(
+    new Set(
+      fallbacks
+        .map((f) => sanitizeStockQueryAgainstAvoidWorker(f, avoidTerms, effInd, brandVisualKeywords))
+        .filter((f) => f.length >= 4 && f.toLowerCase() !== qL),
+    ),
+  );
 }
 
 const PIXABAY_VIDEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -1048,7 +1390,7 @@ const pixabayVideoCache = new Map<
   {
     ts: number;
     totalRaw: number;
-    accepted: Array<{ id: string; url: string; tags: string; score: number }>;
+    accepted: Array<{ id: string; url: string; thumbnail?: string; tags: string; score: number }>;
     rejectedReasons: string[];
   }
 >();
@@ -1058,21 +1400,25 @@ async function searchPixabayVideosLive(
   opts?: { industry?: string; actionIntent?: SceneActionIntent; avoidTerms?: string[] },
 ): Promise<{
   totalRaw: number;
-  accepted: Array<{ id: string; url: string; tags: string; score: number }>;
+  accepted: Array<{ id: string; url: string; thumbnail?: string; tags: string; score: number }>;
   rejectedReasons: string[];
 }> {
   if (!PIXABAY_API_KEY) return { totalRaw: 0, accepted: [], rejectedReasons: ['pixabay_api_key_not_configured'] };
-  const cleanQ = String(rawQuery || '')
-    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
-    .replace(/\b(ai|generated|3d|render|logo|text|ad|poster|general|excel|spreadsheet)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .split(' ')
-    .slice(0, 5)
-    .join(' ');
+  const industry = resolveEffectiveVisualIndustryWorker(opts?.industry || 'business', opts?.avoidTerms);
+  const cleanQ = sanitizeStockQueryAgainstAvoidWorker(
+    String(rawQuery || '')
+      .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+      .replace(/\b(ai|generated|3d|render|logo|text|ad|poster|general|excel|spreadsheet)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .slice(0, 5)
+      .join(' '),
+    opts?.avoidTerms || [],
+    industry,
+  );
   if (cleanQ.length < 3) return { totalRaw: 0, accepted: [], rejectedReasons: ['empty_query'] };
 
-  const industry = String(opts?.industry || 'business').toLowerCase();
   const actionKey = opts?.actionIntent || 'any';
   const avoidKey = (opts?.avoidTerms || []).join(',');
   const cacheKey = `${cleanQ.toLowerCase()}|${industry}|${actionKey}|${avoidKey}`;
@@ -1093,7 +1439,7 @@ async function searchPixabayVideosLive(
     const data: any = await res.json();
     const rawHits: any[] = Array.isArray(data?.hits) ? data.hits : [];
 
-    const accepted: Array<{ id: string; url: string; tags: string; score: number }> = [];
+    const accepted: Array<{ id: string; url: string; thumbnail?: string; tags: string; score: number }> = [];
     const rejectedReasons: string[] = [];
 
     for (const h of rawHits) {
@@ -1106,8 +1452,8 @@ async function searchPixabayVideosLive(
         rejectedReasons.push(`id=${h.id}: non_film(${h.type})`);
         continue;
       }
-      // Prefer Full HD 1920x1080 large source before 1080x1920 vertical crop, fall back to medium
       const vidUrl = String(h.videos?.large?.url || h.videos?.medium?.url || '').trim();
+      const thumbUrl = String(h.videos?.medium?.thumbnail || h.videos?.small?.thumbnail || h.videos?.large?.thumbnail || '').trim();
       if (!vidUrl.startsWith('https://')) {
         rejectedReasons.push(`id=${h.id}: missing_https_url`);
         continue;
@@ -1128,6 +1474,7 @@ async function searchPixabayVideosLive(
       accepted.push({
         id: String(h.id),
         url: vidUrl,
+        thumbnail: thumbUrl || undefined,
         tags: String(h.tags || ''),
         score: ev.score,
       });
@@ -1268,6 +1615,10 @@ export async function resolveMovingVideoClips(params: {
   jobId: string;
   topicText: string;
   brandFallbackText?: string;
+  brandIndustry?: string | null;
+  brandVisualKeywords?: string[] | null;
+  recentBrandClipKeys?: string[];
+  initialVisionAudit?: WorkerVisionCostAudit | null;
   scenes?: Array<{
     narration?: string;
     subject?: string;
@@ -1299,22 +1650,37 @@ export async function resolveMovingVideoClips(params: {
     opts?: { industry?: string; actionIntent?: SceneActionIntent; avoidTerms?: string[] },
   ) => Promise<{
     totalRaw: number;
-    accepted: Array<{ id: string; url: string; tags: string; score: number }>;
+    accepted: Array<{ id: string; url: string; thumbnail?: string; tags: string; score: number }>;
     rejectedReasons: string[];
   }>;
+  visionVerifyOverride?: (params: {
+    clipKey: string;
+    thumbnailUrl?: string | null;
+    sceneContext: string;
+    talentRegion: 'latam' | 'international';
+    visualIndustry: string;
+    avoidTerms: string[];
+  }) => Promise<{ approved: boolean; reason_es: string; cacheHit: boolean; costUsd: number }>;
   disableNetworkCatalogFallback?: boolean;
 }): Promise<{
   clipUrls: string[];
   sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }>;
   realCoverDataUrl: string | null;
   audit: SceneMediaAuditEntry[];
+  usedClipKeys: string[];
+  visionAudit: WorkerVisionCostAudit;
 }> {
   const clipsDir = path.join(params.workDir, 'clips');
   fs.mkdirSync(clipsDir, { recursive: true });
   activeClipDirs.set(params.jobId, clipsDir);
   const listenPort = params.listenPort || PORT;
 
-  const industry = detectStrictIndustry(params.topicText, params.brandFallbackText || '');
+  const avoidTerms = Array.isArray(params.avoidTerms) ? params.avoidTerms : [];
+  const detectedIndustry = detectStrictIndustry(params.topicText, params.brandFallbackText || '', {
+    brandIndustry: params.brandIndustry,
+    avoidTerms,
+  });
+  const industry = resolveEffectiveVisualIndustryWorker(detectedIndustry, avoidTerms);
   const region = params.talentRegion === 'international' ? 'international' : 'latam';
   const sceneList =
     Array.isArray(params.scenes) && params.scenes.length > 0
@@ -1330,25 +1696,61 @@ export async function resolveMovingVideoClips(params: {
     ),
   ).slice(0, 6);
 
-  // Precompute industry-safe Mixkit semantic candidates (strictly isolated by industry, ZERO coffee/animals leaked!)
+  const recentBrandSet = new Set<string>(
+    (params.recentBrandClipKeys || []).map((k) => String(k || '').trim()).filter(Boolean),
+  );
+
+  // Precompute industry-safe Mixkit semantic candidates (filtered by avoidTerms + deprioritizing recent Brand Kit clips!)
   const semanticCandidates = selectSemanticClipsForScenes({
     topicText: params.topicText,
     brandFallbackText: params.brandFallbackText,
+    brandIndustry: params.brandIndustry,
+    avoidTerms,
+    recentBrandClipKeys: recentBrandSet,
     scenes: sceneList,
-    targetCount: totalScenes + 2,
+    targetCount: totalScenes + 4,
     talentRegion: region,
     creativeDirection: params.creativeDirection,
   });
 
-  // Precompute approved local brand stock photos for this strict industry (used if Pixabay & network clip fail)
+  // Precompute approved local brand stock photos for this strict visual industry
   const approvedBrandPhotos = STOCK_BANK.filter((s) =>
     industry === 'church' ? s.category === 'church' : s.category !== 'church',
   );
 
   const overrides = Array.isArray(params.sceneMediaOverrides) ? params.sceneMediaOverrides : [];
   const usedPixIds = new Set<string>();
+  const rejectedVisionPixIds = new Set<string>();
   const usedMixkitUrls = new Set<string>();
+  const usedStockFiles = new Set<string>();
+  const usedPlannedUrls = new Set<string>();
+  const usedClipKeys: string[] = [];
   const normalizedUrlCache = new Map<string, { localUrl: string; absPath: string }>();
+
+  const visionAudit: WorkerVisionCostAudit = params.initialVisionAudit
+    ? {
+        max_candidates_per_scene: MAX_VISION_CANDIDATES_PER_SCENE,
+        candidates_evaluated: Number(params.initialVisionAudit.candidates_evaluated || 0),
+        cache_hits: Number(params.initialVisionAudit.cache_hits || 0),
+        api_calls: Number(params.initialVisionAudit.api_calls || 0),
+        approved_count: Number(params.initialVisionAudit.approved_count || 0),
+        rejected_count: Number(params.initialVisionAudit.rejected_count || 0),
+        estimated_cost_usd: Number(params.initialVisionAudit.estimated_cost_usd || 0),
+        rejected_samples: Array.isArray(params.initialVisionAudit.rejected_samples)
+          ? [...params.initialVisionAudit.rejected_samples]
+          : [],
+      }
+    : {
+        max_candidates_per_scene: MAX_VISION_CANDIDATES_PER_SCENE,
+        candidates_evaluated: 0,
+        cache_hits: 0,
+        api_calls: 0,
+        approved_count: 0,
+        rejected_count: 0,
+        estimated_cost_usd: 0,
+        rejected_samples: [],
+      };
+  const visionVerifyFn = params.visionVerifyOverride || verifyStockCandidateWithVisionWorker;
 
   const sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }> = [];
   const clipUrls: string[] = [];
@@ -1367,7 +1769,11 @@ export async function resolveMovingVideoClips(params: {
   );
 
   for (let i = 0; i < totalScenes; i++) {
-    const sc = sceneList[i] || { narration: params.topicText, visual_cue: '', video_search_query: '' };
+    // Extra B-roll cut slots (when targetCount > sceneList.length for crisp 2-3s pacing) inherit narration context
+    // WITHOUT inheriting planned_media so they always pull a fresh unique clip!
+    const isExtraCutSlot = i >= sceneList.length;
+    const baseSc = sceneList[i] || sceneList[i % sceneList.length] || { narration: params.topicText, visual_cue: '', video_search_query: '' };
+    const sc = isExtraCutSlot ? { ...baseSc, planned_media: undefined } : baseSc;
     const role: 'opening' | 'development' | 'closing' =
       i === 0 ? 'opening' : i === totalScenes - 1 ? 'closing' : 'development';
     const narrationExcerpt = String(sc.narration || '').replace(/\s+/g, ' ').trim().slice(0, 96);
@@ -1383,7 +1789,7 @@ export async function resolveMovingVideoClips(params: {
     });
 
     // 1) Respect explicit user-assigned photo or clip for THIS exact scene slot FIRST!
-    const rawSlotOv = matchOverrideForSceneSlot(overrides, i, totalScenes);
+    const rawSlotOv = isExtraCutSlot ? null : matchOverrideForSceneSlot(overrides, i, totalScenes);
     const skipBroadDevOverride =
       Boolean(rawSlotOv && rawSlotOv.slot === 'development' && totalScenes >= 4 && targetDemoSceneIdx0 >= 0 && i !== targetDemoSceneIdx0);
     const slotOv = skipBroadDevOverride ? null : rawSlotOv;
@@ -1398,6 +1804,7 @@ export async function resolveMovingVideoClips(params: {
           listenPort,
         });
         if (norm) {
+          usedPlannedUrls.add(slotOv.url);
           if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
           sceneMedia.push({ kind: 'video', src: norm.localUrl });
           clipUrls.push(norm.localUrl);
@@ -1422,6 +1829,7 @@ export async function resolveMovingVideoClips(params: {
       } else {
         const photoData = await fetchImageAsDataUrl(slotOv.url);
         if (photoData) {
+          usedPlannedUrls.add(slotOv.url);
           if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
           sceneMedia.push({ kind: 'photo', src: photoData });
           audit.push({
@@ -1446,7 +1854,6 @@ export async function resolveMovingVideoClips(params: {
     }
 
     // If user selected a single custom_photo_url in Studio (without slot overrides), honor it in Opening Scene 0
-    // UNLESS a middle scene explicitly requires the product capture (so Scene 0 keeps its human opening clip!).
     if (i === 0 && overrides.length === 0 && params.explicitUserPhotoDataUrl && targetDemoSceneIdx0 < 0) {
       sceneMedia.push({ kind: 'photo', src: params.explicitUserPhotoDataUrl });
       audit.push({
@@ -1468,19 +1875,21 @@ export async function resolveMovingVideoClips(params: {
       continue;
     }
 
-    // 1.5) Honor PRE-VERIFIED planned_media from «Guion y escenas» preview lock so Preview === MP4 100%!
+    // 1.5) Honor PRE-VERIFIED planned_media from «Guion y escenas» preview lock (STRICTLY ZERO DUPLICATES!)
     const planned = sc.planned_media;
+    const plannedUrlStr = planned?.url ? String(planned.url) : '';
     if (
       planned &&
-      planned.url &&
-      /^https?:\/\//i.test(String(planned.url)) &&
-      planned.source !== 'missing_product_capture'
+      plannedUrlStr &&
+      /^https?:\/\//i.test(plannedUrlStr) &&
+      planned.source !== 'missing_product_capture' &&
+      !usedPlannedUrls.has(plannedUrlStr)
     ) {
-      const plannedIsVideo = planned.media_type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(String(planned.url));
+      const plannedIsVideo = planned.media_type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(plannedUrlStr);
       if (plannedIsVideo) {
         const outName = `scene_${i}_planned.mp4`;
         const norm = await normalizeRemoteVideoToFullHd({
-          remoteUrl: String(planned.url),
+          remoteUrl: plannedUrlStr,
           workDir: params.workDir,
           clipsDir,
           jobId: params.jobId,
@@ -1488,6 +1897,14 @@ export async function resolveMovingVideoClips(params: {
           listenPort,
         });
         if (norm) {
+          usedPlannedUrls.add(plannedUrlStr);
+          const pixIdM = plannedUrlStr.match(/\/(\d+)_(?:large|medium|small|tiny)/) || String(planned.label || '').match(/#(\d+)/);
+          if (pixIdM?.[1]) {
+            usedPixIds.add(pixIdM[1]);
+            usedClipKeys.push(`pixabay_video:${pixIdM[1]}`);
+          } else {
+            usedClipKeys.push(`url:${plannedUrlStr.slice(0, 140)}`);
+          }
           if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
           sceneMedia.push({ kind: 'video', src: norm.localUrl });
           clipUrls.push(norm.localUrl);
@@ -1508,15 +1925,18 @@ export async function resolveMovingVideoClips(params: {
                 : planned.source === 'audited_catalog'
                   ? 'audited_catalog'
                   : 'pixabay_live',
-            selected_candidate: planned.label || String(planned.url),
+            selected_candidate: planned.label || plannedUrlStr,
             final_mp4_clip: outName,
             fallback_reason: 'locked_from_scene_plan_preview',
           });
           continue;
         }
       } else {
-        const photoData = await fetchImageAsDataUrl(String(planned.url));
+        const photoData = await fetchImageAsDataUrl(plannedUrlStr);
         if (photoData) {
+          usedPlannedUrls.add(plannedUrlStr);
+          const pixPhotoM = String(planned.label || '').match(/#(\d+)/);
+          if (pixPhotoM?.[1]) usedClipKeys.push(`pixabay_photo:${pixPhotoM[1]}`);
           if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
           sceneMedia.push({ kind: 'photo', src: photoData });
           audit.push({
@@ -1531,7 +1951,7 @@ export async function resolveMovingVideoClips(params: {
             pixabay_hits_total: 0,
             pixabay_rejected_reasons: [],
             selected_source: planned.source === 'user_assigned_media' ? 'user_assigned_media' : 'approved_brand_media',
-            selected_candidate: planned.label || String(planned.url),
+            selected_candidate: planned.label || plannedUrlStr,
             final_mp4_clip: `planned_photo_scene_${i}`,
             fallback_reason: 'locked_from_scene_plan_preview',
           });
@@ -1540,8 +1960,8 @@ export async function resolveMovingVideoClips(params: {
       }
     }
 
-    // 2) Live Pixabay HD video search per scene with strict relevance + action-fit + industry filtering
-    const primaryQuery = buildContextualSceneQuery({
+    // 2) Live Pixabay HD video search per scene + Vision verification (MAX 3/scene, DB-cached, ZERO duplicates, recent-clip cooldown!)
+    const rawPrimaryQuery = buildContextualSceneQuery({
       rawQuery: sc.video_search_query,
       narration: sc.narration,
       visualCue: sc.visual_cue,
@@ -1550,37 +1970,96 @@ export async function resolveMovingVideoClips(params: {
       totalScenes,
       cleanTags,
     });
+    const primaryQuery = sanitizeStockQueryAgainstAvoidWorker(
+      rawPrimaryQuery,
+      avoidTerms,
+      industry,
+      params.brandVisualKeywords,
+    );
 
     const fallbackQueries = buildSceneFallbackQueries(
       primaryQuery,
       industry,
       `${sc.subject || ''} ${sc.action || ''} ${sc.narration || ''} ${sc.visual_cue || ''}`,
       sceneActionIntent,
+      avoidTerms,
+      params.brandVisualKeywords,
     );
     const queriesTried: string[] = [];
     let totalPixHits = 0;
     const allRejected: string[] = [];
     let chosenPix: { id: string; url: string; tags: string; score: number; usedQuery: string } | null = null;
     const searchFn = params.pixabaySearchOverride || (PIXABAY_API_KEY ? searchPixabayVideosLive : null);
+    const sceneCtx = `${sc.subject || ''} ${sc.action || ''} ${sc.visual_cue || ''} ${sc.narration || ''}`.trim();
 
     if (searchFn) {
-      for (const candidateQ of [primaryQuery, ...fallbackQueries.slice(0, 2)]) {
+      const candidatePool: Array<{ id: string; url: string; thumbnail?: string; tags: string; score: number; usedQuery: string; isRecent: boolean }> = [];
+      const seenCandidateIds = new Set<string>();
+      const queryOrder = isExtraCutSlot
+        ? [...fallbackQueries, primaryQuery].slice(0, 4)
+        : [primaryQuery, ...fallbackQueries.slice(0, 3)];
+
+      for (const candidateQ of queryOrder) {
         if (candidateQ !== primaryQuery) queriesTried.push(candidateQ);
         const searchRes = await searchFn(candidateQ, {
           industry,
           actionIntent: sceneActionIntent,
-          avoidTerms: params.avoidTerms,
+          avoidTerms,
         });
         totalPixHits += searchRes.totalRaw;
         for (const r of searchRes.rejectedReasons) {
           if (allRejected.length < 8) allRejected.push(`[${candidateQ}] ${r}`);
         }
-        const pick = searchRes.accepted.find((h) => !usedPixIds.has(h.id));
-        if (pick) {
-          usedPixIds.add(pick.id);
-          chosenPix = { ...pick, usedQuery: candidateQ };
-          break;
+        for (const h of searchRes.accepted) {
+          if (usedPixIds.has(h.id) || rejectedVisionPixIds.has(h.id) || usedPlannedUrls.has(h.url) || seenCandidateIds.has(h.id)) continue;
+          seenCandidateIds.add(h.id);
+          const cKey = `pixabay_video:${h.id}`;
+          candidatePool.push({
+            ...h,
+            usedQuery: candidateQ,
+            isRecent: recentBrandSet.has(cKey),
+          });
         }
+        if (candidatePool.filter((c) => !c.isRecent).length >= MAX_VISION_CANDIDATES_PER_SCENE) break;
+      }
+
+      // Deprioritize clips recently used in consecutive reels of this Brand Kit
+      candidatePool.sort((a, b) => Number(a.isRecent) - Number(b.isRecent) || b.score - a.score);
+
+      let sceneVisionChecks = 0;
+      for (const cand of candidatePool) {
+        if (sceneVisionChecks >= MAX_VISION_CANDIDATES_PER_SCENE) break;
+        const clipKey = `pixabay_video:${cand.id}`;
+        if (params.visionVerifyOverride || (OPENAI_API_KEY && cand.thumbnail)) {
+          sceneVisionChecks += 1;
+          visionAudit.candidates_evaluated += 1;
+          const vRes = await visionVerifyFn({
+            clipKey,
+            thumbnailUrl: cand.thumbnail,
+            sceneContext: sceneCtx,
+            talentRegion: region,
+            visualIndustry: industry,
+            avoidTerms,
+          });
+          if (vRes.cacheHit) visionAudit.cache_hits += 1;
+          else if (vRes.costUsd > 0) visionAudit.api_calls += 1;
+          visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + vRes.costUsd).toFixed(6));
+          if (!vRes.approved) {
+            rejectedVisionPixIds.add(cand.id);
+            visionAudit.rejected_count += 1;
+            if (visionAudit.rejected_samples.length < 10) {
+              visionAudit.rejected_samples.push({ clip_key: clipKey, reason_es: vRes.reason_es });
+            }
+            if (allRejected.length < 10) allRejected.push(`[vision:${clipKey}] ${vRes.reason_es}`);
+            continue;
+          }
+          visionAudit.approved_count += 1;
+        }
+        usedPixIds.add(cand.id);
+        usedPlannedUrls.add(cand.url);
+        usedClipKeys.push(clipKey);
+        chosenPix = cand;
+        break;
       }
     } else {
       allRejected.push('PIXABAY_API_KEY not set in worker environment');
@@ -1620,30 +2099,42 @@ export async function resolveMovingVideoClips(params: {
       }
     }
 
-    // 3) Audited strict-industry + action-matched Mixkit catalog fallback (NEVER leaks unrelated industries or off-action footage!)
+    // 3) Audited strict-industry + action-matched Mixkit catalog fallback (STRICTLY ZERO DUPLICATES IN SAME REEL!)
     const findActionCatalogPick = (): { url: string; actionVerified: boolean } | null => {
       if (params.disableNetworkCatalogFallback) return null;
       const actionMatchedUnused = semanticCandidates.find((u) => {
-        if (usedMixkitUrls.has(u)) return false;
+        if (usedMixkitUrls.has(u) || usedPlannedUrls.has(u)) return false;
         const meta = AUDITED_BRIGHT_CLIP_CATALOG.find((c) => c.url === u);
         return Boolean(meta?.actions.includes(sceneActionIntent));
       });
       if (actionMatchedUnused) return { url: actionMatchedUnused, actionVerified: true };
-      const anyUnused = semanticCandidates.find((u) => !usedMixkitUrls.has(u));
+      const anyUnused = semanticCandidates.find((u) => !usedMixkitUrls.has(u) && !usedPlannedUrls.has(u));
       if (anyUnused) {
         const meta = AUDITED_BRIGHT_CLIP_CATALOG.find((c) => c.url === anyUnused);
         return { url: anyUnused, actionVerified: Boolean(meta?.actions.includes(sceneActionIntent)) };
       }
-      const recycled = semanticCandidates[i % Math.max(1, semanticCandidates.length)] || null;
-      if (!recycled) return null;
-      const meta = AUDITED_BRIGHT_CLIP_CATALOG.find((c) => c.url === recycled);
-      return { url: recycled, actionVerified: Boolean(meta?.actions.includes(sceneActionIntent)) };
+      // Pull from full clean LATAM/international non-conflicting audited catalog before EVER repeating!
+      const banRel = hasReligiousVisualBanWorker(avoidTerms);
+      const wideUnused = AUDITED_BRIGHT_CLIP_CATALOG.find((c) => {
+        if (usedMixkitUrls.has(c.url) || usedPlannedUrls.has(c.url)) return false;
+        if (region === 'latam' && !c.latam) return false;
+        if (banRel && c.industries.length === 1 && c.industries[0] === 'church') return false;
+        if (industry === 'church' && !c.industries.includes('church')) return false;
+        if (c.industries.length === 1 && c.industries[0] === 'restaurant' && industry !== 'restaurant') return false;
+        return true;
+      });
+      if (wideUnused) {
+        return { url: wideUnused.url, actionVerified: wideUnused.actions.includes(sceneActionIntent) };
+      }
+      return null;
     };
     const mixkitSelection = findActionCatalogPick();
     const mixkitPick = mixkitSelection?.url || null;
 
     if (mixkitPick) {
       usedMixkitUrls.add(mixkitPick);
+      usedPlannedUrls.add(mixkitPick);
+      usedClipKeys.push(`mixkit:${mixkitPick}`);
       const cachedNorm = normalizedUrlCache.get(mixkitPick);
       const outName = `scene_${i}.mp4`;
       const norm =
@@ -1683,9 +2174,15 @@ export async function resolveMovingVideoClips(params: {
       }
     }
 
-    // 4) Final approved local brand photography fallback (always offline-safe, strict industry match!)
-    const stockPick = approvedBrandPhotos[i % Math.max(1, approvedBrandPhotos.length)] || STOCK_BANK[0];
-    const absStock = path.join(STOCK_DIR, stockPick.file);
+    // 4) Final approved local brand photography fallback (STRICTLY unique per slot!)
+    const freshStock = approvedBrandPhotos.find((s) => !usedStockFiles.has(s.file));
+    if (!freshStock) {
+      // Do NOT duplicate an already-used photo inside the same reel!
+      continue;
+    }
+    usedStockFiles.add(freshStock.file);
+    usedClipKeys.push(`stock_photo:${freshStock.file}`);
+    const absStock = path.join(STOCK_DIR, freshStock.file);
     const dataUrl = fs.existsSync(absStock) ? fileToDataUrl(absStock, 'image/jpeg') : '';
     sceneMedia.push({ kind: 'photo', src: dataUrl });
     audit.push({
@@ -1700,8 +2197,8 @@ export async function resolveMovingVideoClips(params: {
       pixabay_hits_total: totalPixHits,
       pixabay_rejected_reasons: allRejected,
       selected_source: 'approved_brand_media',
-      selected_candidate: stockPick.file,
-      final_mp4_clip: `brand_photo:${stockPick.file}`,
+      selected_candidate: freshStock.file,
+      final_mp4_clip: `brand_photo:${freshStock.file}`,
       fallback_reason: `approved_brand_photo_fallback(${sceneActionIntent})_user_may_choose_from_gallery`,
     });
   }
@@ -1729,15 +2226,15 @@ export async function resolveMovingVideoClips(params: {
   }
 
   console.log(
-    `[render-worker] Resolved ${sceneMedia.length} scenes (Full HD 1080x1920) for job=${params.jobId} industry=${industry}:\n` +
+    `[render-worker] Resolved ${sceneMedia.length} unique shots (Full HD 1080x1920) for job=${params.jobId} visualIndustry=${industry} visionCalls=${visionAudit.api_calls} cacheHits=${visionAudit.cache_hits} cost=$${visionAudit.estimated_cost_usd.toFixed(5)}:\n` +
       audit
         .map(
           (a) =>
-            `  Scene ${a.scene_index} [${a.scene_role}]: query="${a.search_query}" -> ${a.selected_source} (${a.selected_candidate}) => ${a.final_mp4_clip}${a.fallback_reason ? ` [${a.fallback_reason}]` : ''}`,
+            `  Shot ${a.scene_index} [${a.scene_role}]: query="${a.search_query}" -> ${a.selected_source} (${a.selected_candidate}) => ${a.final_mp4_clip}${a.fallback_reason ? ` [${a.fallback_reason}]` : ''}`,
         )
         .join('\n'),
   );
-  return { clipUrls, sceneMedia, realCoverDataUrl, audit };
+  return { clipUrls, sceneMedia, realCoverDataUrl, audit, usedClipKeys, visionAudit };
 }
 
 export async function probeMp4Metadata(mp4Path: string): Promise<VideoMetadataProbe> {
@@ -1831,9 +2328,17 @@ async function fetchImageAsDataUrl(url?: string | null): Promise<string | null> 
   }
 }
 
-function pickScenePhotos(topicText: string, customPhotoDataUrl: string | null): string[] {
+function pickScenePhotos(
+  topicText: string,
+  customPhotoDataUrl: string | null,
+  opts?: { brandIndustry?: string | null; avoidTerms?: string[] | null },
+): string[] {
   const hay = topicText.toLowerCase();
-  const isChurch = detectStrictIndustry(topicText) === 'church';
+  const effInd = resolveEffectiveVisualIndustryWorker(
+    detectStrictIndustry(topicText, '', opts),
+    opts?.avoidTerms,
+  );
+  const isChurch = effInd === 'church';
   const eligible = STOCK_BANK.filter((item) => (isChurch ? item.category === 'church' : item.category !== 'church'));
   const scored = eligible.map((item, idx) => ({
     ...item,
@@ -2058,6 +2563,8 @@ export async function renderReelJob(body: any): Promise<{
   sceneMediaAudit: SceneMediaAuditEntry[];
   sfxAudit: any[];
   videoMetadata: VideoMetadataProbe;
+  usedClipKeys: string[];
+  visionAudit: WorkerVisionCostAudit;
 }> {
   const jobId = String(body.job_id || `local_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
   const companyId = String(body.company_id || '').trim();
@@ -2285,14 +2792,33 @@ export async function renderReelJob(body: any): Promise<{
       ? null
       : explicitUserPhotoDataUrl;
 
+  const desiredAudioDurS = Number(timings?.total_duration || body.duration_seconds || brief?.duration_seconds || 15);
+  const agileShotCount = Math.max(
+    rawScenes.length,
+    Math.min(14, Math.max(6, Math.ceil(Math.max(12, desiredAudioDurS - 2) / 2.6))),
+  );
+  const recentBrandClipKeys: string[] = Array.isArray(body.recent_brand_clip_keys)
+    ? body.recent_brand_clip_keys.map(String).filter(Boolean)
+    : [];
+  const edgeVisionAudit: WorkerVisionCostAudit | null =
+    body.edge_vision_audit && typeof body.edge_vision_audit === 'object'
+      ? body.edge_vision_audit
+      : brief?.vision_audit && typeof brief.vision_audit === 'object'
+        ? brief.vision_audit
+        : null;
+
   const clipResult = await resolveMovingVideoClips({
     workDir,
     jobId,
     topicText: briefIndustryText,
     brandFallbackText,
+    brandIndustry: brandKit.industry || null,
+    brandVisualKeywords: Array.isArray(brandKit.visual_keywords) ? brandKit.visual_keywords : null,
+    recentBrandClipKeys,
+    initialVisionAudit: edgeVisionAudit,
     scenes: rawScenes,
     videoTags,
-    targetCount: Math.max(4, Math.min(14, rawScenes.length)),
+    targetCount: agileShotCount,
     talentRegion,
     creativeDirection: String(body.extra_notes || brief.creative_direction || ''),
     avoidTerms,
@@ -2301,13 +2827,17 @@ export async function renderReelJob(body: any): Promise<{
     sceneMediaOverrides,
     listenPort: Number(body._listen_port) || PORT,
     pixabaySearchOverride: typeof body._pixabay_search_override === 'function' ? body._pixabay_search_override : undefined,
+    visionVerifyOverride: typeof body._vision_verify_override === 'function' ? body._vision_verify_override : undefined,
     disableNetworkCatalogFallback: Boolean(body._disable_network_catalog_fallback),
   });
   const videoClipUrls = clipResult.clipUrls;
   const sceneMedia = clipResult.sceneMedia;
   // ALWAYS prefer real frame extracted from the Reel video (or user's own uploaded/assigned photo) — NEVER synthetic AI portraits!
   const heroCoverPhotoDataUrl = clipResult.realCoverDataUrl || explicitUserPhotoDataUrl;
-  const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhotoDataUrl);
+  const photoDataUrls = pickScenePhotos(topicComposite, heroCoverPhotoDataUrl, {
+    brandIndustry: brandKit.industry || null,
+    avoidTerms,
+  });
 
   const hookArr = Array.isArray(brief?.reel_script?.hook_overlay) ? brief.reel_script.hook_overlay : [];
   const headline = String(brief.headline || brandKit.name || 'Control total').slice(0, 72);
@@ -2519,6 +3049,8 @@ export async function renderReelJob(body: any): Promise<{
     sceneMediaAudit: clipResult.audit,
     sfxAudit,
     videoMetadata,
+    usedClipKeys: clipResult.usedClipKeys,
+    visionAudit: clipResult.visionAudit,
   };
 }
 
@@ -3054,6 +3586,8 @@ app.post('/render-reel', async (req, res) => {
       scene_media_audit: rendered.sceneMediaAudit,
       sfx_audit: rendered.sfxAudit,
       video_metadata: rendered.videoMetadata,
+      vision_audit: rendered.visionAudit,
+      used_clip_keys: rendered.usedClipKeys,
     });
 
     const elapsedS = Math.round((Date.now() - startedAt) / 1000);
@@ -3067,6 +3601,8 @@ app.post('/render-reel', async (req, res) => {
       video_metadata: rendered.videoMetadata,
       scene_media_audit: rendered.sceneMediaAudit,
       sfx_audit: rendered.sfxAudit,
+      vision_audit: rendered.visionAudit,
+      used_clip_keys: rendered.usedClipKeys,
       elapsed_s: elapsedS,
     });
   } catch (err: any) {
