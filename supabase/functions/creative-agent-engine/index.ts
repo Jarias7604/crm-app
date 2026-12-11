@@ -247,6 +247,9 @@ async function recordBrandRecentClipsEdge(
   }
 }
 
+/** Last non-OK Pixabay HTTP status in this invocation (e.g. 429 rate limit), surfaced in Preview review reasons. */
+let lastPixabayHttpStatus: number | null = null;
+
 async function verifyStockCandidateWithVisionEdge(params: {
   adminClient: ReturnType<typeof createClient>;
   clipKey: string;
@@ -534,7 +537,10 @@ async function searchPixabayPhotosLive(
       const timer = setTimeout(() => controller.abort(), 7000);
       const res = await fetch(url, { signal: controller.signal });
       clearTimeout(timer);
-      if (!res.ok) return [];
+      if (!res.ok) {
+        lastPixabayHttpStatus = res.status;
+        return [];
+      }
       const data = await res.json();
       const hits = Array.isArray(data?.hits) ? data.hits : [];
       return hits
@@ -836,7 +842,10 @@ async function searchPixabayVideosLiveEdge(
     const timer = setTimeout(() => controller.abort(), 7500);
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
-    if (!res.ok) return [];
+    if (!res.ok) {
+      lastPixabayHttpStatus = res.status;
+      return [];
+    }
     const data = await res.json();
     const hits = Array.isArray(data?.hits) ? data.hits : [];
     const items: LiveStockVideoItem[] = hits
@@ -1221,6 +1230,8 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     let chosenVideo: LiveStockVideoItem | null = null;
     let chosenQuery = meta.queries[0] || '';
     let sceneVisionApiCalls = 0;
+    // If Vision could not run (quota/HTTP error/timeout) the pick is NOT verified: flag it honestly in Preview.
+    let chosenUnverifiedReason: string | null = null;
     // v5: best quality-clean candidate that is related to the phrase (score 5) when none reaches a clear match (6+).
     let bestRelatedVideo: { item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; score: number } | null = null;
     let bestRelatedPhoto: { item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; score: number } | null = null;
@@ -1328,6 +1339,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             continue;
           }
           visionAudit.approved_count += 1;
+          chosenUnverifiedReason = check.cacheHit || check.evaluated ? null : check.verdict.reason_es;
         }
 
         chosenVideo = cand.item;
@@ -1340,6 +1352,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
     if (!chosenVideo && bestRelatedVideo && !usedClipKeys.has(bestRelatedVideo.clipKey)) {
       chosenVideo = bestRelatedVideo.item;
+      chosenUnverifiedReason = null;
       chosenQuery = bestRelatedVideo.query;
       usedClipKeys.add(bestRelatedVideo.clipKey);
       if (bestRelatedVideo.clipUrl) usedClipKeys.add(`url:${bestRelatedVideo.clipUrl}`);
@@ -1357,12 +1370,12 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         preview_thumbnail_url: chosenVideo.preview_image_url || null,
         source: 'pixabay_live_video',
         media_type: 'video',
-        label: shortTags ? `Clip real verificado · ${shortTags}` : `Pixabay #${chosenVideo.id}`,
+        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Clip real verificado · ${shortTags}` : `Pixabay #${chosenVideo.id}`,
         search_query: chosenQuery,
         candidate_tags: chosenVideo.tags,
-        action_match_verified: true,
-        needs_review: false,
-        review_reason: null,
+        action_match_verified: !chosenUnverifiedReason,
+        needs_review: Boolean(chosenUnverifiedReason),
+        review_reason: chosenUnverifiedReason ? `Sin verificación visual: ${chosenUnverifiedReason}` : null,
         locked_by_preview: true,
         clip_key: `pixabay_video:${chosenVideo.id}`,
       };
@@ -1461,6 +1474,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             continue;
           }
           visionAudit.approved_count += 1;
+          chosenUnverifiedReason = check.cacheHit || check.evaluated ? null : check.verdict.reason_es;
         }
 
         chosenPhoto = cand.item;
@@ -1473,6 +1487,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
     if (!chosenPhoto && bestRelatedPhoto && !usedClipKeys.has(bestRelatedPhoto.clipKey)) {
       chosenPhoto = bestRelatedPhoto.item;
+      chosenUnverifiedReason = null;
       chosenQuery = bestRelatedPhoto.query;
       usedClipKeys.add(bestRelatedPhoto.clipKey);
       usedClipKeys.add(`url:${bestRelatedPhoto.photoUrl}`);
@@ -1490,12 +1505,12 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         preview_thumbnail_url: chosenPhoto.preview_url || chosenPhoto.large_url,
         source: 'pixabay_live_photo',
         media_type: 'image',
-        label: shortTags ? `Foto real verificada · ${shortTags}` : `Pixabay Foto #${chosenPhoto.id}`,
+        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Foto real verificada · ${shortTags}` : `Pixabay Foto #${chosenPhoto.id}`,
         search_query: chosenQuery,
         candidate_tags: chosenPhoto.tags,
-        action_match_verified: true,
-        needs_review: false,
-        review_reason: null,
+        action_match_verified: !chosenUnverifiedReason,
+        needs_review: Boolean(chosenUnverifiedReason),
+        review_reason: chosenUnverifiedReason ? `Sin verificación visual: ${chosenUnverifiedReason}` : null,
         locked_by_preview: true,
         clip_key: `pixabay_photo:${chosenPhoto.id}`,
       };
@@ -1510,12 +1525,16 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       preview_thumbnail_url: null,
       source: 'needs_user_media',
       media_type: 'none',
-      label: 'Sin clip verificado para esta escena — elige en galería o sube tu archivo',
+      label: lastPixabayHttpStatus
+        ? `Sin clip: Pixabay respondió HTTP ${lastPixabayHttpStatus} — reintente o elija en galería`
+        : 'Sin clip verificado para esta escena — elige en galería o sube tu archivo',
       search_query: meta.queries[0] || '',
       candidate_tags: '',
       action_match_verified: false,
       needs_review: true,
-      review_reason: 'Ningún clip pasó la verificación de personas reales y restricciones de esta escena. Elige otro en galería o sube una foto/clip propio.',
+      review_reason: lastPixabayHttpStatus
+        ? `Pixabay no respondió (HTTP ${lastPixabayHttpStatus}). Intente de nuevo en un minuto o elija/suba un clip.`
+        : 'Ningún clip mostró claramente lo que dice esta frase con personas reales. Elige otro en galería o sube una foto/clip propio.',
       locked_by_preview: false,
     };
     resolvedScenes.push({ ...sc, planned_media: planned });
@@ -1900,6 +1919,13 @@ async function uploadGeneratedPortraitBytes(
   }
 }
 
+/** True when a model copied the JSON template instructions instead of writing the script (seen with fallback LLMs). */
+function briefEchoesPromptTemplate(b: any): boolean {
+  const scenes = Array.isArray(b?.reel_script?.scenes) ? b.reel_script.scenes : [];
+  const rx = /(\(\s*\d+\s*a\s*\d+\s*palabras|\bdel brief\b|\bEXACTA\b|^Escena \d+ de \d+|concrete English words)/i;
+  return scenes.some((sc: any) => rx.test(String(sc?.narration || '')) || rx.test(String(sc?.video_search_query || '')));
+}
+
 async function generateAiBriefAndOptionalPhoto(params: {
   adminClient: ReturnType<typeof createClient>;
   companyId: string;
@@ -2123,7 +2149,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
         llmTokens = Number(data?.usage?.total_tokens) || 0;
         if (content) {
           const unwrapped = unwrapCreativeBriefJson(JSON.parse(content));
-          if (unwrapped) {
+          if (unwrapped && !briefEchoesPromptTemplate(unwrapped)) {
             brief = { ...brief, ...unwrapped };
             aiPowered = true;
           } else {
@@ -2163,7 +2189,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
         llmTokens = Number(qData?.usage?.total_tokens) || 1000;
         if (content) {
           const unwrapped = unwrapCreativeBriefJson(JSON.parse(content));
-          if (unwrapped) {
+          if (unwrapped && !briefEchoesPromptTemplate(unwrapped)) {
             brief = { ...brief, ...unwrapped };
             aiPowered = true;
           }
@@ -2199,7 +2225,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
         const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
         if (cleaned) {
           const unwrapped = unwrapCreativeBriefJson(JSON.parse(cleaned));
-          if (unwrapped) {
+          if (unwrapped && !briefEchoesPromptTemplate(unwrapped)) {
             brief = { ...brief, ...unwrapped };
             llmTokens = Number(gData?.usageMetadata?.totalTokenCount) || 1200;
             aiPowered = true;
@@ -2211,6 +2237,11 @@ async function generateAiBriefAndOptionalPhoto(params: {
     } catch (gErr: any) {
       console.warn('[creative-agent-engine] Gemini fallback error:', gErr?.message || gErr);
     }
+  }
+
+  // The CTA typed in the form is LAW: never let a model swap it for creative-direction text.
+  if ((ctaDirective.source === 'cta_field' || ctaDirective.source === 'brief_override') && ctaDirective.cta) {
+    brief.cta = ctaDirective.cta;
   }
 
   // Ensure video_tags always exist for multi-industry Cloud Run moving-people Reels
