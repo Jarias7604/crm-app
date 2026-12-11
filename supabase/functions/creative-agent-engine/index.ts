@@ -1070,7 +1070,8 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       }
 
       // Interleave candidates round-robin across queries: q0[0], q1[0], q2[0], ..., q0[1], q1[1], ...
-      // That way 1 bad primary query NEVER burns all 3 paid Vision API calls before trying clean fallback queries.
+      // Reserve 1 of the 3 paid Vision calls for real HD photo fallback (with Ken Burns) if video hits fail Vision.
+      const MAX_VIDEO_PAID_CALLS = Math.max(1, MAX_VISION_CANDIDATES_PER_SCENE - 1);
       const interleaved: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }> = [];
       const maxDepth = perQueryQueues.reduce((m, arr) => Math.max(m, arr.length), 0);
       for (let d = 0; d < maxDepth; d++) {
@@ -1081,7 +1082,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
       for (const cand of interleaved) {
         if (
-          sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE ||
+          sceneVisionApiCalls >= MAX_VIDEO_PAID_CALLS ||
           sceneTotalChecked >= MAX_TOTAL_CANDIDATES_WITH_CACHE
         ) {
           break;
@@ -1151,37 +1152,60 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 5) Secondary Auto Real check: real Pixabay PHOTO (strictly unique, Vision-verified within remaining cap of 3 paid calls/scene)
+    // 5) Secondary Auto Real check: real Pixabay PHOTO (strictly unique, round-robin across queries, within total cap of 3 paid calls/scene)
     let chosenPhoto: LiveStockPhotoItem | null = null;
     if (hasPixabay && sceneVisionApiCalls < MAX_VISION_CANDIDATES_PER_SCENE) {
-      const candidatePhotos: Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; isRecent: boolean }> = [];
       const seenPhotoKeys = new Set<string>();
-
-      for (const q of meta.queries.slice(0, 3)) {
-        const photoHits = await searchPixabayPhotosLive(q, 10, {
-          industry: visualIndustry,
-          avoidTerms,
-          actionIntent: meta.actionIntent,
-        });
-        for (const p of photoHits) {
+      const photoQueues: Array<Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }>> = [];
+      const photoQueries = meta.queries.slice(0, 5);
+      const photoHitsList = await Promise.all(
+        photoQueries.map((q) =>
+          searchPixabayPhotosLive(q, 10, {
+            industry: visualIndustry,
+            avoidTerms,
+            actionIntent: meta.actionIntent,
+          }),
+        ),
+      );
+      for (let qi = 0; qi < photoQueries.length; qi++) {
+        const q = photoQueries[qi];
+        const qCands: Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }> = [];
+        for (const p of photoHitsList[qi] || []) {
           const clipKey = `pixabay_photo:${p.id}`;
-          if (usedClipKeys.has(clipKey) || rejectedVisionClipKeys.has(clipKey) || seenPhotoKeys.has(clipKey)) continue;
+          const photoUrl = p.large_url || p.preview_url;
+          if (
+            usedClipKeys.has(clipKey) ||
+            (photoUrl && usedClipKeys.has(`url:${photoUrl}`)) ||
+            rejectedVisionClipKeys.has(clipKey) ||
+            seenPhotoKeys.has(clipKey)
+          ) {
+            continue;
+          }
           seenPhotoKeys.add(clipKey);
-          candidatePhotos.push({
+          qCands.push({
             item: p,
             query: q,
             clipKey,
+            photoUrl,
             isRecent: recentBrandClipKeys.has(clipKey),
           });
         }
-        if (candidatePhotos.filter((c) => !c.isRecent).length >= MAX_VISION_CANDIDATES_PER_SCENE) break;
+        qCands.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
+        if (qCands.length > 0) photoQueues.push(qCands);
       }
 
-      candidatePhotos.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
+      const candidatePhotos: Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }> = [];
+      const maxPhotoDepth = photoQueues.reduce((m, arr) => Math.max(m, arr.length), 0);
+      for (let d = 0; d < maxPhotoDepth; d++) {
+        for (const qArr of photoQueues) {
+          if (d < qArr.length) candidatePhotos.push(qArr[d]);
+        }
+      }
 
       let photoTotalChecked = 0;
       for (const cand of candidatePhotos) {
-        if (sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE || photoTotalChecked >= 8) break;
+        if (sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE || photoTotalChecked >= 12) break;
+        if (usedClipKeys.has(cand.clipKey) || (cand.photoUrl && usedClipKeys.has(`url:${cand.photoUrl}`))) continue;
         photoTotalChecked += 1;
         visionAudit.candidates_evaluated += 1;
 
@@ -1699,7 +1723,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
         ? `Para Video/Reel 9:16 de 60 SEGUNDOS (1 minuto · Explicativo Pro) escribe EXACTAMENTE 10 escenas comerciales fluidas (14 a 17 palabras por escena, ~150 a 168 palabras totales = 56 a 63 segundos): 1. Gancho de apertura fiel al brief, 2. Dolor diario, 3. Consecuencia real, 4. Presentación de marca, 5-7. Tres beneficios clave bien explicados, 8. Prueba social / resultado real, 9. Facilidad de arranque, 10. Cierre comercial + CTA EXACTO del brief.`
         : targetDur === 30
           ? `Para Reel 9:16 de 30 SEGUNDOS escribe EXACTAMENTE 7 escenas comerciales con ritmo ágil (12 a 16 palabras por escena, ~95 a 112 palabras totales = 27 a 31 segundos): 1. Apertura gancho fiel al brief, 2. Dolor diario exacto del brief, 3. Presentación de marca, 4. Beneficio clave #1, 5. Beneficio clave #2, 6. Resultado/escena positiva del brief, 7. Cierre comercial memorable + CTA EXACTO del brief.`
-          : `Para Reel 9:16 de 15 SEGUNDOS escribe 4 o 5 escenas BREVES y directas (8 a 13 palabras por escena, duración total 15 a 19 segundos — NUNCA párrafos largos), terminando con el CTA EXACTO del brief.`;
+          : `Para Reel 9:16 de 15 SEGUNDOS escribe EXACTAMENTE 6 escenas BREVES y directas (6 a 10 palabras por escena, ~2.2 a 2.8 s por corte, duración total 14 a 17 segundos — NUNCA párrafos largos): 1. Gancho de apertura (0-3 s), 2. Dolor cotidiano, 3. Solución con la marca, 4. Beneficio concreto, 5. Prueba/resultado positivo, 6. Cierre + CTA EXACTO del brief.`;
 
   const sysPrompt =
     `Eres director creativo senior multi-industria${brandLocale.country ? ` adaptado al mercado de ${brandLocale.country}` : ' multi-país'}. ` +

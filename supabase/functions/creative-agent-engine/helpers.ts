@@ -1718,6 +1718,14 @@ export function sanitizeStockQueryAgainstAvoid(
       .filter((t) => t.length >= 3),
   );
   const banReligious = hasReligiousVisualBan(avoidTerms);
+  const banMedicalInvasive = Array.from(avoidSet).some((t) =>
+    /^(jeringa|jeringas|aguja|agujas|sangre|syringe|syringes|needle|needles|blood|inyeccion|inyecciones|dolor)$/.test(t),
+  );
+  const INVASIVE_CLINICAL_TERMS = new Set([
+    'treatment', 'treatments', 'examining', 'examination', 'procedure', 'surgery',
+    'drill', 'injection', 'syringe', 'needle', 'blood', 'discomfort', 'pain',
+    'braces', 'instrument', 'instruments', 'tool', 'tools',
+  ]);
 
   const isTokenBanned = (tok: string): boolean => {
     const t = tok.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -1726,6 +1734,7 @@ export function sanitizeStockQueryAgainstAvoid(
     if (t.endsWith('s') && t.length >= 4 && avoidSet.has(t.slice(0, -1))) return true;
     if (avoidSet.has(`${t}s`)) return true;
     if (banReligious && RELIGIOUS_VISUAL_BAN_TERMS.has(t)) return true;
+    if (banMedicalInvasive && INVASIVE_CLINICAL_TERMS.has(t)) return true;
     return false;
   };
 
@@ -3268,8 +3277,9 @@ export function buildSceneFallbackQueriesFromScene(params: {
       'smiling woman happy teeth portrait',
       'doctor talking patient modern clinic',
       'happy smiling person confident portrait',
+      'smiling man portrait bright modern',
       'doctor smiling modern clinic',
-      'dentist smiling patient clinic',
+      'happy family smiling teeth portrait',
     );
   } else if (ind === 'veterinary') {
     fallbacks.push('veterinarian dog clinic care', 'vet examining pet clinic');
