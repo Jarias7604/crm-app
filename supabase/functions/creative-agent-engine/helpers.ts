@@ -2392,7 +2392,7 @@ export function evaluateClipActionFit(params: {
     }
     case 'customer_service_care': {
       const hasServiceAction =
-        /\b(customer|client|patient|doctor|dentist|dental|clinic|hospital|vet|veterinarian|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|salon|spa|fitness|trainer|gym|helping|service|consultation|smiling|talking|handshake|care)\b/.test(
+        /\b(customer|client|patient|doctor|dentist|dental|clinic|hospital|vet|veterinarian|store|shop|retail|counter|cashier|chef|kitchen|waiter|restaurant|salon|spa|fitness|trainer|gym|helping|service|consultation|smiling|smile|happy|teeth|confident|friendly|laughing|talking|handshake|care)\b/.test(
           tagsNorm,
         );
       if (!hasServiceAction) {
@@ -3155,11 +3155,14 @@ export function inferSceneSearchQueryFromText(params: {
   }
 
   if (effInd === 'dental' || /\b(dentista|odontolog|dental|ortodoncia|sonrisa)\b/.test(hay)) {
-    return finalize(
-      params.sceneIndex >= params.totalScenes - 1
-        ? 'dentist smiling happy patient modern clinic'
-        : 'dentist examining patient dental clinic',
-    );
+    const dentalQueries = [
+      'smiling woman happy teeth portrait',
+      'doctor talking patient modern clinic',
+      'dentist smiling patient bright clinic',
+      'happy smiling woman confident portrait',
+      'smiling couple happy teeth bright',
+    ];
+    return finalize(dentalQueries[params.sceneIndex % dentalQueries.length]);
   }
   if (effInd === 'veterinary' || /\b(veterinari|mascota|perro|gato)\b/.test(hay)) {
     return finalize('veterinarian examining dog clinic smiling');
@@ -3246,14 +3249,28 @@ export function buildSceneFallbackQueriesFromScene(params: {
       'colleagues reviewing strategy tablet office',
       'business leader smiling modern office',
     );
-  } else if (params.actionIntent === 'office_desk_work' || params.actionIntent === 'product_screen_demo' || ind === 'accounting' || ind === 'legal') {
+  } else if (ind === 'accounting') {
     fallbacks.push('accountant working laptop office desk', 'office worker computer desk documents', 'business person typing laptop office');
+  } else if (ind === 'legal') {
+    fallbacks.push('lawyer office meeting documents laptop', 'business professional desk laptop office');
+  } else if (params.actionIntent === 'office_desk_work' || params.actionIntent === 'product_screen_demo') {
+    fallbacks.push(
+      'business team meeting laptop modern office',
+      'office colleagues smiling laptop desk',
+      'professional working laptop bright office',
+    );
   } else if (params.actionIntent === 'warehouse_logistics' || ind === 'warehouse') {
     fallbacks.push('warehouse worker tablet inventory', 'logistics worker checking boxes');
   } else if (params.actionIntent === 'retail_pos' || ind === 'retail') {
     fallbacks.push('retail shop owner smiling customer', 'store cashier tablet payment');
   } else if (ind === 'dental') {
-    fallbacks.push('dentist patient dental clinic', 'doctor smiling modern clinic', 'dental hygienist examining smiling patient');
+    fallbacks.push(
+      'smiling woman happy teeth portrait',
+      'doctor talking patient modern clinic',
+      'happy smiling person confident portrait',
+      'doctor smiling modern clinic',
+      'dentist smiling patient clinic',
+    );
   } else if (ind === 'veterinary') {
     fallbacks.push('veterinarian dog clinic care', 'vet examining pet clinic');
   } else if (ind === 'health') {

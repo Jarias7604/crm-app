@@ -1390,14 +1390,28 @@ function buildSceneFallbackQueries(
       'colleagues reviewing strategy tablet office',
       'business team smiling modern office',
     );
-  } else if (actionIntent === 'office_desk_work' || actionIntent === 'product_screen_demo' || effInd === 'accounting' || effInd === 'legal') {
+  } else if (effInd === 'accounting') {
     fallbacks.push('accountant working laptop office desk', 'office worker computer desk documents', 'business person typing laptop office');
+  } else if (effInd === 'legal') {
+    fallbacks.push('lawyer office meeting documents laptop', 'business professional desk laptop office');
+  } else if (actionIntent === 'office_desk_work' || actionIntent === 'product_screen_demo') {
+    fallbacks.push(
+      'business team meeting laptop modern office',
+      'office colleagues smiling laptop desk',
+      'professional working laptop bright office',
+    );
   } else if (actionIntent === 'warehouse_logistics' || effInd === 'warehouse') {
     fallbacks.push('warehouse worker tablet inventory', 'logistics team checking boxes');
   } else if (actionIntent === 'retail_pos' || effInd === 'retail') {
     fallbacks.push('retail shop owner smiling customer', 'store cashier tablet payment');
   } else if (effInd === 'dental') {
-    fallbacks.push('dentist patient dental clinic', 'doctor smiling modern clinic', 'dental hygienist examining smiling patient');
+    fallbacks.push(
+      'smiling woman happy teeth portrait',
+      'doctor talking patient modern clinic',
+      'happy smiling person confident portrait',
+      'doctor smiling modern clinic',
+      'dentist smiling patient clinic',
+    );
   } else if (effInd === 'veterinary') {
     fallbacks.push('veterinarian dog clinic care', 'vet examining pet clinic');
   } else if (effInd === 'health') {

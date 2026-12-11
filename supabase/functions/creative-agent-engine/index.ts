@@ -267,7 +267,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
     `2. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros/personas visibles, telas/texturas o salas vacías sin gente.\n` +
     `3. Muestra claramente un elemento visual de "PROHIBIDO MOSTRAR".\n` +
     `4. Pertenece a un rubro incompatible (ej. montacargas en oficina contable, templo religioso si está prohibido, playa/paisaje sin personas) o está muy oscura/borrosa.\n\n` +
-    `APRUEBA (approved=true) cualquier toma real, nítida y bien iluminada de personas reales trabajando, conversando, usando laptop/celular o interactuando de forma natural en un entorno coherente con "${params.visualIndustry}". NO rechaces un buen B-roll real solo porque en un solo fotograma no actúe literalmente cada palabra del guion.\n\n` +
+    `APRUEBA (approved=true) cualquier toma real, nítida y bien iluminada de personas reales sonriendo, trabajando, conversando, usando laptop/celular o interactuando de forma natural en un entorno coherente con "${params.visualIndustry}" (incluyendo retratos reales de personas sonriendo para rubros como dental, salud, belleza o servicio al cliente). NO rechaces un buen B-roll real solo porque en un solo fotograma no actúe literalmente cada palabra del guion.\n\n` +
     `Devuelve SOLO JSON exacto: ` +
     `{"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"matches_scene_context":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
 
@@ -1008,73 +1008,90 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 4) Auto Real Pixabay Video Search + OpenAI Vision audit (MAX 3 candidates/scene, DB-cached, ZERO duplicates, recent-clip cooldown!)
+    // 4) Auto Real Pixabay Video Search + OpenAI Vision audit (MAX 3 paid API calls/scene, free DB-cached skips, ZERO duplicates, recent-clip cooldown!)
     let chosenVideo: LiveStockVideoItem | null = null;
     let chosenQuery = meta.queries[0] || '';
-    let sceneVisionChecks = 0;
 
     if (hasPixabay) {
-      const candidateVideos: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; isRecent: boolean }> = [];
       const seenCandidateIds = new Set<string>();
+      let sceneVisionApiCalls = 0;
+      let sceneTotalChecked = 0;
+      const MAX_TOTAL_CANDIDATES_WITH_CACHE = 12;
 
       for (const q of meta.queries) {
+        if (
+          chosenVideo ||
+          sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE ||
+          sceneTotalChecked >= MAX_TOTAL_CANDIDATES_WITH_CACHE
+        ) {
+          break;
+        }
         const hits = await searchPixabayVideosLiveEdge(q, 12, {
           industry: visualIndustry,
           avoidTerms,
           actionIntent: meta.actionIntent,
         });
+        const queryCandidates: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; isRecent: boolean }> = [];
         for (const h of hits) {
           const clipKey = `pixabay_video:${h.id}`;
           if (usedClipKeys.has(clipKey) || rejectedVisionClipKeys.has(clipKey) || seenCandidateIds.has(clipKey)) continue;
           seenCandidateIds.add(clipKey);
-          candidateVideos.push({
+          queryCandidates.push({
             item: h,
             query: q,
             clipKey,
             isRecent: recentBrandClipKeys.has(clipKey),
           });
         }
-        if (candidateVideos.filter((c) => !c.isRecent).length >= MAX_VISION_CANDIDATES_PER_SCENE) break;
-      }
 
-      // Prefer clips NOT recently used in consecutive reels of this Brand Kit
-      candidateVideos.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
+        // Prefer clips NOT recently used in consecutive reels of this Brand Kit
+        queryCandidates.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
 
-      for (const cand of candidateVideos) {
-        if (sceneVisionChecks >= MAX_VISION_CANDIDATES_PER_SCENE) break;
-        sceneVisionChecks += 1;
-        visionAudit.candidates_evaluated += 1;
-
-        if (params.adminClient && cand.item.preview_image_url) {
-          const check = await verifyStockCandidateWithVisionEdge({
-            adminClient: params.adminClient,
-            clipKey: cand.clipKey,
-            imageUrl: cand.item.preview_image_url,
-            sceneContext,
-            talentRegion,
-            visualIndustry,
-            avoidTerms,
-          });
-          if (check.cacheHit) visionAudit.cache_hits += 1;
-          else if (check.costUsd > 0) visionAudit.api_calls += 1;
-          visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
-
-          if (!check.verdict.approved) {
-            rejectedVisionClipKeys.add(cand.clipKey);
-            visionAudit.rejected_count += 1;
-            if (visionAudit.rejected_samples.length < 10) {
-              visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
-            }
-            continue;
+        for (const cand of queryCandidates) {
+          if (
+            sceneVisionApiCalls >= MAX_VISION_CANDIDATES_PER_SCENE ||
+            sceneTotalChecked >= MAX_TOTAL_CANDIDATES_WITH_CACHE
+          ) {
+            break;
           }
-          visionAudit.approved_count += 1;
-        }
+          sceneTotalChecked += 1;
+          visionAudit.candidates_evaluated += 1;
 
-        chosenVideo = cand.item;
-        chosenQuery = cand.query;
-        usedClipKeys.add(cand.clipKey);
-        usedClipKeys.add(`url:${cand.item.large_video_url || cand.item.video_url}`);
-        break;
+          if (params.adminClient && cand.item.preview_image_url) {
+            const check = await verifyStockCandidateWithVisionEdge({
+              adminClient: params.adminClient,
+              clipKey: cand.clipKey,
+              imageUrl: cand.item.preview_image_url,
+              sceneContext,
+              talentRegion,
+              visualIndustry,
+              avoidTerms,
+            });
+            if (check.cacheHit) {
+              visionAudit.cache_hits += 1;
+            } else {
+              sceneVisionApiCalls += 1;
+              if (check.costUsd > 0) visionAudit.api_calls += 1;
+            }
+            visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
+
+            if (!check.verdict.approved) {
+              rejectedVisionClipKeys.add(cand.clipKey);
+              visionAudit.rejected_count += 1;
+              if (visionAudit.rejected_samples.length < 10) {
+                visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
+              }
+              continue;
+            }
+            visionAudit.approved_count += 1;
+          }
+
+          chosenVideo = cand.item;
+          chosenQuery = cand.query;
+          usedClipKeys.add(cand.clipKey);
+          usedClipKeys.add(`url:${cand.item.video_url || cand.item.large_video_url}`);
+          break;
+        }
       }
     }
 
