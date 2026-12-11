@@ -2943,3 +2943,56 @@ test('48. Regla General · Multi-Brand-Kit SaaS & Agencias: 2 Brand Kits distint
   assert.equal(uiSrc.includes('jobsForActiveBrand'), true, 'UI must filter jobs by active Brand Kit');
   assert.equal(uiSrc.includes('prevBrandKitIdRef'), true, 'UI must reset transient media & reload assets on Brand Kit switch');
 });
+
+test('49. Parte 1 (Motor 10/10) · Brand Kit Completo (industry, website_domain, gradient_end_color, signature_url, visual_keywords, default_avoid_terms) + aislamiento de firma entre 2 Brand Kits en misma cuenta', async () => {
+  const {
+    ALLOWED_BRAND_INDUSTRIES,
+    normalizeBrandStringList,
+    assertBrandKitMediaIsolation,
+  } = await helpersPromise;
+
+  assert.equal(ALLOWED_BRAND_INDUSTRIES.includes('consulting'), true);
+  assert.equal(ALLOWED_BRAND_INDUSTRIES.includes('church'), true);
+  assert.equal(ALLOWED_BRAND_INDUSTRIES.includes('dental'), true);
+  assert.deepEqual(
+    normalizeBrandStringList('equipo moderno, tecnología, equipo moderno; oficina luminosa'),
+    ['equipo moderno', 'tecnología', 'oficina luminosa'],
+  );
+
+  // 2 Brand Kits in SAME account: Kit A has signature_url, Kit B has NO signature_url;
+  // trying to assign Kit A's signature to Kit B MUST be blocked!
+  const ACCT = 'agency-part1-test';
+  const sigA = `https://example.supabase.co/storage/v1/object/public/marketing_assets/${ACCT}/creative-agent/brand-kits/kit-a/logos/firma.png`;
+  assert.equal(
+    assertBrandKitMediaIsolation({ companyId: ACCT, brandKitId: 'kit-a', urls: [sigA] }).ok,
+    true,
+  );
+  const crossSig = assertBrandKitMediaIsolation({ companyId: ACCT, brandKitId: 'kit-b', urls: [sigA] });
+  assert.equal(crossSig.ok, false, 'Signature from Brand Kit A MUST be blocked on Brand Kit B');
+  assert.equal(crossSig.reason, 'cross_brand_kit_asset');
+
+  // SQL Migration & UI/Engine/Worker/Remotion contract
+  const migPath = path.resolve('supabase/migrations/20261211030000_creative_brand_kit_10_10_fields.sql');
+  assert.equal(fs.existsSync(migPath), true, 'Brand Kit 10/10 SQL migration must exist');
+  const migSql = fs.readFileSync(migPath, 'utf8');
+  for (const col of ['industry', 'website_domain', 'gradient_end_color', 'signature_url', 'visual_keywords', 'default_avoid_terms']) {
+    assert.equal(migSql.includes(col), true, `Migration must add ${col}`);
+  }
+  assert.equal(migSql.includes('creative_agent_clip_vision_cache'), true, 'Migration must create Vision cache table');
+  assert.equal(migSql.includes('creative_agent_brand_recent_clips'), true, 'Migration must create recent clips cooldown table');
+
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
+  assert.equal(modalSrc.includes('brandkit-industry-select'), true);
+  assert.equal(modalSrc.includes('brandkit-domain-input'), true);
+  assert.equal(modalSrc.includes('brandkit-gradient-end-color'), true);
+  assert.equal(modalSrc.includes('brandkit-signature-input'), true);
+  assert.equal(modalSrc.includes('brandkit-visual-keywords-input'), true);
+  assert.equal(modalSrc.includes('brandkit-default-avoid-input'), true);
+
+  const reelSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/remotion/CreativeReel.tsx'), 'utf8');
+  assert.equal(reelSrc.includes('gradientEndColor'), true, 'Remotion gradient must read brandKit.gradient_end_color');
+
+  const compSrc = fs.readFileSync(path.resolve('src/components/creative-agent/creativeCompositor.ts'), 'utf8');
+  assert.equal(compSrc.includes('brandKit.gradient_end_color'), true);
+  assert.equal(compSrc.includes('brandKit.website_domain'), true);
+});

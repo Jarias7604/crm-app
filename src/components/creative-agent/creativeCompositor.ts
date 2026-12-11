@@ -317,6 +317,10 @@ function resolveBrandPalette(brandKit: CreativeBrandKit, creativeFinish: Creativ
     accent.toLowerCase() !== '#fdf2f3' &&
     accent.toLowerCase() !== '#ffffff';
   const vivid = hasVividAccent ? accent : lightenHex(primary, 0.16);
+  const gradEnd = /^#[0-9a-f]{6}$/i.test(String(brandKit.gradient_end_color || '').trim())
+    ? String(brandKit.gradient_end_color).trim()
+    : secondary;
+  const domainLabel = String(brandKit.website_domain || '').trim() || cleanName;
   const rawFont = String(brandKit.font_family || '')
     .replace(/["';<>]/g, '')
     .trim();
@@ -326,13 +330,13 @@ function resolveBrandPalette(brandKit: CreativeBrandKit, creativeFinish: Creativ
       : '"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
   return {
     cleanName,
-    domainLabel: cleanName,
+    domainLabel,
     fontFamily,
-    gradStops: [vivid, primary, secondary] as [string, string, string],
+    gradStops: [vivid, primary, gradEnd] as [string, string, string],
     primary,
     secondary,
     orbLeft: vivid,
-    orbRight: primary,
+    orbRight: gradEnd !== secondary ? gradEnd : primary,
     tintBg: rgba(primary, 0.11),
     canvasBg: finishCanvas,
     darkInk: '#0F172A',

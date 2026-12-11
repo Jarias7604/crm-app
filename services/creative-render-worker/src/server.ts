@@ -2074,6 +2074,7 @@ export async function renderReelJob(body: any): Promise<{
     urls: [
       brandKit.logo_url,
       brandKit.logo_white_url,
+      brandKit.signature_url,
       body.custom_photo_url,
       brief?.workflow_demo?.real_screen_url,
       ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((m: any) => m?.url) : []),
@@ -2225,9 +2226,10 @@ export async function renderReelJob(body: any): Promise<{
       : [];
 
   const rawWorkflowScreenUrl = String(brief?.workflow_demo?.real_screen_url || '').trim() || null;
-  const [logoDataUrl, logoWhiteDataUrl, explicitUserPhotoDataUrl, realScreenDataUrl] = await Promise.all([
+  const [logoDataUrl, logoWhiteDataUrl, signatureDataUrl, explicitUserPhotoDataUrl, realScreenDataUrl] = await Promise.all([
     fetchImageAsDataUrl(brandKit.logo_url),
     fetchImageAsDataUrl(brandKit.logo_white_url),
+    brandKit.signature_url ? fetchImageAsDataUrl(brandKit.signature_url) : Promise.resolve(null),
     fetchImageAsDataUrl(safeExplicitPhotoUrl),
     rawWorkflowScreenUrl ? fetchImageAsDataUrl(rawWorkflowScreenUrl) : Promise.resolve(null),
   ]);
@@ -2346,11 +2348,15 @@ export async function renderReelJob(body: any): Promise<{
       primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#0176D3',
       secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#032D60',
       accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#EEF5FC',
+      gradient_end_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.gradient_end_color || '')) ? brandKit.gradient_end_color : '',
+      website_domain: String(brandKit.website_domain || '').trim().slice(0, 80),
+      industry: String(brandKit.industry || '').trim().slice(0, 40),
       font_family: String(brandKit.font_family || 'Plus Jakarta Sans').slice(0, 60),
       language: String(brandKit.language || 'es').slice(0, 8),
       country: String(brandKit.country || '').slice(0, 64),
       logo_data_url: effectiveLogoDataUrl,
       logo_white_data_url: logoWhiteDataUrl,
+      signature_data_url: signatureDataUrl,
       tagline: brandKit.tagline || '',
       default_cta: String(brandKit.default_cta || 'Solicite una demo'),
     },
@@ -2543,6 +2549,7 @@ export async function renderCoverOnlyJob(body: any): Promise<{
     urls: [
       brandKit.logo_url,
       brandKit.logo_white_url,
+      brandKit.signature_url,
       body.custom_photo_url,
       brief?.workflow_demo?.real_screen_url,
     ],
@@ -2563,9 +2570,10 @@ export async function renderCoverOnlyJob(body: any): Promise<{
   const safeCustomPhoto = rawCustomPhoto && !rawCustomPhoto.includes('/creative-agent/portraits/') ? rawCustomPhoto : null;
 
   const rawCoverScreenUrl = String(brief?.workflow_demo?.real_screen_url || '').trim() || null;
-  const [logoDataUrl, logoWhiteDataUrl, customPhotoDataUrl, extractedFrame, coverRealScreenDataUrl] = await Promise.all([
+  const [logoDataUrl, logoWhiteDataUrl, coverSignatureDataUrl, customPhotoDataUrl, extractedFrame, coverRealScreenDataUrl] = await Promise.all([
     fetchImageAsDataUrl(brandKit.logo_url),
     fetchImageAsDataUrl(brandKit.logo_white_url),
+    brandKit.signature_url ? fetchImageAsDataUrl(brandKit.signature_url) : Promise.resolve(null),
     safeCustomPhoto ? fetchImageAsDataUrl(safeCustomPhoto) : Promise.resolve(null),
     !safeCustomPhoto && body.existing_mp4_url
       ? extractRealFrameFromMp4Url({
@@ -2624,11 +2632,15 @@ export async function renderCoverOnlyJob(body: any): Promise<{
       primary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.primary_color || '')) ? brandKit.primary_color : '#0176D3',
       secondary_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.secondary_color || '')) ? brandKit.secondary_color : '#032D60',
       accent_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.accent_color || '')) ? brandKit.accent_color : '#EEF5FC',
+      gradient_end_color: /^#[0-9a-f]{6}$/i.test(String(brandKit.gradient_end_color || '')) ? brandKit.gradient_end_color : '',
+      website_domain: String(brandKit.website_domain || '').trim().slice(0, 80),
+      industry: String(brandKit.industry || '').trim().slice(0, 40),
       font_family: String(brandKit.font_family || 'Plus Jakarta Sans').slice(0, 60),
       language: String(brandKit.language || 'es').slice(0, 8),
       country: String(brandKit.country || '').slice(0, 64),
       logo_data_url: effectiveCoverLogo,
       logo_white_data_url: logoWhiteDataUrl,
+      signature_data_url: coverSignatureDataUrl,
       tagline: brandKit.tagline || '',
       default_cta: String(brandKit.default_cta || 'Solicite una demo'),
     },

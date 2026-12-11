@@ -7,6 +7,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
+  ALLOWED_BRAND_INDUSTRIES,
   CREATIVE_CREDIT_COSTS,
   CREATIVE_EXTRA_REFILL_PACK,
   CREATIVE_FINISH_CONFIG,
@@ -46,6 +47,7 @@ import {
   isCleanRealStockVideoHit,
   isValidBrandName,
   isValidWorkerSecret,
+  normalizeBrandStringList,
   normalizePronunciationRules,
   requireValidBrandName,
   resolveBrandLanguageAndCountry,
@@ -2602,7 +2604,7 @@ Deno.serve(async (req) => {
     const publicUrl = String(body.public_url || '').trim();
     const assetName = String(body.name || 'Mi archivo').trim().slice(0, 64);
     const rawKind = String(body.asset_kind || 'photo').trim().toLowerCase();
-    const assetKind = ['photo', 'capture', 'video', 'logo'].includes(rawKind) ? rawKind : 'photo';
+    const assetKind = ['photo', 'capture', 'video', 'logo', 'signature'].includes(rawKind) ? rawKind : 'photo';
 
     if (!requestedKitId || !objPath || !publicUrl) {
       return json({ ok: false, error: 'Faltan datos del activo o brand_kit_id.' }, 400);
@@ -2728,19 +2730,30 @@ Deno.serve(async (req) => {
       const logoIso = assertBrandKitMediaIsolation({
         companyId: targetCompanyId,
         brandKitId: String(kit.id),
-        urls: [kit.logo_url, kit.logo_white_url],
+        urls: [kit.logo_url, kit.logo_white_url, kit.signature_url],
       });
       if (!logoIso.ok) {
         return json(
           {
             ok: false,
             code: 'CROSS_BRAND_ASSET_BLOCKED',
-            error: 'No puedes asignar un logo que pertenece a otro Brand Kit o empresa.',
+            error: 'No puedes asignar un logo o firma que pertenece a otro Brand Kit o empresa.',
           },
           403,
         );
       }
     }
+
+    const rawIndustry = String(kit.industry || '').trim().toLowerCase();
+    const safeIndustry = (ALLOWED_BRAND_INDUSTRIES as readonly string[]).includes(rawIndustry) ? rawIndustry : '';
+    const safeGradEnd = /^#[0-9a-f]{6}$/i.test(String(kit.gradient_end_color || '').trim())
+      ? String(kit.gradient_end_color).trim()
+      : '';
+    const safeDomain = String(kit.website_domain || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/+$/, '')
+      .slice(0, 80);
 
     const payload: Record<string, any> = {
       company_id: targetCompanyId,
@@ -2750,9 +2763,15 @@ Deno.serve(async (req) => {
       primary_color: /^#[0-9a-f]{6}$/i.test(String(kit.primary_color || '')) ? kit.primary_color : '#0176D3',
       secondary_color: /^#[0-9a-f]{6}$/i.test(String(kit.secondary_color || '')) ? kit.secondary_color : '#032D60',
       accent_color: /^#[0-9a-f]{6}$/i.test(String(kit.accent_color || '')) ? kit.accent_color : '#EEF5FC',
+      gradient_end_color: safeGradEnd,
       surface_color: /^#[0-9a-f]{6}$/i.test(String(kit.surface_color || '')) ? kit.surface_color : '#FFFFFF',
       logo_url: kit.logo_url ? String(kit.logo_url).trim() : null,
       logo_white_url: kit.logo_white_url ? String(kit.logo_white_url).trim() : null,
+      signature_url: kit.signature_url ? String(kit.signature_url).trim() : null,
+      website_domain: safeDomain,
+      industry: safeIndustry,
+      visual_keywords: normalizeBrandStringList(kit.visual_keywords, 12, 40),
+      default_avoid_terms: normalizeBrandStringList(kit.default_avoid_terms, 16, 40),
       font_family: String(kit.font_family || 'Plus Jakarta Sans').slice(0, 60),
       voice_locale: String(kit.voice_locale || 'es-GT-AndresNeural').slice(0, 48),
       tone: String(kit.tone || 'corporativo').slice(0, 32),
@@ -2880,6 +2899,7 @@ Deno.serve(async (req) => {
     const incomingMediaUrls: Array<string | null | undefined> = [
       brandKit.logo_url,
       brandKit.logo_white_url,
+      brandKit.signature_url,
       typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null,
       ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((o: any) => o?.url) : []),
     ];
@@ -3082,6 +3102,7 @@ Deno.serve(async (req) => {
     const incomingMediaUrls: Array<string | null | undefined> = [
       brandKit.logo_url,
       brandKit.logo_white_url,
+      brandKit.signature_url,
       typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null,
       ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((o: any) => o?.url) : []),
     ];
@@ -3762,6 +3783,7 @@ Deno.serve(async (req) => {
       urls: [
         brandKit.logo_url,
         brandKit.logo_white_url,
+        brandKit.signature_url,
         typeof body.real_screen_url === 'string' ? body.real_screen_url : null,
         ...(Array.isArray(body.scene_media_overrides) ? body.scene_media_overrides.map((o: any) => o?.url) : []),
       ],
@@ -4156,7 +4178,7 @@ Deno.serve(async (req) => {
       const coverMediaIso = assertBrandKitMediaIsolation({
         companyId: targetCompanyId,
         brandKitId: String(brandKit.id),
-        urls: [brandKit.logo_url, brandKit.logo_white_url, typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null],
+        urls: [brandKit.logo_url, brandKit.logo_white_url, brandKit.signature_url, typeof body.custom_photo_url === 'string' ? body.custom_photo_url : null],
       });
       if (!coverMediaIso.ok) {
         return json(

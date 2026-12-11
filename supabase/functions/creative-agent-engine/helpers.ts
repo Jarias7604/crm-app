@@ -642,6 +642,48 @@ export function applyBrandPronunciationRules(
   return out;
 }
 
+export const ALLOWED_BRAND_INDUSTRIES = [
+  '',
+  'business',
+  'consulting',
+  'accounting',
+  'church',
+  'real_estate',
+  'dental',
+  'health',
+  'veterinary',
+  'retail',
+  'warehouse',
+  'restaurant',
+  'fitness',
+  'education',
+  'automotive',
+  'construction',
+  'legal',
+  'beauty',
+] as const;
+
+export type BrandIndustryCode = (typeof ALLOWED_BRAND_INDUSTRIES)[number];
+
+export function normalizeBrandStringList(raw: unknown, maxItems = 12, maxLen = 40): string[] {
+  const items = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(/[,;\n]+/)
+      : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const clean = String(item || '').trim().slice(0, maxLen);
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 export interface BrandKitLike {
   id?: string | null;
   company_id?: string | null;
@@ -649,9 +691,15 @@ export interface BrandKitLike {
   primary_color?: string | null;
   secondary_color?: string | null;
   accent_color?: string | null;
+  gradient_end_color?: string | null;
   surface_color?: string | null;
   logo_url?: string | null;
   logo_white_url?: string | null;
+  signature_url?: string | null;
+  website_domain?: string | null;
+  industry?: string | null;
+  visual_keywords?: string[] | null;
+  default_avoid_terms?: string[] | null;
   font_family?: string | null;
   voice_locale?: string | null;
   tone?: string | null;

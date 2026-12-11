@@ -94,23 +94,47 @@ function hexLuminance(hex: string): number {
   return (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255;
 }
 
-function buildBrandGradient(primary: string, secondary: string, accent?: string, _brandName?: string): {
+function buildBrandGradient(
+  primary: string,
+  secondary: string,
+  accent?: string,
+  gradientEndColor?: string | null,
+): {
   grad: string;
   orbLeft: string;
   orbRight: string;
 } {
   const acc = String(accent || '').trim();
   const accL = acc.toLowerCase();
-  // Only treat accent as a gradient stop if it is a vibrant mid-tone color (NEVER near-white pastel tints!)
+  const endHex = String(gradientEndColor || '').trim();
+  const hasExplicitEnd = /^#[0-9a-f]{6}$/i.test(endHex);
   const accLum = hexLuminance(acc);
-  if (/^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.22 && accLum <= 0.72 && accL !== primary.toLowerCase()) {
+  const hasVividAccent =
+    /^#[0-9a-f]{6}$/i.test(acc) && hexSaturation(acc) >= 0.45 && accLum >= 0.22 && accLum <= 0.78 && accL !== primary.toLowerCase();
+
+  // Pure data-driven 3-stop luminous gradient when Brand Kit specifies gradient_end_color (e.g. cyan -> blue -> violet)
+  if (hasExplicitEnd && hasVividAccent) {
+    return {
+      grad: `linear-gradient(90deg, ${acc} 0%, ${primary} 52%, ${endHex} 100%)`,
+      orbLeft: acc,
+      orbRight: endHex,
+    };
+  }
+  if (hasExplicitEnd) {
+    return {
+      grad: `linear-gradient(90deg, ${primary} 0%, ${endHex} 100%)`,
+      orbLeft: primary,
+      orbRight: endHex,
+    };
+  }
+  if (hasVividAccent) {
     return {
       grad: `linear-gradient(90deg, ${acc} 0%, ${primary} 54%, ${secondary} 100%)`,
       orbLeft: acc,
       orbRight: primary,
     };
   }
-  // Rich high-contrast gradient on white backgrounds: primary -> deep vivid secondary (razor-sharp legibility!)
+  // Rich high-contrast gradient on white backgrounds: primary -> deep vivid secondary
   const pLum = hexLuminance(primary);
   const brightMid = pLum < 0.34 ? liftAccentForDarkVideo(primary) : primary;
   return {
@@ -232,7 +256,7 @@ const TimedSceneCueLayer: React.FC<{
   if (frame >= outroStartFrame - 2) return null;
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
-  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const isSobrio = creativeFinish === 'sobrio';
 
   const mergedCues: TimedMotionCue[] = [];
@@ -543,7 +567,7 @@ const LuminousBrandEndCard: React.FC<{
 }> = ({ brand, headline, subheadline, cta, localFrame, totalOutroFrames, fps, logoScale = 1, creativeFinish = 'dinamico_comercial' }) => {
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
-  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
   const isSobrio = creativeFinish === 'sobrio';
   const isLimpio = creativeFinish === 'limpio';
@@ -883,7 +907,7 @@ const LuminousHookPill: React.FC<{
   if (frame > hookEndFrame + 6) return null;
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
-  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const inS = spring({ frame, fps, config: { damping: 15, mass: 0.72, stiffness: 145 } });
   const out = interpolate(frame, [hookEndFrame - 9, hookEndFrame], [1, 0], {
     extrapolateLeft: 'clamp',
@@ -1622,7 +1646,7 @@ const RealScreenSpotlightStage: React.FC<{
 
   const primary = brand.primary_color || '#BE0429';
   const secondary = brand.secondary_color || '#0F172A';
-  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
 
   const vpW = 1024;
@@ -2036,7 +2060,7 @@ const ProductWorkflowDemoStage: React.FC<{
   const floatY = Math.sin(localFrame / 18) * 4;
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
-  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
 
   const fallback = resolveFallbackWorkflowSteps(cleanName, `${brand.tagline || ''} ${contextText}`, bullets);
@@ -3165,7 +3189,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
   const { fps, durationInFrames } = useVideoConfig();
   const primary = brand.primary_color || '#2563EB';
   const secondary = brand.secondary_color || '#071640';
-  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const off = timings.offset ?? 0.25;
   const narrTimeS = frame / fps - off;
 
@@ -3630,7 +3654,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
 
       {/* Face-Safe Luminous Pearl-White Broadcast Studio Deck (slides up cleanly under the video window when 3D Tablet / Advantage Cards show!) */}
       {splitProgress > 0.01 && (() => {
-        const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+        const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
         return (
           <div
             style={{
@@ -4060,7 +4084,7 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
 
   const primary = brand.primary_color || '#0176D3';
   const secondary = brand.secondary_color || '#071640';
-  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.name);
+  const { grad, orbLeft, orbRight } = buildBrandGradient(primary, secondary, brand.accent_color, brand.gradient_end_color);
   const cleanName = resolveCleanBrandName(brand.name);
   const heroPhoto = photoDataUrls[0] || '';
   const line1 = fixBrand(String(hookOverlay[0] || headline.slice(0, 26)).trim());

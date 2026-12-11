@@ -29,11 +29,15 @@ export interface ReelBrandKitProps {
   primary_color: string;
   secondary_color: string;
   accent_color: string;
+  gradient_end_color?: string | null;
+  website_domain?: string | null;
+  industry?: string | null;
   font_family?: string | null;
   language?: string | null;
   country?: string | null;
   logo_data_url?: string | null;
   logo_white_data_url?: string | null;
+  signature_data_url?: string | null;
   tagline?: string | null;
   default_cta: string;
 }

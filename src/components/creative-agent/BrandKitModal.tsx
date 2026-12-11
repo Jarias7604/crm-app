@@ -35,7 +35,9 @@ const PRESET_PALETTES = [
 
 export function BrandKitModal({ open, companyId, initial, saving, onClose, onSave }: BrandKitModalProps) {
   const [form, setForm] = useState<Partial<CreativeBrandKit>>({});
-  const [uploadingLogo, setUploadingLogo] = useState<'light' | 'white' | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState<'light' | 'white' | 'signature' | null>(null);
+  const [visualKeywordsInput, setVisualKeywordsInput] = useState('');
+  const [defaultAvoidInput, setDefaultAvoidInput] = useState('');
   const [extractingColors, setExtractingColors] = useState(false);
   const [detectedSwatches, setDetectedSwatches] = useState<string[]>([]);
 
@@ -49,7 +51,7 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
     }));
   };
 
-  const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>, variant: 'light' | 'white') => {
+  const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>, variant: 'light' | 'white' | 'signature') => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !companyId) return;
@@ -64,11 +66,15 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
           // Non-blocking if SVG/exotic format
         }
       }
-      // 2) Upload logo PNG to Supabase Storage scoped to this Brand Kit when it already exists
+      // 2) Upload PNG to Supabase Storage scoped to this Brand Kit when it already exists
       const url = await creativeAgentService.uploadBrandLogo(companyId, file, variant, form.id || null);
       setForm((p) => ({
         ...p,
-        ...(variant === 'light' ? { logo_url: url } : { logo_white_url: url }),
+        ...(variant === 'light'
+          ? { logo_url: url }
+          : variant === 'white'
+            ? { logo_white_url: url }
+            : { signature_url: url }),
         ...(autoPalette
           ? {
               primary_color: autoPalette.primary,
@@ -81,10 +87,16 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
         setDetectedSwatches(autoPalette.swatches);
         toast.success(`Logo subido y paleta detectada automáticamente (${autoPalette.primary} / ${autoPalette.secondary})`);
       } else {
-        toast.success(variant === 'light' ? 'Logo oficial subido' : 'Logo blanco subido');
+        toast.success(
+          variant === 'signature'
+            ? 'Firma gráfica subida'
+            : variant === 'light'
+              ? 'Logo oficial subido'
+              : 'Logo blanco subido',
+        );
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Error subiendo logo PNG');
+      toast.error(err?.message || 'Error subiendo imagen PNG');
     } finally {
       setUploadingLogo(null);
     }
@@ -111,15 +123,21 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
   useEffect(() => {
     if (!open) return;
     setDetectedSwatches([]);
+    setVisualKeywordsInput(Array.isArray(initial?.visual_keywords) ? initial.visual_keywords.join(', ') : '');
+    setDefaultAvoidInput(Array.isArray(initial?.default_avoid_terms) ? initial.default_avoid_terms.join(', ') : '');
     setForm({
       id: initial?.id,
       name: initial?.name || '',
       primary_color: initial?.primary_color || '#0176D3',
       secondary_color: initial?.secondary_color || '#032D60',
       accent_color: initial?.accent_color || '#EEF5FC',
+      gradient_end_color: initial?.gradient_end_color || '',
       surface_color: initial?.surface_color || '#FFFFFF',
       logo_url: initial?.logo_url || '',
       logo_white_url: initial?.logo_white_url || '',
+      signature_url: initial?.signature_url || '',
+      website_domain: initial?.website_domain || '',
+      industry: initial?.industry || '',
       font_family: initial?.font_family || 'Plus Jakarta Sans',
       voice_locale: initial?.voice_locale || 'es-GT-AndresNeural',
       language: initial?.language || 'es',
@@ -183,9 +201,21 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
     const cleanPronunciation = pronunciationRules
       .map((r) => ({ term: String(r.term || '').trim(), spoken: String(r.spoken || '').trim() }))
       .filter((r) => r.term.length > 0 && r.spoken.length > 0);
+    const parseCsv = (raw: string) =>
+      raw
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 12);
     await onSave({
       ...form,
       name: cleanName,
+      industry: String(form.industry || '').trim(),
+      website_domain: String(form.website_domain || '').trim(),
+      gradient_end_color: String(form.gradient_end_color || '').trim(),
+      signature_url: String(form.signature_url || '').trim() || null,
+      visual_keywords: parseCsv(visualKeywordsInput),
+      default_avoid_terms: parseCsv(defaultAvoidInput),
       font_family: String(form.font_family || 'Plus Jakarta Sans').trim() || 'Plus Jakarta Sans',
       language: form.language || 'es',
       country: String(form.country || '').trim() || null,
@@ -331,11 +361,11 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {[
                 { key: 'primary_color', label: 'Primario' },
                 { key: 'secondary_color', label: 'Secundario' },
-                { key: 'accent_color', label: 'Suave / Fondo' },
+                { key: 'accent_color', label: 'Acento / Inicio' },
               ].map((c) => (
                 <div key={c.key} className="bg-white rounded-xl border border-slate-200 p-2 flex items-center gap-2">
                   <input
@@ -352,6 +382,143 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
                   </div>
                 </div>
               ))}
+              <div className="bg-white rounded-xl border border-slate-200 p-2 flex items-center gap-2">
+                <input
+                  type="color"
+                  data-testid="brandkit-gradient-end-color"
+                  value={form.gradient_end_color || form.secondary_color || '#032D60'}
+                  onChange={(e) => setForm((p) => ({ ...p, gradient_end_color: e.target.value }))}
+                  className="w-7 h-7 rounded-lg border-0 cursor-pointer bg-transparent"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-[10px] font-semibold text-slate-500">Fin degradado</p>
+                    {form.gradient_end_color && (
+                      <button
+                        type="button"
+                        onClick={() => setForm((p) => ({ ...p, gradient_end_color: '' }))}
+                        className="text-[9.5px] text-slate-400 hover:text-rose-600 cursor-pointer"
+                        title="Quitar tercer color"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-mono font-bold text-slate-800 uppercase truncate">
+                    {form.gradient_end_color || 'Auto'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Rubro, dominio visible y firma gráfica opcional */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5" data-testid="brandkit-industry-domain-section">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Rubro / Industria principal</label>
+              <ModernSelect
+                hideTriggerBadge
+                menuMinWidthClass="min-w-[230px]"
+                testId="brandkit-industry-select"
+                value={form.industry || ''}
+                onChange={(val) => setForm((p) => ({ ...p, industry: val }))}
+                options={[
+                  { value: '', label: 'Automático según el tema', subtitle: 'Detecta por brief del formulario' },
+                  { value: 'business', label: 'Empresas / Software B2B', subtitle: 'Oficina, equipos y gestión' },
+                  { value: 'consulting', label: 'Consultoría / Transformación', subtitle: 'Liderazgo, procesos y estrategia' },
+                  { value: 'accounting', label: 'Contabilidad / Finanzas', subtitle: 'Contadores, auditoría y reportes' },
+                  { value: 'church', label: 'Iglesias / Comunidades', subtitle: 'Organizaciones y voluntariado' },
+                  { value: 'real_estate', label: 'Inmobiliaria / Proyectos', subtitle: 'Propiedades, ventas y clientes' },
+                  { value: 'dental', label: 'Odontología / Dental', subtitle: 'Clínica dental y pacientes' },
+                  { value: 'health', label: 'Salud / Clínica Médica', subtitle: 'Doctores, farmacias y bienestar' },
+                  { value: 'veterinary', label: 'Veterinaria / Mascotas', subtitle: 'Cuidado animal y clínica' },
+                  { value: 'retail', label: 'Comercio / Retail / Tiendas', subtitle: 'Punto de venta y atención' },
+                  { value: 'warehouse', label: 'Logística / Bodega / Ferretería', subtitle: 'Inventario y despachos' },
+                  { value: 'restaurant', label: 'Restaurante / Café / Alimentos', subtitle: 'Cocina y servicio al cliente' },
+                  { value: 'fitness', label: 'Gimnasio / Fitness / Bienestar', subtitle: 'Entrenamiento y clases' },
+                  { value: 'education', label: 'Educación / Academia', subtitle: 'Cursos, docentes y estudiantes' },
+                  { value: 'automotive', label: 'Automotriz / Taller', subtitle: 'Mecánica y servicio vehicular' },
+                  { value: 'construction', label: 'Construcción / Arquitectura', subtitle: 'Obras, planos e ingeniería' },
+                  { value: 'legal', label: 'Legal / Despacho Jurídico', subtitle: 'Abogados y contratos' },
+                  { value: 'beauty', label: 'Belleza / Estética / Spa', subtitle: 'Salón y cuidado personal' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Dominio o web visible (opcional)</label>
+              <input
+                data-testid="brandkit-domain-input"
+                value={form.website_domain || ''}
+                onChange={(e) => setForm((p) => ({ ...p, website_domain: e.target.value }))}
+                placeholder="Ej. miempresa.com"
+                className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5" data-testid="brandkit-signature-section">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <label className="font-semibold text-slate-700">Firma gráfica oficial (opcional, para cierre y portada)</label>
+                <SecurityHelpTip
+                  align="left"
+                  title="Firma gráfica opcional por marca"
+                  text="Solo se muestra si subes una firma oficial en este Brand Kit. Si la dejas vacía, los reels y flyers cierran únicamente con tu logo y botón CTA."
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {form.signature_url && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, signature_url: '' }))}
+                    className="px-2 py-0.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    Quitar
+                  </button>
+                )}
+                {companyId && (
+                  <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFA] text-[10.5px] font-bold cursor-pointer">
+                    {uploadingLogo === 'signature' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                    Subir PNG
+                    <input type="file" accept="image/png,image/webp,image/svg+xml" className="hidden" onChange={(e) => handleLogoFile(e, 'signature')} />
+                  </label>
+                )}
+              </div>
+            </div>
+            <input
+              data-testid="brandkit-signature-input"
+              value={form.signature_url || ''}
+              onChange={(e) => setForm((p) => ({ ...p, signature_url: e.target.value }))}
+              placeholder="Opcional: sube PNG transparente o deja vacío si esta marca no usa firma"
+              className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+            />
+            {form.signature_url && (
+              <div className="h-10 rounded-lg border border-slate-200 bg-white px-2.5 flex items-center">
+                <img src={form.signature_url} alt="Firma gráfica" className="max-h-7 max-w-full object-contain" />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Palabras clave visuales del stock (opcional)</label>
+              <input
+                data-testid="brandkit-visual-keywords-input"
+                value={visualKeywordsInput}
+                onChange={(e) => setVisualKeywordsInput(e.target.value)}
+                placeholder="Ej. equipo moderno, tecnología, oficina luminosa"
+                className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Qué evitar siempre en esta marca (opcional)</label>
+              <input
+                data-testid="brandkit-default-avoid-input"
+                value={defaultAvoidInput}
+                onChange={(e) => setDefaultAvoidInput(e.target.value)}
+                placeholder="Ej. salas vacías, oficinas oscuras, gráficos 3D"
+                className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+              />
             </div>
           </div>
 

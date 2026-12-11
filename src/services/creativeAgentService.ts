@@ -23,9 +23,15 @@ export interface CreativeBrandKit {
   primary_color: string;
   secondary_color: string;
   accent_color: string;
+  gradient_end_color?: string | null;
   surface_color: string;
   logo_url?: string | null;
   logo_white_url?: string | null;
+  signature_url?: string | null;
+  website_domain?: string | null;
+  industry?: string | null;
+  visual_keywords?: string[];
+  default_avoid_terms?: string[];
   font_family: string;
   voice_locale: string;
   language?: 'es' | 'en' | 'pt';
@@ -833,7 +839,7 @@ export const creativeAgentService = {
   async uploadBrandLogo(
     companyId: string,
     file: File,
-    variant: 'light' | 'white' | 'photo' = 'light',
+    variant: 'light' | 'white' | 'signature' | 'photo' = 'light',
     brandKitId?: string | null,
   ): Promise<string> {
     const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
