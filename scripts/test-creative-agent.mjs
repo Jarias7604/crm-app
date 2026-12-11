@@ -3958,4 +3958,10 @@ test('59. Bloque 4 Final Video Polish: animated smartphone frame for mobile capt
   assert.equal(uiSrc.includes('qa-phrase-match-table'), true, 'UI must render the frase | qué se ve | ¿coincide? QA table');
   assert.equal(uiSrc.includes('¿Coincide?'), true);
   assert.equal(uiSrc.includes('Qué se ve'), true);
+
+  // Verify every new Edge action is registered in fail-closed ACTION_PERMISSION_MAP
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(edgeSrc.includes("check_services_health: 'creative_agent.view'"), true);
+  assert.equal(edgeSrc.includes("rewrite_scene_for_shot: 'creative_agent.view'"), true);
+  assert.equal(edgeSrc.includes("analyze_brand_url: 'creative_agent.admin'"), true);
 });

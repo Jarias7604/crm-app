@@ -3685,7 +3685,9 @@ Deno.serve(async (req) => {
   const ACTION_PERMISSION_MAP: Record<string, CreativePermissionKey> = {
     get_overview: 'creative_agent.view',
     list_jobs: 'creative_agent.view',
+    check_services_health: 'creative_agent.view',
     plan_reel_preview: 'creative_agent.view',
+    rewrite_scene_for_shot: 'creative_agent.view',
     search_real_photos: 'creative_agent.view',
     search_real_media: 'creative_agent.view',
     preview_voice: 'creative_agent.view',
@@ -3693,6 +3695,7 @@ Deno.serve(async (req) => {
     list_custom_photos: 'creative_agent.view',
     register_brand_asset: 'creative_agent.generate',
     delete_custom_photo: 'creative_agent.generate',
+    analyze_brand_url: 'creative_agent.admin',
     save_brand_kit: 'creative_agent.admin',
     delete_brand_kit: 'creative_agent.admin',
     save_rules: 'creative_agent.admin',
