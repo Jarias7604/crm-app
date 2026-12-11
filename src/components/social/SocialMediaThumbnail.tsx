@@ -49,7 +49,11 @@ export const SocialMediaThumbnail: React.FC<SocialMediaThumbnailProps> = ({
 
     const cleanThumb = typeof thumbnailUrl === 'string' && thumbnailUrl.trim() ? thumbnailUrl.trim() : null;
     const cleanMedia = typeof contentUrl === 'string' && contentUrl.trim() ? contentUrl.trim() : null;
-    const containerCls = `relative overflow-hidden bg-slate-900/95 border border-slate-200/80 select-none ${SIZE_CONTAINER_CLASS[size]} ${className}`;
+    // Vertical Reel covers (9:16) carry their title in the lower half; on calendar
+    // cards show the whole cover instead of cropping it to the top square.
+    const showFullReelCover = size === 'card' && isReel && !!cleanThumb && !thumbFailed;
+    const sizeCls = showFullReelCover ? 'w-full aspect-[9/16] rounded-lg' : SIZE_CONTAINER_CLASS[size];
+    const containerCls = `relative overflow-hidden bg-slate-900/95 border border-slate-200/80 select-none ${sizeCls} ${className}`;
 
     if (!cleanMedia && !cleanThumb) return null;
 
@@ -64,7 +68,7 @@ export const SocialMediaThumbnail: React.FC<SocialMediaThumbnailProps> = ({
                     alt={alt}
                     loading="lazy"
                     onError={() => setThumbFailed(true)}
-                    className="w-full h-full object-cover object-top"
+                    className={showFullReelCover ? 'w-full h-full object-contain' : 'w-full h-full object-cover object-top'}
                 />
             ) : isVideo && cleanMedia && !videoFailed ? (
                 <video
